@@ -5,8 +5,9 @@
 // are committed (in the mint) as well as after. `--archive` is any archive the record names: the .tar.gz or .zip, or
 // the .tar.xz.
 //
-// On Linux (`--container`) everything runs in a pinned Ubuntu image, or for a musl archive a pinned Alpine image with
-// only the C++ runtime added (`apk add libstdc++ libgcc`, as Node.js on Alpine needs), with networking disabled
+// On Linux (`--container`) everything runs in a pinned Ubuntu image with only libatomic added (`apt-get install
+// libatomic1`, as the glibc Node.js runtime needs), or for a musl archive a pinned Alpine image with only the C++ runtime
+// added (`apk add libstdc++ libgcc`, as Node.js on Alpine needs), with networking disabled
 // (`--network none`) and no Node.js of its own, as an unprivileged user. A musl archive of the other architecture runs
 // under QEMU with `--allow-emulation`, for a local rehearsal. Elsewhere it runs on the host with a temporary home. The Ubuntu image has no xz, so a
 // glibc .tar.xz is tested on the host; the Alpine image has xz, as a musl .tar.xz needs it to install there.
@@ -23,7 +24,7 @@ import { installScripts } from './write-install-scripts.mjs';
 
 const release = import.meta.dirname;
 const repository = resolve(release, '..');
-/** Ubuntu 24.04 (glibc 2.39, no Node.js), by digest. */
+/** Ubuntu 24.04 (glibc 2.39, no Node.js), by digest; the glibc install test adds libatomic to it. */
 export const INSTALL_TEST_IMAGE =
     'ubuntu:24.04@sha256:534baea6a22c03a63003dbc8dbe78fe34bc0d7e595d9a9dc9834884ff530eb55';
 /** Alpine 3.22 (musl 1.2.5, no Node.js), by digest; the musl install test adds libstdc++ to it. */
@@ -144,8 +145,8 @@ function run(command, args, options = {}) {
 }
 
 /**
- * The `docker run` platform arguments and image for a Linux archive: Ubuntu for glibc; for musl, Alpine with
- * libstdc++, built here (with the network) as a local image named by the base digest.
+ * The `docker run` platform arguments and image for a Linux archive: Ubuntu with libatomic for glibc; for musl, Alpine
+ * with libstdc++, each built here (with the network) as a local image named by the base digest.
  */
 export function containerArguments(platformName, allowEmulation) {
     const platform = RELEASE_PLATFORMS[platformName];
@@ -157,7 +158,14 @@ export function containerArguments(platformName, allowEmulation) {
     }
     const dockerPlatform = ['--platform', DOCKER_PLATFORMS[platform.cpu]];
     if (platform.libc !== 'musl') {
-        return { platform: dockerPlatform, image: INSTALL_TEST_IMAGE };
+        // The glibc Node.js runtime links libatomic (Node.js 25 and later), which the Ubuntu image lacks.
+        const tag = `erden-install-test-glibc:${INSTALL_TEST_IMAGE.slice(-12)}-libatomic-${platform.cpu}`;
+        run('docker', ['build', '--quiet', ...dockerPlatform, '--tag', tag, '-'], {
+            input:
+                `FROM ${INSTALL_TEST_IMAGE}\nRUN apt-get update && apt-get install -y --no-install-recommends libatomic1 ` +
+                '&& rm -rf /var/lib/apt/lists/*\n',
+        });
+        return { platform: dockerPlatform, image: tag };
     }
     const tag = `erden-install-test-musl:${MUSL_INSTALL_TEST_IMAGE.slice(-12)}-xz-${platform.cpu}`;
     run('docker', ['build', '--quiet', ...dockerPlatform, '--tag', tag, '-'], {

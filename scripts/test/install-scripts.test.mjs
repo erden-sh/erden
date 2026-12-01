@@ -109,7 +109,16 @@ function hostTools(directory) {
  */
 function shim(
     context,
-    { system = 'Linux', machine = 'x86_64', served, routes = {}, musl = false, translated = false, xz = false } = {},
+    {
+        system = 'Linux',
+        machine = 'x86_64',
+        served,
+        routes = {},
+        musl = false,
+        translated = false,
+        xz = false,
+        libatomic = true,
+    } = {},
 ) {
     for (const name of ['xz', 'tar']) {
         rmSync(join(context.shims, name), { force: true });
@@ -145,7 +154,14 @@ function shim(
         join(context.shims, 'ldd'),
         `#!/bin/sh\necho '${musl ? 'musl libc (x86_64)' : 'ldd (GNU libc) 2.39'}'\n`,
     );
-    for (const name of ['uname', 'sysctl', 'curl', 'ldd']) {
+    // The loader's cache, as `ldconfig -p` prints it: with libatomic unless `libatomic` is false.
+    writeFileSync(
+        join(context.shims, 'ldconfig'),
+        "#!/bin/sh\nprintf '2 libs found in cache /etc/ld.so.cache\\n'\n" +
+            "printf '\\tlibc.so.6 (libc6,x86-64) => /lib/x86_64-linux-gnu/libc.so.6\\n'\n" +
+            (libatomic ? "printf '\\tlibatomic.so.1 (libc6,x86-64) => /lib/x86_64-linux-gnu/libatomic.so.1\\n'\n" : ''),
+    );
+    for (const name of ['uname', 'sysctl', 'curl', 'ldd', 'ldconfig']) {
         chmodSync(join(context.shims, name), 0o755);
     }
 }
@@ -350,6 +366,14 @@ describe('install.sh', { skip: process.platform === 'win32' }, () => {
                 [
                     { musl: true },
                     /Erden on linux-x64-musl needs libstdc\+\+\.so\.6; install it first \(Alpine: apk add libstdc\+\+ libgcc\)/u,
+                ],
+                [
+                    { libatomic: false },
+                    /Erden on linux-x64 needs libatomic\.so\.1; install it first \(Debian and Ubuntu: apt-get install libatomic1; Fedora and RHEL: dnf install libatomic\)/u,
+                ],
+                [
+                    { machine: 'aarch64', libatomic: false },
+                    /Erden on linux-arm64 needs libatomic\.so\.1; install it first/u,
                 ],
             ]) {
                 shim(context, { ...options, served: context.archive });
