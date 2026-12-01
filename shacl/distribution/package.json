@@ -26,6 +26,6 @@
         "@erden/shacl-win32-x64-msvc": "workspace:0.1.0+purrdf.3.0.1"
     },
     "engines": {
-        "node": "^24"
+        "node": "^26"
     }
 }

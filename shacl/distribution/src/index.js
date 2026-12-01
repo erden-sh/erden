@@ -15,7 +15,7 @@ export const TOOL_NAME = 'erden-shacl';
 export const TOOL_VERSION = PACKAGE_VERSION;
 export const SHACL_ENGINE_DIGEST = ENGINE_DIGEST;
 
-const NODE_ENGINE_RANGE = '^24';
+const NODE_ENGINE_RANGE = '^26';
 const KNOWN_ANSWER_FIXTURE_URL = new URL('../fixtures/known-answer.request.json', import.meta.url);
 const PLACEHOLDER_DIGEST = `sha256:${'0'.repeat(64)}`;
 const require = createRequire(import.meta.url);

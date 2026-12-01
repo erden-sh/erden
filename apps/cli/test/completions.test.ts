@@ -161,5 +161,7 @@ describe('erden completions', () => {
             );
             expect(out.trim().split(/\r?\n/u)).toEqual(['store', 'path,status,prune', 'json,jsonc', '--offline']);
         },
+        // A cold PowerShell start takes 2 to 3 seconds on a CI runner and more under load, close to the default 5.
+        30_000,
     );
 });

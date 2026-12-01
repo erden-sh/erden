@@ -121,46 +121,33 @@ try {
         process.stdout.write(install);
         process.stdout.write(verified);
     } else {
-        const image = 'node:24.17.0-bookworm@sha256:733e1c06ada118ed9f6133a31aa1290be6929664026fb28821500437c61f2c6f';
+        const image = 'node:26.13.1-bookworm@sha256:893ea48106e988a5f91e69629d6472600daa9d0494adf7db87eb0b886ce82255';
         const mountFixture = `type=bind,source=${temporary},target=/fixture`;
         const mountRepository = `type=bind,source=${root},target=/repo,readonly`;
-        for (const directory of ['.corepack', '.home', '.npm-cache']) {
+        for (const directory of ['.home', '.npm-cache']) {
             mkdirSync(resolve(temporary, directory), { mode: 0o700 });
         }
         const user =
             typeof process.getuid === 'function' && typeof process.getgid === 'function'
                 ? ['--user', `${String(process.getuid())}:${String(process.getgid())}`]
                 : [];
-        const environment = [
-            '--env',
-            'COREPACK_HOME=/fixture/.corepack',
-            '--env',
-            'HOME=/fixture/.home',
-            '--env',
-            'npm_config_cache=/fixture/.npm-cache',
-        ];
+        const environment = ['--env', 'HOME=/fixture/.home', '--env', 'npm_config_cache=/fixture/.npm-cache'];
+        const pnpmPlatform = { x64: 'linux-x64', arm64: 'linux-arm64' }[process.arch];
         if (usesPnpm) {
-            // pnpm 12 is a native executable that its Corepack entry downloads, verified, on first use, so the pinned
-            // pnpm is installed and run once in the same image with network access. The install below runs offline.
-            run('docker', [
-                'run',
-                '--rm',
-                ...user,
-                ...environment,
-                '--env',
-                'COREPACK_ENABLE_DOWNLOAD_PROMPT=0',
-                '--mount',
-                mountFixture,
-                '--workdir',
-                '/fixture',
-                image,
-                'sh',
-                '-c',
-                'corepack install && corepack pnpm --version',
-            ]);
+            if (pnpmPlatform === undefined) {
+                throw new Error('The pnpm container clean install requires Linux x64 or arm64');
+            }
+            // Node.js 25 and later ship no Corepack, so the image has none. pnpm 12 is a native executable from a
+            // package per platform: the host packs the pinned one, and the container, which has no network, unpacks
+            // and runs it.
+            runPackageManager(
+                'npm',
+                ['pack', '--silent', '--pack-destination', temporary, `@pnpm/exe.${pnpmPlatform}@${PNPM_VERSION}`],
+                root,
+            );
         }
         const install = usesPnpm
-            ? 'corepack pnpm --version && corepack pnpm install --offline --ignore-scripts'
+            ? `mkdir -p /fixture/.pnpm && tar -xzf /fixture/pnpm-exe.${String(pnpmPlatform)}-${PNPM_VERSION}.tgz --strip-components=1 -C /fixture/.pnpm && test "$(/fixture/.pnpm/pnpm --version)" = ${PNPM_VERSION} && /fixture/.pnpm/pnpm install --offline --ignore-scripts`
             : 'npm install --offline --ignore-scripts --no-audit --no-fund --package-lock=false';
         const policy = usesPnpm ? 'may-be-present' : 'must-be-absent';
         const command = `${install} && node /repo/reasoner/distribution/verify-clean-install.mjs linux ${policy} && node /repo/reasoner/distribution/verify-linux-integrity-failures.mjs`;

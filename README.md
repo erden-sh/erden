@@ -83,8 +83,13 @@ The scripts install for the current user, with no administrator rights:
 - `install.ps1` puts the release in `%LOCALAPPDATA%\Programs\Erden\<version>\` and launchers for `erden` and `den` in
   `%LOCALAPPDATA%\Programs\Erden\bin\`, which it adds to your user `PATH` in the registry once. New terminals find it;
   the current session is updated too.
+- On Linux with glibc, Erden needs `libatomic.so.1`, which its bundled Node.js 26 runtime links. Desktop and server
+  distributions include it; minimal container images may not (`apt-get install libatomic1` on Debian and Ubuntu,
+  `dnf install libatomic` on Fedora and RHEL). The script checks for it and names those commands before it downloads
+  anything. Without it, `erden` cannot start, so `erden doctor` cannot report it either: the system's loader says it
+  cannot open `libatomic.so.1`.
 - On Alpine and other musl systems, Erden needs the C++ runtime Node.js uses: `apk add libstdc++ libgcc`. The script
-  checks for it and names that command before it downloads anything.
+  checks for it and names that command before it downloads anything. The musl builds do not need libatomic.
 
 Options, for either script:
 
@@ -178,7 +183,7 @@ before every use.
 
 ## Building from source
 
-Node.js 24 (the exact version is in `.node-version`) and pnpm 12.21.0 (`packageManager`). The engines build in a
+Node.js 26 (the exact version is in `.node-version`) and pnpm 12.21.0 (`packageManager`). The engines build in a
 pinned Docker builder image on Linux, or with the Rust toolchain each engine's `rust-toolchain.toml` names on macOS and Windows.
 A Linux build is installed only if it is byte-identical to its pin. A macOS or Windows build also depends on the
 machine's linker and system libraries, which no pin covers, so it can differ from the pin; in CI the minted binary is

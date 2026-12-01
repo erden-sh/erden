@@ -137,19 +137,53 @@ detect_platform() {
     esac
 }
 
-# The Node.js runtime of a musl archive links the C++ runtime dynamically, as Node.js on Alpine does.
-check_musl_runtime() {
-    case $platform in
-        *-musl) ;;
-        *) return 0 ;;
-    esac
-    for name in libstdc++.so.6 libgcc_s.so.1; do
-        found=''
-        for directory in /usr/lib /lib /usr/local/lib; do
-            [ -e "$directory/$name" ] && found=1
-        done
-        [ -n "$found" ] || fail "Erden on $platform needs $name; install it first (Alpine: apk add libstdc++ libgcc)"
+# Whether the dynamic loader finds the shared library `name` (libatomic.so.1): in LD_LIBRARY_PATH, in ldconfig's cache
+# when it has one (ldconfig is often in /sbin, off a user's PATH), and otherwise in the usual library directories.
+has_library() {
+    old_ifs=$IFS
+    IFS=:
+    for directory in ${LD_LIBRARY_PATH:-}; do
+        if [ -n "$directory" ] && [ -e "$directory/$1" ]; then
+            IFS=$old_ifs
+            return 0
+        fi
     done
+    IFS=$old_ifs
+    for ldconfig in ldconfig /sbin/ldconfig /usr/sbin/ldconfig; do
+        has "$ldconfig" || continue
+        cache=$("$ldconfig" -p 2> /dev/null || true)
+        [ -n "$cache" ] || continue
+        printf '%s\n' "$cache" | awk -v name="$1" '$1 == name { found = 1 } END { exit !found }'
+        return
+    done
+    case $cpu in
+        x64) triplet=x86_64-linux-gnu ;;
+        *) triplet=aarch64-linux-gnu ;;
+    esac
+    for directory in "/lib/$triplet" "/usr/lib/$triplet" /lib64 /usr/lib64 /lib /usr/lib /usr/local/lib; do
+        [ -e "$directory/$1" ] && return 0
+    done
+    return 1
+}
+
+# The shared libraries the archive's Node.js runtime links that a minimal system may lack. A musl archive's links the
+# C++ runtime dynamically, as Node.js on Alpine does. A glibc archive's links libatomic (Node.js 25 and later), which
+# desktop and server distributions install but minimal container images may not; the musl builds do not link it.
+check_runtime_libraries() {
+    case $platform in
+        *-musl)
+            for name in libstdc++.so.6 libgcc_s.so.1; do
+                found=''
+                for directory in /usr/lib /lib /usr/local/lib; do
+                    [ -e "$directory/$name" ] && found=1
+                done
+                [ -n "$found" ] || fail "Erden on $platform needs $name; install it first (Alpine: apk add libstdc++ libgcc)"
+            done
+            ;;
+        linux-*)
+            has_library libatomic.so.1 || fail "Erden on $platform needs libatomic.so.1; install it first (Debian and Ubuntu: apt-get install libatomic1; Fedora and RHEL: dnf install libatomic)"
+            ;;
+    esac
 }
 
 # How this machine extracts a .tar.xz: with xz, or with a tar that reads xz itself (macOS's bsdtar); empty if neither.
@@ -378,7 +412,7 @@ uninstall() {
 
 install_erden() {
     detect_platform
-    check_musl_runtime
+    check_runtime_libraries
     detect_unxz
     mkdir -p "$data"
     work=$(mktemp -d "$data/.install.XXXXXX")
