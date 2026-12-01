@@ -33,6 +33,10 @@ Changes to the `erden` CLI that a user or a script can see. Each release's notes
 
 ### Changed
 
+- **Erden runs on Node.js 26.** The release archives bundle the Node.js 26.13.1 LTS runtime instead of 24.17.0, and
+  `erden doctor` requires 26.13.1. On Linux with glibc, that runtime links `libatomic.so.1`, which minimal container
+  images may lack: `install.sh` now checks for it before it downloads anything and names the package to install
+  (`libatomic1` on Debian and Ubuntu, `libatomic` on Fedora and RHEL). The musl (Alpine) builds do not need it.
 - **Usage telemetry is also forwarded to PostHog.** The telemetry Worker still checks and stores each anonymous event
   as before, and now also forwards it to Erden's PostHog Cloud US project (Ingenio Ventures Inc operates Erden and uses
   PostHog as a processor) as `cli_command_run`: the command, outcome, duration, version, channel, OS, architecture and

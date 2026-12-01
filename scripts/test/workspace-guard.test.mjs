@@ -34,13 +34,13 @@ function createWorkspace(context, profile = OPEN_WORKSPACE_PROFILE) {
         resolve(root, 'pnpm-workspace.yaml'),
         'packages:\n  - "apps/*"\n  - "packages/*"\n  - "reasoner/*"\n  - "shacl/*"\n',
     );
-    writeFile(resolve(root, '.node-version'), '24.17.0\n');
+    writeFile(resolve(root, '.node-version'), '26.13.1\n');
     writeJson(resolve(root, 'package.json'), {
         name: 'erden',
         version: '0.0.0',
         private: true,
         packageManager: 'pnpm@12.21.0',
-        engines: { node: '^24', pnpm: '12.21.0' },
+        engines: { node: '^26', pnpm: '12.21.0' },
         devDependencies: Object.fromEntries([...profile.rootDevDependencyPins].filter(([name]) => name !== 'effect')),
     });
     const versions = new Map();
@@ -105,7 +105,7 @@ function createWorkspace(context, profile = OPEN_WORKSPACE_PROFILE) {
                 ),
                 effect: '4.0.0-rc.111',
             },
-            engines: { node: '^24' },
+            engines: { node: '^26' },
         });
     }
     return root;

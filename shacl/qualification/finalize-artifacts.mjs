@@ -181,7 +181,7 @@ export function manifestOf(entry) {
             cpu: [entry.runtime.cpu],
             ...(entry.runtime.libc === undefined ? {} : { libc: [entry.runtime.libc] }),
             type: 'module',
-            engines: { node: '^24' },
+            engines: { node: '^26' },
         },
         null,
         4,

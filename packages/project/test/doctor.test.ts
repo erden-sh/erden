@@ -86,7 +86,7 @@ describe('Doctor application operation', () => {
         };
         const report = await Effect.runPromise(
             makeDoctorService({
-                nodeVersion: () => '24.17.1',
+                nodeVersion: () => '26.13.2',
                 inspectReasoner: () => unavailable,
             }).inspect(),
         );

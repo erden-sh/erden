@@ -4,15 +4,15 @@ import { isDeepStrictEqual } from 'node:util';
 
 import { QUALIFIED_REASONER_ARTIFACTS, REASONER_RELEASED } from '../../reasoner/distribution/src/index.js';
 
-export const EXPECTED_NODE_ENGINE_RANGE = '^24';
-export const EXPECTED_NODE_TOOLCHAIN_VERSION = '24.17.0';
+export const EXPECTED_NODE_ENGINE_RANGE = '^26';
+export const EXPECTED_NODE_TOOLCHAIN_VERSION = '26.13.1';
 export const EXPECTED_PNPM_VERSION = '12.21.0';
 export const EXPECTED_PACKAGE_MANAGER = `pnpm@${EXPECTED_PNPM_VERSION}`;
 export const REASONER_DISTRIBUTION_VERSION = '0.3.0+purrdf.0.12.0.dfb1df7';
 export const SHACL_DISTRIBUTION_VERSION = '0.1.0+purrdf.3.0.1';
 
 export const REQUIRED_PINS = new Map([
-    ['@types/node', '24.13.3'],
+    ['@types/node', '26.6.11'],
     ['effect', '4.0.0-rc.111'],
     // The release archive's bundler and single-executable injector (release/lib/bundle.mjs, release/lib/sea.mjs).
     ['esbuild', '0.28.2'],

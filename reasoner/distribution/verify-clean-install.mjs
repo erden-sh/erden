@@ -28,7 +28,7 @@ const nodeModules = resolve('node_modules');
 const resolverRoot = resolve(nodeModules, '@erden/reasoner-distribution');
 const platformRoot = resolve(nodeModules, expected.name);
 
-assert.equal(process.version, 'v24.17.0');
+assert.equal(process.version, 'v26.13.1');
 assert.equal(existsSync(platformRoot), true, `missing compatible package ${expected.name}`);
 const otherPlatformPackages = readdirSync(resolve(nodeModules, '@erden')).filter(
     (name) => name.startsWith('reasoner-') && name !== 'reasoner-distribution' && `@erden/${name}` !== expected.name,

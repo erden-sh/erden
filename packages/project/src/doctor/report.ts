@@ -1,7 +1,7 @@
 import { Result, Schema } from 'effect';
 
 export const DOCTOR_REPORT_VERSION = 'erden.doctor-report/v1' as const;
-export const REQUIRED_NODE_VERSION = '24.17.0' as const;
+export const REQUIRED_NODE_VERSION = '26.13.1' as const;
 
 const SHA256 = /^sha256:[0-9a-f]{64}$/u;
 const IDENTIFIER = /^[A-Za-z0-9][A-Za-z0-9._:/#-]*$/u;

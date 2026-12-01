@@ -27,7 +27,7 @@ export const REASONER_TOOL = Object.freeze({
     adapterDigest: ADAPTER_DIGEST,
     calculusDigest: CALCULUS_DIGEST,
 });
-const NODE_ENGINE_RANGE = '^24';
+const NODE_ENGINE_RANGE = '^26';
 const KNOWN_ANSWER_FIXTURE_URL = new URL('../fixtures/known-answer.request.json', import.meta.url);
 const require = createRequire(import.meta.url);
 

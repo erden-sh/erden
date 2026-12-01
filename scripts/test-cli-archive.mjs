@@ -86,7 +86,7 @@ try {
     if (version !== expected) {
         throw new Error(`erden --version printed ${version}, not ${expected}`);
     }
-    // A single executable takes every argument as the CLI's: Node.js's --version would print v24.
+    // A single executable takes every argument as the CLI's: Node.js's --version would print v26.
     const nodeOption = spawnSync(erden, ['--eval', 'process.stdout.write("node")'], { encoding: 'utf8', env });
     if (nodeOption.status === 0 || nodeOption.stdout.includes('node')) {
         throw new Error('The single executable ran a Node.js option instead of refusing it as a CLI argument');

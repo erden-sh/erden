@@ -107,7 +107,7 @@ export async function bundleCli(lib, outfile) {
         bundle: true,
         platform: 'node',
         format: 'cjs',
-        target: 'node24',
+        target: 'node26',
         // Smaller and faster to parse; names stay, as error output and schemas may read them.
         minify: true,
         keepNames: true,

@@ -41,7 +41,7 @@
         "check": "pnpm run check:workspace"
     },
     "devDependencies": {
-        "@types/node": "24.13.3",
+        "@types/node": "26.6.11",
         "esbuild": "0.28.2",
         "oxc-parser": "0.153.0",
         "oxfmt": "0.67.0",
@@ -54,7 +54,7 @@
         "vitest": "4.1.11"
     },
     "engines": {
-        "node": "^24",
+        "node": "^26",
         "pnpm": "12.21.0"
     },
     "packageManager": "pnpm@12.21.0"
