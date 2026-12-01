@@ -12,7 +12,7 @@
 // Usage: node release/build-musl-archive.mjs --platform <linux-x64-musl|linux-arm64-musl> --node <pinned archive>
 //            --reasoner <binary> --shacl <binary> --out <directory> [--commit <sha>] [--allow-emulation]
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -21,8 +21,8 @@ import { RELEASE_PLATFORMS } from './lib/platforms.mjs';
 
 const repository = resolve(import.meta.dirname, '..');
 
-/** Node.js 24.17.0 on Alpine 3.23 (the version in .node-version), by its multi-platform index digest. */
-export const MUSL_BUILD_IMAGE = 'node@sha256:7c70d1235c0b4c2bc9eeed5393d19f1bbdde6885ba0d58ba62bb385d7b0f3ff1';
+/** Node.js 26.13.1 on Alpine 3.23 (the version in .node-version), by its multi-platform index digest. */
+export const MUSL_BUILD_IMAGE = 'node@sha256:39d8c143e60e99ae98f014bebea1e72fc96d3c9bdf9504bc3a27af5c05bfa39f';
 
 const DOCKER_PLATFORMS = Object.freeze({ x64: 'linux/amd64', arm64: 'linux/arm64' });
 
@@ -88,10 +88,18 @@ function main() {
             throw new Error(`Could not prepare the musl builder image: ${prepared.stderr}`);
         }
         mkdirSync(join(work, 'user', 'bin'), { recursive: true });
-        // build-cli-archive.mjs runs pnpm by name; Corepack runs the version packageManager names.
-        writeFileSync(join(work, 'user', 'bin', 'pnpm'), '#!/bin/sh\nexec corepack pnpm "$@"\n', { mode: 0o755 });
+        // build-cli-archive.mjs runs pnpm by name. Node.js 25 and later ship no Corepack, so the image has none: the
+        // pnpm that packageManager names is its native musl executable, from its npm package, unpacked onto the PATH.
+        const pnpmVersion = packageManagerVersion(commit);
+        const pnpmPackage = `@pnpm/exe.linux-${platform.cpu}-musl`;
         const script = [
             'set -eu',
+            'cd /work/user',
+            `npm pack --silent ${pnpmPackage}@${pnpmVersion} > /dev/null`,
+            'mkdir pnpm-exe',
+            `tar -xzf pnpm-exe.linux-${platform.cpu}-musl-${pnpmVersion}.tgz -C pnpm-exe`,
+            'ln -s ../pnpm-exe/package/pnpm bin/pnpm',
+            `test "$(pnpm --version)" = ${pnpmVersion}`,
             'cd /work/source',
             'pnpm install --frozen-lockfile --ignore-scripts',
             `node release/build-cli-archive.mjs --node "/work/inputs/${nodeName}" --reasoner /work/inputs/erden-reasoner --shacl /work/inputs/erden-shacl --out /out --commit ${commit}`,
@@ -116,10 +124,6 @@ function main() {
                 '--env',
                 'PATH=/work/user/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
                 '--env',
-                'COREPACK_HOME=/work/user/corepack',
-                '--env',
-                'COREPACK_ENABLE_DOWNLOAD_PROMPT=0',
-                '--env',
                 'DO_NOT_TRACK=1',
                 '--mount',
                 `type=bind,source=${work},target=/work`,
@@ -138,6 +142,18 @@ function main() {
     } finally {
         rmSync(work, { recursive: true, force: true, maxRetries: 5 });
     }
+}
+
+/** The pnpm version the commit's package.json pins (`packageManager: pnpm@<version>`). */
+function packageManagerVersion(commit) {
+    const { packageManager } = JSON.parse(
+        execFileSync('git', ['-C', repository, 'show', `${commit}:package.json`], { encoding: 'utf8' }),
+    );
+    const match = /^pnpm@(\d+\.\d+\.\d+)$/u.exec(String(packageManager));
+    if (match === null) {
+        throw new Error(`package.json's packageManager is not pnpm@<version>: ${String(packageManager)}`);
+    }
+    return match[1];
 }
 
 if (import.meta.main) {
