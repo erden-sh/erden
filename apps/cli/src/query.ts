@@ -31,6 +31,7 @@ import {
 import { DEFAULT_REGISTRY_ORIGIN, loadManifest } from '@erden/project';
 
 import { parseLocalQueryArguments, runLocalQueryCommand, type CliLocalQueryRuntime } from './local-query.js';
+import { writeCliFailure } from './recovery.js';
 import {
     CliRegistryUsageError,
     HTTP_CREDENTIAL_WARNING,
@@ -62,6 +63,26 @@ export interface CliQueryCommandContext {
     readonly stderr: CliRegistryTextSink;
     readonly query?: CliQueryRuntime;
     readonly localQuery?: CliLocalQueryRuntime;
+    /** This CLI's release, named beside a minimum version in recovery details. */
+    readonly cliVersion?: string;
+}
+
+function failQuery(
+    context: CliQueryCommandContext,
+    failure: Readonly<{ code: string; message: string; rendered: string; exitCode: number; related?: string[] }>,
+): number {
+    writeCliFailure(context.stderr, {
+        command: 'query',
+        // `--json` selects the result's encoding here; a failed query keeps its one line on standard error.
+        json: false,
+        code: failure.code,
+        message: failure.message,
+        exitCode: failure.exitCode,
+        rendered: failure.rendered,
+        ...(failure.related === undefined ? {} : { relatedCodes: failure.related }),
+        ...(context.cliVersion === undefined ? {} : { cliVersion: context.cliVersion }),
+    });
+    return failure.exitCode;
 }
 
 const QUERY_VALUE_FLAGS = new Set(['--file', '--registry', '--config', '--regime', '--timeout']);
@@ -433,8 +454,12 @@ export async function runQueryCommand(
     const options = parseQueryArguments(arguments_);
     const runtime = context.query;
     if (runtime === undefined) {
-        context.stderr.write('Erden query could not complete [CLI_QUERY_FAILED]\n');
-        return 3;
+        return failQuery(context, {
+            code: 'CLI_QUERY_FAILED',
+            message: 'Erden query could not complete',
+            rendered: 'Erden query could not complete [CLI_QUERY_FAILED]\n',
+            exitCode: 3,
+        });
     }
     const cancellation = new AbortController();
     const timer = setTimeout(() => {
@@ -448,13 +473,21 @@ export async function runQueryCommand(
             throw cause;
         }
         if (cause instanceof QueryRefused) {
-            context.stderr.write(
-                `Erden query refused [${cause.code}${cause.reason === null ? '' : `: ${cause.reason}`}]\n`,
-            );
-            return 1;
+            return failQuery(context, {
+                code: cause.code,
+                message: cause.reason === null ? 'Erden query refused' : `Erden query refused: ${cause.reason}`,
+                rendered: `Erden query refused [${cause.code}${cause.reason === null ? '' : `: ${cause.reason}`}]\n`,
+                exitCode: 1,
+            });
         }
-        context.stderr.write(`Erden query could not complete [${failureCode(cause, cancellation.signal)}]\n`);
-        return 3;
+        const code = failureCode(cause, cancellation.signal);
+        return failQuery(context, {
+            code,
+            message: 'Erden query could not complete',
+            rendered: `Erden query could not complete [${code}]\n`,
+            exitCode: 3,
+            ...(cause instanceof RegistryClientError ? { related: [cause.code] } : {}),
+        });
     } finally {
         clearTimeout(timer);
     }

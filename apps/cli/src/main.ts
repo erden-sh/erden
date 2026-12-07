@@ -18,6 +18,7 @@ import {
 } from '@erden/client';
 import {
     CheckProjectOperationalError,
+    declareErdenToolsVersion,
     DEVICE_LOGIN_LIMITS,
     encodeCheckProjectReport,
     type ManifestSerializationFormat,
@@ -111,6 +112,7 @@ import {
     runQueryCommand,
     type CliQueryRuntime,
 } from './query.js';
+import { checkReportFailureCodes, writeCliFailure, type CliFailure } from './recovery.js';
 import {
     CliRegistryUsageError,
     REGISTRY_ORIGIN_USAGE,
@@ -402,14 +404,41 @@ function terminalText(value: string): string {
         );
 }
 
-function usageFailure(runtime: CliRuntime, message: string): number {
-    runtime.stderr.write(`Erden usage error: ${terminalText(message)}\n\n${CLI_HELP}`);
-    return CLI_EXIT.usage;
+/**
+ * Reports one failed command with its recovery details (apps/cli/src/recovery.ts) and returns its exit code. Every
+ * failure a command prints goes through here, so each one names its cause, its fix and its advisory page.
+ */
+function fail(
+    runtime: CliRuntime,
+    failure: Omit<CliFailure, 'cliVersion' | 'exitCode' | 'json'> & {
+        readonly exitCode?: number;
+        readonly json?: boolean;
+    },
+): number {
+    const exitCode = failure.exitCode ?? CLI_EXIT.operational;
+    writeCliFailure(runtime.stderr, { ...failure, json: failure.json ?? false, exitCode, cliVersion: cliVersion() });
+    return exitCode;
 }
 
-function unexpectedOperationalFailure(runtime: CliRuntime): number {
-    runtime.stderr.write('Erden could not complete [CLI_OPERATIONAL_FAILURE]\n');
-    return CLI_EXIT.operational;
+function usageFailure(runtime: CliRuntime, message: string, command = 'erden', json = false): number {
+    return fail(runtime, {
+        command,
+        json,
+        code: 'CLI_USAGE',
+        message,
+        exitCode: CLI_EXIT.usage,
+        rendered: `Erden usage error: ${terminalText(message)}\n\n${CLI_HELP}\n`,
+    });
+}
+
+function unexpectedOperationalFailure(runtime: CliRuntime, command = 'erden', json = false): number {
+    return fail(runtime, {
+        command,
+        json,
+        code: 'CLI_OPERATIONAL_FAILURE',
+        message: 'Erden could not complete',
+        rendered: 'Erden could not complete [CLI_OPERATIONAL_FAILURE]\n',
+    });
 }
 
 const HTTP_CREDENTIAL_WARNING =
@@ -586,8 +615,12 @@ async function loginCommand(arguments_: ReadonlyArray<string>, runtime: CliRunti
                 return CLI_EXIT.success;
             }
             if (exchanged.status === 'denied' || exchanged.status === 'invalid') {
-                runtime.stderr.write('Erden login was denied or expired [DEVICE_LOGIN_CLOSED]\n');
-                return CLI_EXIT.operational;
+                return fail(runtime, {
+                    command: 'login',
+                    code: 'DEVICE_LOGIN_CLOSED',
+                    message: 'Erden login was denied or expired',
+                    rendered: 'Erden login was denied or expired [DEVICE_LOGIN_CLOSED]\n',
+                });
             }
             if (!('intervalSeconds' in exchanged)) {
                 throw new Error('The device exchange response is invalid');
@@ -606,18 +639,30 @@ async function loginCommand(arguments_: ReadonlyArray<string>, runtime: CliRunti
             }
             await authentication.sleep(Math.min(interval * 1000, remaining), cancellation.signal);
         }
-        runtime.stderr.write('Erden login expired [DEVICE_LOGIN_EXPIRED]\n');
-        return CLI_EXIT.operational;
+        return loginExpired(runtime);
     } catch (cause) {
-        runtime.stderr.write(
-            cancellation.signal.aborted
-                ? 'Erden login expired [DEVICE_LOGIN_EXPIRED]\n'
-                : `Erden login could not complete [DEVICE_LOGIN_FAILED]\n${notARegistryHint(origin, begun, cause)}`,
-        );
-        return CLI_EXIT.operational;
+        if (cancellation.signal.aborted) {
+            return loginExpired(runtime);
+        }
+        return fail(runtime, {
+            command: 'login',
+            code: 'DEVICE_LOGIN_FAILED',
+            message: 'Erden login could not complete',
+            rendered: `Erden login could not complete [DEVICE_LOGIN_FAILED]\n${notARegistryHint(origin, begun, cause)}`,
+            relatedCodes: cause instanceof RegistryClientError ? [cause.code] : [],
+        });
     } finally {
         clearTimeout(deadlineTimer);
     }
+}
+
+function loginExpired(runtime: CliRuntime): number {
+    return fail(runtime, {
+        command: 'login',
+        code: 'DEVICE_LOGIN_EXPIRED',
+        message: 'Erden login expired',
+        rendered: 'Erden login expired [DEVICE_LOGIN_EXPIRED]\n',
+    });
 }
 
 /**
@@ -661,9 +706,14 @@ async function logoutCommand(arguments_: ReadonlyArray<string>, runtime: CliRunt
         authentication.remove(revision);
         runtime.stdout.write(`Logged out from ${terminalText(origin)}\n`);
         return CLI_EXIT.success;
-    } catch {
-        runtime.stderr.write('Erden logout could not complete [DEVICE_LOGOUT_FAILED]\n');
-        return CLI_EXIT.operational;
+    } catch (cause) {
+        return fail(runtime, {
+            command: 'logout',
+            code: 'DEVICE_LOGOUT_FAILED',
+            message: 'Erden logout could not complete',
+            rendered: 'Erden logout could not complete [DEVICE_LOGOUT_FAILED]\n',
+            relatedCodes: cause instanceof RegistryClientError ? [cause.code] : [],
+        });
     }
 }
 
@@ -734,7 +784,19 @@ async function checkCommand(arguments_: ReadonlyArray<string>, runtime: CliRunti
             }),
         );
         runtime.stdout.write(json ? encodeCheckProjectReport(report) : renderCheckProjectReport(report));
-        return report.outcome === 'passed' ? CLI_EXIT.success : CLI_EXIT.semanticFailure;
+        if (report.outcome === 'passed') {
+            return CLI_EXIT.success;
+        }
+        // The report is the result and stays as it is; what to do about each failure code goes to standard error.
+        return fail(runtime, {
+            command: 'check',
+            json,
+            code: 'CHECK_FAILED',
+            message: 'The check ran and the project did not pass it',
+            exitCode: CLI_EXIT.semanticFailure,
+            rendered: '',
+            relatedCodes: checkReportFailureCodes(report),
+        });
     } catch (cause) {
         const error =
             cause instanceof CheckProjectOperationalError
@@ -744,8 +806,22 @@ async function checkCommand(arguments_: ReadonlyArray<string>, runtime: CliRunti
                       'validation',
                       'The project check could not complete',
                   );
-        runtime.stderr.write(renderCheckProjectError(error));
-        return CLI_EXIT.operational;
+        return fail(runtime, {
+            command: 'check',
+            json,
+            code: error.code,
+            stage: error.stage,
+            message: error.message,
+            rendered: renderCheckProjectError(error),
+            diagnostics: error.diagnostics.map((diagnostic) => ({
+                code: diagnostic.code,
+                message: diagnostic.message,
+                file: diagnostic.file,
+                line: diagnostic.line,
+                column: diagnostic.column,
+            })),
+            cause: error,
+        });
     }
 }
 
@@ -810,8 +886,14 @@ async function initCommand(arguments_: ReadonlyArray<string>, runtime: CliRuntim
             cause instanceof InitProjectError
                 ? cause
                 : new InitProjectError('INIT_TRANSACTION_FAILED', 'The project could not be initialized');
-        runtime.stderr.write(withToolchainGuidance(renderInitProjectError(error), error));
-        return CLI_EXIT.operational;
+        return fail(runtime, {
+            command: 'init',
+            json,
+            code: error.code,
+            message: error.message,
+            rendered: withToolchainGuidance(renderInitProjectError(error), error),
+            cause: error,
+        });
     }
 }
 
@@ -842,8 +924,14 @@ async function doctorCommand(arguments_: ReadonlyArray<string>, runtime: CliRunt
         return report.outcome === 'passed' ? CLI_EXIT.success : CLI_EXIT.semanticFailure;
     } catch (cause) {
         const error = cause instanceof DoctorOperationalError ? cause : new DoctorOperationalError();
-        runtime.stderr.write(renderDoctorError(error));
-        return CLI_EXIT.operational;
+        return fail(runtime, {
+            command: 'doctor',
+            json,
+            code: error.code,
+            message: error.message,
+            rendered: renderDoctorError(error),
+            cause: error,
+        });
     }
 }
 
@@ -904,8 +992,14 @@ async function installCommand(arguments_: ReadonlyArray<string>, runtime: CliRun
             cause instanceof InstallProjectError
                 ? cause
                 : new InstallProjectError('INSTALL_PROJECT_STORE_FAILURE', 'The project install could not complete');
-        runtime.stderr.write(withToolchainGuidance(renderInstallProjectError(error), error));
-        return CLI_EXIT.operational;
+        return fail(runtime, {
+            command: 'install',
+            json,
+            code: error.code,
+            message: error.message,
+            rendered: withToolchainGuidance(renderInstallProjectError(error), error),
+            cause: error,
+        });
     }
 }
 
@@ -978,8 +1072,14 @@ async function dependencyCommand(
                   'PROJECT_DEPENDENCIES_STATE_UNAVAILABLE',
                   'The project dependency change could not complete',
               );
-        runtime.stderr.write(withToolchainGuidance(renderProjectDependenciesError(error), error));
-        return CLI_EXIT.operational;
+        return fail(runtime, {
+            command: command,
+            json,
+            code: error.code,
+            message: error.message,
+            rendered: withToolchainGuidance(renderProjectDependenciesError(error), error),
+            cause: error,
+        });
     }
 }
 
@@ -1031,8 +1131,14 @@ async function updateCommand(arguments_: ReadonlyArray<string>, runtime: CliRunt
                   'PROJECT_DEPENDENCIES_STATE_UNAVAILABLE',
                   'The project dependency update could not complete',
               );
-        runtime.stderr.write(withToolchainGuidance(renderProjectDependencyUpdateError(error), error));
-        return CLI_EXIT.operational;
+        return fail(runtime, {
+            command: 'update',
+            json,
+            code: error.code,
+            message: error.message,
+            rendered: withToolchainGuidance(renderProjectDependencyUpdateError(error), error),
+            cause: error,
+        });
     }
 }
 
@@ -1074,8 +1180,14 @@ async function pathCommand(arguments_: ReadonlyArray<string>, runtime: CliRuntim
             cause instanceof ProjectPathError
                 ? cause
                 : new ProjectPathError('PROJECT_PATH_STORE_FAILURE', 'The project layer path could not be resolved');
-        runtime.stderr.write(withToolchainGuidance(renderProjectPathError(error), error));
-        return CLI_EXIT.operational;
+        return fail(runtime, {
+            command: 'path',
+            json,
+            code: error.code,
+            message: error.message,
+            rendered: withToolchainGuidance(renderProjectPathError(error), error),
+            cause: error,
+        });
     }
 }
 
@@ -1130,8 +1242,14 @@ async function packCommand(arguments_: ReadonlyArray<string>, runtime: CliRuntim
         const error = isPackProjectError(cause)
             ? cause
             : new PackProjectError('PACK_PROJECT_TRANSACTION_FAILED', 'The project package could not be created');
-        runtime.stderr.write(withToolchainGuidance(renderPackProjectError(error), error));
-        return CLI_EXIT.operational;
+        return fail(runtime, {
+            command: 'pack',
+            json,
+            code: error.code,
+            message: error.message,
+            rendered: withToolchainGuidance(renderPackProjectError(error), error),
+            cause: error,
+        });
     }
 }
 
@@ -1185,8 +1303,14 @@ async function storeCommand(arguments_: ReadonlyArray<string>, runtime: CliRunti
                       'STORE_MAINTENANCE_INDEX_UNAVAILABLE',
                       'The local store maintenance operation could not complete',
                   );
-            runtime.stderr.write(renderStoreMaintenanceError(error));
-            return CLI_EXIT.operational;
+            return fail(runtime, {
+                command: `store ${command}`,
+                json,
+                code: error.code,
+                message: error.message,
+                rendered: renderStoreMaintenanceError(error),
+                cause: error,
+            });
         }
         const error =
             cause instanceof StorePathError
@@ -1195,8 +1319,14 @@ async function storeCommand(arguments_: ReadonlyArray<string>, runtime: CliRunti
                       'STORE_PATH_ENVIRONMENT_UNAVAILABLE',
                       'The default local package store path is unavailable',
                   );
-        runtime.stderr.write(renderStorePathError(error));
-        return CLI_EXIT.operational;
+        return fail(runtime, {
+            command: 'store path',
+            json,
+            code: error.code,
+            message: error.message,
+            rendered: renderStorePathError(error),
+            cause: error,
+        });
     }
 }
 
@@ -1214,14 +1344,22 @@ function telemetryCommand(arguments_: ReadonlyArray<string>, runtime: CliRuntime
     const state = path === undefined ? null : readTelemetryState(path);
     if (action !== 'status') {
         if (path === undefined) {
-            runtime.stderr.write('Erden has no home directory to keep the telemetry setting in [TELEMETRY_NO_STATE]\n');
-            return CLI_EXIT.operational;
+            return fail(runtime, {
+                command: 'telemetry',
+                code: 'TELEMETRY_NO_STATE',
+                message: 'Erden has no home directory to keep the telemetry setting in',
+                rendered: 'Erden has no home directory to keep the telemetry setting in [TELEMETRY_NO_STATE]\n',
+            });
         }
         try {
             writeTelemetryState(path, newTelemetryState(action === 'enable', true, state));
         } catch {
-            runtime.stderr.write('Erden could not save the telemetry setting [TELEMETRY_STATE_FAILED]\n');
-            return CLI_EXIT.operational;
+            return fail(runtime, {
+                command: 'telemetry',
+                code: 'TELEMETRY_STATE_FAILED',
+                message: 'Erden could not save the telemetry setting',
+                rendered: 'Erden could not save the telemetry setting [TELEMETRY_STATE_FAILED]\n',
+            });
         }
     }
     const saved = path === undefined ? null : readTelemetryState(path);
@@ -1284,11 +1422,20 @@ async function upgradeCommand(arguments_: ReadonlyArray<string>, runtime: CliRun
         });
     } catch (cause) {
         if (cause instanceof UpgradeError) {
-            runtime.stderr.write(`${terminalText(cause.message)} [${cause.code}]\n`);
-            return cause.exit === 1 ? CLI_EXIT.semanticFailure : CLI_EXIT.operational;
+            return fail(runtime, {
+                command: 'upgrade',
+                code: cause.code,
+                message: cause.message,
+                exitCode: cause.exit === 1 ? CLI_EXIT.semanticFailure : CLI_EXIT.operational,
+                rendered: `${terminalText(cause.message)} [${cause.code}]\n`,
+            });
         }
-        runtime.stderr.write('Erden upgrade could not complete [UPGRADE_FAILED]\n');
-        return CLI_EXIT.operational;
+        return fail(runtime, {
+            command: 'upgrade',
+            code: 'UPGRADE_FAILED',
+            message: 'Erden upgrade could not complete',
+            rendered: 'Erden upgrade could not complete [UPGRADE_FAILED]\n',
+        });
     }
 }
 
@@ -1304,6 +1451,10 @@ function completionsCommand(arguments_: ReadonlyArray<string>, runtime: CliRunti
 
 export async function runCli(arguments_: ReadonlyArray<string>, runtime: CliRuntime = nodeCliRuntime): Promise<number> {
     const command = arguments_[0];
+    // A manifest that asks for a newer CLI than this one is refused as that, with the release it names.
+    declareErdenToolsVersion(cliVersion());
+    // `erden query --json` selects the result's encoding; its failures stay text.
+    const json = command !== 'query' && arguments_.includes('--json');
     if (command === '--version' || command === '-V' || command === 'version') {
         runtime.stdout.write(`${cliVersion()}\n`);
         return CLI_EXIT.success;
@@ -1342,6 +1493,7 @@ export async function runCli(arguments_: ReadonlyArray<string>, runtime: CliRunt
                 cwd: runtime.cwd,
                 stdout: runtime.stdout,
                 stderr: runtime.stderr,
+                cliVersion: cliVersion(),
                 pack: runtime.services.pack,
                 ...(runtime.publication === undefined ? {} : { publication: runtime.publication }),
             });
@@ -1351,6 +1503,7 @@ export async function runCli(arguments_: ReadonlyArray<string>, runtime: CliRunt
                 cwd: runtime.cwd,
                 stdout: runtime.stdout,
                 stderr: runtime.stderr,
+                cliVersion: cliVersion(),
                 pack: runtime.services.pack,
                 ...(runtime.publication === undefined ? {} : { publication: runtime.publication }),
             });
@@ -1372,6 +1525,7 @@ export async function runCli(arguments_: ReadonlyArray<string>, runtime: CliRunt
                 cwd: runtime.cwd,
                 stdout: runtime.stdout,
                 stderr: runtime.stderr,
+                cliVersion: cliVersion(),
                 ...(runtime.query === undefined ? {} : { query: runtime.query }),
                 ...(localQuery === undefined ? {} : { localQuery }),
             });
@@ -1400,11 +1554,16 @@ export async function runCli(arguments_: ReadonlyArray<string>, runtime: CliRunt
         throw new CliUsageError(`unknown command: ${command}`);
     } catch (cause) {
         if (cause instanceof RegistryWebsiteError) {
-            runtime.stderr.write(renderRegistryWebsiteError(cause));
-            return CLI_EXIT.operational;
+            return fail(runtime, {
+                command,
+                json,
+                code: cause.code,
+                message: cause.message,
+                rendered: renderRegistryWebsiteError(cause),
+            });
         }
         return cause instanceof CliUsageError || cause instanceof CliRegistryUsageError
-            ? usageFailure(runtime, cause.message)
-            : unexpectedOperationalFailure(runtime);
+            ? usageFailure(runtime, cause.message, command, json)
+            : unexpectedOperationalFailure(runtime, command, json);
     }
 }
