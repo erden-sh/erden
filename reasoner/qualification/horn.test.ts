@@ -460,6 +460,51 @@ const HORN_SCENARIOS: ReadonlyArray<Scenario> = [
         rules: ['chain-forall'],
     },
     {
+        // A chain that opens with its own target, beside a transitive property: `∀locatedIn.M` reaches every part of
+        // a part of the place, at any depth, through `∀locatedIn.∀partOf.M` alone. Before reasoner 0.3 stopped drawing
+        // the conclusions that add nothing, `chain-forall` nested one more `∀partOf` each round without end.
+        name: 'chain-recursive-beside-transitive',
+        axioms: [
+            chain(['locatedIn', 'partOf'], 'locatedIn'),
+            { kind: 'TransitiveObjectProperty', property: p('partOf') } as AxiomBody,
+            sub(c('A'), some('locatedIn', c('B'))),
+            sub(c('B'), some('partOf', c('C'))),
+            sub(c('C'), some('partOf', c('D'))),
+            sub(c('A'), all('locatedIn', c('M'))),
+            sub(some('locatedIn', some('partOf', some('partOf', and(c('D'), c('M'))))), c('Q')),
+        ],
+        entailed: [below('A', 'Q')],
+        notEntailed: [below('B', 'Q')],
+        rules: ['chain-forall'],
+    },
+    {
+        // The shape of BFO's `has occurrent part ∘ has participant ⊑ has participant` under IOF Core (2026-12-04):
+        // the chain closes with its target, so read through the inverses it opens with it, and the domain of the
+        // target is a universal over that inverse at every element.
+        name: 'chain-recursive-through-inverses',
+        axioms: [
+            chain(['hasPart', 'hasParticipant'], 'hasParticipant'),
+            { kind: 'TransitiveObjectProperty', property: p('hasPart') } as AxiomBody,
+            objectDomain('hasParticipant', c('Process')),
+            sub(c('A'), some(inv('hasParticipant'), c('B'))),
+            sub(c('B'), some(inv('hasPart'), c('C'))),
+            sub(c('C'), some(inv('hasPart'), c('D'))),
+            sub(some(inv('hasParticipant'), some(inv('hasPart'), some(inv('hasPart'), and(c('D'), c('Process'))))), c('Q')),
+        ],
+        entailed: [below('A', 'Q')],
+        rules: ['chain-forall'],
+    },
+    {
+        // Beside a property that is not transitive, every depth of nesting says something new: refused, at once.
+        name: 'chain-recursive-not-transitive',
+        axioms: [
+            chain(['r', 's'], 'r'),
+            sub(c('A'), some('r', c('B'))),
+            sub(c('A'), all('r', c('M'))),
+        ],
+        refused: 'recursive-property-chain',
+    },
+    {
         name: 'chain-non-regular',
         axioms: [chain(['s', 'r', 's'], 'r'), sub(c('A'), some('r', c('B')))],
         refused: 'non-regular-property-hierarchy',

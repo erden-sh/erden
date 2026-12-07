@@ -5,14 +5,28 @@
 //! whose last one is in `G` gives a negative `∃S'.G` with `S ⊑* S'`), and `chain-forall` (`∀S'.F`
 //! gives `∀P₁.∀P₂.…∀Pₙ.F`, which the universal rules carry along the links). As for transitivity
 //! (a chain `S ∘ S ⊑ S`), this is complete for regular hierarchies; a non-regular one is refused.
+//!
+//! A chain that opens with its own target (`S ∘ P ⊑ S`, or `P ∘ S ⊑ S` read through the inverses)
+//! applies to its own `chain-forall` conclusion: `∀S.F` gives `∀S.∀P.F`, which gives `∀S.∀P.∀P.F`,
+//! and so on without end. When `P` carries its universals itself (it is transitive), the second
+//! conclusion says nothing the first does not, so it is not drawn and the rule ends. Otherwise
+//! every depth says something new, no finite set of universals is complete, and the request is
+//! refused naming the chain.
 
 use super::model::{Expr, ExprId, PropId};
 use super::saturate::{NodeId, NodeKind, Prem, Saturation};
+use super::tbox::{AxiomIx, Chain};
 
 /// The most path steps one chain round may take before the request is refused as too large.
 const MAX_CHAIN_STEPS: usize = 4_000_000;
 
-pub(crate) struct ChainBudget;
+/// Why a chain round stopped without finishing.
+pub(crate) enum ChainStop {
+    /// More path steps than one request may take.
+    Budget,
+    /// A chain that opens with its own target would nest universals without end: the axiom.
+    Recursive(AxiomIx),
+}
 
 /// A path being followed: where it is, its premises, and whether every step is a named edge.
 struct Walk {
@@ -47,8 +61,35 @@ impl Saturation<'_> {
         })
     }
 
+    /// Whether universals over `prop` reach every element along a path of `prop`-successors on
+    /// their own: `prop` is transitive (`transitive-filler` carries them), or the chain
+    /// `prop ∘ prop ⊑ prop` says so (`chain-forall` draws them again at each successor).
+    fn carries_universals(&self, prop: PropId) -> bool {
+        let idx = self.idx;
+        idx.transitive
+            .iter()
+            .any(|&(_, transitive)| prop == transitive || prop == idx.inv(transitive))
+            || idx
+                .chains
+                .iter()
+                .any(|chain| chain.target == prop && chain.properties == [prop, prop])
+    }
+
+    /// Whether `chain-forall` of `chain` on `∀prop.filler` would add nothing: the chain is
+    /// `P₁ ∘ P₂ ⊑ S` with `P₁ ⊑* prop`, the filler is `∀P₂.F`, and `P₂` carries its universals.
+    /// Every `P₁`-successor is then in `∀P₂.F` already, and so is each element `P₂` reaches from
+    /// it, which is all that `∀P₁.∀P₂.∀P₂.F` asks.
+    fn chain_forall_adds_nothing(&self, chain: &Chain, prop: PropId, filler: ExprId) -> bool {
+        let [first, second] = chain.properties[..] else {
+            return false;
+        };
+        matches!(*self.model.expr(filler), Expr::All(over, _) if over == second)
+            && self.idx.props().sub(first, prop)
+            && self.carries_universals(second)
+    }
+
     /// One round of the chain rules over every node. Returns whether anything was added.
-    pub(crate) fn chain_round(&mut self) -> Result<bool, ChainBudget> {
+    pub(crate) fn chain_round(&mut self) -> Result<bool, ChainStop> {
         let idx = self.idx;
         if idx.chains.is_empty() {
             return Ok(false);
@@ -70,6 +111,8 @@ impl Saturation<'_> {
             let mut negatives = negatives;
             negatives.sort_unstable();
             let first = chain.properties[0];
+            // The chain's own conclusions are universals it applies to again.
+            let recursive = idx.props().sub(chain.target, first);
             for node in 0..count {
                 let successors = self.chain_successors(node);
                 if !successors
@@ -84,6 +127,12 @@ impl Saturation<'_> {
                     if let Expr::All(prop, filler) = *self.model.expr(fact)
                         && idx.props().sub(chain.target, prop)
                     {
+                        if self.chain_forall_adds_nothing(chain, prop, filler) {
+                            continue;
+                        }
+                        if recursive && self.chain_universals.contains(&fact) {
+                            return Err(ChainStop::Recursive(chain.axiom));
+                        }
                         let mut premises: Vec<Prem> =
                             self.nodes[node as usize].why(fact).into_iter().collect();
                         self.path_into(chain.target, prop, &mut premises);
@@ -99,6 +148,9 @@ impl Saturation<'_> {
                 }
                 for (filler, mut premises) in universals {
                     let conclusion = self.nested_universal(&chain.properties, filler);
+                    if recursive {
+                        self.chain_universals.insert(conclusion);
+                    }
                     premises.push(Prem::Axiom(chain.axiom));
                     progress |=
                         self.add_chain_fact(node, conclusion, "chain-forall", premises, true);
@@ -115,7 +167,7 @@ impl Saturation<'_> {
                         for (prop, to, why, named) in self.chain_successors(walk.at) {
                             steps += 1;
                             if steps > MAX_CHAIN_STEPS {
-                                return Err(ChainBudget);
+                                return Err(ChainStop::Budget);
                             }
                             if !idx.props().sub(prop, wanted) {
                                 continue;

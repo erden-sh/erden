@@ -136,6 +136,16 @@ pub(crate) fn decide(
                 "Property chains need more path steps than one request may take",
             ));
         }
+        Err(Stop::RecursiveChain(axiom)) => {
+            return Err(Refusal {
+                reason: "unsupported-construct",
+                diagnostics: vec![Diagnostic {
+                    code: "recursive-property-chain",
+                    message: "This property chain opens or closes with its own super-property, and the property beside it is not transitive; deciding it needs universal restrictions nested without end".into(),
+                    axiom_ids: vec![tbox.id(axiom).to_owned()],
+                }],
+            });
+        }
         Err(Stop::TooManyCases) => {
             return Err(engine_refusal(
                 "budget-exhausted",
