@@ -38,7 +38,9 @@
         "prepublishOnly": "node scripts/refuse-publish.mjs",
         "test": "pnpm run check:workspace",
         "check:fast": "pnpm run check:workspace",
-        "check": "pnpm run check:workspace"
+        "check": "pnpm run check:workspace",
+        "check:cached": "node scripts/gate.mjs check",
+        "test:cached": "node scripts/gate.mjs test"
     },
     "devDependencies": {
         "@types/node": "26.6.11",
