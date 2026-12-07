@@ -8,6 +8,7 @@ import {
     DEFAULT_REASONER_LIMITS,
     REASONER_LIMIT_ENVIRONMENT_NAMES,
     REASONER_LIMIT_SETTINGS,
+    REASONER_MEMORY_LIMIT_SETTING,
     ReasonerLimitSettingError,
     decideAssembledOntology,
     normalizeAssembledOntology,
@@ -40,7 +41,23 @@ describe('reasoner limits as deployment settings', () => {
         });
         expect(Object.isFrozen(DEFAULT_REASONER_LIMITS)).toBe(true);
         expect(parseReasonerLimits({})).toEqual(DEFAULT_REASONER_LIMITS);
-        expect(REASONER_LIMIT_SETTINGS.map((item) => item.variable)).toEqual([...REASONER_LIMIT_ENVIRONMENT_NAMES]);
+        expect([
+            ...REASONER_LIMIT_SETTINGS.map((item) => item.variable),
+            REASONER_MEMORY_LIMIT_SETTING.variable,
+        ]).toEqual([...REASONER_LIMIT_ENVIRONMENT_NAMES]);
+    });
+
+    it('checks the memory budget the reasoner reads itself, and keeps it out of the limits', () => {
+        expect(REASONER_MEMORY_LIMIT_SETTING).toEqual({
+            variable: 'ERDEN_REASONER_MAX_MEMORY_BYTES',
+            defaultValue: 4_294_967_296,
+            minimum: 16_777_216,
+            maximum: 68_719_476_736,
+            unit: 'bytes',
+        });
+        for (const value of ['16777216', '2147483648', '68719476736']) {
+            expect(parseReasonerLimits({ ERDEN_REASONER_MAX_MEMORY_BYTES: value })).toEqual(DEFAULT_REASONER_LIMITS);
+        }
     });
 
     it('reads each variable inside its inclusive bounds', () => {
@@ -78,6 +95,11 @@ describe('reasoner limits as deployment settings', () => {
         ['ERDEN_REASONER_MAX_REQUEST_BYTES', '1048575'],
         ['ERDEN_REASONER_MAX_REQUEST_BYTES', '134217729'],
         ['ERDEN_REASONER_MAX_REQUEST_BYTES', '16MiB'],
+        ['ERDEN_REASONER_MAX_MEMORY_BYTES', '16777215'],
+        ['ERDEN_REASONER_MAX_MEMORY_BYTES', '68719476737'],
+        ['ERDEN_REASONER_MAX_MEMORY_BYTES', ''],
+        ['ERDEN_REASONER_MAX_MEMORY_BYTES', '2G'],
+        ['ERDEN_REASONER_MAX_MEMORY_BYTES', '04294967296'],
     ])('refuses %s=%j with an error that names the variable and its bounds', (variable, value) => {
         let caught: unknown;
         try {

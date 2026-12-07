@@ -88,8 +88,22 @@ fn request_with_oversized_id_at_wire_size(target: usize) -> Vec<u8> {
 }
 
 fn invoke(arguments: &[&str], mode: Option<&str>, input: Option<&[u8]>) -> (Output, Duration) {
+    invoke_with(arguments, mode, None, input)
+}
+
+/// As `invoke`, with `ERDEN_REASONER_MAX_MEMORY_BYTES` set to `memory` when given.
+fn invoke_with(
+    arguments: &[&str],
+    mode: Option<&str>,
+    memory: Option<&str>,
+    input: Option<&[u8]>,
+) -> (Output, Duration) {
     let started = Instant::now();
     let mut command = Command::new(env!("CARGO_BIN_EXE_erden-reasoner"));
+    command.env_remove(erden_reasoner::memory::MAX_MEMORY_ENV);
+    if let Some(memory) = memory {
+        command.env(erden_reasoner::memory::MAX_MEMORY_ENV, memory);
+    }
     command
         .args(arguments)
         .stdin(if input.is_some() {
@@ -247,5 +261,128 @@ fn supervisor_generated_containment_refusals_are_canonical_and_bounded() {
         assert!(elapsed < Duration::from_secs(5));
         erden_reasoner::validate_worker_output(&output.stdout)
             .expect("worker failure/output refusal must be canonical and bounded");
+    }
+}
+
+/// The one diagnostic of a supervisor refusal: its code and message.
+fn refusal(output: &Output) -> (String, String) {
+    assert!(
+        output.status.success(),
+        "the supervisor answers a refusal: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    erden_reasoner::validate_worker_output(&output.stdout)
+        .expect("a refusal is canonical and bounded");
+    let response: Value = serde_json::from_slice(&output.stdout).expect("parse refusal");
+    assert_eq!(response["result"]["outcome"], "refused");
+    assert_eq!(response["result"]["reason"], "budget-exhausted");
+    let diagnostics = response["result"]["diagnostics"]
+        .as_array()
+        .expect("diagnostics");
+    assert_eq!(diagnostics.len(), 1);
+    (
+        diagnostics[0]["code"].as_str().expect("code").to_owned(),
+        diagnostics[0]["message"]
+            .as_str()
+            .expect("message")
+            .to_owned(),
+    )
+}
+
+#[test]
+fn a_worker_that_keeps_allocating_stops_at_its_memory_budget_with_a_named_refusal() {
+    let bounded = request(30_000);
+    let budget: u64 = 64 * 1024 * 1024;
+    let (output, elapsed) = invoke_with(
+        &[],
+        Some("allocate"),
+        Some(&budget.to_string()),
+        Some(&bounded),
+    );
+    assert!(
+        elapsed < Duration::from_secs(5),
+        "the budget must stop the worker long before its wall time: {elapsed:?}"
+    );
+    let (code, message) = refusal(&output);
+    assert_eq!(code, "memory-budget");
+    assert!(message.contains("67108864 bytes"), "{message}");
+    assert!(
+        message.contains(erden_reasoner::memory::MAX_MEMORY_ENV),
+        "{message}"
+    );
+
+    // The worker itself ends with the budget's exit code and no answer.
+    let (direct, _) = invoke_with(
+        &[UNTRUSTED_WORKER_ARG],
+        Some("allocate"),
+        Some(&budget.to_string()),
+        Some(&bounded),
+    );
+    assert_eq!(
+        direct.status.code(),
+        Some(erden_reasoner::memory::MEMORY_EXIT_CODE)
+    );
+    assert!(direct.stdout.is_empty());
+}
+
+#[test]
+fn a_request_that_needs_more_than_the_memory_budget_is_refused_not_killed() {
+    // Reading a 24 MiB request alone needs more than the smallest budget.
+    let mut value: Value = serde_json::from_slice(&request(30_000)).expect("parse request");
+    value["ontology"]["axioms"][0]["provenance"]["locator"] =
+        Value::String(format!("fixture.ttl#{}", "a".repeat(24 * 1024 * 1024)));
+    refresh_input_digest(&mut value);
+    let large = canonical_json(&value);
+    let smallest = erden_reasoner::memory::MIN_MAX_MEMORY_BYTES.to_string();
+    let (output, _) = invoke_with(&[], None, Some(&smallest), Some(&large));
+    let (code, message) = refusal(&output);
+    assert_eq!(code, "memory-budget", "{message}");
+
+    // The same request under the default budget is answered by the reasoner itself.
+    let (output, _) = invoke_with(&[], None, None, Some(&large));
+    assert!(output.status.success());
+    let response: Value = serde_json::from_slice(&output.stdout).expect("parse answer");
+    let diagnostics = response["result"]["diagnostics"].to_string();
+    assert!(!diagnostics.contains("memory-budget"), "{diagnostics}");
+}
+
+#[test]
+fn a_memory_budget_setting_outside_its_grammar_or_bounds_is_refused_by_name() {
+    let bounded = request(5_000);
+    for setting in ["", "0", "1048576", "68719476737", "2G", "04294967296", "-1"] {
+        let (output, elapsed) = invoke_with(&[], None, Some(setting), Some(&bounded));
+        assert!(elapsed < Duration::from_secs(5));
+        let (code, message) = refusal(&output);
+        assert_eq!(code, "memory-budget-setting", "{setting:?}");
+        assert!(
+            message.contains(erden_reasoner::memory::MAX_MEMORY_ENV),
+            "{message}"
+        );
+        // The worker refuses the same setting on its own.
+        let (direct, elapsed) =
+            invoke_with(&[UNTRUSTED_WORKER_ARG], None, Some(setting), Some(&bounded));
+        assert_closed(&direct, elapsed);
+        assert!(direct.stdout.is_empty());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_worker_ended_by_a_signal_is_reported_as_that_not_as_a_malformed_answer() {
+    let bounded = request(5_000);
+    let (output, elapsed) = invoke(&[], Some("abort"), Some(&bounded));
+    assert!(elapsed < Duration::from_secs(5));
+    let (code, message) = refusal(&output);
+    assert_eq!(code, "worker-process-failed");
+    assert!(message.contains("signal 6"), "{message}");
+}
+
+#[test]
+fn a_worker_that_fails_closed_or_answers_too_much_keeps_its_refusal() {
+    let bounded = request(5_000);
+    for mode in ["oversized", "worker-failure"] {
+        let (output, _) = invoke(&[], Some(mode), Some(&bounded));
+        let (code, _) = refusal(&output);
+        assert_eq!(code, "worker-output-invalid", "{mode}");
     }
 }

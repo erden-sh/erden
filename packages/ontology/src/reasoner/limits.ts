@@ -71,11 +71,27 @@ export const REASONER_LIMIT_SETTINGS: ReadonlyArray<ReasonerLimitSetting> = Obje
     }),
 ] as const);
 
+/**
+ * The reasoner's memory budget: the most its worker process holds before it stops itself and the check is refused
+ * `budget-exhausted` with the diagnostic `memory-budget`. Unlike the four limits above, it is neither sent in a request
+ * nor recorded in a report: the reasoner reads the variable from its own environment, which every caller passes on, and
+ * enforces it. It is validated here with the same grammar, so a bad value stops a check or a deployment by name instead
+ * of refusing every request. The default and bounds are the reasoner's (`reasoner/erden-reasoner/src/memory.rs`).
+ */
+export const REASONER_MEMORY_LIMIT_SETTING = Object.freeze({
+    variable: 'ERDEN_REASONER_MAX_MEMORY_BYTES',
+    defaultValue: 4_294_967_296,
+    minimum: 16_777_216,
+    maximum: 68_719_476_736,
+    unit: 'bytes',
+} as const);
+
 export const REASONER_LIMIT_ENVIRONMENT_NAMES = Object.freeze([
     'ERDEN_REASONER_MAX_WALL_TIME_MS',
     'ERDEN_REASONER_MAX_INPUT_AXIOMS',
     'ERDEN_REASONER_MAX_INFERENCES',
     'ERDEN_REASONER_MAX_REQUEST_BYTES',
+    'ERDEN_REASONER_MAX_MEMORY_BYTES',
 ] as const);
 
 export type ReasonerLimitEnvironmentName = (typeof REASONER_LIMIT_ENVIRONMENT_NAMES)[number];
@@ -102,7 +118,7 @@ export class ReasonerLimitSettingError extends Error {
     readonly minimum: number;
     readonly maximum: number;
 
-    constructor(item: ReasonerLimitSetting) {
+    constructor(item: Omit<ReasonerLimitSetting, 'key'>) {
         super(
             `${item.variable} must be a whole number of ${item.unit} from ${String(item.minimum)} to ${String(item.maximum)}`,
         );
@@ -115,7 +131,7 @@ export class ReasonerLimitSettingError extends Error {
 
 const DECIMAL = /^(?:0|[1-9][0-9]*)$/u;
 
-function parseSetting(item: ReasonerLimitSetting, text: string | undefined): number {
+function parseSetting(item: Omit<ReasonerLimitSetting, 'key'>, text: string | undefined): number {
     if (text === undefined) {
         return item.defaultValue;
     }
@@ -131,9 +147,11 @@ function parseSetting(item: ReasonerLimitSetting, text: string | undefined): num
 
 /**
  * Reads the limits from an environment. Unset means the default; any other value must be canonical decimal digits
- * inside the bounds, or the setting is refused with an error naming the variable.
+ * inside the bounds, or the setting is refused with an error naming the variable. The memory budget is checked the
+ * same way and not returned: the reasoner reads it itself.
  */
 export function parseReasonerLimits(environment: Readonly<Record<string, string | undefined>>): ReasonerLimits {
+    parseSetting(REASONER_MEMORY_LIMIT_SETTING, environment.ERDEN_REASONER_MAX_MEMORY_BYTES);
     return Object.freeze({
         maxWallTimeMs: parseSetting(setting('maxWallTimeMs'), environment.ERDEN_REASONER_MAX_WALL_TIME_MS),
         maxInputAxioms: parseSetting(setting('maxInputAxioms'), environment.ERDEN_REASONER_MAX_INPUT_AXIOMS),

@@ -410,6 +410,38 @@ describe.skipIf(!enabled)('PurRDF 0.12.0 adapter qualification', () => {
     const { response: workerFailure } = invoke(oversized, { ERDEN_REASONER_TEST_WORKER_MODE: 'worker-failure' });
     expect(workerFailure.result).toMatchObject({ outcome: 'refused', reason: 'budget-exhausted' });
 
+    // A worker that keeps allocating stops itself at its memory budget, long before its wall time, and the refusal
+    // names the budget and its setting.
+    const patient = { ...base, limits: { ...base.limits, maxWallTimeMs: 60_000 } };
+    const memoryStarted = performance.now();
+    const { response: memory } = invoke(patient, {
+      ERDEN_REASONER_TEST_WORKER_MODE: 'allocate',
+      ERDEN_REASONER_MAX_MEMORY_BYTES: '67108864',
+    });
+    expect(performance.now() - memoryStarted).toBeLessThan(10_000);
+    expect(memory.result).toMatchObject({ outcome: 'refused', reason: 'budget-exhausted' });
+    if (memory.result.outcome === 'refused') {
+      expect(memory.result.diagnostics.map((diagnostic) => diagnostic.code)).toEqual(['memory-budget']);
+      expect(memory.result.diagnostics[0]?.message).toContain('67108864 bytes');
+      expect(memory.result.diagnostics[0]?.message).toContain('ERDEN_REASONER_MAX_MEMORY_BYTES');
+    }
+
+    const { response: badSetting } = invoke(patient, { ERDEN_REASONER_MAX_MEMORY_BYTES: '2G' });
+    expect(badSetting.result).toMatchObject({ outcome: 'refused', reason: 'budget-exhausted' });
+    if (badSetting.result.outcome === 'refused') {
+      expect(badSetting.result.diagnostics.map((diagnostic) => diagnostic.code)).toEqual(['memory-budget-setting']);
+    }
+
+    // A worker the operating system ends is reported as that, with its signal, not as a malformed answer.
+    if (process.platform !== 'win32') {
+      const { response: killed } = invoke(patient, { ERDEN_REASONER_TEST_WORKER_MODE: 'abort' });
+      expect(killed.result).toMatchObject({ outcome: 'refused', reason: 'budget-exhausted' });
+      if (killed.result.outcome === 'refused') {
+        expect(killed.result.diagnostics.map((diagnostic) => diagnostic.code)).toEqual(['worker-process-failed']);
+        expect(killed.result.diagnostics[0]?.message).toContain('signal 6');
+      }
+    }
+
     const inherited = { ...base, limits: { ...base.limits, maxWallTimeMs: 1 } };
     const { response: inheritedResponse } = invoke(inherited, { ERDEN_REASONER_INTERNAL_WORKER: '1' });
     expect(inheritedResponse.result).toMatchObject({ outcome: 'refused', reason: 'budget-exhausted' });

@@ -43,6 +43,7 @@ macro_rules! phase {
 
 mod engine;
 mod horn;
+pub mod memory;
 
 const PROTOCOL_VERSION: u64 = 1;
 const OPERATION: &str = "classify-and-materialize";

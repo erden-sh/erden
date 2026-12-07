@@ -1,9 +1,14 @@
 use std::io::{self, Read, Write};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
+
+/// The worker counts its heap against its memory budget; the supervisor counts and never refuses.
+#[global_allocator]
+static ALLOCATOR: erden_reasoner::memory::BoundedAllocator =
+    erden_reasoner::memory::BoundedAllocator;
 
 const UNTRUSTED_WORKER_ARG: &str = "--erden-private-untrusted-worker-v3";
 const TEST_WORKER_MODE_ENV: &str = "ERDEN_REASONER_TEST_WORKER_MODE";
@@ -22,6 +27,11 @@ fn main() {
             run_supervisor(&input, started);
         }
         Ok(Invocation::UntrustedWorker) => {
+            // Before the request is read: reading and parsing it count against the budget too.
+            match erden_reasoner::memory::configured_limit() {
+                Ok(limit) => erden_reasoner::memory::set_limit(limit),
+                Err(error) => worker_exit_error(error),
+            }
             let input = read_input(erden_reasoner::MAX_WIRE_BYTES + 1)
                 .unwrap_or_else(|error| worker_exit_error(error));
             run_untrusted_worker(&input, started);
@@ -77,6 +87,15 @@ fn run_untrusted_worker(input: &[u8], started: Instant) -> ! {
             let output = vec![b'x'; erden_reasoner::MAX_WORKER_STDOUT_BYTES + 1];
             write_worker_output(&output, deadline, &completed);
         }
+        // Holds more and more memory, as a saturation that does not end would.
+        Ok("allocate") => {
+            let mut held = Vec::new();
+            loop {
+                held.push(vec![1_u8; 1024 * 1024]);
+            }
+        }
+        // Ends as a worker the operating system killed.
+        Ok("abort") => std::process::abort(),
         Ok(mode) => worker_exit_error(format!("unknown internal test worker mode: {mode}")),
         Err(_) => {}
     }
@@ -122,6 +141,12 @@ fn run_supervisor(input: &[u8], started: Instant) -> ! {
         );
     }
 
+    // The worker reads the same variable; a value it would refuse is answered here, by name.
+    let memory_limit = match erden_reasoner::memory::configured_limit() {
+        Ok(limit) => limit,
+        Err(error) => write_refusal(input, "memory-budget-setting", error),
+    };
+
     let mut child = match spawn_untrusted_worker(input) {
         Ok(child) => child,
         Err(error) => exit_error(error),
@@ -144,8 +169,14 @@ fn run_supervisor(input: &[u8], started: Instant) -> ! {
                 );
             }
             if let Err(error) = erden_reasoner::check_output_framing(&output) {
+                // A worker that stopped itself at its memory budget, or that the operating
+                // system killed, left no answer: say how it ended, not that its answer is malformed.
+                let end = ended(&mut child, deadline);
                 terminate(&mut child);
-                write_refusal(input, "worker-output-invalid", error);
+                match end.and_then(|status| worker_end(status, memory_limit)) {
+                    Some((code, message)) => write_refusal(input, code, message),
+                    None => write_refusal(input, "worker-output-invalid", error),
+                }
             }
             match child.wait() {
                 Ok(status) if status.success() => {
@@ -158,11 +189,15 @@ fn run_supervisor(input: &[u8], started: Instant) -> ! {
                     }
                     write_stdout(&output)
                 }
-                Ok(status) => write_refusal(
-                    input,
-                    "worker-process-failed",
-                    format!("Internal worker failed closed with {status}"),
-                ),
+                Ok(status) => {
+                    let (code, message) = worker_end(status, memory_limit).unwrap_or_else(|| {
+                        (
+                            "worker-process-failed",
+                            format!("Internal worker failed closed with {status}"),
+                        )
+                    });
+                    write_refusal(input, code, message)
+                }
                 Err(error) => exit_error(format!("wait for internal worker: {error}")),
             }
         }
@@ -209,9 +244,13 @@ fn spawn_untrusted_worker(input: &[u8]) -> Result<Child, String> {
         .stdin
         .take()
         .ok_or_else(|| "internal worker stdin was not piped".to_owned())?;
-    stdin
-        .write_all(input)
-        .map_err(|error| format!("write untrusted worker stdin: {error}"))?;
+    match stdin.write_all(input) {
+        Ok(()) => {}
+        // The worker ended before it had read its request (at its memory budget, say): how it
+        // ended is the answer, which the caller reads from its exit status.
+        Err(error) if error.kind() == io::ErrorKind::BrokenPipe => {}
+        Err(error) => return Err(format!("write untrusted worker stdin: {error}")),
+    }
     Ok(child)
 }
 
@@ -238,6 +277,51 @@ fn read_worker_stdout(mut stdout: impl Read) -> Result<Vec<u8>, String> {
 fn terminate(child: &mut Child) {
     let _ = child.kill();
     let _ = child.wait();
+}
+
+/// How a worker whose output has ended itself ended, if it did. Its output closes a moment before
+/// its exit status can be read, so this waits for the status, briefly and never past the deadline.
+/// `None` is a worker that still runs: whatever status it gets from here on is the supervisor's doing.
+fn ended(child: &mut Child, deadline: Instant) -> Option<ExitStatus> {
+    let patience = Instant::now() + Duration::from_millis(250);
+    loop {
+        if let Ok(Some(status)) = child.try_wait() {
+            return Some(status);
+        }
+        let now = Instant::now();
+        if now >= patience || now >= deadline {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+/// The refusal for a worker that ended at its memory budget or by a signal; `None` for any other
+/// end, which the caller names.
+fn worker_end(status: ExitStatus, memory_limit: u64) -> Option<(&'static str, String)> {
+    if status.code() == Some(erden_reasoner::memory::MEMORY_EXIT_CODE) {
+        return Some((
+            "memory-budget",
+            erden_reasoner::memory::exhausted_message(memory_limit),
+        ));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        if let Some(signal) = status.signal() {
+            // SIGKILL is what the kernel sends when the host or its container is out of memory.
+            let cause = if signal == 9 {
+                " (SIGKILL: the operating system ends a process this way when the host or its container runs out of memory)"
+            } else {
+                ""
+            };
+            return Some((
+                "worker-process-failed",
+                format!("Internal worker was ended by signal {signal}{cause}, before it answered"),
+            ));
+        }
+    }
+    None
 }
 
 fn write_refusal(input: &[u8], code: &'static str, message: impl Into<String>) -> ! {
