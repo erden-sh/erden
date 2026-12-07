@@ -26,6 +26,12 @@ import {
     type SourceLocation,
 } from './diagnostics.js';
 import {
+    declaredErdenToolsVersion,
+    isExactToolsVersion,
+    minimumToolsVersionForFields,
+    requiresNewerTools,
+} from './requires.js';
+import {
     isCanonicalOntologyIri,
     isCitationRootName,
     isScopedAlias,
@@ -71,12 +77,14 @@ const ROOT_FIELDS = [
     'description',
     'outsideProfile',
     'registry',
+    'requires',
     'schemaVersion',
     'sources',
     'title',
     'ownedIriPrefixes',
 ] as const;
 const SOURCE_FIELDS = ['competencyQuestions', 'ontology', 'shapes'] as const;
+const REQUIRES_FIELDS = ['cli'] as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -474,6 +482,9 @@ function unknownFieldDiagnostics(
     if (isRecord(value.sources)) {
         check(value.sources, ['sources'], SOURCE_FIELDS);
     }
+    if (isRecord(value.requires)) {
+        check(value.requires, ['requires'], REQUIRES_FIELDS);
+    }
     if ((format === 'yaml' || format === 'toml') && Object.hasOwn(value, '$schema')) {
         const path = ['$schema'];
         diagnostics.push({
@@ -527,6 +538,91 @@ function schemaVersionDiagnostics(
         ];
     }
     return [];
+}
+
+function declaredMinimumCliVersion(value: unknown): string | undefined {
+    if (!isRecord(value) || !isRecord(value.requires)) {
+        return undefined;
+    }
+    const cli = value.requires.cli;
+    return typeof cli === 'string' && isExactToolsVersion(cli) ? cli : undefined;
+}
+
+/**
+ * A manifest that says it needs a newer Erden CLI than this one is refused as exactly that, before any field is
+ * judged: the fields this release does not know are the reason the manifest asks for a newer one, not mistakes in it.
+ */
+function cliTooOldDiagnostic(
+    value: unknown,
+    locations: ReadonlyMap<string, SourceLocation>,
+    fallback: SourceLocation,
+): ManifestDiagnostic | undefined {
+    const required = declaredMinimumCliVersion(value);
+    const tools = declaredErdenToolsVersion();
+    if (required === undefined || tools === undefined || !isRecord(value) || !requiresNewerTools(required, tools)) {
+        return undefined;
+    }
+    const known = new Set<string>(ROOT_FIELDS);
+    const unknown = Object.keys(value)
+        .filter((key) => !known.has(key))
+        .sort(compareCodePoints);
+    const path = ['requires', 'cli'];
+    return {
+        code: 'cli-too-old',
+        message:
+            `This manifest needs Erden CLI ${required} or newer; this is Erden CLI ${tools}` +
+            (unknown.length === 0
+                ? ''
+                : `. It uses ${unknown.length === 1 ? 'a field' : 'fields'} this release does not know: ${unknown.map((key) => JSON.stringify(key)).join(', ')}`),
+        path,
+        location: locationForPath(locations, path, fallback),
+        minimumCliVersion: required,
+    };
+}
+
+/**
+ * A manifest that uses a field newer than `requires` itself must declare the release that field needs, so that an
+ * older CLI can name it. The CLI that knows the field is the only one that can enforce this.
+ */
+function requiresTooLowDiagnostics(
+    value: unknown,
+    locations: ReadonlyMap<string, SourceLocation>,
+    fallback: SourceLocation,
+    since?: Readonly<Record<string, string>>,
+): ReadonlyArray<ManifestDiagnostic> {
+    if (!isRecord(value)) {
+        return [];
+    }
+    const needed = minimumToolsVersionForFields(Object.keys(value), since);
+    if (needed === undefined) {
+        return [];
+    }
+    const declared = declaredMinimumCliVersion(value);
+    if (declared !== undefined && !requiresNewerTools(needed.version, declared)) {
+        return [];
+    }
+    const path = [needed.field];
+    return [
+        {
+            code: 'requires-too-low',
+            message:
+                `Field ${JSON.stringify(needed.field)} needs Erden CLI ${needed.version} or newer, and the manifest ` +
+                `${declared === undefined ? 'does not say so' : `says ${declared}`}; ` +
+                `set "requires": { "cli": ${JSON.stringify(needed.version)} } so an older CLI can name the release it needs`,
+            path,
+            location: locationForPath(locations, path, fallback),
+            minimumCliVersion: needed.version,
+        },
+    ];
+}
+
+/** The `requires-too-low` rule over an explicit field history; the parser applies it with the built-in one. */
+export function manifestRequiresDiagnostics(
+    value: unknown,
+    since: Readonly<Record<string, string>>,
+): ReadonlyArray<ManifestDiagnostic> {
+    const fallback: SourceLocation = Object.freeze({ file: '<manifest-value>', line: 1, column: 1, offset: 0 });
+    return requiresTooLowDiagnostics(value, new Map([[pathKey([]), fallback]]), fallback, since);
 }
 
 function dependencyIdentifierDiagnostics(
@@ -657,6 +753,7 @@ function normalizeManifest(raw: RawManifestV1Type): ManifestV1 {
         ...(raw.description === undefined ? {} : { description: raw.description }),
         ...(raw.registry === undefined ? {} : { registry: normalizeRegistryOrigin(raw.registry) }),
         ...(raw.outsideProfile === undefined ? {} : { outsideProfile: raw.outsideProfile }),
+        ...(raw.requires === undefined ? {} : { requires: Object.freeze({ cli: raw.requires.cli }) }),
         sources: Object.freeze({
             ontology: Object.freeze([...raw.sources.ontology]),
             shapes: Object.freeze([...(raw.sources.shapes ?? [])]),
@@ -674,8 +771,13 @@ function validateAndNormalizeManifest(
     fallback: SourceLocation,
     format: ManifestFormat,
 ): ManifestV1 {
+    const tooOld = cliTooOldDiagnostic(value, locations, fallback);
+    if (tooOld !== undefined) {
+        throw new ManifestParseError([tooOld]);
+    }
     const preliminary = [
         ...unknownFieldDiagnostics(value, locations, fallback, format),
+        ...requiresTooLowDiagnostics(value, locations, fallback),
         ...schemaVersionDiagnostics(value, locations, fallback),
         ...dependencyIdentifierDiagnostics(value, locations, fallback),
         ...citationRootNameDiagnostics(value, locations, fallback),

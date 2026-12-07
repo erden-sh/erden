@@ -21,6 +21,7 @@ function canonicalObject(manifest: ManifestV1, includeJsonSchema: boolean): obje
         ...(manifest.description === undefined ? {} : { description: manifest.description }),
         ...(manifest.registry === undefined ? {} : { registry: manifest.registry }),
         ...(manifest.outsideProfile === undefined ? {} : { outsideProfile: manifest.outsideProfile }),
+        ...(manifest.requires === undefined ? {} : { requires: { cli: manifest.requires.cli } }),
         sources: {
             ontology: [...manifest.sources.ontology],
             ...(manifest.sources.shapes.length === 0 ? {} : { shapes: [...manifest.sources.shapes] }),
@@ -80,6 +81,9 @@ function serializeYaml(manifest: ManifestV1): string {
     if (manifest.outsideProfile !== undefined) {
         lines.push(`outsideProfile: ${yamlQuoted(manifest.outsideProfile)}`);
     }
+    if (manifest.requires !== undefined) {
+        lines.push('requires:', `  cli: ${yamlQuoted(manifest.requires.cli)}`);
+    }
     lines.push('sources:', '  ontology:');
     yamlArray(lines, '    ', manifest.sources.ontology);
     if (manifest.sources.shapes.length > 0) {
@@ -136,6 +140,9 @@ function serializeToml(manifest: ManifestV1): string {
     }
     if (manifest.sources.competencyQuestions.length > 0) {
         lines.push(`competencyQuestions = ${tomlArray(manifest.sources.competencyQuestions)}`);
+    }
+    if (manifest.requires !== undefined) {
+        lines.push('', '[requires]', `cli = ${tomlQuoted(manifest.requires.cli)}`);
     }
     const citationRootNames = Object.keys(manifest.citationRoots).sort(compareCodePoints);
     if (citationRootNames.length > 0) {

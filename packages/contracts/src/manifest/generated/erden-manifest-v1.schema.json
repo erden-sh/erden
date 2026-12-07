@@ -97,6 +97,21 @@
       ],
       "description": "What the check does with statements Erden does not reason over yet. refuse (the default) fails listing every one; report reasons over everything else, leaves these unreasoned and lists them in the check report."
     },
+    "requires": {
+      "type": "object",
+      "properties": {
+        "cli": {
+          "type": "string",
+          "pattern": "^(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*)(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$",
+          "description": "The oldest Erden CLI release that can read this manifest. An older CLI stops and names this version and the upgrade command instead of refusing a field it does not know."
+        }
+      },
+      "required": [
+        "cli"
+      ],
+      "additionalProperties": false,
+      "description": "What a tool needs in order to read this manifest."
+    },
     "sources": {
       "type": "object",
       "properties": {
