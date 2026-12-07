@@ -7,6 +7,12 @@ Changes to the `erden` CLI that a user or a script can see. Each release's notes
 
 ### Added
 
+- **Errors you can recover from.** Every failure of every command prints, under its unchanged first line, the cause in
+  one line, the fix as numbered steps with the exact command, and the address of its advisory page
+  (`https://erden.sh/docs/errors/<code>`). With `--json`, a failure is one `erden.error/v1` line on standard error;
+  standard output keeps only a command's result. A manifest can say which CLI release it needs with `requires.cli`;
+  an older CLI stops with that release and the upgrade command instead of refusing a field it does not know. The
+  first release that reads `requires` is 0.3.0.
 - **`erden query [project-dir]` queries a local project.** Full SPARQL 1.1 (no `SERVICE`, no updates) over the
   project's sources and its installed dependencies, in the same Oxigraph engine as competency questions and the
   registry. Answers are entailed (what the files imply under Erden's reasoner) when the project's reasoning succeeds,
