@@ -30,7 +30,9 @@ const CLI_COMMANDS = new Set([
     'query',
     'remove',
     'store',
+    'telemetry',
     'update',
+    'upgrade',
     '--version',
 ]);
 const FAMILIES = new Set([
@@ -55,6 +57,8 @@ const FAMILIES = new Set([
     'resolution',
     'shacl',
     'store',
+    'telemetry',
+    'upgrade',
 ]);
 
 describe('error recovery catalog', () => {

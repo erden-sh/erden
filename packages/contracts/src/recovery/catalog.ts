@@ -917,6 +917,70 @@ export const ERROR_RECOVERY_CATALOG: Readonly<Record<string, ErrorRecoveryEntry>
             { description: 'Run install again', command: 'erden install' },
         ],
     },
+    LOCAL_QUERY_ENGINE_UNAVAILABLE: {
+        family: 'query',
+        cause: 'The local SPARQL engine could not run the query; the reason after the colon names why, and it is usually a damaged or missing engine binary in the installation.',
+        fix: [
+            { description: 'Check the installation', command: 'erden doctor' },
+            {
+                description: 'Reinstall the Erden CLI, then run the query again',
+                command: 'curl -fsSL https://erden.sh/install | sh',
+            },
+        ],
+    },
+    LOCAL_QUERY_FORMAT_UNSUITED: {
+        family: 'query',
+        cause: 'The output format does not fit the query form: CSV and TSV hold SELECT and ASK answers, while CONSTRUCT and DESCRIBE return triples.',
+        fix: [
+            {
+                description: 'Print the answer as N-Triples or JSON instead',
+                command: 'erden query --json --file <path>',
+            },
+            { description: 'Or rewrite the query as SELECT or ASK to keep the table, CSV or TSV output' },
+        ],
+    },
+    LOCAL_QUERY_INVALID: {
+        family: 'query',
+        cause: 'The query could not be parsed or run: it is not valid UTF-8 text or not valid SPARQL; the reason after the colon names where.',
+        fix: [
+            {
+                description: 'Fix the query text at the position the reason names, then run it again',
+                command: 'erden query --file <path>',
+            },
+        ],
+    },
+    LOCAL_QUERY_SERVICE_FORBIDDEN: {
+        family: 'query',
+        cause: 'The query uses SERVICE, which would send part of it over the network; local query never reaches the network.',
+        fix: [
+            {
+                description: "Remove the SERVICE clause and query the project's own data, then run it again",
+                command: 'erden query --file <path>',
+            },
+        ],
+    },
+    LOCAL_QUERY_TOO_LARGE: {
+        family: 'query',
+        cause: 'The query text is larger than the 1 MiB that local query reads.',
+        fix: [
+            {
+                description:
+                    "Shorten the query or move bulk data out of it into the project's ontology, then run it again",
+                command: 'erden query --file <path>',
+            },
+        ],
+    },
+    LOCAL_QUERY_UPDATE_FORBIDDEN: {
+        family: 'query',
+        cause: 'The text is a SPARQL Update (INSERT, DELETE, LOAD and so on); local query runs read-only queries and never changes a project.',
+        fix: [
+            {
+                description: 'Use SELECT, ASK, CONSTRUCT or DESCRIBE, then run it again',
+                command: 'erden query --file <path>',
+            },
+            { description: 'To change the project, edit its ontology files and check them', command: 'erden check' },
+        ],
+    },
     OUTSIDE_PROFILE: {
         family: 'check',
         cause: 'A statement in the sources uses an OWL construct that Erden does not reason over yet, and the project is set to refuse such statements.',
@@ -924,6 +988,14 @@ export const ERROR_RECOVERY_CATALOG: Readonly<Record<string, ErrorRecoveryEntry>
             { description: 'Rewrite or remove the statement at the listed file, line and column' },
             { description: 'Or set outsideProfile to report so such statements are counted instead of refused' },
             { description: 'Run the check again', command: 'erden check' },
+        ],
+    },
+    PACK_PROJECT_CANDIDATE_INVALID: {
+        family: 'pack',
+        cause: 'Erden checked the package against the rules a registry applies to a published release and found that the registry would refuse it; the text after the colon names the rule.',
+        fix: [
+            { description: 'Fix what the message names in the project', command: 'erden check' },
+            { description: 'Pack again', command: 'erden pack' },
         ],
     },
     PACK_PROJECT_CODEC_FAILURE: {
@@ -1869,6 +1941,119 @@ export const ERROR_RECOVERY_CATALOG: Readonly<Record<string, ErrorRecoveryEntry>
         fix: [
             { description: 'Check the variables', command: 'echo "$HOME" "$XDG_DATA_HOME"' },
             { description: 'Set HOME to an absolute path and retry', command: 'erden store path' },
+        ],
+    },
+    TELEMETRY_NO_STATE: {
+        family: 'telemetry',
+        cause: 'Erden cannot keep the telemetry setting because it has no home directory to write it in (HOME, or LOCALAPPDATA on Windows, is unset).',
+        fix: [
+            {
+                description: 'Set HOME to an absolute path and run the command again',
+                command: 'erden telemetry status',
+            },
+            { description: 'Or turn telemetry off for one run without a setting: set ERDEN_TELEMETRY_DISABLED=1' },
+        ],
+    },
+    TELEMETRY_STATE_FAILED: {
+        family: 'telemetry',
+        cause: 'Erden could not write the telemetry setting file, usually because its directory is read-only or the disk is full.',
+        fix: [
+            {
+                description: 'Check that the Erden state directory is writable, then run the command again',
+                command: 'erden telemetry status',
+            },
+            { description: 'Or turn telemetry off for one run without a setting: set ERDEN_TELEMETRY_DISABLED=1' },
+        ],
+    },
+    UPGRADE_DIGEST_MISMATCH: {
+        family: 'upgrade',
+        cause: "A file downloaded for the upgrade does not match the SHA-256 the release's SHA256SUMS lists, so nothing was installed.",
+        fix: [
+            { description: 'Run the upgrade again; a one-off download problem clears', command: 'erden upgrade' },
+            {
+                description:
+                    'If it repeats, install the release with the install script, which checks the same digests',
+                command: 'curl -fsSL https://erden.sh/install | sh',
+            },
+        ],
+    },
+    UPGRADE_DOWNLOAD_FAILED: {
+        family: 'upgrade',
+        cause: 'The upgrade could not download a release file: the network failed, the file was larger than expected, or GitHub served it from a host Erden does not accept.',
+        fix: [
+            { description: 'Check the network connection and run the upgrade again', command: 'erden upgrade' },
+            {
+                description: 'Or install the release with the install script',
+                command: 'curl -fsSL https://erden.sh/install | sh',
+            },
+        ],
+    },
+    UPGRADE_FAILED: {
+        family: 'upgrade',
+        cause: 'The upgrade stopped for a reason Erden did not expect; nothing is known to be half installed.',
+        fix: [
+            { description: 'Check which Erden is installed', command: 'erden --version' },
+            { description: 'Run the upgrade again', command: 'erden upgrade' },
+            {
+                description: 'If it fails again, install the release with the install script',
+                command: 'curl -fsSL https://erden.sh/install | sh',
+            },
+        ],
+    },
+    UPGRADE_INSTALL_FAILED: {
+        family: 'upgrade',
+        cause: "The release's install script ran and failed; its own output above says why.",
+        fix: [
+            {
+                description: 'Fix what its output names (often a permission or a full disk) and run the upgrade again',
+                command: 'erden upgrade',
+            },
+            { description: 'Or run the install script yourself', command: 'curl -fsSL https://erden.sh/install | sh' },
+        ],
+    },
+    UPGRADE_MANAGED_INSTALL: {
+        family: 'upgrade',
+        cause: 'This Erden was installed with Homebrew or Scoop, which own its files, so erden upgrade does not replace them.',
+        fix: [
+            { description: 'Upgrade with Homebrew', command: 'brew upgrade erden' },
+            { description: 'Or with Scoop', command: 'scoop update erden' },
+        ],
+    },
+    UPGRADE_RELEASE_UNAVAILABLE: {
+        family: 'upgrade',
+        cause: 'Erden could not find the latest release on its channel: GitHub could not be reached or answered with something unexpected.',
+        fix: [
+            { description: 'Try again later', command: 'erden upgrade --check' },
+            { description: 'Or install with the install script', command: 'curl -fsSL https://erden.sh/install | sh' },
+        ],
+    },
+    UPGRADE_SOURCE_BUILD: {
+        family: 'upgrade',
+        cause: 'This Erden runs from a source checkout or a package built from one, so there is no installed release to replace.',
+        fix: [
+            {
+                description: 'Update the checkout and build it again, or install a release',
+                command: 'curl -fsSL https://erden.sh/install | sh',
+            },
+        ],
+    },
+    UPGRADE_UNKNOWN_INSTALL: {
+        family: 'upgrade',
+        cause: 'This Erden was not put in place by the Erden install script (it came from an archive or another tool), so erden upgrade cannot replace it.',
+        fix: [
+            {
+                description: 'Install the new release with the install script, which then manages upgrades',
+                command: 'curl -fsSL https://erden.sh/install | sh',
+            },
+            { description: 'On Windows use the PowerShell script', command: 'irm https://erden.sh/install.ps1 | iex' },
+        ],
+    },
+    UPGRADE_UNSUPPORTED_PLATFORM: {
+        family: 'upgrade',
+        cause: 'Erden publishes no release for this operating system and processor, so erden upgrade has nothing to install.',
+        fix: [
+            { description: 'Read the supported platforms in the install instructions', command: 'erden --version' },
+            { description: 'Check https://erden.sh/install for the list of platforms' },
         ],
     },
     'adapter-digest': {
