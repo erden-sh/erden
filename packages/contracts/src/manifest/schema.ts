@@ -3,6 +3,7 @@ import { validRange } from 'semver';
 
 import { MANIFEST_JSON_SCHEMA_URL, MANIFEST_SCHEMA_VERSION } from './constants.js';
 import { isRegistryOrigin } from './registry-origin.js';
+import { EXACT_TOOLS_VERSION_PATTERN, isExactToolsVersion } from './requires.js';
 
 export { isRegistryOrigin, normalizeRegistryOrigin } from './registry-origin.js';
 
@@ -176,6 +177,21 @@ export const OutsideProfilePolicyV1 = Schema.Literals(['refuse', 'report']).anno
 });
 export type OutsideProfilePolicyV1 = typeof OutsideProfilePolicyV1.Type;
 
+export const ManifestRequiresV1 = Schema.Struct({
+    cli: Schema.String.check(
+        Schema.makeFilter(isExactToolsVersion, {
+            expected: 'an exact Erden CLI version such as 0.3.0',
+            toJsonSchema: () => ({ pattern: EXACT_TOOLS_VERSION_PATTERN }),
+        }),
+    ).annotate({
+        description:
+            'The oldest Erden CLI release that can read this manifest. An older CLI stops and names this version and the upgrade command instead of refusing a field it does not know.',
+    }),
+}).annotate({
+    description: 'What a tool needs in order to read this manifest.',
+});
+export type ManifestRequiresV1 = typeof ManifestRequiresV1.Type;
+
 export const RawManifestV1 = Schema.Struct({
     $schema: Schema.optionalKey(Schema.Literal(MANIFEST_JSON_SCHEMA_URL)),
     schemaVersion: Schema.Literal(MANIFEST_SCHEMA_VERSION).check(Schema.isInt()),
@@ -186,6 +202,7 @@ export const RawManifestV1 = Schema.Struct({
     description: Schema.optionalKey(NonEmptyTrimmedString),
     registry: Schema.optionalKey(RegistryOrigin),
     outsideProfile: Schema.optionalKey(OutsideProfilePolicyV1),
+    requires: Schema.optionalKey(ManifestRequiresV1),
     sources: ManifestSourcesV1,
     citationRoots: Schema.optionalKey(Schema.Record(CitationRootName, ManifestPath)),
     dependencies: Schema.optionalKey(Schema.Record(DependencyIdentifier, SemverRange)),
@@ -204,6 +221,7 @@ export interface ManifestV1 {
     readonly description?: string;
     readonly registry?: string;
     readonly outsideProfile?: OutsideProfilePolicyV1;
+    readonly requires?: { readonly cli: string };
     readonly sources: {
         readonly ontology: ReadonlyArray<string>;
         readonly shapes: ReadonlyArray<string>;
