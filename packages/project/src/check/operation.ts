@@ -499,6 +499,37 @@ function dependencyError(
 }
 
 /** Shared with the local query operation. */
+/**
+ * A dependency whose manifest this release cannot read. It names the dependency and lists the manifest's own
+ * diagnostics, because the usual reason is not a damaged installation: the package was published with a newer Erden
+ * release and uses a field this one does not know, and reinstalling it changes nothing.
+ */
+function dependencyManifestError(
+    node: Readonly<{ canonicalIri: string; version: string }>,
+    cause: unknown,
+): CheckProjectOperationalError {
+    const diagnostics = cause instanceof ManifestParseError ? safeManifestDiagnostics(cause) : [];
+    return new CheckProjectOperationalError(
+        'CHECK_DEPENDENCY_MANIFEST_INVALID',
+        'dependencies',
+        `The manifest of the installed dependency ${sanitizeMessage(node.canonicalIri)}@${sanitizeMessage(node.version)} could not be parsed`,
+        [
+            ...diagnostics,
+            {
+                code: 'dependency-install-guidance',
+                message:
+                    diagnostics.length === 0
+                        ? 'Run erden install to replace the invalid dependency installation, then check again.'
+                        : 'If a diagnostic names an unknown field or a newer Erden CLI, the dependency was published with a newer Erden release: upgrade the CLI, or depend on an older release of the dependency. Otherwise run erden install to replace the installation, then check again.',
+                file: null,
+                line: null,
+                column: null,
+            },
+        ],
+        cause,
+    );
+}
+
 export function currentToolchainError(cause: CurrentToolchainError): CheckProjectOperationalError {
     const refused = cause.refusedRuntime;
     if (refused !== undefined) {
@@ -2030,16 +2061,7 @@ export function loadDependencyProjects(
                     filePath: resolve(layer.root, manifestPath),
                     text: manifestText,
                 })
-                .pipe(
-                    Effect.mapError((cause) =>
-                        dependencyError(
-                            'CHECK_DEPENDENCY_MANIFEST_INVALID',
-                            'An installed dependency root manifest could not be parsed',
-                            'Run erden install to replace the invalid dependency installation, then check again.',
-                            cause,
-                        ),
-                    ),
-                );
+                .pipe(Effect.mapError((cause) => dependencyManifestError(dependencyNode, cause)));
             if (relative(layer.root, loaded.projectRoot) !== '' || loaded.manifest.canonicalIri !== node.canonicalIri) {
                 return yield* Effect.fail(
                     dependencyError(
