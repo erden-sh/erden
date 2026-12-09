@@ -13,7 +13,7 @@ use super::literal::comparable_value;
 use super::model::{Expr, ExprId, Model, PropId, Sym};
 use super::tbox::{AxiomIx, Tbox};
 use serde_json::Value;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 pub(crate) type NodeId = u32;
 pub(crate) type StepId = u32;
@@ -159,6 +159,8 @@ pub(crate) enum Stop {
     TooManyCases,
     /// Property chains need more path steps than one request may take.
     ChainBudget,
+    /// A property chain that opens with its own target nests universals without end: the axiom.
+    RecursiveChain(AxiomIx),
 }
 
 pub(crate) struct Saturation<'t> {
@@ -190,6 +192,8 @@ pub(crate) struct Saturation<'t> {
     pub(crate) thing_node: NodeId,
     pub(crate) analyses: HashMap<(NodeId, AxiomIx), super::union::Analysis>,
     pub(crate) case_count: usize,
+    /// The universals `chain-forall` concluded from a chain that opens with its own target.
+    pub(crate) chain_universals: HashSet<ExprId>,
 }
 
 fn push_why(premises: &mut Vec<Prem>, why: Why) {
@@ -240,6 +244,7 @@ impl<'t> Saturation<'t> {
             thing_node: 0,
             analyses: HashMap::new(),
             case_count: 0,
+            chain_universals: HashSet::new(),
         };
         saturation.thing_node = saturation.context(&[idx.thing]);
         saturation
@@ -627,7 +632,10 @@ impl<'t> Saturation<'t> {
             match self.chain_round() {
                 Ok(true) => continue,
                 Ok(false) => return Ok(()),
-                Err(super::chain::ChainBudget) => return Err(Stop::ChainBudget),
+                Err(super::chain::ChainStop::Budget) => return Err(Stop::ChainBudget),
+                Err(super::chain::ChainStop::Recursive(axiom)) => {
+                    return Err(Stop::RecursiveChain(axiom));
+                }
             }
         }
     }

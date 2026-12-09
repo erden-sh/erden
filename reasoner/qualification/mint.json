@@ -7,9 +7,9 @@
     "calculusDigest": "sha256:fc444990f8c8c180df359a6beca8811fa3f4f2382f590fcb2f2a56957c19529c"
   },
   "workflow": ".github/workflows/reasoner-build.yml",
-  "workflowRunId": 44606390257,
-  "sourceCommit": "ec3c9e34308fa692ddf959c477aeb3456e2d0109",
-  "adapterCrateSourceTree": "ca747d7150c34483e7d565d7197f5792c9a377b7",
+  "workflowRunId": 48370831481,
+  "sourceCommit": "86f96bf208732c6dc539111efdcbd56d3e535739",
+  "adapterCrateSourceTree": "192327ccefb94fcca92b29ffc9e4904260b93ed5",
   "cargoLockDigest": "sha256:1974a65f312a8f746f367c3c57cf14dbee0c6f93d78e8faa7e8ec2ef85219055",
   "toolchain": {
     "rustc": "1.96.0",
@@ -21,9 +21,9 @@
   "targets": {
     "x86_64-unknown-linux-gnu": {
       "schemaVersion": 1,
-      "qualificationSourceCommit": "ec3c9e34308fa692ddf959c477aeb3456e2d0109",
-      "qualificationReasonerCommitTree": "26727a6173d888e4ed8fe9e73001f68447fd1b5c",
-      "adapterCrateSourceTree": "ca747d7150c34483e7d565d7197f5792c9a377b7",
+      "qualificationSourceCommit": "86f96bf208732c6dc539111efdcbd56d3e535739",
+      "qualificationReasonerCommitTree": "b5740a02b9242901394563491c34dfdcf6959cac",
+      "adapterCrateSourceTree": "192327ccefb94fcca92b29ffc9e4904260b93ed5",
       "cargoLockDigest": "sha256:1974a65f312a8f746f367c3c57cf14dbee0c6f93d78e8faa7e8ec2ef85219055",
       "sourceDateEpoch": 1785703783,
       "toolchain": {
@@ -43,30 +43,30 @@
         {
           "label": "clean-target-a",
           "sourcePath": "git-archive-a",
-          "bytes": 1977432,
-          "sha256": "sha256:c306c20e1ee0bdeba53a5f818fb3a561cc6d585a658436a3af7c41db9a802df1"
+          "bytes": 2070624,
+          "sha256": "sha256:56f645ac0ae61e286bcd5f204c28ed75728b90e54ce25ad9bcc75318605677cb"
         },
         {
           "label": "clean-target-b",
           "sourcePath": "git-archive-b",
-          "bytes": 1977432,
-          "sha256": "sha256:c306c20e1ee0bdeba53a5f818fb3a561cc6d585a658436a3af7c41db9a802df1"
+          "bytes": 2070624,
+          "sha256": "sha256:56f645ac0ae61e286bcd5f204c28ed75728b90e54ce25ad9bcc75318605677cb"
         }
       ],
       "knownAnswer": {
         "fixture": "subclass-type",
         "responseBytes": 2299,
-        "responseSha256": "sha256:a47bcdcd0a0f49e43be0ef7418ba3d9686d8ef088318b51b0f0bb94f67be209d"
+        "responseSha256": "sha256:c94841029cc795b0a44698474fa5c9b8060912e8b0fc5dac44227c19967328ee"
       },
       "result": "byte-identical",
       "runner": "ubuntu-24.04",
-      "workflowRunId": 44606390257
+      "workflowRunId": 48370831481
     },
     "aarch64-unknown-linux-gnu": {
       "schemaVersion": 1,
-      "qualificationSourceCommit": "ec3c9e34308fa692ddf959c477aeb3456e2d0109",
-      "qualificationReasonerCommitTree": "26727a6173d888e4ed8fe9e73001f68447fd1b5c",
-      "adapterCrateSourceTree": "ca747d7150c34483e7d565d7197f5792c9a377b7",
+      "qualificationSourceCommit": "86f96bf208732c6dc539111efdcbd56d3e535739",
+      "qualificationReasonerCommitTree": "b5740a02b9242901394563491c34dfdcf6959cac",
+      "adapterCrateSourceTree": "192327ccefb94fcca92b29ffc9e4904260b93ed5",
       "cargoLockDigest": "sha256:1974a65f312a8f746f367c3c57cf14dbee0c6f93d78e8faa7e8ec2ef85219055",
       "sourceDateEpoch": 1785703783,
       "toolchain": {
@@ -86,30 +86,30 @@
         {
           "label": "clean-target-a",
           "sourcePath": "git-archive-a",
-          "bytes": 1643192,
-          "sha256": "sha256:2addbe6a0ca49b6d9b6b897c3ab969a30adad851c290f6fe1626caa3a48cb1c9"
+          "bytes": 1774272,
+          "sha256": "sha256:c9a45de59a401f07413322eea36e0711e86dc3c29af6e19a54a3f4d788cbe2ab"
         },
         {
           "label": "clean-target-b",
           "sourcePath": "git-archive-b",
-          "bytes": 1643192,
-          "sha256": "sha256:2addbe6a0ca49b6d9b6b897c3ab969a30adad851c290f6fe1626caa3a48cb1c9"
+          "bytes": 1774272,
+          "sha256": "sha256:c9a45de59a401f07413322eea36e0711e86dc3c29af6e19a54a3f4d788cbe2ab"
         }
       ],
       "knownAnswer": {
         "fixture": "subclass-type",
         "responseBytes": 2299,
-        "responseSha256": "sha256:dd82f3d3795a6d675680360846835bbadf09d9bff0116c09df378afdb6ae29b0"
+        "responseSha256": "sha256:c6be09ec4234cf93d9d505a77e87c7174870ed159d67487d87b9684d5c73a523"
       },
       "result": "byte-identical",
       "runner": "ubuntu-24.04-arm",
-      "workflowRunId": 44606390257
+      "workflowRunId": 48370831481
     },
     "aarch64-apple-darwin": {
       "schemaVersion": 1,
-      "qualificationSourceCommit": "ec3c9e34308fa692ddf959c477aeb3456e2d0109",
-      "qualificationReasonerCommitTree": "26727a6173d888e4ed8fe9e73001f68447fd1b5c",
-      "adapterCrateSourceTree": "ca747d7150c34483e7d565d7197f5792c9a377b7",
+      "qualificationSourceCommit": "86f96bf208732c6dc539111efdcbd56d3e535739",
+      "qualificationReasonerCommitTree": "b5740a02b9242901394563491c34dfdcf6959cac",
+      "adapterCrateSourceTree": "192327ccefb94fcca92b29ffc9e4904260b93ed5",
       "cargoLockDigest": "sha256:1974a65f312a8f746f367c3c57cf14dbee0c6f93d78e8faa7e8ec2ef85219055",
       "sourceDateEpoch": 1785703783,
       "toolchain": {
@@ -133,30 +133,30 @@
         {
           "label": "clean-target-a",
           "sourcePath": "git-archive-a",
-          "bytes": 1562512,
-          "sha256": "sha256:43a7455b322e05743c6cb8aad8a7b7d45ac50ec6ad2a79b0e1ced1d54c6e4527"
+          "bytes": 1645152,
+          "sha256": "sha256:0297fc40671940387c8dcc0239605407f77b974bd3c5ed67fba6da252d830392"
         },
         {
           "label": "clean-target-b",
           "sourcePath": "git-archive-b",
-          "bytes": 1562512,
-          "sha256": "sha256:43a7455b322e05743c6cb8aad8a7b7d45ac50ec6ad2a79b0e1ced1d54c6e4527"
+          "bytes": 1645152,
+          "sha256": "sha256:0297fc40671940387c8dcc0239605407f77b974bd3c5ed67fba6da252d830392"
         }
       ],
       "knownAnswer": {
         "fixture": "subclass-type",
         "responseBytes": 2299,
-        "responseSha256": "sha256:fa91256059839a4333d2ddc1ce29c4e5215acf23c2da4f34aacd4ed1ed817961"
+        "responseSha256": "sha256:76fcbfc8ece45f6d62a8a3c422160752d0e1c0249a0c67e4e02fbe54e0af7bb9"
       },
       "result": "byte-identical",
       "runner": "macos-15",
-      "workflowRunId": 44606390257
+      "workflowRunId": 48370831481
     },
     "x86_64-pc-windows-msvc": {
       "schemaVersion": 1,
-      "qualificationSourceCommit": "ec3c9e34308fa692ddf959c477aeb3456e2d0109",
-      "qualificationReasonerCommitTree": "26727a6173d888e4ed8fe9e73001f68447fd1b5c",
-      "adapterCrateSourceTree": "ca747d7150c34483e7d565d7197f5792c9a377b7",
+      "qualificationSourceCommit": "86f96bf208732c6dc539111efdcbd56d3e535739",
+      "qualificationReasonerCommitTree": "b5740a02b9242901394563491c34dfdcf6959cac",
+      "adapterCrateSourceTree": "192327ccefb94fcca92b29ffc9e4904260b93ed5",
       "cargoLockDigest": "sha256:1974a65f312a8f746f367c3c57cf14dbee0c6f93d78e8faa7e8ec2ef85219055",
       "sourceDateEpoch": 1785703783,
       "toolchain": {
@@ -170,7 +170,7 @@
       },
       "target": "x86_64-pc-windows-msvc",
       "linker": {
-        "visualStudio": "18.12.12405.243",
+        "visualStudio": "18.12.12412.261",
         "msvcTools": "14.52.37025"
       },
       "rustflags": "-C target-feature=+crt-static -C link-arg=/Brepro --remap-path-prefix=<reasoner>=/erden-reasoner --remap-path-prefix=<cargo-home>=/cargo",
@@ -178,30 +178,30 @@
         {
           "label": "clean-target-a",
           "sourcePath": "git-archive-a",
-          "bytes": 1848832,
-          "sha256": "sha256:2ab7f70180f5861ad68c18930d5bc68014d481e26d44b0dc78168ad8ea2eaa15"
+          "bytes": 1931264,
+          "sha256": "sha256:770d23ec6439a3c21b5bae481a1b431f8c5f40b04f928fd9ad1936010155599a"
         },
         {
           "label": "clean-target-b",
           "sourcePath": "git-archive-b",
-          "bytes": 1848832,
-          "sha256": "sha256:2ab7f70180f5861ad68c18930d5bc68014d481e26d44b0dc78168ad8ea2eaa15"
+          "bytes": 1931264,
+          "sha256": "sha256:770d23ec6439a3c21b5bae481a1b431f8c5f40b04f928fd9ad1936010155599a"
         }
       ],
       "knownAnswer": {
         "fixture": "subclass-type",
         "responseBytes": 2299,
-        "responseSha256": "sha256:d96702e868f79573daa5db633d6abc64ab5486988b9dfdb4dd0fd460f41a1326"
+        "responseSha256": "sha256:80f4a6abe68f8fa059c8869e4fb8653593343cf31457582b2f6488558ec4fef7"
       },
       "result": "byte-identical",
       "runner": "windows-2025",
-      "workflowRunId": 44606390257
+      "workflowRunId": 48370831481
     },
     "x86_64-unknown-linux-musl": {
       "schemaVersion": 1,
-      "qualificationSourceCommit": "ec3c9e34308fa692ddf959c477aeb3456e2d0109",
-      "qualificationReasonerCommitTree": "26727a6173d888e4ed8fe9e73001f68447fd1b5c",
-      "adapterCrateSourceTree": "ca747d7150c34483e7d565d7197f5792c9a377b7",
+      "qualificationSourceCommit": "86f96bf208732c6dc539111efdcbd56d3e535739",
+      "qualificationReasonerCommitTree": "b5740a02b9242901394563491c34dfdcf6959cac",
+      "adapterCrateSourceTree": "192327ccefb94fcca92b29ffc9e4904260b93ed5",
       "cargoLockDigest": "sha256:1974a65f312a8f746f367c3c57cf14dbee0c6f93d78e8faa7e8ec2ef85219055",
       "sourceDateEpoch": 1785703783,
       "toolchain": {
@@ -221,30 +221,30 @@
         {
           "label": "clean-target-a",
           "sourcePath": "git-archive-a",
-          "bytes": 2081424,
-          "sha256": "sha256:0006304c007ee1d6f0b28022d7a38d7ebcc792def1b52f934d33b6f822c5163a"
+          "bytes": 2175632,
+          "sha256": "sha256:6f54babd996d43c3ca650952ae95ed43ba99f102e92106b48a7a44bcb2ca64d7"
         },
         {
           "label": "clean-target-b",
           "sourcePath": "git-archive-b",
-          "bytes": 2081424,
-          "sha256": "sha256:0006304c007ee1d6f0b28022d7a38d7ebcc792def1b52f934d33b6f822c5163a"
+          "bytes": 2175632,
+          "sha256": "sha256:6f54babd996d43c3ca650952ae95ed43ba99f102e92106b48a7a44bcb2ca64d7"
         }
       ],
       "knownAnswer": {
         "fixture": "subclass-type",
         "responseBytes": 2299,
-        "responseSha256": "sha256:0dc93de94bb0a5d18cee85cc02064f040a4b89689994e98d2cd71f8c1ed2e1f6"
+        "responseSha256": "sha256:9869438ed1f5e29985ae085c20efe22abb253867a63e6667e827b939df5420b6"
       },
       "result": "byte-identical",
       "runner": "ubuntu-24.04",
-      "workflowRunId": 44606390257
+      "workflowRunId": 48370831481
     },
     "aarch64-unknown-linux-musl": {
       "schemaVersion": 1,
-      "qualificationSourceCommit": "ec3c9e34308fa692ddf959c477aeb3456e2d0109",
-      "qualificationReasonerCommitTree": "26727a6173d888e4ed8fe9e73001f68447fd1b5c",
-      "adapterCrateSourceTree": "ca747d7150c34483e7d565d7197f5792c9a377b7",
+      "qualificationSourceCommit": "86f96bf208732c6dc539111efdcbd56d3e535739",
+      "qualificationReasonerCommitTree": "b5740a02b9242901394563491c34dfdcf6959cac",
+      "adapterCrateSourceTree": "192327ccefb94fcca92b29ffc9e4904260b93ed5",
       "cargoLockDigest": "sha256:1974a65f312a8f746f367c3c57cf14dbee0c6f93d78e8faa7e8ec2ef85219055",
       "sourceDateEpoch": 1785703783,
       "toolchain": {
@@ -264,24 +264,24 @@
         {
           "label": "clean-target-a",
           "sourcePath": "git-archive-a",
-          "bytes": 1708152,
-          "sha256": "sha256:fb55c8f3f07536d30909101cf1b34b7b5182350ca29839aecddf7da733a0c1ce"
+          "bytes": 1839232,
+          "sha256": "sha256:c7bb6c8f369fdf3f277f688a1ec4396d77aff34ea3877ff971eafa31a509e7a9"
         },
         {
           "label": "clean-target-b",
           "sourcePath": "git-archive-b",
-          "bytes": 1708152,
-          "sha256": "sha256:fb55c8f3f07536d30909101cf1b34b7b5182350ca29839aecddf7da733a0c1ce"
+          "bytes": 1839232,
+          "sha256": "sha256:c7bb6c8f369fdf3f277f688a1ec4396d77aff34ea3877ff971eafa31a509e7a9"
         }
       ],
       "knownAnswer": {
         "fixture": "subclass-type",
         "responseBytes": 2299,
-        "responseSha256": "sha256:d191c28142d361ab8b835b40ab88636b9d7b47958c39fc41aebd44ffd8aa41f9"
+        "responseSha256": "sha256:ff6cbeec4c76255c67d238c0dd545b01de228e215b02e0ceadbd2c1373d55fe3"
       },
       "result": "byte-identical",
       "runner": "ubuntu-24.04-arm",
-      "workflowRunId": 44606390257
+      "workflowRunId": 48370831481
     }
   },
   "crossPlatformDeterminism": {
@@ -293,12 +293,12 @@
       "tool.executableDigest"
     ],
     "executables": {
-      "x86_64-unknown-linux-gnu": "sha256:c306c20e1ee0bdeba53a5f818fb3a561cc6d585a658436a3af7c41db9a802df1",
-      "aarch64-unknown-linux-gnu": "sha256:2addbe6a0ca49b6d9b6b897c3ab969a30adad851c290f6fe1626caa3a48cb1c9",
-      "aarch64-apple-darwin": "sha256:43a7455b322e05743c6cb8aad8a7b7d45ac50ec6ad2a79b0e1ced1d54c6e4527",
-      "x86_64-pc-windows-msvc": "sha256:2ab7f70180f5861ad68c18930d5bc68014d481e26d44b0dc78168ad8ea2eaa15",
-      "x86_64-unknown-linux-musl": "sha256:0006304c007ee1d6f0b28022d7a38d7ebcc792def1b52f934d33b6f822c5163a",
-      "aarch64-unknown-linux-musl": "sha256:fb55c8f3f07536d30909101cf1b34b7b5182350ca29839aecddf7da733a0c1ce"
+      "x86_64-unknown-linux-gnu": "sha256:56f645ac0ae61e286bcd5f204c28ed75728b90e54ce25ad9bcc75318605677cb",
+      "aarch64-unknown-linux-gnu": "sha256:c9a45de59a401f07413322eea36e0711e86dc3c29af6e19a54a3f4d788cbe2ab",
+      "aarch64-apple-darwin": "sha256:0297fc40671940387c8dcc0239605407f77b974bd3c5ed67fba6da252d830392",
+      "x86_64-pc-windows-msvc": "sha256:770d23ec6439a3c21b5bae481a1b431f8c5f40b04f928fd9ad1936010155599a",
+      "x86_64-unknown-linux-musl": "sha256:6f54babd996d43c3ca650952ae95ed43ba99f102e92106b48a7a44bcb2ca64d7",
+      "aarch64-unknown-linux-musl": "sha256:c7bb6c8f369fdf3f277f688a1ec4396d77aff34ea3877ff971eafa31a509e7a9"
     }
   }
 }

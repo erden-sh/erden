@@ -15,12 +15,12 @@
   "target": "aarch64-apple-darwin",
   "binary": {
     "path": "bin/erden-reasoner",
-    "bytes": 1562512,
-    "sha256": "sha256:43a7455b322e05743c6cb8aad8a7b7d45ac50ec6ad2a79b0e1ced1d54c6e4527"
+    "bytes": 1645152,
+    "sha256": "sha256:0297fc40671940387c8dcc0239605407f77b974bd3c5ed67fba6da252d830392"
   },
   "knownAnswer": {
     "fixture": "subclass-type",
     "responseBytes": 2299,
-    "responseSha256": "sha256:fa91256059839a4333d2ddc1ce29c4e5215acf23c2da4f34aacd4ed1ed817961"
+    "responseSha256": "sha256:76fcbfc8ece45f6d62a8a3c422160752d0e1c0249a0c67e4e02fbe54e0af7bb9"
   }
 }

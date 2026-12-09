@@ -39,6 +39,16 @@ Changes to the `erden` CLI that a user or a script can see. Each release's notes
 
 ### Changed
 
+- A check of IOF Core (Industrial Ontologies Foundry, release 202603), alone or beside the IOF Supply Chain ontology,
+  no longer makes the reasoner hold more than 16 GB within 25 s until the operating system kills it. BFO's chain
+  `has occurrent part ∘ has participant ⊑ has participant` closes with its own target, and for such a chain the
+  reasoner's `chain-forall` rule applied to its own conclusion without end. The rule now stops where the next
+  conclusion adds nothing; when it cannot, the check is refused at once as `recursive-property-chain`, naming the
+  chain axiom, instead of running out its budget.
+- **The reasoner has a memory budget**, `ERDEN_REASONER_MAX_MEMORY_BYTES` (4 GiB unless set; 16 MiB to 64 GiB). The
+  worker process counts what its heap holds and stops itself at the budget, and the check is refused within moments
+  as `budget-exhausted` with the diagnostic `memory-budget`, which names the budget and the variable. A worker that
+  dies for another reason is reported as `worker-process-failed` with how it ended (on Windows, without the signal).
 - **Erden runs on Node.js 26.** The release archives bundle the Node.js 26.13.1 LTS runtime instead of 24.17.0, and
   `erden doctor` requires 26.13.1. On Linux with glibc, that runtime links `libatomic.so.1`, which minimal container
   images may lack: `install.sh` now checks for it before it downloads anything and names the package to install

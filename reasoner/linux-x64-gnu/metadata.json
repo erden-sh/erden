@@ -16,12 +16,12 @@
   "target": "x86_64-unknown-linux-gnu",
   "binary": {
     "path": "bin/erden-reasoner",
-    "bytes": 1977432,
-    "sha256": "sha256:c306c20e1ee0bdeba53a5f818fb3a561cc6d585a658436a3af7c41db9a802df1"
+    "bytes": 2070624,
+    "sha256": "sha256:56f645ac0ae61e286bcd5f204c28ed75728b90e54ce25ad9bcc75318605677cb"
   },
   "knownAnswer": {
     "fixture": "subclass-type",
     "responseBytes": 2299,
-    "responseSha256": "sha256:a47bcdcd0a0f49e43be0ef7418ba3d9686d8ef088318b51b0f0bb94f67be209d"
+    "responseSha256": "sha256:c94841029cc795b0a44698474fa5c9b8060912e8b0fc5dac44227c19967328ee"
   }
 }

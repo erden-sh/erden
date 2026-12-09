@@ -213,7 +213,8 @@ Registry transport:
 Reasoner limits (check):
   ERDEN_REASONER_MAX_WALL_TIME_MS, ERDEN_REASONER_MAX_INPUT_AXIOMS, ERDEN_REASONER_MAX_INFERENCES, and
   ERDEN_REASONER_MAX_REQUEST_BYTES (the request and its answer) set the reasoner budget. Set the same values as a
-  registry to predict its publication verdict.
+  registry to predict its publication verdict. ERDEN_REASONER_MAX_MEMORY_BYTES sets the most memory the reasoner
+  may hold (4 GiB unless set).
 
 Telemetry and updates:
   A release build sends anonymous usage data: each command's name, outcome and duration, the version, channel, OS,

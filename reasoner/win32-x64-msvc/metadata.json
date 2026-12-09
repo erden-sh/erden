@@ -15,12 +15,12 @@
   "target": "x86_64-pc-windows-msvc",
   "binary": {
     "path": "bin/erden-reasoner.exe",
-    "bytes": 1848832,
-    "sha256": "sha256:2ab7f70180f5861ad68c18930d5bc68014d481e26d44b0dc78168ad8ea2eaa15"
+    "bytes": 1931264,
+    "sha256": "sha256:770d23ec6439a3c21b5bae481a1b431f8c5f40b04f928fd9ad1936010155599a"
   },
   "knownAnswer": {
     "fixture": "subclass-type",
     "responseBytes": 2299,
-    "responseSha256": "sha256:d96702e868f79573daa5db633d6abc64ab5486988b9dfdb4dd0fd460f41a1326"
+    "responseSha256": "sha256:80f4a6abe68f8fa059c8869e4fb8653593343cf31457582b2f6488558ec4fef7"
   }
 }
