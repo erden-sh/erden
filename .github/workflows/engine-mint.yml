@@ -1,0 +1,67 @@
+name: engine-mint
+
+# Mints the engine pins for a pull request, so a reasoner or shacl change goes green without a hand-dispatched mint.
+#
+# When a pull request changes anything under reasoner/ or shacl/ (sources, Cargo files and lockfiles, build flags and
+# scripts, workflows), this builds both engines for the six targets on native runners, twice each, with the
+# cross-platform determinism check (reasoner-build.yml and shacl-build.yml, the same jobs release.yml's engine mint
+# calls), then compares them with the committed pins (engine-pins.yml). If the pins are stale it uploads `engine-mint`
+# and the job summary says what to run: `pnpm engine:apply-mint --pr <number>` writes the pins into a checkout to commit
+# and push (docs/engine-pins.md). Fork pull requests get the same artifact; nothing is pushed for anyone (a push made
+# with GITHUB_TOKEN does not start workflows, so CI would not run on it).
+#
+# It builds the pull request's merge commit, as CI checks it. A newer push cancels the mint of an older one. A push that
+# changes only pin files while the pins match the source (the pin commit) is not minted again (scripts/engine-mint-status.mjs).
+on:
+    pull_request:
+        paths:
+            - 'reasoner/**'
+            - 'shacl/**'
+            - 'scripts/engine-mint-status.mjs'
+            - 'scripts/lib/engine-pins.mjs'
+            - '.github/workflows/engine-mint.yml'
+            - '.github/workflows/engine-pins.yml'
+            - '.github/workflows/reasoner-build.yml'
+            - '.github/workflows/shacl-build.yml'
+
+concurrency:
+    group: engine-mint-${{ github.event.pull_request.number }}
+    cancel-in-progress: true
+
+permissions:
+    contents: read
+
+jobs:
+    status:
+        name: engine mint needed
+        # This is a versioned runner label; GitHub-managed runner contents are not content-addressed.
+        runs-on: ubuntu-24.04
+        outputs:
+            needed: ${{ steps.status.outputs.needed }}
+        steps:
+            - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+              with:
+                  fetch-depth: 0
+            - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+              with:
+                  node-version-file: .node-version
+            - id: status
+              run: node scripts/engine-mint-status.mjs --before "$BEFORE" --head "$HEAD"
+              env:
+                  BEFORE: ${{ github.event.before }}
+                  HEAD: ${{ github.event.pull_request.head.sha }}
+
+    reasoner:
+        needs: status
+        if: ${{ needs.status.outputs.needed == 'true' }}
+        uses: ./.github/workflows/reasoner-build.yml
+
+    shacl:
+        needs: status
+        if: ${{ needs.status.outputs.needed == 'true' }}
+        uses: ./.github/workflows/shacl-build.yml
+
+    engines:
+        name: engine pins
+        needs: [reasoner, shacl]
+        uses: ./.github/workflows/engine-pins.yml

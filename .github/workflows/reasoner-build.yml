@@ -14,7 +14,8 @@ name: reasoner-build
 # tool.executableDigest, the digest of the executable itself (see reasoner/qualification/determinism.mjs), because
 # erden.lock pins answers by fingerprint and a lock made on one platform has to verify on another.
 #
-# A pull request builds its own (merge) commit, so a reasoner change is built, not the older accepted source. A manual
+# A pull request that changes engine inputs reaches this workflow through engine-mint.yml, which builds its merge commit and
+# turns the builds into pins. A manual
 # run builds the commit it is given, for example the accepted qualification commit when minting a new platform package
 # for the shipped engine, or the dispatched branch's head; the script refuses a commit whose adapter crate differs from
 # the checkout.
@@ -32,10 +33,6 @@ on:
                 description: Full commit SHA to build
                 required: false
                 type: string
-    pull_request:
-        paths:
-            - 'reasoner/**'
-            - '.github/workflows/reasoner-build.yml'
 
 permissions:
     contents: read

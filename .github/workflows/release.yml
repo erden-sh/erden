@@ -94,48 +94,8 @@ jobs:
         name: engine pins
         needs: [status, reasoner, shacl]
         if: ${{ github.event_name == 'workflow_dispatch' && needs.status.outputs.pinned != 'true' }}
-        # This is a versioned runner label; GitHub-managed runner contents are not content-addressed.
-        runs-on: ubuntu-24.04
-        outputs:
-            pinned: ${{ steps.check.outputs.pinned }}
-        steps:
-            - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-              with:
-                  fetch-depth: 0
-            - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-              with:
-                  version: 12.21.0
-                  run_install: false
-            - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-              with:
-                  node-version-file: .node-version
-            # Every artifact of this run so far, each in its own folder: reasoner-<target>, shacl-<target>, and the
-            # determinism comparisons.
-            - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-              with:
-                  path: engines
-            # Each finalize script writes its packages' pins from the built binaries, for the engine-pins pull request.
-            - name: Compare the built engines with the committed pins
-              id: check
-              shell: bash
-              run: |
-                  node reasoner/qualification/finalize-artifacts.mjs --artifacts engines --determinism engines/determinism-comparison --run-id "$GITHUB_RUN_ID"
-                  node shacl/qualification/finalize-artifacts.mjs --artifacts engines --determinism engines/shacl-determinism-comparison --run-id "$GITHUB_RUN_ID"
-                  changed=$(git status --porcelain -- reasoner shacl ':!reasoner/*/bin' ':!shacl/*/bin' ':!reasoner/qualification/mint.json' ':!shacl/qualification/binary-reproducibility.json')
-                  if [ -z "$changed" ]; then echo "pinned=true" >> "$GITHUB_OUTPUT"; exit 0; fi
-                  echo "pinned=false" >> "$GITHUB_OUTPUT"
-                  git status --porcelain -- reasoner shacl
-                  # New platform package versions and optional dependencies change the lockfile's importers.
-                  pnpm install --lockfile-only --ignore-scripts
-                  mkdir -p engine-mint
-                  git diff --name-only -- reasoner shacl pnpm-lock.yaml | tar -cf engine-mint/changed.tar -T -
-                  git ls-files --others --exclude-standard -- reasoner shacl | tar -rf engine-mint/changed.tar -T -
-            - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-              if: ${{ steps.check.outputs.pinned == 'false' }}
-              with:
-                  name: engine-mint
-                  path: engine-mint/
-                  if-no-files-found: error
+        # The same job a pull request's engine-mint runs (engine-mint.yml).
+        uses: ./.github/workflows/engine-pins.yml
 
     archive:
         name: archive ${{ matrix.platform }}
