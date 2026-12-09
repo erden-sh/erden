@@ -1,6 +1,7 @@
 // What a stale engine pin means and what to do about it, shared by every check that can find one, and which files are
 // pins (what an engine mint writes and `pnpm engine:apply-mint` accepts). See docs/engine-pins.md.
-import { posix } from 'node:path';
+import { existsSync } from 'node:fs';
+import { join, posix } from 'node:path';
 
 export const ENGINE_PINS_DOC = 'https://github.com/erden-sh/erden/blob/main/docs/engine-pins.md';
 
@@ -10,11 +11,11 @@ export function stalePinsAdvice() {
         '',
         'The engine sources (reasoner/ or shacl/) changed, so the committed engine pins are stale: the pinned binaries are',
         'not what this source builds. Pins come from an engine mint, which CI runs for you on the pull request.',
+        '  0. Where a local gate guards pushes (reasoner only): pnpm engine:unpin, commit that, and gate it.',
         '  1. Push the branch and open the pull request. The "engine-mint" workflow builds both engines on native runners',
         '     and uploads the new pins as the engine-mint artifact:  gh run list -w engine-mint.yml',
         '  2. When that run has finished:  pnpm engine:apply-mint --pr <number>   (the number is found from the branch when omitted)',
         '  3. Commit what it changed and push:  git add -A reasoner shacl pnpm-lock.yaml && git commit -m "chore(engine): pin the minted engines"',
-        '  Only to work locally before a mint exists (the reasoner only):  pnpm engine:unpin',
         `More: ${ENGINE_PINS_DOC}`,
         '',
     ].join('\n');
@@ -81,4 +82,13 @@ export function isPinPath(path) {
 /** Whether a path is an engine input: under reasoner/ or shacl/ and not a pin. */
 export function isEngineInput(path) {
     return (path.startsWith('reasoner/') || path.startsWith('shacl/')) && !isPinPath(path);
+}
+
+/**
+ * Whether the reasoner is in the state `pnpm engine:unpin` leaves: no mint record. A branch that changes the reasoner
+ * commits that state to pass the local gate and open its pull request; the mint's pin commit replaces it before merge,
+ * and CI's `check` job refuses it (scripts/engine-pins-present.mjs), so `main` never holds it.
+ */
+export function reasonerUnpinned(root) {
+    return !existsSync(join(root, 'reasoner', 'qualification', 'mint.json'));
 }

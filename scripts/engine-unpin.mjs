@@ -27,5 +27,5 @@ delete manifest.optionalDependencies;
 writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 4)}\n`);
 execFileSync('pnpm', ['install', '--lockfile-only', '--ignore-scripts'], { cwd: root, stdio: 'inherit' });
 console.log(
-    'The reasoner is unpinned. Do not commit this; push the branch and run `pnpm engine:apply-mint` when the mint finishes.',
+    'The reasoner is unpinned. Commit it only to open the pull request; then run `pnpm engine:apply-mint` and commit the pins.',
 );

@@ -48,6 +48,8 @@ jobs:
                   echo "ERDEN_REASONER_BIN=$PWD/reasoner/source-build/x86_64-unknown-linux-gnu/erden-reasoner" >> "$GITHUB_ENV"
             - run: pnpm run check:distribution:closure
             - run: pnpm run check:workspace
+            # Last, so an unpinned commit still reports every other result before it is refused.
+            - run: node scripts/engine-pins-present.mjs
 
     distribution-windows:
         # actions: read lets build-from-source.mjs fetch the minted engine binary when this runner image builds other

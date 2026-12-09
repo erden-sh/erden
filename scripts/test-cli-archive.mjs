@@ -19,7 +19,7 @@ import { pathToFileURL } from 'node:url';
 import { BACKGROUND_JOB_ARGUMENT } from '../apps/cli/dist/session.js';
 import { RELEASE_PLATFORMS, hostPlatform } from '../release/lib/platforms.mjs';
 
-import { stalePinsAdvice } from './lib/engine-pins.mjs';
+import { reasonerUnpinned, stalePinsAdvice } from './lib/engine-pins.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const windows = process.platform === 'win32';
@@ -39,6 +39,11 @@ const exe = windows ? '.exe' : '';
 const shacl = process.env.ERDEN_TEST_SHACL_BIN || join(root, 'shacl', directory, 'bin', `erden-shacl${exe}`);
 // The platform package's binary first: where the runner's own build differs from the pin (Windows, macOS), CI installs
 // the minted one there, while ERDEN_REASONER_BIN names the runner's build.
+if (reasonerUnpinned(root)) {
+    // The archive takes the pinned engines; the mint's pin commit runs this in full, and CI refuses to merge before it.
+    console.log('test:cli:archive skipped: the reasoner is unpinned (pnpm engine:unpin); the pin commit runs it.');
+    process.exit(0);
+}
 const installedReasoner = join(root, 'reasoner', directory, 'bin', `erden-reasoner${exe}`);
 const reasoner = existsSync(installedReasoner)
     ? installedReasoner
