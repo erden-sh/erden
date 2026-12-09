@@ -11,11 +11,11 @@ export function stalePinsAdvice() {
         '',
         'The engine sources (reasoner/ or shacl/) changed, so the committed engine pins are stale: the pinned binaries are',
         'not what this source builds. Pins come from an engine mint, which CI runs for you on the pull request.',
+        '  0. Where a local gate guards pushes (reasoner only): pnpm engine:unpin, commit that, and gate it.',
         '  1. Push the branch and open the pull request. The "engine-mint" workflow builds both engines on native runners',
         '     and uploads the new pins as the engine-mint artifact:  gh run list -w engine-mint.yml',
         '  2. When that run has finished:  pnpm engine:apply-mint --pr <number>   (the number is found from the branch when omitted)',
         '  3. Commit what it changed and push:  git add -A reasoner shacl pnpm-lock.yaml && git commit -m "chore(engine): pin the minted engines"',
-        '  Only to work locally before a mint exists (the reasoner only):  pnpm engine:unpin',
         `More: ${ENGINE_PINS_DOC}`,
         '',
     ].join('\n');

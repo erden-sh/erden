@@ -21,11 +21,14 @@ Fork pull requests work the same way: the artifact is on the run in this reposit
 Nothing commits for you. A push made with the workflow's `GITHUB_TOKEN` does not start workflows, so CI would never run
 on it, and a token that would is a new secret.
 
-## Working locally before the mint
+## Before the mint: the unpinned commit
 
 `pnpm engine:unpin` returns the reasoner to the unpinned state (anchors null, no mint record or platform packages), so it
-builds without a pin to match. Do not commit that state; apply the real pins afterward. erden-shacl has no unpinned
-state: use the mint.
+builds without a pin to match. A local gate refuses stale pins, so where a gate guards pushes, commit the unpinned state,
+gate it and push it to open the pull request. In that state the checks that need pins skip and say so (the archive
+test, the mint-record test); CI's required `check` job refuses it (`scripts/engine-pins-present.mjs`), so the pin commit
+from step 4 must land before merge: `main` never holds it. erden-shacl has no unpinned state, so a shacl change cannot pass a local gate
+before its first mint; open its pull request from a host without the push gate, or ask the owner.
 
 ## Releases
 
