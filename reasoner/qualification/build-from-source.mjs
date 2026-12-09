@@ -37,6 +37,7 @@ import {
 } from './verify-binary-reproducible.mjs';
 
 import { warnInJobSummary } from '../../scripts/lib/ci-warning.mjs';
+import { stalePinsAdvice } from '../../scripts/lib/engine-pins.mjs';
 import { installMintedBinary } from '../../scripts/lib/fetch-minted-engine.mjs';
 
 const reasoner = resolve(import.meta.dirname, '..');
@@ -121,7 +122,7 @@ function installPinned(target, binary) {
   if (pinned === undefined) return;
   if (!matchesPin(binary, pinned.anchor)) {
     const reason = `The ${target} source build is not the pinned ${pinned.anchor.sha256}`;
-    if (!isNative(target)) throw new Error(`${reason}; it is not installed`);
+    if (!isNative(target)) throw new Error(`${reason}; it is not installed.\n${stalePinsAdvice()}`);
     const record = JSON.parse(readFileSync(join(reasoner, 'qualification', 'mint.json'), 'utf8'));
     installMintedBinary({
       artifact: `reasoner-${target}`,
@@ -146,7 +147,7 @@ function main() {
     const { record } = readInstalledSourceBuild(target);
     const pinned = pinnedPackage(target);
     if (pinned !== undefined && !matchesPin(pinned.binary, pinned.anchor)) {
-      throw new Error(`The ${target} platform package does not hold the pinned reasoner; run \`pnpm run reasoner:build:linux\``);
+      throw new Error(`The ${target} platform package does not hold the pinned reasoner; run \`pnpm run reasoner:build:linux\`. If the reasoner sources changed, the pins are stale instead.\n${stalePinsAdvice()}`);
     }
     process.stdout.write(`${target}: the installed source build ${record.runs[0].sha256} is of this checkout's reasoner source (built from ${record.qualificationSourceCommit})\n`);
     return;
@@ -189,7 +190,7 @@ function main() {
     // On Linux a build other than the pin is refused; a native one is kept as the source build, and installPinned
     // installs the minted binary in the platform package.
     if (pinned !== undefined && runs[0].sha256 !== pinned.anchor.sha256 && !isNative(target)) {
-      throw new Error(`${target} built ${runs[0].sha256}, not the pinned ${pinned.anchor.sha256}; not installed`);
+      throw new Error(`${target} built ${runs[0].sha256}, not the pinned ${pinned.anchor.sha256}; not installed.\n${stalePinsAdvice()}`);
     }
     rmSync(binary, { force: true });
     rmSync(recordPath, { force: true });

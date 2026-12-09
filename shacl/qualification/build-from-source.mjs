@@ -18,6 +18,7 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { execFileSync } from 'node:child_process';
 
+import { stalePinsAdvice } from '../../scripts/lib/engine-pins.mjs';
 import { QUALIFIED_SHACL_ARTIFACTS } from '../distribution/src/index.js';
 import { PLATFORMS } from './finalize-artifacts.mjs';
 import {
@@ -60,7 +61,7 @@ function main() {
         process.stderr.write(
             `The ${platform.target} erden-shacl binary is not installed, or is not the pinned one. Build it once with ` +
                 '`pnpm run build:shacl` (Docker on Linux, rustup 1.98.0 on macOS and Windows); the tools release (TS-6) ' +
-                'will ship it instead.\n',
+                'will ship it instead. If the shacl sources changed, the pins are stale instead.\n' + stalePinsAdvice(),
         );
         process.exitCode = 1;
         return;
@@ -76,7 +77,7 @@ function main() {
         throw new Error(
             `The erden-shacl crate at ${commit} (tree ${crate}) is not the minted one (${String(record.crateSourceTree)}), so ` +
                 'its build cannot be the pinned binary; it is not built or installed. Mint the engine again (release.yml) ' +
-                'and commit the new pins with the change.',
+                'and commit the new pins with the change.\n' + stalePinsAdvice(),
         );
     }
     const temporary = mkdtempSync(join(realpathSync(tmpdir()), BUILD_LAYOUT.temporaryPrefix));
@@ -92,7 +93,7 @@ function main() {
                 `${anchor.sha256} (${String(anchor.bytes)} bytes)`;
             // Linux builds in the pinned builder image, so a difference is a defect. A native build uses the runner
             // image's linker, which no pin covers: the minted binary is fetched instead (scripts/lib/fetch-minted-engine.mjs).
-            if (platform.runtime.os === 'linux') throw new Error(`${reason}; it is not installed`);
+            if (platform.runtime.os === 'linux') throw new Error(`${reason}; it is not installed.\n${stalePinsAdvice()}`);
             installMintedBinary({
                 artifact: `shacl-${platform.target}`,
                 runId: record.targets[platform.target]?.workflowRunId ?? record.workflowRunId,

@@ -23,6 +23,8 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, statSync,
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
+import { withStalePinsAdvice } from '../../scripts/lib/engine-pins.mjs';
+
 import {
     CARGO_LOCK_SHA256,
     LINUX_BUILDER_IMAGE,
@@ -397,4 +399,7 @@ function main() {
     console.log(entries.map((entry) => `${entry.directory}: ${entry.sha256} (${String(entry.bytes)} bytes)`).join('\n'));
 }
 
-if (import.meta.main) main();
+if (import.meta.main) {
+    if (process.argv.includes('--check')) withStalePinsAdvice(main);
+    else main();
+}

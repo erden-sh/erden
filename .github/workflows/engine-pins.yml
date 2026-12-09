@@ -1,0 +1,80 @@
+name: engine-pins
+
+# Turns the engine builds of this run (reasoner-build.yml and shacl-build.yml, called earlier in the same run) into pins.
+# Called by release.yml (an engine mint) and by engine-mint.yml (a pull request). It compares the built engines with
+# the committed pins; when they differ it uploads `engine-mint`: the pin files as changed.tar, deleted.txt (pin files the
+# mint removes), and meta.json (the run and the commit it built). `pnpm engine:apply-mint` downloads that and writes the
+# pins into a checkout, for the developer to commit. pnpm-lock.yaml is not in the artifact: apply-mint regenerates it.
+on:
+    workflow_call:
+        outputs:
+            pinned:
+                description: Whether the committed pins are already the built engines
+                value: ${{ jobs.engines.outputs.pinned }}
+
+permissions:
+    contents: read
+
+jobs:
+    engines:
+        name: engine pins
+        # This is a versioned runner label; GitHub-managed runner contents are not content-addressed.
+        runs-on: ubuntu-24.04
+        outputs:
+            pinned: ${{ steps.check.outputs.pinned }}
+        steps:
+            - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+              with:
+                  fetch-depth: 0
+            - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+              with:
+                  version: 12.21.0
+                  run_install: false
+            - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+              with:
+                  node-version-file: .node-version
+            # Every artifact of this run so far, each in its own folder: reasoner-<target>, shacl-<target>, and the
+            # determinism comparisons.
+            - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+              with:
+                  path: engines
+            # Each finalize script writes its packages' pins from the built binaries.
+            - name: Compare the built engines with the committed pins
+              id: check
+              shell: bash
+              run: |
+                  node reasoner/qualification/finalize-artifacts.mjs --artifacts engines --determinism engines/determinism-comparison --run-id "$GITHUB_RUN_ID"
+                  node shacl/qualification/finalize-artifacts.mjs --artifacts engines --determinism engines/shacl-determinism-comparison --run-id "$GITHUB_RUN_ID"
+                  changed=$(git status --porcelain -- reasoner shacl ':!reasoner/*/bin' ':!shacl/*/bin' ':!reasoner/qualification/mint.json' ':!shacl/qualification/binary-reproducibility.json')
+                  if [ -z "$changed" ]; then
+                      echo "pinned=true" >> "$GITHUB_OUTPUT"
+                      echo "The committed engine pins are the engines this run built; nothing to apply." >> "$GITHUB_STEP_SUMMARY"
+                      exit 0
+                  fi
+                  echo "pinned=false" >> "$GITHUB_OUTPUT"
+                  git status --porcelain -- reasoner shacl
+                  mkdir -p engine-mint
+                  git diff --name-only --diff-filter=d -- reasoner shacl | tar -cf engine-mint/changed.tar -T -
+                  git ls-files --others --exclude-standard -- reasoner shacl | tar -rf engine-mint/changed.tar -T -
+                  git diff --name-only --diff-filter=D -- reasoner shacl > engine-mint/deleted.txt
+                  printf '{"runId":%s,"commit":"%s","event":"%s","pullRequest":"%s"}\n' "$GITHUB_RUN_ID" "$GITHUB_SHA" "$GITHUB_EVENT_NAME" "${PR_NUMBER:-}" > engine-mint/meta.json
+                  {
+                      echo "### The engine pins are stale"
+                      echo
+                      echo "The engines this run built are not the committed pins. Apply the new pins in a checkout of the branch, commit and push:"
+                      echo
+                      echo '```'
+                      echo "pnpm engine:apply-mint --run $GITHUB_RUN_ID"
+                      echo 'git add -A reasoner shacl pnpm-lock.yaml && git commit -m "chore(engine): pin the minted engines" && git push'
+                      echo '```'
+                      echo
+                      echo "More: https://github.com/erden-sh/erden/blob/main/docs/engine-pins.md"
+                  } >> "$GITHUB_STEP_SUMMARY"
+              env:
+                  PR_NUMBER: ${{ github.event.pull_request.number }}
+            - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+              if: ${{ steps.check.outputs.pinned == 'false' }}
+              with:
+                  name: engine-mint
+                  path: engine-mint/
+                  if-no-files-found: error

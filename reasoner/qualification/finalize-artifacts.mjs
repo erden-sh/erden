@@ -24,6 +24,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFile
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
+import { withStalePinsAdvice } from '../../scripts/lib/engine-pins.mjs';
 import { PACKAGE_VERSION, REASONER_TOOL } from '../distribution/src/index.js';
 import {
     LINUX_BUILDER_IMAGE,
@@ -254,7 +255,7 @@ export function assertBuildRecord(platform, record, binaryBytes, adapterTree) {
 }
 
 /** Each platform with the pins of its build in `targets` (a mint record's), or null pins when it has none. */
-function entriesOf(targets) {
+export function entriesOf(targets) {
     return PLATFORMS.map((platform) => {
         const record = targets?.[platform.target];
         return {
@@ -419,7 +420,7 @@ function main() {
             'matches-source': { type: 'boolean', default: false },
         },
     });
-    if (values.check) return check();
+    if (values.check) return withStalePinsAdvice(check);
     if (values['matches-source']) return matchesSource();
     if (values.artifacts === undefined || values.determinism === undefined || values['run-id'] === undefined) {
         throw new Error('Usage: finalize-artifacts.mjs --artifacts <dir> --determinism <dir> --run-id <id> | --check | --matches-source');

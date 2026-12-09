@@ -16,7 +16,7 @@ name: shacl-build
 # - qualification: the safeguard gate on the Linux x64 binary: the W3C SHACL 1.0 suite (every verdict right, report
 #   isomorphism as committed in shacl/qualification/w3c-expected.json) and the Core cross-check against shacl-engine.
 #
-# A pull request builds its own merge commit. A manual run builds the commit it is given.
+# A pull request that changes engine inputs reaches this workflow through engine-mint.yml (its merge commit). A manual run builds the commit it is given.
 on:
     workflow_dispatch:
         inputs:
@@ -31,10 +31,6 @@ on:
                 description: Full commit SHA to build
                 required: false
                 type: string
-    pull_request:
-        paths:
-            - 'shacl/**'
-            - '.github/workflows/shacl-build.yml'
 
 permissions:
     contents: read

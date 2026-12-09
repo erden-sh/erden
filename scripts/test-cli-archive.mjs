@@ -19,6 +19,8 @@ import { pathToFileURL } from 'node:url';
 import { BACKGROUND_JOB_ARGUMENT } from '../apps/cli/dist/session.js';
 import { RELEASE_PLATFORMS, hostPlatform } from '../release/lib/platforms.mjs';
 
+import { stalePinsAdvice } from './lib/engine-pins.mjs';
+
 const root = resolve(import.meta.dirname, '..');
 const windows = process.platform === 'win32';
 const platformName = hostPlatform();
@@ -43,7 +45,9 @@ const reasoner = existsSync(installedReasoner)
     : process.env.ERDEN_REASONER_BIN || installedReasoner;
 for (const binary of [shacl, reasoner]) {
     if (!existsSync(binary)) {
-        throw new Error(`${binary} is missing: build the pinned engines first`);
+        throw new Error(
+            `${binary} is missing: build the pinned engines first (pnpm run reasoner:build:linux, pnpm run build:shacl). If that refused because the engine sources changed, the pins are stale.\n${stalePinsAdvice()}`,
+        );
     }
 }
 const node = process.env.ERDEN_TEST_NODE || process.execPath;
