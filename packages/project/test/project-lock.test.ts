@@ -24,6 +24,15 @@ import { inspectNodeBundledReasoner, type BundledReasonerDoctorInspection } from
 
 import { makeNodeProjectLockFileSystemPort, makeProjectLockService, ProjectLockError } from '../src/index.js';
 
+// Replaces a file with a new inode holding the given bytes. The new file is written while the old one still exists and
+// then renamed over it, so the filesystem cannot hand the freed inode straight back: on ext4, unlink followed by a write
+// often reuses it within the same timestamp tick, which leaves nothing to detect.
+async function substitute(path: string, bytes: string): Promise<void> {
+    const next = `${parse(path).dir}.substitute`;
+    await fs.writeFile(next, bytes, { mode: 0o644 });
+    await fs.rename(next, path);
+}
+
 function digest(character: string): string {
     return character.repeat(64);
 }
@@ -218,8 +227,7 @@ describe('ProjectLockService', () => {
                         const directory = await base.opendir(path, options);
                         scans += 1;
                         if (scans === 3) {
-                            await fs.unlink(join(root, 'erden.lock'));
-                            await fs.writeFile(join(root, 'erden.lock'), bytes, { mode: 0o644 });
+                            await substitute(join(root, 'erden.lock'), bytes);
                         }
                         return directory;
                     },
@@ -422,8 +430,7 @@ describe('ProjectLockService', () => {
                             !names.some((name) => name.includes('.stage-'))
                         ) {
                             substituted = true;
-                            await fs.unlink(join(root, 'erden.lock'));
-                            await fs.writeFile(join(root, 'erden.lock'), canonical, { mode: 0o644 });
+                            await substitute(join(root, 'erden.lock'), canonical);
                         }
                         return directory;
                     },
