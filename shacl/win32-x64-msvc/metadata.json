@@ -15,11 +15,11 @@
   "binary": {
     "path": "bin/erden-shacl.exe",
     "bytes": 13997056,
-    "sha256": "sha256:ebbbf784b6051b69d2f20a1205073c1a289911985b795ff4c14bea0e955952a9"
+    "sha256": "sha256:87dd61d2a68697ee4d04c94edfb12b65fbec77c1b61d0d717a4161b90599eb7a"
   },
   "knownAnswer": {
     "fixture": "core-and-sparql",
     "responseBytes": 2202,
-    "responseSha256": "sha256:18c84780833bcb127234238d9444f1b734de40f1a731bffb6f781b79487715e6"
+    "responseSha256": "sha256:bc0633bad99ea16b58e7f1eabeea4d179030e4fb551818d0fc012621ec292567"
   }
 }
