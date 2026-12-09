@@ -20,6 +20,8 @@ import {
 import { cleanupTestTempRoot, makeTestTempRoot } from '../../../scripts/lib/test-temp-root.mjs';
 import { CLI_EXIT, runCli, type CliRuntime } from '../src/index.js';
 
+import { errorDocument } from './own-lines.js';
+
 const DEMO = fileURLToPath(new URL('../../../examples/erden-demo', import.meta.url));
 const FIXTURES = '../../../packages/project/test/fixtures/shacl-unsupported/';
 const MIXED = fileURLToPath(new URL(`${FIXTURES}sparql-component-mixed.ttl`, import.meta.url));
@@ -71,7 +73,8 @@ describe('erden check with SHACL the bundled engine cannot run', () => {
         expect(await runCli(['check', 'project', '--offline', '--json'], captured.runtime)).toBe(
             CLI_EXIT.semanticFailure,
         );
-        expect(captured.stderr).toEqual([]);
+        // The report is the only thing on standard output; what to do about its failure codes is on standard error.
+        expect(errorDocument(captured.stderr)).toMatchObject({ code: 'CHECK_FAILED', exitCode: 1 });
         expect(captured.stdout).toHaveLength(1);
         const report = JSON.parse(captured.stdout[0] as string) as {
             readonly outcome: string;

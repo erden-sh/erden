@@ -1,10 +1,12 @@
 import { compareCodePoints } from './constants.js';
 
 export type ManifestDiagnosticCode =
+    | 'cli-too-old'
     | 'duplicate-key'
     | 'invalid-dependency-identifier'
     | 'invalid-schema-version'
     | 'missing-schema-version'
+    | 'requires-too-low'
     | 'syntax'
     | 'unknown-field'
     | 'unsupported-field'
@@ -24,6 +26,8 @@ export interface ManifestDiagnostic {
     readonly path: ReadonlyArray<string | number>;
     readonly location: SourceLocation;
     readonly suggestion?: string;
+    /** For `cli-too-old` and `requires-too-low`: the oldest Erden CLI release that can read the manifest. */
+    readonly minimumCliVersion?: string;
 }
 
 function compareNumbers(left: number, right: number): number {

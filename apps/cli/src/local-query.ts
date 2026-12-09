@@ -26,6 +26,7 @@ import type {
     ReasonerLimits,
 } from '@erden/project';
 
+import { writeCliFailure } from './recovery.js';
 import { CliRegistryUsageError, terminalText, type CliRegistryTextSink } from './registry.js';
 
 /** The exit codes of a local query; 4 is a labeled partial answer (see docs/query.md). */
@@ -339,11 +340,36 @@ export interface LocalQueryRunContext {
     readonly cwd: () => string;
     readonly stdout: CliRegistryTextSink;
     readonly stderr: CliRegistryTextSink;
+    /** This CLI's release, named beside a minimum version in recovery details. */
+    readonly cliVersion?: string;
+}
+
+/** One failed local query: its own line first, then the cause and the fix (apps/cli/src/recovery.ts). */
+function failLocal(
+    context: LocalQueryRunContext,
+    failure: Readonly<{ code: string; message: string; rendered: string; exitCode: number; cause?: unknown }>,
+): number {
+    writeCliFailure(context.stderr, {
+        command: 'query',
+        // `--json` selects the result's encoding here; a failed query keeps its one line on standard error.
+        json: false,
+        code: failure.code,
+        message: failure.message,
+        exitCode: failure.exitCode,
+        rendered: failure.rendered,
+        ...(failure.cause === undefined ? {} : { cause: failure.cause }),
+        ...(context.cliVersion === undefined ? {} : { cliVersion: context.cliVersion }),
+    });
+    return failure.exitCode;
 }
 
 function refuse(context: LocalQueryRunContext, code: string, detail: string | null): number {
-    context.stderr.write(`Erden query refused [${code}${detail === null ? '' : `: ${terminalText(detail)}`}]\n`);
-    return LOCAL_QUERY_EXIT.refused;
+    return failLocal(context, {
+        code,
+        message: detail === null ? 'Erden query refused' : `Erden query refused: ${detail}`,
+        rendered: `Erden query refused [${code}${detail === null ? '' : `: ${terminalText(detail)}`}]\n`,
+        exitCode: LOCAL_QUERY_EXIT.refused,
+    });
 }
 
 function exitFor(prepared: PreparedProjectQuery, options: LocalQueryArguments): number {
@@ -386,8 +412,12 @@ export async function runLocalQueryCommand(
                 ? await runtime.readFile(resolve(cwd, options.source.path), MAXIMUM_LOCAL_QUERY_BYTES)
                 : await runtime.readStdin(MAXIMUM_LOCAL_QUERY_BYTES);
     } catch {
-        context.stderr.write('Erden query could not complete [CLI_QUERY_FILE_INVALID]\n');
-        return LOCAL_QUERY_EXIT.operational;
+        return failLocal(context, {
+            code: 'CLI_QUERY_FILE_INVALID',
+            message: 'Erden query could not complete',
+            rendered: 'Erden query could not complete [CLI_QUERY_FILE_INVALID]\n',
+            exitCode: LOCAL_QUERY_EXIT.operational,
+        });
     }
     if (bytes.byteLength > MAXIMUM_LOCAL_QUERY_BYTES) {
         return refuse(context, 'LOCAL_QUERY_TOO_LARGE', `more than ${String(MAXIMUM_LOCAL_QUERY_BYTES)} bytes`);
@@ -437,8 +467,13 @@ export async function runLocalQueryCommand(
                       'validation',
                       'The project could not be read',
                   );
-        context.stderr.write(renderQueryError(error));
-        return LOCAL_QUERY_EXIT.operational;
+        return failLocal(context, {
+            code: error.code,
+            message: error.message,
+            rendered: renderQueryError(error),
+            exitCode: LOCAL_QUERY_EXIT.operational,
+            cause: error,
+        });
     }
     if (prepared.entailedUnavailable) {
         context.stderr.write(
@@ -461,16 +496,20 @@ export async function runLocalQueryCommand(
         return refuse(context, 'LOCAL_QUERY_INVALID', answer.message);
     }
     if (answer.outcome === 'time-limit') {
-        context.stderr.write(
-            `Erden query could not complete [CLI_QUERY_TIMEOUT]: no answer within ${String(options.timeoutSeconds)} s (--timeout)\n`,
-        );
-        return LOCAL_QUERY_EXIT.operational;
+        return failLocal(context, {
+            code: 'CLI_QUERY_TIMEOUT',
+            message: `Erden query could not complete: no answer within ${String(options.timeoutSeconds)} s (--timeout)`,
+            rendered: `Erden query could not complete [CLI_QUERY_TIMEOUT]: no answer within ${String(options.timeoutSeconds)} s (--timeout)\n`,
+            exitCode: LOCAL_QUERY_EXIT.operational,
+        });
     }
     if (answer.outcome === 'unavailable') {
-        context.stderr.write(
-            `Erden query could not complete [LOCAL_QUERY_ENGINE_UNAVAILABLE]: ${terminalText(answer.message)}\n`,
-        );
-        return LOCAL_QUERY_EXIT.operational;
+        return failLocal(context, {
+            code: 'LOCAL_QUERY_ENGINE_UNAVAILABLE',
+            message: 'Erden query could not complete: the local query engine is unavailable',
+            rendered: `Erden query could not complete [LOCAL_QUERY_ENGINE_UNAVAILABLE]: ${terminalText(answer.message)}\n`,
+            exitCode: LOCAL_QUERY_EXIT.operational,
+        });
     }
     const exit = exitFor(prepared, options);
     if (options.output === 'json') {
@@ -561,8 +600,13 @@ export async function runLocalQuestionsCommand(
                       'validation',
                       'The project could not be read',
                   );
-        context.stderr.write(renderQueryError(error));
-        return LOCAL_QUERY_EXIT.operational;
+        return failLocal(context, {
+            code: error.code,
+            message: error.message,
+            rendered: renderQueryError(error),
+            exitCode: LOCAL_QUERY_EXIT.operational,
+            cause: error,
+        });
     }
     if (prepared.unknownQuestions.length > 0) {
         throw new CliRegistryUsageError(

@@ -295,10 +295,22 @@ assert.equal(result.components[0].multiplicity, 2);
             throw new Error(`${manager} packed project did not report an exact idempotent hit`);
         }
         const unavailablePublish = command(bin, ['publish', '1.2.3', 'project', '--json'], { cwd: installRoot });
+        // With --json a failure is one erden.error/v1 line on standard error, carrying its recovery details.
+        let publishFailure;
+        try {
+            publishFailure = JSON.parse(unavailablePublish.stderr);
+        } catch {
+            publishFailure = undefined;
+        }
         if (
             unavailablePublish.status !== 3 ||
             unavailablePublish.stdout !== '' ||
-            unavailablePublish.stderr !== 'Erden publish could not complete [CLI_PUBLISH_FAILED]\n' ||
+            !unavailablePublish.stderr.endsWith('\n') ||
+            unavailablePublish.stderr.trimEnd().includes('\n') ||
+            publishFailure?.schema !== 'erden.error/v1' ||
+            publishFailure.code !== 'CLI_PUBLISH_FAILED' ||
+            publishFailure.exitCode !== 3 ||
+            publishFailure.recovery?.docs !== 'https://erden.sh/docs/errors/cli-publish-failed' ||
             `${unavailablePublish.stdout}${unavailablePublish.stderr}`.includes(workspaceRoot) ||
             `${unavailablePublish.stdout}${unavailablePublish.stderr}`.includes(installRoot)
         ) {

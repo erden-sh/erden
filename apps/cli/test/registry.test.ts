@@ -37,6 +37,8 @@ import {
     type CliRegistryCommandContext,
 } from '../src/registry.js';
 
+import { errorDocument, ownLines } from './own-lines.js';
+
 const ORIGIN = 'https://registry.example.test';
 const HTTP_ORIGIN = 'http://registry.example.test';
 const BEARER = 'erden_cli_v1_d1_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
@@ -692,7 +694,7 @@ describe('CLI publication workflow', () => {
             expect(await runPublishCommand(['1.2.3'], captured.context)).toBe(3);
             expect(captured.packCalls()).toBe(0);
             expect(captured.stdout).toEqual([]);
-            expect(captured.stderr).toEqual(['Erden publish could not complete [CLI_PUBLISH_FAILED]\n']);
+            expect(ownLines(captured.stderr)).toEqual(['Erden publish could not complete [CLI_PUBLISH_FAILED]\n']);
         }
         const root = tempRoot();
         writeManifest(root);
@@ -726,7 +728,7 @@ describe('CLI publication workflow', () => {
         expect(await runPublishCommand(['1.2.3'], captured.context)).toBe(3);
         expect(read).toEqual([]);
         expect(captured.packCalls()).toBe(0);
-        expect(captured.stderr).toEqual([
+        expect(ownLines(captured.stderr)).toEqual([
             'Erden could not complete [REGISTRY_IS_WEBSITE]\nThe project manifest\'s registry, https://erden.sh, is the Erden website, not a registry. Set "registry" to "https://registry.erden.sh".\n',
         ]);
     });
@@ -756,7 +758,7 @@ describe('CLI publication workflow', () => {
         expect(await runPublishCommand(['1.2.3'], captured.context)).toBe(3);
         expect(uploads).toBe(0);
         expect(captured.stdout).toEqual([]);
-        expect(captured.stderr).toEqual([
+        expect(ownLines(captured.stderr)).toEqual([
             'Erden publish could not complete [CLI_PUBLISH_FAILED]\nErden pack failed [PACK_PROJECT_LOCK_INVALID]: A canonical manifest-consistent erden.lock is required; run erden install first\n',
         ]);
     });
@@ -785,7 +787,7 @@ describe('CLI publication workflow', () => {
 
         expect(await runPublishCommand(['1.2.3'], captured.context)).toBe(3);
         expect(uploads).toBe(1);
-        expect(events).toEqual([
+        expect(ownLines(events)).toEqual([
             'stderr:WARNING: This registry uses HTTP. Authentication secrets may be intercepted or altered in transit.\n',
             'request',
             'stderr:Erden publish could not complete [CLI_PUBLISH_FAILED]\n',
@@ -861,7 +863,7 @@ describe('CLI publication workflow', () => {
         );
         expect(await runPublishCommand(['1.2.3', '--json'], captured.context)).toBe(1);
         expect(JSON.parse(captured.stdout.join(''))).toMatchObject({ state: 'failed' });
-        expect(captured.stderr).toEqual([]);
+        expect(errorDocument(captured.stderr)).toMatchObject({ command: 'publish', exitCode: 1 });
     });
 });
 
@@ -1006,7 +1008,7 @@ describe('CLI publication status workflow', () => {
         writeManifest(root, 'https://www.erden.sh');
         const captured = context(root, report(join(root, 'unused.erdenpkg')), runtime());
         expect(await runPublicationCommand(['attempt-1'], captured.context)).toBe(3);
-        expect(captured.stderr).toEqual([
+        expect(ownLines(captured.stderr)).toEqual([
             'Erden could not complete [REGISTRY_IS_WEBSITE]\nThe project manifest\'s registry, https://www.erden.sh, is the Erden website, not a registry. Set "registry" to "https://registry.erden.sh".\n',
         ]);
     });
@@ -1069,7 +1071,7 @@ describe('CLI publication status workflow', () => {
             listenerActive: false,
         });
         expect(captured.stdout).toEqual([]);
-        expect(captured.stderr).toEqual(['Erden publication wait expired [CLI_PUBLICATION_TIMEOUT]\n']);
+        expect(ownLines(captured.stderr)).toEqual(['Erden publication wait expired [CLI_PUBLICATION_TIMEOUT]\n']);
         expect(captured.stderr.join('')).not.toContain(BEARER);
         expect(captured.stderr.join('')).not.toContain('/private/status');
         expect(vi.getTimerCount()).toBe(0);
@@ -1101,7 +1103,7 @@ describe('CLI publication status workflow', () => {
         expect(calls).toBe(301);
         expect(reports).toBe(0);
         expect(captured.stdout).toEqual([]);
-        expect(captured.stderr).toEqual(['Erden publication wait expired [CLI_PUBLICATION_TIMEOUT]\n']);
+        expect(ownLines(captured.stderr)).toEqual(['Erden publication wait expired [CLI_PUBLICATION_TIMEOUT]\n']);
     });
 
     it('warns exactly before the first HTTP status request and fails closed after revocation', async () => {
@@ -1122,7 +1124,7 @@ describe('CLI publication status workflow', () => {
             },
         );
         expect(await runPublicationCommand(['attempt-1', '--registry', HTTP_ORIGIN], captured.context)).toBe(3);
-        expect(events).toEqual([
+        expect(ownLines(events)).toEqual([
             'stderr:WARNING: This registry uses HTTP. Authentication secrets may be intercepted or altered in transit.\n',
             'request',
             'stderr:Erden publication query could not complete [CLI_PUBLICATION_FAILED]\n',
@@ -1140,7 +1142,9 @@ describe('CLI publication status workflow', () => {
             }),
         );
         expect(await runPublicationCommand(['attempt-1', '--registry', ORIGIN], captured.context)).toBe(1);
-        expect(captured.stderr).toEqual([]);
+        // The attempt is the result on standard output; the recovery for its failure code is on standard error.
+        expect(ownLines(captured.stderr)).toEqual([]);
+        expect(captured.stderr.join('')).toMatch(/\nDocs: https:\/\/erden\.sh\/docs\/errors\/[a-z-]+\n$/u);
         expect(captured.stdout).toEqual([
             'Publication attempt-1: failed\nProject: @example/project@1.2.3 (https://example.test/project)\nVisibility: private\nFailure: candidate/PUBLICATION_CANDIDATE_OBJECT_INVALID\nReport page: https://registry.example.test/publications/attempt-1/report\n',
         ]);

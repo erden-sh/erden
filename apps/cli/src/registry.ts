@@ -49,6 +49,8 @@ import {
     type PackProjectServiceShape,
 } from '@erden/project';
 
+import { writeCliFailure, type CliFailure } from './recovery.js';
+
 export const HTTP_CREDENTIAL_WARNING =
     'WARNING: This registry uses HTTP. Authentication secrets may be intercepted or altered in transit.';
 const PUBLICATION_POLL_INTERVAL_MILLISECONDS = 1_000;
@@ -197,6 +199,55 @@ export interface CliRegistryCommandContext {
     readonly stderr: CliRegistryTextSink;
     readonly pack: PackProjectServiceShape;
     readonly publication?: CliPublicationRuntime;
+    /** This CLI's release, named beside a minimum version in recovery details. */
+    readonly cliVersion?: string;
+}
+
+/**
+ * Why a registry command stopped before or after talking to the registry, as its own code. The first line a command
+ * prints keeps its one code (`CLI_PUBLISH_FAILED`, `CLI_PUBLICATION_FAILED`); this names which of the situations
+ * behind that code it was, so the recovery details can be exact.
+ */
+export type CliRegistryStopCode =
+    | 'CLI_NOT_SIGNED_IN'
+    | 'CLI_PUBLICATION_RESPONSE_MISMATCH'
+    | 'CLI_PUBLISH_PROJECT_CHANGED'
+    | 'CLI_REGISTRY_UNNAMED'
+    | 'CLI_RUNTIME_UNAVAILABLE';
+
+export class CliRegistryStop extends Error {
+    readonly code: CliRegistryStopCode;
+
+    constructor(code: CliRegistryStopCode) {
+        super(code);
+        this.name = 'CliRegistryStop';
+        this.code = code;
+    }
+}
+
+/** The codes below a failed registry command, most specific first. */
+function stopCodes(cause: unknown): ReadonlyArray<string> {
+    if (cause instanceof CliRegistryStop || cause instanceof RegistryClientError || cause instanceof PackProjectError) {
+        return [cause.code];
+    }
+    const code =
+        cause !== null && typeof cause === 'object'
+            ? (Object.getOwnPropertyDescriptor(cause, 'code')?.value as unknown)
+            : undefined;
+    return typeof code === 'string' && /^[A-Z][A-Z0-9_]{2,127}$/u.test(code) ? [code] : [];
+}
+
+function failRegistry(
+    context: Pick<CliRegistryCommandContext, 'cliVersion' | 'stderr'>,
+    failure: Omit<CliFailure, 'cliVersion' | 'exitCode'> & { readonly exitCode?: number },
+): number {
+    const exitCode = failure.exitCode ?? 3;
+    writeCliFailure(context.stderr, {
+        ...failure,
+        exitCode,
+        ...(context.cliVersion === undefined ? {} : { cliVersion: context.cliVersion }),
+    });
+    return exitCode;
 }
 
 interface FileIdentity {
@@ -674,7 +725,7 @@ function selection(
 function registryFromManifest(manifest: ReturnType<typeof loadManifest>): string {
     const registry = projectRegistryOrigin(manifest.manifest.registry);
     if (registry === undefined || normalizeRegistryOrigin(registry) !== registry) {
-        throw new Error('project registry unavailable');
+        throw new CliRegistryStop('CLI_REGISTRY_UNNAMED');
     }
     return registry;
 }
@@ -687,7 +738,7 @@ function credential(runtime: CliPublicationRuntime, registryOrigin: string): str
         parseCliCredential(revision.value.credential) === null ||
         revision.value.expiresAt <= safeTime(runtime.now())
     ) {
-        throw new Error('publication credential unavailable');
+        throw new CliRegistryStop('CLI_NOT_SIGNED_IN');
     }
     return revision.value.credential;
 }
@@ -843,7 +894,7 @@ async function followPublication(
             continue;
         }
         if (next.attemptId !== accepted.attemptId) {
-            throw new Error('publication response mismatch');
+            throw new CliRegistryStop('CLI_PUBLICATION_RESPONSE_MISMATCH');
         }
         const answered = safeTime(runtime.now());
         lastAnswer = answered;
@@ -868,8 +919,14 @@ export async function runPublishCommand(
     const options = parsePublishArguments(arguments_);
     const runtime = context.publication;
     if (runtime === undefined) {
-        context.stderr.write('Erden publish could not complete [CLI_PUBLISH_FAILED]\n');
-        return 3;
+        return failRegistry(context, {
+            command: 'publish',
+            json: options.json,
+            code: 'CLI_PUBLISH_FAILED',
+            message: 'Erden publish could not complete',
+            rendered: 'Erden publish could not complete [CLI_PUBLISH_FAILED]\n',
+            relatedCodes: ['CLI_RUNTIME_UNAVAILABLE'],
+        });
     }
     if (options.create && !options.yes && !runtime.interactive()) {
         throw new CliRegistryUsageError('noninteractive creation requires --visibility and --yes');
@@ -919,7 +976,7 @@ export async function runPublishCommand(
             report.project.canonicalIri !== before.manifest.canonicalIri ||
             report.version !== options.version
         ) {
-            throw new Error('project changed during publication');
+            throw new CliRegistryStop('CLI_PUBLISH_PROJECT_CHANGED');
         }
         const ignoreNotes = options.json ? '' : renderPackIgnoreNotes(report);
         if (ignoreNotes.length > 0) {
@@ -961,7 +1018,7 @@ export async function runPublishCommand(
             attempt.version !== report.version ||
             (create !== false && attempt.project.visibility !== create)
         ) {
-            throw new Error('publication response mismatch');
+            throw new CliRegistryStop('CLI_PUBLICATION_RESPONSE_MISMATCH');
         }
         const followed = options.wait
             ? await followPublication(runtime, attempt, registryOrigin, bearer, context.stderr, options.json)
@@ -972,25 +1029,44 @@ export async function runPublishCommand(
                 : `${renderAttempt(followed.attempt)}${renderReportPage(registryOrigin, followed.attempt)}`,
         );
         if (!followed.finished) {
-            context.stderr.write(
-                `Erden publication wait expired [CLI_PUBLICATION_TIMEOUT]\nThe publication may still finish. Check it with: erden publication ${followed.attempt.attemptId} --registry ${registryOrigin} --wait\n`,
-            );
-            return 3;
+            return failRegistry(context, {
+                command: 'publish',
+                json: options.json,
+                code: 'CLI_PUBLICATION_TIMEOUT',
+                message: `The wait for publication ${followed.attempt.attemptId} expired; it may still finish`,
+                rendered: `Erden publication wait expired [CLI_PUBLICATION_TIMEOUT]\nThe publication may still finish. Check it with: erden publication ${followed.attempt.attemptId} --registry ${registryOrigin} --wait\n`,
+            });
         }
-        return followed.attempt.state === 'failed' ? 1 : 0;
+        return followed.attempt.state === 'failed'
+            ? failedAttempt(context, 'publish', options.json, followed.attempt)
+            : 0;
     } catch (cause) {
         if (cause instanceof RegistryWebsiteError) {
-            context.stderr.write(renderRegistryWebsiteError(cause));
-            return 3;
+            return failRegistry(context, {
+                command: 'publish',
+                json: options.json,
+                code: cause.code,
+                message: cause.message,
+                rendered: renderRegistryWebsiteError(cause),
+            });
         }
         // A local packing refusal (for example a stale erden.lock) is the author's to fix, so it keeps its own
         // message and remedy; nothing has been uploaded.
-        context.stderr.write(
-            cause instanceof PackProjectError
-                ? `Erden publish could not complete [CLI_PUBLISH_FAILED]\n${renderPackProjectError(cause)}${publishGuidance(cause)}`
-                : 'Erden publish could not complete [CLI_PUBLISH_FAILED]\n',
-        );
-        return 3;
+        return failRegistry(context, {
+            command: 'publish',
+            json: options.json,
+            code: 'CLI_PUBLISH_FAILED',
+            message:
+                cause instanceof PackProjectError || cause instanceof RegistryClientError
+                    ? cause.message
+                    : 'Erden publish could not complete',
+            rendered:
+                cause instanceof PackProjectError
+                    ? `Erden publish could not complete [CLI_PUBLISH_FAILED]\n${renderPackProjectError(cause)}${publishGuidance(cause)}`
+                    : 'Erden publish could not complete [CLI_PUBLISH_FAILED]\n',
+            relatedCodes: stopCodes(cause),
+            cause,
+        });
     }
 }
 
@@ -1014,6 +1090,33 @@ function active(attempt: PublicationAttemptView): boolean {
     return attempt.state === 'queued' || attempt.state === 'validating';
 }
 
+function publicationWaitExpired(context: CliRegistryCommandContext, json: boolean): number {
+    return failRegistry(context, {
+        command: 'publication',
+        json,
+        code: 'CLI_PUBLICATION_TIMEOUT',
+        message: 'Erden publication wait expired; the publication may still finish',
+        rendered: 'Erden publication wait expired [CLI_PUBLICATION_TIMEOUT]\n',
+    });
+}
+
+/** A publication the registry decided against: its failure code. */
+function failedAttempt(
+    context: Pick<CliRegistryCommandContext, 'cliVersion' | 'stderr'>,
+    command: string,
+    json: boolean,
+    attempt: PublicationAttemptView,
+): number {
+    return failRegistry(context, {
+        command,
+        json,
+        code: attempt.failure?.code ?? 'CLI_PUBLICATION_FAILED',
+        message: `Publication ${attempt.attemptId} failed`,
+        exitCode: 1,
+        rendered: '',
+    });
+}
+
 export async function runPublicationCommand(
     arguments_: ReadonlyArray<string>,
     context: CliRegistryCommandContext,
@@ -1021,8 +1124,14 @@ export async function runPublicationCommand(
     const options = parsePublicationArguments(arguments_);
     const runtime = context.publication;
     if (runtime === undefined) {
-        context.stderr.write('Erden publication query could not complete [CLI_PUBLICATION_FAILED]\n');
-        return 3;
+        return failRegistry(context, {
+            command: 'publication',
+            json: options.json,
+            code: 'CLI_PUBLICATION_FAILED',
+            message: 'Erden publication query could not complete',
+            rendered: 'Erden publication query could not complete [CLI_PUBLICATION_FAILED]\n',
+            relatedCodes: ['CLI_RUNTIME_UNAVAILABLE'],
+        });
     }
     const cancellation = new AbortController();
     const deadlineTimer = setTimeout(() => {
@@ -1061,14 +1170,18 @@ export async function runPublicationCommand(
             polls += 1;
         }
         if (options.wait && active(attempt)) {
-            context.stderr.write('Erden publication wait expired [CLI_PUBLICATION_TIMEOUT]\n');
-            return 3;
+            return publicationWaitExpired(context, options.json);
         }
         let report: PublicationReportSummaryV1 | undefined;
         if (options.report) {
             if (active(attempt)) {
-                context.stderr.write('Erden publication report is not ready [CLI_PUBLICATION_ACTIVE]\n');
-                return 3;
+                return failRegistry(context, {
+                    command: 'publication',
+                    json: options.json,
+                    code: 'CLI_PUBLICATION_ACTIVE',
+                    message: 'Erden publication report is not ready',
+                    rendered: 'Erden publication report is not ready [CLI_PUBLICATION_ACTIVE]\n',
+                });
             }
             report = await runtime.getReport(
                 Object.freeze({
@@ -1082,7 +1195,7 @@ export async function runPublicationCommand(
                 report.attemptId !== attempt.attemptId ||
                 report.outcome !== (attempt.state === 'succeeded' ? 'succeeded' : 'failed')
             ) {
-                throw new Error('publication report mismatch');
+                throw new CliRegistryStop('CLI_PUBLICATION_RESPONSE_MISMATCH');
             }
         }
         context.stdout.write(
@@ -1092,18 +1205,30 @@ export async function runPublicationCommand(
                     : canonicalCombinedOutput(attempt, report)
                 : `${renderAttempt(attempt)}${report === undefined ? '' : renderReport(report)}${renderReportPage(registryOrigin, attempt)}`,
         );
-        return attempt.state === 'failed' ? 1 : 0;
+        return attempt.state === 'failed' ? failedAttempt(context, 'publication', options.json, attempt) : 0;
     } catch (cause) {
         if (cause instanceof RegistryWebsiteError) {
-            context.stderr.write(renderRegistryWebsiteError(cause));
-            return 3;
+            return failRegistry(context, {
+                command: 'publication',
+                json: options.json,
+                code: cause.code,
+                message: cause.message,
+                rendered: renderRegistryWebsiteError(cause),
+            });
         }
-        context.stderr.write(
-            cancellation.signal.aborted
-                ? 'Erden publication wait expired [CLI_PUBLICATION_TIMEOUT]\n'
-                : 'Erden publication query could not complete [CLI_PUBLICATION_FAILED]\n',
-        );
-        return 3;
+        if (cancellation.signal.aborted) {
+            return publicationWaitExpired(context, options.json);
+        }
+        return failRegistry(context, {
+            command: 'publication',
+            json: options.json,
+            code: 'CLI_PUBLICATION_FAILED',
+            message:
+                cause instanceof RegistryClientError ? cause.message : 'Erden publication query could not complete',
+            rendered: 'Erden publication query could not complete [CLI_PUBLICATION_FAILED]\n',
+            relatedCodes: stopCodes(cause),
+            cause,
+        });
     } finally {
         clearTimeout(deadlineTimer);
     }

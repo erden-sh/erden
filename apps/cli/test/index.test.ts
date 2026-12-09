@@ -56,6 +56,8 @@ import { CLI_EXIT, CLI_HELP, runCli, type CliRuntime, type CliServices } from '.
 import type { CliAuthenticationRuntime } from '../src/index.js';
 import { makeCliDependencyRegistryComposition } from '../src/registry.js';
 
+import { errorDocument, ownLines } from './own-lines.js';
+
 const roots: string[] = [];
 function tempRoot(): string {
     const root = makeTestTempRoot('erden-cli-');
@@ -223,7 +225,8 @@ describe('erden CLI adapter', () => {
         const captured = captureRuntime(tempRoot());
         expect(await runCli(arguments_, captured.runtime)).toBe(CLI_EXIT.usage);
         expect(captured.stdout).toEqual([]);
-        expect(captured.stderr).toHaveLength(1);
+        // The usage text and then the recovery details, or with --json one erden.error/v1 line.
+        expect(captured.stderr).toHaveLength(arguments_.includes('--json') ? 1 : 2);
         expect(captured.stderr[0]?.endsWith('\n')).toBe(true);
     });
 
@@ -275,7 +278,7 @@ describe('erden CLI adapter', () => {
         const runtime: CliRuntime = { ...captured.runtime, authentication };
         expect(await runCli(['login', '--registry', 'http://registry.test'], runtime)).toBe(CLI_EXIT.success);
         expect(written).toHaveLength(1);
-        expect(captured.stderr).toEqual([
+        expect(ownLines(captured.stderr)).toEqual([
             'WARNING: This registry uses HTTP. Authentication secrets may be intercepted or altered in transit.\n',
         ]);
         const visible = [...captured.stdout, ...captured.stderr].join('');
@@ -505,7 +508,7 @@ describe('erden CLI adapter', () => {
             );
             expect(new Set(origins)).toEqual(new Set(['https://registry.erden.sh']));
             expect(written.map((value) => value.origin)).toEqual(['https://registry.erden.sh']);
-            expect(captured.stderr).toEqual([
+            expect(ownLines(captured.stderr)).toEqual([
                 `${new URL(typed).origin} is the Erden website; using its registry, https://registry.erden.sh\n`,
             ]);
             expect(captured.stdout.at(-1)).toBe('Logged in to https://registry.erden.sh\n');
@@ -557,7 +560,7 @@ describe('erden CLI adapter', () => {
                     authentication,
                 }),
             ).toBe(CLI_EXIT.operational);
-            expect(captured.stderr).toEqual([
+            expect(ownLines(captured.stderr)).toEqual([
                 'Erden login could not complete [DEVICE_LOGIN_FAILED]\nhttps://docs.example.test did not answer as an Erden registry. The hosted Erden registry is https://registry.erden.sh: run erden login --registry https://registry.erden.sh.\n',
             ]);
         }
@@ -569,7 +572,7 @@ describe('erden CLI adapter', () => {
             now: () => 0,
         } as unknown as CliAuthenticationRuntime;
         expect(await runCli(['login'], { ...hosted.runtime, authentication: unreachable })).toBe(CLI_EXIT.operational);
-        expect(hosted.stderr).toEqual([
+        expect(ownLines(hosted.stderr)).toEqual([
             'Erden login could not complete [DEVICE_LOGIN_FAILED]\nhttps://registry.erden.sh did not answer as an Erden registry.\n',
         ]);
         const transport = captureRuntime(tempRoot());
@@ -585,7 +588,7 @@ describe('erden CLI adapter', () => {
                 authentication: offline,
             }),
         ).toBe(CLI_EXIT.operational);
-        expect(transport.stderr).toEqual(['Erden login could not complete [DEVICE_LOGIN_FAILED]\n']);
+        expect(ownLines(transport.stderr)).toEqual(['Erden login could not complete [DEVICE_LOGIN_FAILED]\n']);
     });
 
     it('refuses a project manifest whose registry is the website, naming the registry, before any request', async () => {
@@ -626,7 +629,7 @@ describe('erden CLI adapter', () => {
             expect(await runCli(command, { ...captured.runtime, authentication }), command.join(' ')).toBe(
                 CLI_EXIT.operational,
             );
-            expect(captured.stderr, command.join(' ')).toEqual([refusal]);
+            expect(ownLines(captured.stderr), command.join(' ')).toEqual([refusal]);
         }
         expect(requested).toEqual([]);
         expect(serviceCalls).toBe(0);
@@ -692,7 +695,7 @@ describe('erden CLI adapter', () => {
         };
         expect(await runCli(['check'], runtime)).toBe(CLI_EXIT.operational);
         expect(captured.stdout).toEqual([]);
-        expect(captured.stderr).toEqual([
+        expect(ownLines(captured.stderr)).toEqual([
             'Erden check could not complete [validation/CHECK_OPERATION_FAILED]: The project check could not complete\n',
         ]);
         expect(captured.stderr[0]).not.toContain(secret);
@@ -886,7 +889,7 @@ describe('erden CLI adapter', () => {
         expect(await runCli(['check', 'project', '--offline', '--json'], captured.runtime)).toBe(
             CLI_EXIT.semanticFailure,
         );
-        expect(captured.stderr).toEqual([]);
+        expect(errorDocument(captured.stderr)).toMatchObject({ command: 'check', code: 'CHECK_FAILED', exitCode: 1 });
         expect(JSON.parse(captured.stdout[0] as string)).toMatchObject({ outcome: 'failed' });
     });
 
@@ -896,7 +899,7 @@ describe('erden CLI adapter', () => {
         const captured = captureRuntime(parent);
         expect(await runCli(['check', '--offline'], captured.runtime)).toBe(CLI_EXIT.operational);
         expect(captured.stdout).toEqual([]);
-        expect(captured.stderr).toHaveLength(1);
+        expect(ownLines(captured.stderr)).toHaveLength(1);
         expect(captured.stderr[0]).not.toContain(secret);
         expect(captured.stderr[0]).not.toContain('Error:');
     });
@@ -1181,8 +1184,8 @@ describe('erden CLI adapter', () => {
                 },
             };
             expect(await runCli(['store', 'prune', ...formatArguments], runtime)).toBe(CLI_EXIT.success);
-            expect(events).toEqual(['stderr', 'service']);
-            expect(captured.stderr).toEqual([`${STORE_PRUNE_REACQUISITION_WARNING}\n`]);
+            expect(ownLines(events)).toEqual(['stderr', 'service']);
+            expect(ownLines(captured.stderr)).toEqual([`${STORE_PRUNE_REACQUISITION_WARNING}\n`]);
             expect(captured.stdout).toHaveLength(1);
             expect(captured.stdout[0]).toContain(STORE_PRUNE_REACQUISITION_WARNING);
         },
@@ -1349,7 +1352,13 @@ describe('erden CLI adapter', () => {
                 CLI_EXIT.operational,
             );
             expect(captured.stdout).toEqual([]);
-            expect(captured.stderr).toEqual([expected]);
+            if (format.length === 0) {
+                expect(ownLines(captured.stderr)).toEqual([expected]);
+            } else {
+                const document = errorDocument(captured.stderr);
+                expect(document).toMatchObject({ code: 'PROJECT_DEPENDENCIES_RESOLUTION_FAILED', exitCode: 3 });
+                expect(expected).toContain(document['message']);
+            }
         }
         expect(aliases).toEqual(['@erden/schema-org', '@erden/schema-org']);
     });
@@ -1432,7 +1441,7 @@ describe('erden CLI adapter', () => {
         });
         expect(await runCli(['install', '--offline'], captured.runtime)).toBe(CLI_EXIT.operational);
         expect(captured.stdout).toEqual([]);
-        expect(captured.stderr).toHaveLength(1);
+        expect(ownLines(captured.stderr)).toHaveLength(1);
         expect(captured.stderr[0]).toContain(`- missing ${'a'.repeat(64)}`);
         expect(captured.stderr[0]).toContain(`- corrupt ${'b'.repeat(64)}`);
         expect(captured.stderr[0]).toContain(`- busy ${'c'.repeat(64)}`);
@@ -1464,7 +1473,7 @@ describe('erden CLI adapter', () => {
                         : ['store', 'path'];
             expect(await runCli(arguments_, captured.runtime)).toBe(CLI_EXIT.operational);
             expect(captured.stdout).toEqual([]);
-            expect(captured.stderr).toHaveLength(1);
+            expect(ownLines(captured.stderr)).toHaveLength(1);
             expect(captured.stderr[0]).not.toContain(secret);
             expect(captured.stderr[0]).not.toContain('Error:');
         },

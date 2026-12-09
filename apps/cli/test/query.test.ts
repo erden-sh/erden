@@ -22,6 +22,8 @@ import { cleanupTestTempRoot, makeTestTempRoot } from '../../../scripts/lib/test
 import { CLI_EXIT, runCli, type CliRuntime, type CliServices } from '../src/main.js';
 import { readCliQueryFile, type CliQueryRuntime } from '../src/query.js';
 
+import { ownLines } from './own-lines.js';
+
 const ORIGIN = 'https://registry.example.test';
 const IRI = 'https://example.test/query';
 const ALIAS = '@example/query';
@@ -255,13 +257,14 @@ describe('erden query', () => {
         expect(await runCli(['query', `${ALIAS}@1.2.3`, '--stdin', '--registry', ORIGIN], run.runtime)).toBe(code);
         expect(run.stdout).toEqual([]);
         expect(run.stderr.join('')).toContain(message);
-        expect(run.stderr.join('')).not.toContain('SELECT');
+        // The query's text never reaches the output; the recovery details after the command's line may name SELECT.
+        expect(ownLines(run.stderr).join('')).not.toContain('SELECT');
     });
 
     it('conceals a missing alias as not found without running a query', async () => {
         const run = harness({ aliasMissing: true });
         expect(await runCli(['query', `${ALIAS}@1.2.3`, '--stdin', '--registry', ORIGIN], run.runtime)).toBe(1);
-        expect(run.stderr).toEqual(['Erden query refused [RELEASE_QUERY_NOT_FOUND]\n']);
+        expect(ownLines(run.stderr)).toEqual(['Erden query refused [RELEASE_QUERY_NOT_FOUND]\n']);
         expect(run.queries).toEqual([]);
     });
 
@@ -277,7 +280,7 @@ describe('erden query', () => {
         expect(valid.queries[0]?.bearer).toBe(BEARER);
         const expired = harness({ credential: credential(1_000) });
         expect(await runCli(['query', `${ALIAS}@1.2.3`, '--stdin', '--registry', ORIGIN], expired.runtime)).toBe(3);
-        expect(expired.stderr).toEqual(['Erden query could not complete [CLI_QUERY_UNAUTHORIZED]\n']);
+        expect(ownLines(expired.stderr)).toEqual(['Erden query could not complete [CLI_QUERY_UNAUTHORIZED]\n']);
         expect(expired.calls).toEqual([]);
         const http = harness({ credential: credential(5_000, 'http://registry.example.test') });
         expect(
@@ -341,7 +344,7 @@ describe('erden query', () => {
     it('refuses oversized standard input without a request', async () => {
         const run = harness({ stdin: new Uint8Array(9_000).fill(32) });
         expect(await runCli(['query', `${ALIAS}@1.2.3`, '--stdin', '--registry', ORIGIN], run.runtime)).toBe(1);
-        expect(run.stderr).toEqual(['Erden query refused [RELEASE_QUERY_TOO_LARGE: query-too-large]\n']);
+        expect(ownLines(run.stderr)).toEqual(['Erden query refused [RELEASE_QUERY_TOO_LARGE: query-too-large]\n']);
         expect(run.calls).toEqual([]);
     });
 
@@ -406,7 +409,7 @@ describe('erden query', () => {
         );
         const run = harness({ cwd: root });
         expect(await runCli(['query', `${ALIAS}@1.2.3`, '--stdin'], run.runtime)).toBe(CLI_EXIT.operational);
-        expect(run.stderr).toEqual([
+        expect(ownLines(run.stderr)).toEqual([
             'Erden could not complete [REGISTRY_IS_WEBSITE]\nThe project manifest\'s registry, https://erden.sh, is the Erden website, not a registry. Set "registry" to "https://registry.erden.sh".\n',
         ]);
         expect(run.calls).toEqual([]);
