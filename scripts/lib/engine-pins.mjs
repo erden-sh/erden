@@ -1,6 +1,7 @@
 // What a stale engine pin means and what to do about it, shared by every check that can find one, and which files are
 // pins (what an engine mint writes and `pnpm engine:apply-mint` accepts). See docs/engine-pins.md.
-import { posix } from 'node:path';
+import { existsSync } from 'node:fs';
+import { join, posix } from 'node:path';
 
 export const ENGINE_PINS_DOC = 'https://github.com/erden-sh/erden/blob/main/docs/engine-pins.md';
 
@@ -81,4 +82,13 @@ export function isPinPath(path) {
 /** Whether a path is an engine input: under reasoner/ or shacl/ and not a pin. */
 export function isEngineInput(path) {
     return (path.startsWith('reasoner/') || path.startsWith('shacl/')) && !isPinPath(path);
+}
+
+/**
+ * Whether the reasoner is in the state `pnpm engine:unpin` leaves: no mint record. A branch that changes the reasoner
+ * commits that state to pass the local gate and open its pull request; the mint's pin commit replaces it before merge,
+ * and CI's `check` job refuses it (scripts/engine-pins-present.mjs), so `main` never holds it.
+ */
+export function reasonerUnpinned(root) {
+    return !existsSync(join(root, 'reasoner', 'qualification', 'mint.json'));
 }

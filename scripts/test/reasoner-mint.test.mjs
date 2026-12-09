@@ -22,6 +22,7 @@ import {
     RUST_TOOLCHAIN,
     rustflagsRecordOf,
 } from '../../reasoner/qualification/verify-binary-reproducible.mjs';
+import { reasonerUnpinned } from '../lib/engine-pins.mjs';
 import { OPEN_WORKSPACE_PROFILE, platformManifest, withMintedReasoner } from '../lib/workspace-guard.mjs';
 
 const root = resolve(import.meta.dirname, '../..');
@@ -233,16 +234,22 @@ test('the six platforms are the glibc ones first, then musl, with one package an
     assert.equal(new Set(PLATFORMS.map((platform) => platform.packageName)).size, 6);
 });
 
-test('a release reuses the pins only once every platform is minted', () => {
-    const matches = spawnSync(
-        process.execPath,
-        [resolve(root, 'reasoner/qualification/finalize-artifacts.mjs'), '--matches-source'],
-        { encoding: 'utf8' },
-    );
-    const record = JSON.parse(readFileSync(resolve(root, 'reasoner/qualification/mint.json'), 'utf8'));
-    const unminted = PLATFORMS.filter((platform) => record.targets[platform.target] === undefined);
-    if (unminted.length > 0) {
-        assert.notEqual(matches.status, 0);
-        assert.match(matches.stderr, /not minted yet; the next mint builds all 6 targets/u);
-    }
-});
+test(
+    'a release reuses the pins only once every platform is minted',
+    {
+        skip: reasonerUnpinned(root) && 'the reasoner is unpinned (pnpm engine:unpin); the pin commit runs this',
+    },
+    () => {
+        const matches = spawnSync(
+            process.execPath,
+            [resolve(root, 'reasoner/qualification/finalize-artifacts.mjs'), '--matches-source'],
+            { encoding: 'utf8' },
+        );
+        const record = JSON.parse(readFileSync(resolve(root, 'reasoner/qualification/mint.json'), 'utf8'));
+        const unminted = PLATFORMS.filter((platform) => record.targets[platform.target] === undefined);
+        if (unminted.length > 0) {
+            assert.notEqual(matches.status, 0);
+            assert.match(matches.stderr, /not minted yet; the next mint builds all 6 targets/u);
+        }
+    },
+);
