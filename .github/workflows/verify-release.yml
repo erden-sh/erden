@@ -27,21 +27,21 @@ jobs:
             fail-fast: false
             matrix:
                 include:
-                    # These are versioned runner labels; GitHub-managed runner contents are not content-addressed.
+                    # These are Blacksmith runner labels; runner contents are not content-addressed.
                     - platform: linux-x64
-                      runner: ubuntu-24.04
+                      runner: blacksmith-2vcpu-ubuntu-2404 # Temporary: was ubuntu-24.04
                     - platform: linux-arm64
-                      runner: ubuntu-24.04-arm
+                      runner: blacksmith-2vcpu-ubuntu-2404-arm # Temporary: was ubuntu-24.04-arm
                     - platform: linux-x64-musl
-                      runner: ubuntu-24.04
+                      runner: blacksmith-2vcpu-ubuntu-2404 # Temporary: was ubuntu-24.04
                       container: true
                     - platform: linux-arm64-musl
-                      runner: ubuntu-24.04-arm
+                      runner: blacksmith-2vcpu-ubuntu-2404-arm # Temporary: was ubuntu-24.04-arm
                       container: true
                     - platform: darwin-arm64
-                      runner: macos-15
+                      runner: blacksmith-6vcpu-macos-15 # Temporary: was macos-15
                     - platform: win32-x64
-                      runner: windows-2025
+                      runner: blacksmith-2vcpu-windows-2025 # Temporary: was windows-2025
         runs-on: ${{ matrix.runner }}
         steps:
             - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

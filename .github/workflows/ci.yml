@@ -10,8 +10,9 @@ permissions:
 
 jobs:
     check:
-        # This is a versioned runner label; GitHub-managed runner contents are not content-addressed.
-        runs-on: ubuntu-24.04
+        # Temporary: was ubuntu-24.04
+        # A Blacksmith runner label; runner contents are not content-addressed.
+        runs-on: blacksmith-4vcpu-ubuntu-2404
         steps:
             - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
               with:
@@ -57,8 +58,9 @@ jobs:
         permissions:
             contents: read
             actions: read
-        # This is a versioned runner label; GitHub-managed runner contents are not content-addressed.
-        runs-on: windows-2025
+        # Temporary: was windows-2025
+        # A Blacksmith runner label; runner contents are not content-addressed.
+        runs-on: blacksmith-4vcpu-windows-2025
         steps:
             - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
               with:
@@ -108,8 +110,9 @@ jobs:
             - run: pnpm run test:distribution:clean:pnpm
 
     distribution-linux-arm64:
-        # This is a versioned runner label; GitHub-managed runner contents are not content-addressed.
-        runs-on: ubuntu-24.04-arm
+        # Temporary: was ubuntu-24.04-arm
+        # A Blacksmith runner label; runner contents are not content-addressed.
+        runs-on: blacksmith-4vcpu-ubuntu-2404-arm
         steps:
             - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
               with:
@@ -159,8 +162,9 @@ jobs:
         permissions:
             contents: read
             actions: read
-        # This is a versioned runner label; GitHub-managed runner contents are not content-addressed.
-        runs-on: macos-15
+        # Temporary: was macos-15
+        # A Blacksmith runner label; runner contents are not content-addressed.
+        runs-on: blacksmith-6vcpu-macos-15
         steps:
             - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
               with:

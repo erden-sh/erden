@@ -18,8 +18,9 @@ permissions:
 jobs:
     engines:
         name: engine pins
-        # This is a versioned runner label; GitHub-managed runner contents are not content-addressed.
-        runs-on: ubuntu-24.04
+        # Temporary: was ubuntu-24.04
+        # A Blacksmith runner label; runner contents are not content-addressed.
+        runs-on: blacksmith-2vcpu-ubuntu-2404
         outputs:
             pinned: ${{ steps.check.outputs.pinned }}
         steps:
