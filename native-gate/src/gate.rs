@@ -692,7 +692,8 @@ fn build_report(project: &Project, prov: Option<&Prov>, prov_dir: &Path) -> Resu
     };
     let kinds = property_kinds(ontology.iter())?;
     ph("p_kinds");
-    let edit = asserted_edit(prov, &ontology, &kinds);
+    let asserted_set: HashSet<&Triple> = ontology.iter().collect();
+    let edit = asserted_edit(prov, &ontology, &asserted_set, &kinds);
     ph("p_edit");
     let ontology_graph_same = ontology_bytes_same
         || edit
@@ -800,7 +801,7 @@ fn build_report(project: &Project, prov: Option<&Prov>, prov_dir: &Path) -> Resu
     let input_axiom_count = set.axioms.len() as u64;
     let materialized = inferred_triples
         .iter()
-        .filter(|triple| !contains_spo(&ontology, triple))
+        .filter(|triple| !asserted_iri_triple(&asserted_set, triple))
         .count() as u64;
     let shacl_failed = !shacl.conforms;
     let questions_failed = !questions.conforms;
@@ -973,6 +974,7 @@ fn build_report(project: &Project, prov: Option<&Prov>, prov_dir: &Path) -> Resu
     });
     prov::save(prov_dir, &project.canonical_iri, &state);
     ph("br_prov_save");
+    discard(asserted_set);
     discard((
         state,
         edit,
@@ -1489,11 +1491,11 @@ struct Edit {
 fn asserted_edit(
     prov: Option<&Prov>,
     ontology: &[Triple],
+    new: &HashSet<&Triple>,
     kinds: &HashMap<String, String>,
 ) -> Option<Edit> {
     let items = &prov?.asserted.items;
     let old: HashSet<&Triple> = items.iter().map(|item| &item.triple).collect();
-    let new: HashSet<&Triple> = ontology.iter().collect();
     let deleted = items
         .iter()
         .map(|item| &item.triple)
@@ -2435,19 +2437,13 @@ fn inferred_values(answer: &Value, source_id: &str, project: &Project) -> Result
     Ok(Value::Array(values))
 }
 
-fn contains_spo(triples: &[Triple], needle: &Triple) -> bool {
-    triples.iter().any(|triple| {
-        triple.predicate == needle.predicate
-            && term_eq(&triple.subject, &needle.subject)
-            && term_eq(&triple.object, &needle.object)
-    })
-}
-
-fn term_eq(left: &Object, right: &Object) -> bool {
-    match (left, right) {
-        (Object::Iri(left), Object::Iri(right)) => left == right,
-        _ => false,
-    }
+/// The asserted graph holds `needle`, and its subject and object are IRIs. A literal or blank
+/// term never matches, so an inferred literal statement always counts as materialized.
+fn asserted_iri_triple(asserted: &HashSet<&Triple>, needle: &Triple) -> bool {
+    matches!(
+        (&needle.subject, &needle.object),
+        (Object::Iri(_), Object::Iri(_))
+    ) && asserted.contains(needle)
 }
 
 struct CoreOut {
