@@ -36,7 +36,14 @@ const OWL: &str = "http://www.w3.org/2002/07/owl#";
 const RDFS: &str = "http://www.w3.org/2000/01/rdf-schema#";
 const RDF: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
 const XSD: &str = "http://www.w3.org/2001/XMLSchema#";
-const SH: &str = "http://www.w3.org/ns/shacl#";
+const SH_PATH: &str = "http://www.w3.org/ns/shacl#path";
+const SH_CLASS: &str = "http://www.w3.org/ns/shacl#class";
+const SH_PROPERTY: &str = "http://www.w3.org/ns/shacl#property";
+const SH_NODE_SHAPE: &str = "http://www.w3.org/ns/shacl#NodeShape";
+const SH_TARGET_CLASS: &str = "http://www.w3.org/ns/shacl#targetClass";
+const RDFS_SUBCLASS_OF: &str = "http://www.w3.org/2000/01/rdf-schema#subClassOf";
+const RDFS_DOMAIN: &str = "http://www.w3.org/2000/01/rdf-schema#domain";
+const RDFS_RANGE: &str = "http://www.w3.org/2000/01/rdf-schema#range";
 
 const ADAPTER_CONTRACT: &str = "erden-reasoner-adapter-v1\nprotocol=1\nprofile=erden-required-constructs-v2\nproof-checker=erden-proof-checker-v3\nmax-wire-bytes=134217728\n";
 const CALCULUS_CONTRACT: &str = "purrdf-entail=0.12.0\nsource=https://github.com/Blackcat-Informatics/purrdf\nrev=dfb1df73199668720116dfbc737c0585e23afb5e\nservices=classify-hierarchy,satisfiability-per-signature,consistency-per-data-range\nerden-calculi=v1-closure,horn-saturation\n";
@@ -146,7 +153,8 @@ fn cached_pin_digest(path: &Path, meta: &fs::Metadata) -> Option<String> {
 /// previous index keeps its stored fingerprint; only changed files are fingerprinted again.
 fn file_marks(
     files: &[InputFile],
-    tagged: &[(String, Triple)],
+    names: &[&str],
+    triples: &[Triple],
     previous: Option<&crate::slice::Index>,
 ) -> Vec<crate::slice::FileMark> {
     files
@@ -161,9 +169,10 @@ fn file_marks(
             }) {
                 return mark.clone();
             }
-            let triples = tagged
+            let triples = names
                 .iter()
-                .filter(|(name, _)| name == &file.name)
+                .zip(triples)
+                .filter(|(name, _)| **name == file.name)
                 .map(|(_, triple)| triple.clone())
                 .collect::<Vec<_>>();
             crate::slice::FileMark {
@@ -696,7 +705,7 @@ fn build_report(
     let loaded_ontology = load_ontology_files(project, prov, ontology_bytes_same, &mut blanks)?;
     ph("p_load_files");
     let ontology = loaded_ontology.triples;
-    let ontology_tagged = loaded_ontology.tagged;
+    let ontology_files = loaded_ontology.files;
     let ontology_parsed = loaded_ontology.parsed_files;
     let loaded_unchanged = loaded_ontology.unchanged;
     let shapes = if let Some(stored) = shapes_bytes_same
@@ -798,8 +807,18 @@ fn build_report(
     };
     ph("br_delta_cone");
     let inferred_triples = inferred_triples(&answer)?;
-    let mut data = ontology.clone();
-    data.extend(inferred_triples.iter().cloned());
+    let inferred_count = inferred_triples.len();
+    let materialized = inferred_triples
+        .iter()
+        .filter(|triple| !asserted_iri_triple(&asserted_set, triple))
+        .count() as u64;
+    discard(asserted_set);
+    // The data graph is the asserted triples followed by the inferred ones. The asserted graph
+    // stays a view of its front, so neither is copied.
+    let asserted_len = ontology.len();
+    let mut data = ontology;
+    data.extend(inferred_triples);
+    let ontology: &[Triple] = &data[..asserted_len];
     let focus = FocusIndex::new(&data);
     ph("br_data");
     let delta = shacl_delta(prov, &deleted, &added, &answer);
@@ -810,7 +829,7 @@ fn build_report(
         shapes_graph_same,
         &delta,
         &Graphs {
-            ontology: &ontology,
+            ontology,
             data: &data,
             focus: &focus,
         },
@@ -827,7 +846,7 @@ fn build_report(
     let shacl = validate_shacl(project, &shapes, &data, &focus, &reuse)?;
     let shacl_us = shacl_at.elapsed().as_micros();
     ph("br_shacl");
-    let questions = competency(project, &ontology)?;
+    let questions = competency(project, ontology)?;
     ph("br_competency");
     let (borrowed, domain) = core(&data, &project.owned);
     ph("br_core");
@@ -836,10 +855,6 @@ fn build_report(
     let inferred_values = inferred_values(&answer, source_id, project)?;
     ph("br_inferred_values");
     let input_axiom_count = set.axioms.len() as u64;
-    let materialized = inferred_triples
-        .iter()
-        .filter(|triple| !asserted_iri_triple(&asserted_set, triple))
-        .count() as u64;
     let shacl_failed = !shacl.conforms;
     let questions_failed = !questions.conforms;
     let core_failed = !borrowed.conforms || !domain.conforms;
@@ -887,7 +902,7 @@ fn build_report(
             "inferred": inferred_values,
             "unsatisfiableClasses": [],
             "completeness": COMPLETENESS,
-            "inferredStatementCount": inferred_triples.len(),
+            "inferredStatementCount": inferred_count,
             "materializedStatementCount": materialized,
             "limits": {
                 "maxWallTimeMs": MAX_WALL_MS,
@@ -953,7 +968,8 @@ fn build_report(
     crate::slice::save_asserted(
         prov_dir,
         &project.canonical_iri,
-        &ontology_tagged,
+        &ontology_files,
+        ontology,
         &set.ids_in_order,
         prov.map(|saved| &saved.asserted),
         &unchanged,
@@ -975,8 +991,13 @@ fn build_report(
             manifest_sha: manifest_sha.clone(),
             lock_sha: lock_sha.clone(),
             reported_shapes: u64::try_from(reported_count).unwrap_or(0),
-            inferences: u64::try_from(inferred_triples.len()).unwrap_or(0),
-            ontology: file_marks(&project.ontology_files, &ontology_tagged, previous_index),
+            inferences: u64::try_from(inferred_count).unwrap_or(0),
+            ontology: file_marks(
+                &project.ontology_files,
+                &ontology_files,
+                ontology,
+                previous_index,
+            ),
             shapes: project
                 .shapes_files
                 .iter()
@@ -1013,17 +1034,14 @@ fn build_report(
     });
     prov::save(prov_dir, &project.canonical_iri, &state);
     ph("br_prov_save");
-    discard(asserted_set);
     discard((
         state,
         edit,
         kinds,
         set,
         data,
-        ontology,
         shapes,
-        ontology_tagged,
-        inferred_triples,
+        ontology_files,
         reuse,
         shacl,
         delta,
@@ -1938,7 +1956,7 @@ fn affected_focuses(
     ontology: &[Triple],
     data: &[Triple],
 ) -> ShapeDelta {
-    let subclass = format!("{RDFS}subClassOf");
+    let subclass = RDFS_SUBCLASS_OF;
     let mut hit = HashSet::new();
     let mut retyped = Vec::new();
     let mut children = HashSet::new();
@@ -2037,7 +2055,7 @@ fn subclass_cone(
 
 fn shape_paths(shapes: &[Triple], shape: &str) -> Option<Vec<String>> {
     let owners = property_owners(shapes);
-    let path = format!("{SH}path");
+    let path = SH_PATH;
     let mut paths = Vec::new();
     for triple in shapes {
         if triple.predicate != path {
@@ -2065,8 +2083,8 @@ fn shape_paths(shapes: &[Triple], shape: &str) -> Option<Vec<String>> {
 /// and no other individual's type is, so a neighbour does not become an extra focus node.
 fn class_paths(shapes: &[Triple], shape: &str) -> HashSet<String> {
     let owners = property_owners(shapes);
-    let class = format!("{SH}class");
-    let path = format!("{SH}path");
+    let class = SH_CLASS;
+    let path = SH_PATH;
     let mut blanks = HashSet::new();
     for triple in shapes {
         if triple.predicate != class {
@@ -2139,39 +2157,22 @@ fn shape_triples(shapes: &[Triple], wanted: &HashSet<String>) -> Vec<Triple> {
         .collect()
 }
 
-struct LoadedOntology {
+struct LoadedOntology<'a> {
     triples: Vec<Triple>,
-    tagged: Vec<(String, Triple)>,
+    /// The source file of each triple, aligned with `triples`.
+    files: Vec<&'a str>,
     parsed_files: usize,
     /// Files whose bytes match the stored sha; their stored triples were reused as is.
     unchanged: HashSet<String>,
 }
 
-fn load_ontology_files(
-    project: &Project,
+fn load_ontology_files<'a>(
+    project: &'a Project,
     prov: Option<&Prov>,
     bytes_same: bool,
     blanks: &mut u32,
-) -> Result<LoadedOntology, Refusal> {
+) -> Result<LoadedOntology<'a>, Refusal> {
     let stored = prov.map(|saved| &saved.asserted);
-    if bytes_same && let Some(asserted) = stored {
-        let tagged: Vec<(String, Triple)> = asserted
-            .items
-            .iter()
-            .map(|item| (item.file.clone(), item.triple.clone()))
-            .collect();
-        let triples = tagged.iter().map(|(_, triple)| triple.clone()).collect();
-        return Ok(LoadedOntology {
-            triples,
-            tagged,
-            parsed_files: 0,
-            unchanged: project
-                .ontology_files
-                .iter()
-                .map(|file| file.name.clone())
-                .collect(),
-        });
-    }
     let mut by_file: HashMap<&str, Vec<&Triple>> = HashMap::new();
     if let Some(asserted) = stored {
         for item in &asserted.items {
@@ -2182,26 +2183,28 @@ fn load_ontology_files(
         }
     }
     let shas = prov.and_then(|saved| saved.value.get("fileShas").and_then(Value::as_object));
-    let mut tagged = Vec::new();
+    let mut triples = Vec::new();
+    let mut files = Vec::new();
     let mut parsed_files = 0;
     let mut unchanged = HashSet::new();
     for file in &project.ontology_files {
-        let sha = file.sha.clone();
-        let same_bytes = shas
-            .and_then(|map| map.get(&file.name))
-            .and_then(Value::as_str)
-            == Some(sha.as_str());
+        let same_bytes = bytes_same
+            || shas
+                .and_then(|map| map.get(&file.name))
+                .and_then(Value::as_str)
+                == Some(file.sha.as_str());
         if same_bytes && let Some(stored) = by_file.get(file.name.as_str()) {
             for triple in stored {
-                tagged.push((file.name.clone(), (*triple).clone()));
+                triples.push((*triple).clone());
+                files.push(file.name.as_str());
             }
             unchanged.insert(file.name.clone());
             continue;
         }
         parsed_files += 1;
         let text = utf8(&file.bytes, &file.name)?;
-        let triples = parse_named(&file.name, text, blanks)?;
-        if triples
+        let parsed = parse_named(&file.name, text, blanks)?;
+        if parsed
             .iter()
             .any(|triple| is_blank(&triple.subject) || is_blank(&triple.object))
         {
@@ -2209,17 +2212,14 @@ fn load_ontology_files(
                 "this gate does not reason over blank nodes in the ontology",
             ));
         }
-        for triple in triples {
-            tagged.push((file.name.clone(), triple));
+        for triple in parsed {
+            triples.push(triple);
+            files.push(file.name.as_str());
         }
     }
-    let triples = tagged
-        .iter()
-        .map(|(_, triple)| triple.clone())
-        .collect::<Vec<_>>();
     Ok(LoadedOntology {
         triples,
-        tagged,
+        files,
         parsed_files,
         unchanged,
     })
@@ -2522,7 +2522,7 @@ fn core(triples: &[Triple], owned: &[String]) -> (CoreOut, CoreOut) {
                 }
             }
         }
-        if predicate == format!("{RDFS}subClassOf").as_str() {
+        if predicate == RDFS_SUBCLASS_OF {
             if let Object::Iri(object) = &triple.object {
                 if external(object) {
                     used.push(object.clone());
@@ -2569,8 +2569,8 @@ fn core(triples: &[Triple], owned: &[String]) -> (CoreOut, CoreOut) {
     }
     properties.sort_by(|left, right| cmp_utf16(left, right));
     properties.dedup();
-    let domain_iri = format!("{RDFS}domain");
-    let range_iri = format!("{RDFS}range");
+    let domain_iri = RDFS_DOMAIN;
+    let range_iri = RDFS_RANGE;
     let findings = Vec::<Value>::new();
     let mut property_findings = findings;
     for property in &properties {
@@ -2832,7 +2832,7 @@ fn graph_input(id: &str, ntriples: &str) -> Value {
 fn property_owners(shapes: &[Triple]) -> HashMap<String, String> {
     let mut owners = HashMap::new();
     for triple in shapes {
-        if triple.predicate == format!("{SH}property") {
+        if triple.predicate == SH_PROPERTY {
             if let (Object::Iri(shape), Object::Blank(blank)) = (&triple.subject, &triple.object) {
                 owners.insert(blank.clone(), shape.clone());
             }
@@ -2842,10 +2842,10 @@ fn property_owners(shapes: &[Triple]) -> HashMap<String, String> {
 }
 
 fn reported_shapes(shapes: &[Triple]) -> Vec<String> {
-    let node = format!("{SH}NodeShape");
+    let node = SH_NODE_SHAPE;
     let mut found = Vec::new();
     for triple in shapes {
-        if triple.predicate == RDF_TYPE && term_iri(&triple.object) == Some(node.as_str()) {
+        if triple.predicate == RDF_TYPE && term_iri(&triple.object) == Some(node) {
             if let Some(shape) = term_iri(&triple.subject) {
                 if target_class(shapes, shape).is_some() {
                     found.push(shape.to_owned());
@@ -2859,7 +2859,7 @@ fn reported_shapes(shapes: &[Triple]) -> Vec<String> {
 }
 
 fn target_class(shapes: &[Triple], shape: &str) -> Option<String> {
-    let predicate = format!("{SH}targetClass");
+    let predicate = SH_TARGET_CLASS;
     shapes.iter().find_map(|triple| {
         if term_iri(&triple.subject) == Some(shape) && triple.predicate == predicate {
             term_iri(&triple.object).map(str::to_owned)

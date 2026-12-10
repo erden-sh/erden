@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 
 use crate::canonical::sha256_hex;
-use crate::turtle::{Object, Triple, ntriples};
+use crate::turtle::{Object, Triple, ntriples, write_triple};
 
 #[derive(Clone)]
 pub struct FileMark {
@@ -116,17 +116,19 @@ pub struct Asserted {
 pub fn save_asserted(
     dir: &Path,
     iri: &str,
-    tagged: &[(String, Triple)],
+    files: &[&str],
+    triples: &[Triple],
     ids: &[String],
     previous: Option<&Asserted>,
     unchanged: &std::collections::HashSet<String>,
 ) {
     let mut body = String::new();
     let mut index = 0;
-    while index < tagged.len() {
-        let file = &tagged[index].0;
+    let mut labels = Vec::new();
+    while index < triples.len() {
+        let file = files[index];
         let mut end = index;
-        while end < tagged.len() && &tagged[end].0 == file {
+        while end < triples.len() && files[end] == file {
             end += 1;
         }
         body.push_str("FILE ");
@@ -138,14 +140,14 @@ pub fn save_asserted(
         if let Some(text) = stored {
             body.push_str(text);
         } else {
-            for (position, (_, triple)) in tagged.iter().enumerate().take(end).skip(index) {
+            for (position, triple) in triples.iter().enumerate().take(end).skip(index) {
                 if let Some(id) = ids.get(position) {
                     body.push_str("ID ");
                     body.push_str(id);
                     body.push('\n');
                 }
-                let (text, _) = ntriples(std::slice::from_ref(triple), "b");
-                body.push_str(&text);
+                labels.clear();
+                write_triple(&mut body, triple, "b", &mut labels);
             }
         }
         index = end;
@@ -401,7 +403,9 @@ mod tests {
             "axiom:2".to_owned(),
             "axiom:3".to_owned(),
         ];
-        save_asserted(&dir, "iri", &tagged, &ids, None, &HashSet::new());
+        let names: Vec<&str> = tagged.iter().map(|(file, _)| file.as_str()).collect();
+        let triples: Vec<Triple> = tagged.iter().map(|(_, triple)| triple.clone()).collect();
+        save_asserted(&dir, "iri", &names, &triples, &ids, None, &HashSet::new());
         let loaded = load_asserted(&dir, "iri").expect("sidecar reads back");
         let read: Vec<(String, String, Triple)> = loaded
             .items

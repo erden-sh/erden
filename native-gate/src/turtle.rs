@@ -371,22 +371,28 @@ pub fn ntriples(triples: &[Triple], prefix: &str) -> (String, Vec<String>) {
     let mut labels: Vec<String> = Vec::new();
     let mut text = String::new();
     for triple in triples {
-        let subject = term_text(&triple.subject, prefix, &mut labels);
-        let object = term_text(&triple.object, prefix, &mut labels);
-        text.push_str(&subject);
-        text.push(' ');
-        text.push('<');
-        text.push_str(&triple.predicate);
-        text.push_str("> ");
-        text.push_str(&object);
-        text.push_str(" .\n");
+        write_triple(&mut text, triple, prefix, &mut labels);
     }
     (text, labels)
 }
 
-fn term_text(term: &Object, prefix: &str, labels: &mut Vec<String>) -> String {
+/// Append one N-Triples line, `<s> <p> <o> .` and a newline, to `out`.
+pub fn write_triple(out: &mut String, triple: &Triple, prefix: &str, labels: &mut Vec<String>) {
+    write_term(out, &triple.subject, prefix, labels);
+    out.push_str(" <");
+    out.push_str(&triple.predicate);
+    out.push_str("> ");
+    write_term(out, &triple.object, prefix, labels);
+    out.push_str(" .\n");
+}
+
+fn write_term(out: &mut String, term: &Object, prefix: &str, labels: &mut Vec<String>) {
     match term {
-        Object::Iri(iri) => format!("<{iri}>"),
+        Object::Iri(iri) => {
+            out.push('<');
+            out.push_str(iri);
+            out.push('>');
+        }
         Object::Blank(label) => {
             let index = if let Some(found) = labels.iter().position(|item| item == label) {
                 found
@@ -394,27 +400,31 @@ fn term_text(term: &Object, prefix: &str, labels: &mut Vec<String>) -> String {
                 labels.push(label.clone());
                 labels.len() - 1
             };
-            format!("_:{prefix}{index}")
+            out.push_str("_:");
+            out.push_str(prefix);
+            out.push_str(&index.to_string());
         }
         Object::Literal {
             lexical,
             datatype,
             language,
         } => {
-            let escaped = escape_lexical(lexical);
+            out.push('"');
+            escape_lexical(out, lexical);
+            out.push('"');
             if let Some(language) = language {
-                format!("\"{escaped}\"@{language}")
-            } else if datatype == XSD_STRING {
-                format!("\"{escaped}\"")
-            } else {
-                format!("\"{escaped}\"^^<{datatype}>")
+                out.push('@');
+                out.push_str(language);
+            } else if datatype != XSD_STRING {
+                out.push_str("^^<");
+                out.push_str(datatype);
+                out.push('>');
             }
         }
     }
 }
 
-fn escape_lexical(lexical: &str) -> String {
-    let mut out = String::new();
+fn escape_lexical(out: &mut String, lexical: &str) {
     for character in lexical.chars() {
         match character {
             '"' => out.push_str("\\\""),
@@ -425,28 +435,33 @@ fn escape_lexical(lexical: &str) -> String {
             ch => out.push(ch),
         }
     }
-    out
 }
 
 /// RDFC-1.0 canonical N-Quads for a blank-free graph: sorted N-Quads, one trailing LF per line.
 pub fn graph_hash(triples: &[Triple]) -> Result<String, ParseError> {
-    let mut lines = Vec::with_capacity(triples.len());
+    use sha2::{Digest, Sha256};
+    // Every line goes into one buffer; the ranges are sorted by their text, then hashed in order,
+    // each followed by its newline. Same bytes as sorting and joining owned lines.
+    let mut text = String::new();
+    let mut ranges = Vec::with_capacity(triples.len());
+    let mut labels = Vec::new();
     for triple in triples {
         if matches!(triple.subject, Object::Blank(_)) || matches!(triple.object, Object::Blank(_)) {
             return Err(ParseError {
                 message: "this gate hashes ontology graphs that have no blank nodes".to_owned(),
             });
         }
-        let (text, _) = ntriples(std::slice::from_ref(triple), "b");
-        // ntriples ends with " .\n"; drop the newline so we can sort lines, then put it back.
-        lines.push(text.trim_end_matches('\n').to_owned());
+        let start = text.len();
+        write_triple(&mut text, triple, "b", &mut labels);
+        ranges.push(start..text.len() - 1);
     }
-    lines.sort();
-    let mut document = lines.join("\n");
-    if !document.is_empty() {
-        document.push('\n');
+    ranges.sort_unstable_by(|left, right| text[left.clone()].cmp(&text[right.clone()]));
+    let mut hasher = Sha256::new();
+    for range in ranges {
+        hasher.update(text[range].as_bytes());
+        hasher.update(b"\n");
     }
-    Ok(super::canonical::sha256_prefixed(document.as_bytes()))
+    Ok(format!("sha256:{:x}", hasher.finalize()))
 }
 
 #[cfg(test)]
