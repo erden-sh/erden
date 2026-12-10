@@ -1334,12 +1334,20 @@ fn request_wire(set: &AxiomSet, executable: &str) -> String {
 /// goes to the reasoner. The whole set must mention no `owl:Nothing` and no bottom property, hold
 /// no axiom twice, and stay within the input limit. Every added axiom must avoid reserved
 /// (`owl:`, `rdf:`, `rdfs:`, `xsd:`) terms. An added literal must be an `xsd:string` or a
-/// language-tagged string of XML characters whose property has only ranges that accept it, and
-/// an added range must be an object property's. Without a bottom concept or role, negation, or a
+/// language-tagged string of XML characters whose property has only ranges that accept it, an
+/// added range must be an object property's, and an added declaration must not declare a
+/// datatype or an ontology. Without a bottom concept or role, negation, or a
 /// datatype clash, such an ontology has a model, so the reasoner decides it consistent; and none
 /// of these axioms draws a reasoner diagnostic (reserved term, bottom property, cyclic
 /// expression, named graph, missing provenance). The stored state was decided by the reasoner,
 /// and removing an axiom from this fragment adds neither inconsistency nor a diagnostic.
+/// The reasoner refuses when a partial count of its inferences passes `maxInferences`. Its
+/// partial counts add up at most twice its final inferred statements, which the closure
+/// reproduces, so a closure within half the limit is one the reasoner would not refuse.
+fn within_inference_budget(inferred: usize) -> bool {
+    inferred as u64 <= MAX_INFERENCES / 2
+}
+
 fn closure_may_stand_in(set: &AxiomSet, added: &HashSet<String>) -> bool {
     use crate::axiom::Axiom;
     const NOTHING: &str = "http://www.w3.org/2002/07/owl#Nothing";
@@ -1373,6 +1381,18 @@ fn closure_may_stand_in(set: &AxiomSet, added: &HashSet<String>) -> bool {
         .filter(|ax| added.contains(&ax.id))
         .all(|ax| match &ax.axiom {
             Axiom::PropertyRange { kind, .. } if kind != "ObjectProperty" => false,
+            Axiom::Declaration { entity, .. }
+                if !matches!(
+                    *entity,
+                    "Class"
+                        | "NamedIndividual"
+                        | "ObjectProperty"
+                        | "DataProperty"
+                        | "AnnotationProperty"
+                ) =>
+            {
+                false
+            }
             Axiom::DataPropertyAssertion {
                 property,
                 subject,
@@ -1455,7 +1475,8 @@ fn resolve_reasoner(
                 deleted_ids,
                 added_ids,
                 subclass_delta,
-            ) {
+            ) && within_inference_budget(maintained.inferred.len())
+            {
                 let closure_us = closure_at.elapsed().as_micros();
                 ph("rr_maintain");
                 let mut answer = maintained_answer(set, &hierarchy, maintained.inferred);
@@ -1466,7 +1487,10 @@ fn resolve_reasoner(
     }
     let local = crate::closure::saturate(&set.axioms);
     let closure_us = closure_at.elapsed().as_micros();
-    if hierarchy_same && authoritative && (ids.same() || stand_in) && local.is_some() {
+    let local_fits = local
+        .as_ref()
+        .is_some_and(|statements| within_inference_budget(statements.len()));
+    if hierarchy_same && authoritative && (ids.same() || stand_in) && local_fits {
         let mode = if ids.same() { "reuse" } else { "closure" };
         return Ok((
             maintained_answer(set, &hierarchy, local.unwrap_or_default()),
@@ -1478,7 +1502,7 @@ fn resolve_reasoner(
     // A subclass-only edit does not change assertions, domains, or declarations. The local
     // closure is the maintained entailment; consistency was already decided and this fragment
     // has no disjointness to reclassify. Anything else still calls the reasoner.
-    if authoritative && stand_in && subclass_only && local.is_some() {
+    if authoritative && stand_in && subclass_only && local_fits {
         let mut answer = maintained_answer(set, &hierarchy, local.unwrap_or_default());
         answer["closureAuthoritative"] = Value::Bool(true);
         answer["hierarchyFp"] = Value::String(hierarchy);
@@ -3971,7 +3995,7 @@ mod tests {
     #[test]
     fn edits_the_reasoner_refuses_are_refused_incrementally() {
         let root = repo_root().expect("qualified engines");
-        let cases: [(&str, &str, &str); 6] = [
+        let cases: [(&str, &str, &str); 7] = [
             (
                 "nothing-member",
                 "gate:login a gate:ExportedFunction ;",
@@ -4001,6 +4025,11 @@ mod tests {
                 "bottom-property",
                 "gate:login a gate:ExportedFunction ;",
                 "gate:login a gate:ExportedFunction, owl:bottomObjectProperty ;",
+            ),
+            (
+                "datatype-declaration",
+                "gate:login a gate:ExportedFunction ;",
+                "gate:Function a rdfs:Datatype .\ngate:login a gate:ExportedFunction ;",
             ),
         ];
         let show = |result: &Result<Output, Refusal>| match result {
