@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 
 use crate::canonical::{canonical, canonical_sha256, cmp_utf16, sha256_hex, sha256_prefixed};
+use crate::prov::{self, Prov};
 use crate::turtle::{Object, RDF_TYPE, Triple, graph_hash, ntriples, parse};
 
 const CLI_VERSION: &str = "0.2.2";
@@ -46,6 +47,7 @@ pub struct Output {
     pub code: i32,
 }
 
+#[derive(Debug)]
 pub struct Refusal {
     pub message: String,
     pub code: i32,
@@ -140,27 +142,20 @@ fn cached_pin_digest(path: &Path, meta: &fs::Metadata) -> Option<String> {
     Some(digest)
 }
 
-/// Content key of one project: every byte the slice reads, plus the pins the report names.
-pub fn project_key(dir: &Path) -> Result<String, Refusal> {
-    let project = load(dir)?;
-    let mut parts = vec![
-        "gate=v1".to_owned(),
-        format!("reasoner={REASONER_PIN}"),
-        format!("shacl={SHACL_PIN}"),
-        format!("limits={MAX_WALL_MS},{MAX_AXIOMS},{MAX_INFERENCES},{MAX_REQUEST_BYTES}"),
-        format!("ontology={}", sha256_hex(&project.ontology)),
-        format!("shapes={}", sha256_hex(&project.shapes)),
-        format!("question={}", sha256_hex(&project.question)),
-        format!("manifest={}", sha256_hex(&project.manifest)),
-        format!("lock={}", sha256_hex(&project.lock)),
-    ];
-    parts.sort();
-    Ok(sha256_hex(parts.join("\n").as_bytes()))
+pub fn check(dir: &Path) -> Result<Output, Refusal> {
+    check_in(dir, &default_prov_dir())
 }
 
-pub fn check(dir: &Path) -> Result<Output, Refusal> {
+/// Check `dir`, reading and writing the dependency graph under `prov_dir`.
+///
+/// A file hash detects a change. Reuse follows the stored premises: an empty triple delta
+/// keeps the previous entailments, and a shape is revalidated only when a changed or derived
+/// triple meets its target or its value path. Missing, stale, or unusable dependency info
+/// recomputes the affected stage from scratch.
+pub fn check_in(dir: &Path, prov_dir: &Path) -> Result<Output, Refusal> {
     let project = load(dir)?;
-    let report = build_report(&project)?;
+    let loaded = prov::load(prov_dir, &project.canonical_iri, REASONER_PIN, SHACL_PIN);
+    let report = build_report(&project, loaded.as_ref(), prov_dir)?;
     let failed = report["outcome"] == "failed";
     let stdout = format!("{}\n", canonical(&report)).into_bytes();
     let stderr = if failed {
@@ -173,6 +168,15 @@ pub fn check(dir: &Path) -> Result<Output, Refusal> {
         stderr,
         code: if failed { 1 } else { 0 },
     })
+}
+
+fn default_prov_dir() -> PathBuf {
+    let base = std::env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache")))
+        .filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or_else(std::env::temp_dir);
+    base.join("erden-native-gate/v1/prov")
 }
 
 struct Project {
@@ -305,7 +309,7 @@ fn unquote(value: &str) -> String {
     value.trim().trim_matches('"').to_owned()
 }
 
-fn build_report(project: &Project) -> Result<Value, Refusal> {
+fn build_report(project: &Project, prov: Option<&Prov>, prov_dir: &Path) -> Result<Value, Refusal> {
     let ontology_text = utf8(&project.ontology, &project.ontology_name)?;
     let shapes_text = utf8(&project.shapes, &project.shapes_name)?;
     let mut blanks = 0u32;
@@ -325,29 +329,38 @@ fn build_report(project: &Project) -> Result<Value, Refusal> {
         parse(shapes_text, &mut blanks).map_err(|error| Refusal::closed(error.message))?;
     let shapes = parse(shapes_text, &mut blanks).map_err(|error| Refusal::closed(error.message))?;
     let graph = graph_hash(&ontology).map_err(|error| Refusal::closed(error.message))?;
-    let (wire, axioms) = reasoner_request(project, &ontology)?;
-    if std::env::var_os("ERDEN_GATE_DEBUG").is_some() {
-        eprintln!("erden-gate request bytes {}", wire.len());
-    }
-    let answer = erden_reasoner::run(wire.as_bytes()).map_err(Refusal::closed)?;
-    let answer: Value = serde_json::from_slice(&answer)
-        .map_err(|_| Refusal::closed("the reasoner answer is not JSON"))?;
-    if answer["result"]["outcome"] != "decided" || answer["result"]["consistency"] != "consistent" {
-        return Err(Refusal::closed(format!(
-            "the reasoner did not decide a consistent ontology ({})",
-            answer["result"]["outcome"].as_str().unwrap_or("missing")
-        )));
-    }
+    let ontology_sha = sha256_hex(&project.ontology);
+    let shapes_sha = sha256_hex(&project.shapes);
+    let set = axiom_set(project, &ontology)?;
+    let (answer, reasoner_mode) = resolve_reasoner(project, prov, &ontology_sha, &set)?;
+    let (deleted, added, had_asserted) = asserted_delta(prov, &ontology);
+    let (retract, keep, rereduce, unknown) = match prov {
+        Some(saved) if had_asserted => inference_cone(saved, &deleted, added.is_empty()),
+        _ => (0, 0, 0, 0),
+    };
     let inferred_triples = inferred_triples(&answer)?;
     let mut data = ontology.clone();
     data.extend(inferred_triples.iter().cloned());
-    let shacl = validate_shacl(project, &shapes, &data, &ontology)?;
+    let delta = shacl_delta(prov, &deleted, &added, &answer);
+    let reuse = reusable_shapes(
+        project,
+        prov,
+        &shapes,
+        &shapes_sha,
+        &delta,
+        &ontology,
+        &data,
+    );
+    let reported_count = reported_shapes(&shapes).len();
+    let shapes_reused = reuse.len();
+    let shapes_fresh = reported_count.saturating_sub(shapes_reused);
+    let shacl = validate_shacl(project, &shapes, &data, &ontology, &reuse)?;
     let questions = competency(project, &ontology)?;
     let (borrowed, domain) = core(&data, &project.owned);
     let source_id = "root:ontology:0000";
     let content = sha256_prefixed(&project.ontology);
-    let inferred_values = inferred_values(&answer, &axioms, source_id, project)?;
-    let input_axiom_count = axioms.len() as u64;
+    let inferred_values = inferred_values(&answer, &set.axioms, source_id, project)?;
+    let input_axiom_count = set.axioms.len() as u64;
     let materialized = inferred_triples
         .iter()
         .filter(|triple| !contains_spo(&ontology, triple))
@@ -444,6 +457,47 @@ fn build_report(project: &Project) -> Result<Value, Refusal> {
         "outcome": if passed { "passed" } else { "failed" },
     });
     let _ = (owner, content);
+    let fallback = reasoner_fallback(reasoner_mode, prov.is_some(), &deleted, &added);
+    let trace = format!(
+        "reasoner={reasoner_mode} asserted_del={} asserted_add={} inferences_retract={retract} inferences_keep={keep} inferences_rereduce={rereduce} inferences_unknown={unknown} shapes_fresh={shapes_fresh} shapes_reused={shapes_reused} fallback={fallback}",
+        deleted.len(),
+        added.len(),
+    );
+    if std::env::var_os("ERDEN_GATE_TRACE").is_some() {
+        eprintln!("erden-gate {trace}");
+    }
+    prov::write_trace(prov_dir, &project.canonical_iri, &trace);
+    let inferences = inference_records(&answer, &set.spo_by_id);
+    let shape_state = shape_records(&shacl, &shapes, &ontology, &data);
+    let asserted: Vec<Value> = ontology
+        .iter()
+        .map(|triple| {
+            json!({
+                "file": project.ontology_name,
+                "triple": spo_of_triple(triple),
+            })
+        })
+        .collect();
+    prov::save(
+        prov_dir,
+        &project.canonical_iri,
+        &json!({
+            "v": 1,
+            "reasonerPin": REASONER_PIN,
+            "shaclPin": SHACL_PIN,
+            "canonicalIri": project.canonical_iri,
+            "owned": project.owned,
+            "ontologySha": ontology_sha,
+            "shapesSha": shapes_sha,
+            "questionSha": sha256_hex(&project.question),
+            "manifestSha": sha256_hex(&project.manifest),
+            "lockSha": sha256_hex(&project.lock),
+            "asserted": asserted,
+            "answer": answer,
+            "inferences": inferences,
+            "shapes": shape_state,
+        }),
+    );
     Ok(report)
 }
 
@@ -494,14 +548,21 @@ fn files(project: &Project, graph: &str) -> Value {
     ])
 }
 
-fn reasoner_request(
-    project: &Project,
-    triples: &[Triple],
-) -> Result<(String, Vec<Value>), Refusal> {
+struct AxiomSet {
+    axioms: Vec<Value>,
+    spo_by_id: HashMap<String, Value>,
+    axioms_text: String,
+    sources_text: String,
+    input_digest: String,
+    request_id: String,
+}
+
+fn axiom_set(project: &Project, triples: &[Triple]) -> Result<AxiomSet, Refusal> {
     let source_id = "root:ontology:0000";
     let source_digest = sha256_prefixed(&project.ontology);
     let kinds = property_kinds(triples)?;
     let mut axioms = Vec::new();
+    let mut spo_by_id = HashMap::new();
     for triple in triples {
         let semantic = semantic(triple, &kinds)?;
         let digest = canonical_sha256(&json!({
@@ -510,6 +571,7 @@ fn reasoner_request(
             "sourceId": source_id,
         }));
         let id = format!("axiom:{}", digest.trim_start_matches("sha256:"));
+        spo_by_id.insert(id.clone(), spo_of_triple(triple));
         let mut axiom = semantic;
         let object = axiom
             .as_object_mut()
@@ -543,20 +605,445 @@ fn reasoner_request(
     let digest_document = format!("{{\"axioms\":{axioms_text},\"sources\":{sources_text}}}\n");
     let input_digest = sha256_prefixed(digest_document.as_bytes());
     let request_id = format!("request:{}", input_digest.trim_start_matches("sha256:"));
-    let executable = exe_digest()?;
+    Ok(AxiomSet {
+        axioms,
+        spo_by_id,
+        axioms_text,
+        sources_text,
+        input_digest,
+        request_id,
+    })
+}
+
+fn request_wire(set: &AxiomSet, executable: &str) -> String {
     let adapter = sha256_prefixed(ADAPTER_CONTRACT.as_bytes());
     let calculus = sha256_prefixed(CALCULUS_CONTRACT.as_bytes());
-    let wire = format!(
-        "{{\"kind\":\"ReasonerRequest\",\"limits\":{{\"maxInferences\":{MAX_INFERENCES},\"maxInputAxioms\":{MAX_AXIOMS},\"maxWallTimeMs\":{MAX_WALL_MS}}},\"ontology\":{{\"axioms\":{axioms_text},\"digest\":{},\"sources\":{sources_text}}},\"operation\":\"classify-and-materialize\",\"profile\":{{\"digest\":{},\"id\":\"{PROFILE_ID}\"}},\"protocolVersion\":1,\"requestId\":{},\"requiredTool\":{{\"adapterDigest\":{},\"calculusDigest\":{},\"executableDigest\":{},\"name\":\"erden-reasoner\",\"version\":{}}}}}\n",
-        serde_json::to_string(&input_digest).unwrap_or_default(),
-        serde_json::to_string(PROFILE_DIGEST).unwrap_or_default(),
-        serde_json::to_string(&request_id).unwrap_or_default(),
-        serde_json::to_string(&adapter).unwrap_or_default(),
-        serde_json::to_string(&calculus).unwrap_or_default(),
-        serde_json::to_string(&executable).unwrap_or_default(),
-        serde_json::to_string(REASONER_VERSION).unwrap_or_default(),
-    );
-    Ok((wire, axioms))
+    format!(
+        "{{\"kind\":\"ReasonerRequest\",\"limits\":{{\"maxInferences\":{MAX_INFERENCES},\"maxInputAxioms\":{MAX_AXIOMS},\"maxWallTimeMs\":{MAX_WALL_MS}}},\"ontology\":{{\"axioms\":{axioms},\"digest\":{digest},\"sources\":{sources}}},\"operation\":\"classify-and-materialize\",\"profile\":{{\"digest\":{profile},\"id\":\"{PROFILE_ID}\"}},\"protocolVersion\":1,\"requestId\":{request},\"requiredTool\":{{\"adapterDigest\":{adapter},\"calculusDigest\":{calculus},\"executableDigest\":{executable},\"name\":\"erden-reasoner\",\"version\":{version}}}}}\n",
+        axioms = set.axioms_text,
+        digest = serde_json::to_string(&set.input_digest).unwrap_or_default(),
+        sources = set.sources_text,
+        profile = serde_json::to_string(PROFILE_DIGEST).unwrap_or_default(),
+        request = serde_json::to_string(&set.request_id).unwrap_or_default(),
+        adapter = serde_json::to_string(&adapter).unwrap_or_default(),
+        calculus = serde_json::to_string(&calculus).unwrap_or_default(),
+        executable = serde_json::to_string(executable).unwrap_or_default(),
+        version = serde_json::to_string(REASONER_VERSION).unwrap_or_default(),
+    )
+}
+
+/// Reuse the previous classification only when the ontology bytes (and therefore every axiom id)
+/// are unchanged. `erden_reasoner::run` cannot retract a premise, and an axiom id binds the
+/// whole-file digest, so any ontology byte change is a full classify.
+fn resolve_reasoner(
+    project: &Project,
+    prov: Option<&Prov>,
+    ontology_sha: &str,
+    set: &AxiomSet,
+) -> Result<(Value, &'static str), Refusal> {
+    if let Some(prov) = prov {
+        if prov.value["ontologySha"].as_str() == Some(ontology_sha)
+            && prov.value["canonicalIri"] == project.canonical_iri
+            && answer_usable(&prov.value["answer"], set)
+        {
+            return Ok((prov.value["answer"].clone(), "reuse"));
+        }
+    }
+    let executable = exe_digest()?;
+    let wire = request_wire(set, &executable);
+    if std::env::var_os("ERDEN_GATE_DEBUG").is_some() {
+        eprintln!("erden-gate request bytes {}", wire.len());
+    }
+    let bytes = erden_reasoner::run(wire.as_bytes()).map_err(Refusal::closed)?;
+    let answer: Value = serde_json::from_slice(&bytes)
+        .map_err(|_| Refusal::closed("the reasoner answer is not JSON"))?;
+    if answer["result"]["outcome"] != "decided" || answer["result"]["consistency"] != "consistent" {
+        return Err(Refusal::closed(format!(
+            "the reasoner did not decide a consistent ontology ({})",
+            answer["result"]["outcome"].as_str().unwrap_or("missing")
+        )));
+    }
+    Ok((answer, "run"))
+}
+
+fn answer_usable(answer: &Value, set: &AxiomSet) -> bool {
+    answer["inputDigest"].as_str() == Some(set.input_digest.as_str())
+        && answer["requestId"].as_str() == Some(set.request_id.as_str())
+        && answer["result"]["outcome"] == "decided"
+        && answer["result"]["consistency"] == "consistent"
+        && answer["tool"]["calculusDigest"] == format!("sha256:{CALCULUS_SHA}")
+        && answer["tool"]["version"] == REASONER_VERSION
+}
+
+fn reasoner_fallback(
+    mode: &str,
+    had_prov: bool,
+    deleted: &[Value],
+    added: &[Value],
+) -> &'static str {
+    if mode == "reuse" {
+        "none"
+    } else if !had_prov {
+        "no-provenance"
+    } else if deleted.is_empty() && added.is_empty() {
+        "axiom-id-binds-file-digest"
+    } else {
+        "full-reasoner"
+    }
+}
+
+fn asserted_delta(prov: Option<&Prov>, ontology: &[Triple]) -> (Vec<Value>, Vec<Value>, bool) {
+    let Some(prov) = prov else {
+        return (Vec::new(), Vec::new(), false);
+    };
+    let Some(old) = prov.value["asserted"].as_array() else {
+        return (Vec::new(), Vec::new(), false);
+    };
+    let new_triples: Vec<Value> = ontology.iter().map(spo_of_triple).collect();
+    let old_keys: HashSet<String> = old.iter().map(|item| canonical(&item["triple"])).collect();
+    let new_keys: HashSet<String> = new_triples.iter().map(canonical).collect();
+    let deleted = old
+        .iter()
+        .filter(|item| {
+            let key = canonical(&item["triple"]);
+            !new_keys.contains(&key)
+        })
+        .map(|item| item["triple"].clone())
+        .collect();
+    let added = new_triples
+        .into_iter()
+        .filter(|triple| {
+            let key = canonical(triple);
+            !old_keys.contains(&key)
+        })
+        .collect();
+    (deleted, added, true)
+}
+
+/// How many stored inferences a deleted premise would retract. An added axiom is not a retraction,
+/// but it can derive a new conclusion, so those inferences are counted as needing re-derivation.
+/// The reasoner has no maintenance API, so the caller still classifies from scratch.
+fn inference_cone(prov: &Prov, deleted: &[Value], additions_empty: bool) -> (u32, u32, u32, u32) {
+    let deleted_keys: HashSet<String> = deleted.iter().map(canonical).collect();
+    let Some(items) = prov.value["inferences"].as_array() else {
+        return (0, 0, 0, 0);
+    };
+    let mut retract = 0;
+    let mut keep = 0;
+    let mut rereduce = 0;
+    let mut unknown = 0;
+    for item in items {
+        let Some(premises) = item["premiseTriples"].as_array() else {
+            unknown += 1;
+            continue;
+        };
+        let hit = premises.iter().any(|premise| {
+            let key = canonical(premise);
+            deleted_keys.contains(&key)
+        });
+        if hit {
+            retract += 1;
+        } else if additions_empty {
+            keep += 1;
+        } else {
+            rereduce += 1;
+        }
+    }
+    (retract, keep, rereduce, unknown)
+}
+
+fn shacl_delta(
+    prov: Option<&Prov>,
+    deleted: &[Value],
+    added: &[Value],
+    answer: &Value,
+) -> Vec<Value> {
+    let Some(prov) = prov else {
+        return Vec::new();
+    };
+    let mut delta = Vec::new();
+    delta.extend(deleted.iter().cloned());
+    delta.extend(added.iter().cloned());
+    let old = stored_inferred(prov);
+    let new = inferred_spos(answer);
+    let old_keys: HashSet<String> = old.iter().map(canonical).collect();
+    let new_keys: HashSet<String> = new.iter().map(canonical).collect();
+    delta.extend(old.into_iter().filter(|triple| {
+        let key = canonical(triple);
+        !new_keys.contains(&key)
+    }));
+    delta.extend(new.into_iter().filter(|triple| {
+        let key = canonical(triple);
+        !old_keys.contains(&key)
+    }));
+    delta
+}
+
+fn stored_inferred(prov: &Prov) -> Vec<Value> {
+    prov.value["inferences"]
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .map(|item| {
+                    json!({
+                        "s": {"I": item["subject"]},
+                        "p": item["predicate"],
+                        "o": {"I": item["object"]},
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn inferred_spos(answer: &Value) -> Vec<Value> {
+    answer["result"]["inferred"]
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .map(|item| {
+                    json!({
+                        "s": {"I": item["subject"]},
+                        "p": item["predicate"],
+                        "o": {"I": item["object"]},
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn reusable_shapes(
+    project: &Project,
+    prov: Option<&Prov>,
+    shapes: &[Triple],
+    shapes_sha: &str,
+    delta: &[Value],
+    ontology: &[Triple],
+    data: &[Triple],
+) -> HashMap<String, SavedShape> {
+    let Some(prov) = prov else {
+        return HashMap::new();
+    };
+    if prov.value["shapesSha"].as_str() != Some(shapes_sha)
+        || prov.value["canonicalIri"] != project.canonical_iri
+    {
+        return HashMap::new();
+    }
+    let owned_same = prov.value["owned"].as_array().is_some_and(|items| {
+        items.len() == project.owned.len()
+            && items
+                .iter()
+                .zip(project.owned.iter())
+                .all(|(item, owned)| item.as_str() == Some(owned.as_str()))
+    });
+    if !owned_same {
+        return HashMap::new();
+    }
+    let Some(saved_shapes) = prov.value["shapes"].as_array() else {
+        return HashMap::new();
+    };
+    let mut reusable = HashMap::new();
+    for shape in reported_shapes(shapes) {
+        let Some(saved) = saved_shapes.iter().find(|item| item["shape"] == shape) else {
+            continue;
+        };
+        if !saved["paths"].is_array() || !saved["focus"].is_array() || !saved["findings"].is_array()
+        {
+            continue;
+        }
+        let Some(paths) = shape_paths(shapes, &shape) else {
+            continue;
+        };
+        let live: Vec<Value> = paths.iter().cloned().map(Value::String).collect();
+        if saved["paths"].as_array() != Some(&live) {
+            continue;
+        }
+        let class = target_class(shapes, &shape).unwrap_or_default();
+        let mut focuses = HashSet::new();
+        if let Some(stored) = saved["focus"].as_array() {
+            for iri in stored {
+                if let Some(text) = iri.as_str() {
+                    focuses.insert(text.to_owned());
+                }
+            }
+        }
+        for iri in focus_nodes(ontology, data, &class) {
+            focuses.insert(iri);
+        }
+        if shape_affected(&paths, &focuses, delta) {
+            continue;
+        }
+        reusable.insert(
+            shape,
+            SavedShape {
+                findings: saved["findings"].as_array().cloned().unwrap_or_default(),
+                fired: saved["fired"].as_bool().unwrap_or(false),
+                reason: saved["reason"].clone(),
+            },
+        );
+    }
+    reusable
+}
+
+fn shape_affected(paths: &[String], focuses: &HashSet<String>, delta: &[Value]) -> bool {
+    let subclass = format!("{RDFS}subClassOf");
+    delta.iter().any(|triple| {
+        let predicate = triple["p"].as_str().unwrap_or("");
+        if predicate == RDF_TYPE || predicate == subclass {
+            return true;
+        }
+        let Some(subject) = triple["s"]["I"].as_str() else {
+            return true;
+        };
+        focuses.contains(subject) && paths.iter().any(|path| path == predicate)
+    })
+}
+
+fn shape_paths(shapes: &[Triple], shape: &str) -> Option<Vec<String>> {
+    let owners = property_owners(shapes);
+    let path = format!("{SH}path");
+    let mut paths = Vec::new();
+    for triple in shapes {
+        if triple.predicate != path {
+            continue;
+        }
+        let belongs = match &triple.subject {
+            Object::Iri(value) => value == shape,
+            Object::Blank(value) => owners.get(value).is_some_and(|owner| owner == shape),
+            Object::Literal { .. } => false,
+        };
+        if !belongs {
+            continue;
+        }
+        let Object::Iri(predicate) = &triple.object else {
+            return None;
+        };
+        paths.push(predicate.clone());
+    }
+    paths.sort_by(|left, right| cmp_utf16(left, right));
+    paths.dedup();
+    Some(paths)
+}
+
+fn shape_triples(shapes: &[Triple], wanted: &HashSet<String>) -> Vec<Triple> {
+    let owners = property_owners(shapes);
+    shapes
+        .iter()
+        .filter(|triple| {
+            let id = match &triple.subject {
+                Object::Iri(value) | Object::Blank(value) => value.as_str(),
+                Object::Literal { .. } => return false,
+            };
+            wanted.contains(id) || owners.get(id).is_some_and(|owner| wanted.contains(owner))
+        })
+        .cloned()
+        .collect()
+}
+
+fn spo_of_triple(triple: &Triple) -> Value {
+    json!({
+        "s": term_spo(&triple.subject),
+        "p": triple.predicate,
+        "o": term_spo(&triple.object),
+    })
+}
+
+fn term_spo(term: &Object) -> Value {
+    match term {
+        Object::Iri(value) => json!({"I": value}),
+        Object::Blank(value) => json!({"B": value}),
+        Object::Literal {
+            lexical,
+            datatype,
+            language,
+        } => json!({
+            "L": lexical,
+            "D": datatype,
+            "G": language.clone().unwrap_or_default(),
+        }),
+    }
+}
+
+fn inference_records(answer: &Value, spo_by_id: &HashMap<String, Value>) -> Vec<Value> {
+    let Some(items) = answer["result"]["inferred"].as_array() else {
+        return Vec::new();
+    };
+    let mut records = Vec::new();
+    for item in items {
+        let premises: Vec<String> = item["provenance"]["premiseIds"]
+            .as_array()
+            .map(|list| {
+                list.iter()
+                    .filter_map(|entry| entry.as_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut triples = Vec::new();
+        let mut known = true;
+        for id in &premises {
+            if let Some(spo) = spo_by_id.get(id) {
+                triples.push(spo.clone());
+            } else {
+                known = false;
+            }
+        }
+        records.push(json!({
+            "id": item["id"],
+            "rule": item["provenance"]["rule"],
+            "subject": item["subject"],
+            "predicate": item["predicate"],
+            "object": item["object"],
+            "premiseIds": premises,
+            "premiseTriples": if known { Value::Array(triples) } else { Value::Null },
+            "support": if known { json!(1) } else { Value::Null },
+        }));
+    }
+    records
+}
+
+fn shape_records(
+    section: &Section,
+    shapes: &[Triple],
+    ontology: &[Triple],
+    data: &[Triple],
+) -> Vec<Value> {
+    let findings = section.value["findings"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    let Some(tests) = section.value["selfTest"].as_array() else {
+        return Vec::new();
+    };
+    let mut records = Vec::new();
+    for item in tests {
+        let shape = item["shape"].as_str().unwrap_or("");
+        let class = target_class(shapes, shape).unwrap_or_default();
+        let paths = shape_paths(shapes, shape)
+            .map(|list| Value::Array(list.into_iter().map(Value::String).collect()))
+            .unwrap_or(Value::Null);
+        let focus: Vec<Value> = focus_nodes(ontology, data, &class)
+            .into_iter()
+            .map(Value::String)
+            .collect();
+        let own: Vec<Value> = findings
+            .iter()
+            .filter(|finding| finding["shape"] == shape)
+            .cloned()
+            .collect();
+        records.push(json!({
+            "shape": shape,
+            "targetClass": class,
+            "paths": paths,
+            "focus": focus,
+            "findings": own,
+            "fired": item["fired"],
+            "reason": item["reason"],
+        }));
+    }
+    records
 }
 
 fn exe_digest() -> Result<String, Refusal> {
@@ -931,90 +1418,132 @@ fn term_iri(term: &Object) -> Option<&str> {
     }
 }
 
+struct SavedShape {
+    findings: Vec<Value>,
+    fired: bool,
+    reason: Value,
+}
+
 fn validate_shacl(
     project: &Project,
     shapes: &[Triple],
     data: &[Triple],
     ontology: &[Triple],
+    reuse: &HashMap<String, SavedShape>,
 ) -> Result<Section, Refusal> {
-    let (shapes_text, shape_labels) = ntriples(shapes, "s");
-    let (data_text, _) = ntriples(data, "d");
     let owners = property_owners(shapes);
     let reported = reported_shapes(shapes);
-    let mut graphs = vec![graph_input("data", &data_text)];
-    let mut tests = Vec::new();
-    for (index, shape) in reported.iter().enumerate() {
+    let mut classes = Vec::new();
+    for shape in &reported {
         let Some(class) = target_class(shapes, shape) else {
             return Err(Refusal::closed("a reported shape has no class target"));
         };
+        classes.push(class);
+    }
+    let fresh: Vec<String> = reported
+        .iter()
+        .filter(|shape| !reuse.contains_key(*shape))
+        .cloned()
+        .collect();
+    let mut findings = Vec::new();
+    let mut fired_fresh: HashMap<String, bool> = HashMap::new();
+    let engine = erden_shacl::engine_digest();
+    if !fresh.is_empty() {
+        let engine_shapes: Vec<Triple> = if reuse.is_empty() {
+            shapes.to_vec()
+        } else {
+            let wanted: HashSet<String> = fresh.iter().cloned().collect();
+            shape_triples(shapes, &wanted)
+        };
+        let (shapes_text, shape_labels) = ntriples(&engine_shapes, "s");
+        let (data_text, _) = ntriples(data, "d");
+        let mut graphs = vec![graph_input("data", &data_text)];
         let prefix = project
             .owned
             .first()
             .ok_or_else(|| Refusal::closed("the project owns no IRI prefix"))?;
-        let bad = if prefix.contains('#') {
-            format!("{prefix}selftest-bad")
-        } else {
-            format!("{prefix}selftest#bad")
-        };
-        let fixture = vec![Triple {
-            subject: Object::Iri(bad),
-            predicate: RDF_TYPE.to_owned(),
-            object: Object::Iri(class.clone()),
-        }];
-        let (text, _) = ntriples(&fixture, "d");
-        graphs.push(graph_input(&format!("selftest-{index}"), &text));
-        tests.push((shape.clone(), class));
+        for (index, shape) in fresh.iter().enumerate() {
+            let class = target_class(shapes, shape)
+                .ok_or_else(|| Refusal::closed("a reported shape has no class target"))?;
+            let bad = if prefix.contains('#') {
+                format!("{prefix}selftest-bad")
+            } else {
+                format!("{prefix}selftest#bad")
+            };
+            let fixture = vec![Triple {
+                subject: Object::Iri(bad),
+                predicate: RDF_TYPE.to_owned(),
+                object: Object::Iri(class),
+            }];
+            let (text, _) = ntriples(&fixture, "d");
+            graphs.push(graph_input(&format!("selftest-{index}"), &text));
+        }
+        let request = serde_json::to_vec(&json!({
+            "kind": "ShaclRequest",
+            "protocolVersion": 1,
+            "requestId": "erden-check",
+            "requiredTool": {
+                "name": "erden-shacl",
+                "version": SHACL_VERSION,
+                "engineDigest": engine,
+                "executableDigest": SHACL_PIN,
+            },
+            "shapes": {"digest": sha256_prefixed(shapes_text.as_bytes()), "nTriples": shapes_text},
+            "graphs": graphs,
+            "limits": {"maxResults": SHACL_MAX_RESULTS},
+        }))
+        .map_err(|error| Refusal::closed(error.to_string()))?;
+        let mut session = erden_shacl::Session::new(SHACL_PIN.to_owned(), false);
+        let answer_bytes = session.answer(&request);
+        let answer: Value = serde_json::from_slice(&answer_bytes)
+            .map_err(|_| Refusal::closed("erden-shacl did not return JSON"))?;
+        if answer["outcome"] != "validated" {
+            return Err(Refusal::closed(format!(
+                "erden-shacl refused the shapes ({})",
+                answer["refusal"]["code"].as_str().unwrap_or("refused")
+            )));
+        }
+        let reports = answer["reports"]
+            .as_array()
+            .ok_or_else(|| Refusal::closed("erden-shacl returned no reports"))?;
+        let data_report = reports
+            .iter()
+            .find(|report| report["id"] == "data")
+            .ok_or_else(|| Refusal::closed("erden-shacl returned no data report"))?;
+        for result in data_report["results"].as_array().unwrap_or(&Vec::new()) {
+            findings.push(finding(result, &shape_labels, &owners, project)?);
+        }
+        for (index, shape) in fresh.iter().enumerate() {
+            let report = reports
+                .iter()
+                .find(|item| item["id"] == format!("selftest-{index}"))
+                .ok_or_else(|| Refusal::closed("a self-test report is missing"))?;
+            let fired = report["results"].as_array().is_some_and(|results| {
+                results.iter().any(|result| {
+                    let source = source_label(result, &shape_labels);
+                    chain_contains(&source, shape, &owners)
+                })
+            });
+            fired_fresh.insert(shape.clone(), fired);
+        }
     }
-    let engine = erden_shacl::engine_digest();
-    let request = serde_json::to_vec(&json!({
-        "kind": "ShaclRequest",
-        "protocolVersion": 1,
-        "requestId": "erden-check",
-        "requiredTool": {
-            "name": "erden-shacl",
-            "version": SHACL_VERSION,
-            "engineDigest": engine,
-            "executableDigest": SHACL_PIN,
-        },
-        "shapes": {"digest": sha256_prefixed(shapes_text.as_bytes()), "nTriples": shapes_text},
-        "graphs": graphs,
-        "limits": {"maxResults": SHACL_MAX_RESULTS},
-    }))
-    .map_err(|error| Refusal::closed(error.to_string()))?;
-    let mut session = erden_shacl::Session::new(SHACL_PIN.to_owned(), false);
-    let answer_bytes = session.answer(&request);
-    let answer: Value = serde_json::from_slice(&answer_bytes)
-        .map_err(|_| Refusal::closed("erden-shacl did not return JSON"))?;
-    if answer["outcome"] != "validated" {
-        return Err(Refusal::closed(format!(
-            "erden-shacl refused the shapes ({})",
-            answer["refusal"]["code"].as_str().unwrap_or("refused")
-        )));
-    }
-    let reports = answer["reports"]
-        .as_array()
-        .ok_or_else(|| Refusal::closed("erden-shacl returned no reports"))?;
-    let data_report = reports
-        .iter()
-        .find(|report| report["id"] == "data")
-        .ok_or_else(|| Refusal::closed("erden-shacl returned no data report"))?;
-    let mut findings = Vec::new();
-    for result in data_report["results"].as_array().unwrap_or(&Vec::new()) {
-        findings.push(finding(result, &shape_labels, &owners, project)?);
+    for shape in &reported {
+        if let Some(saved) = reuse.get(shape) {
+            findings.extend(saved.findings.iter().cloned());
+        }
     }
     findings.sort_by(|left, right| cmp_utf16(&finding_key(left), &finding_key(right)));
     let mut self_test = Vec::new();
-    for (index, (shape, _)) in tests.iter().enumerate() {
-        let report = reports
-            .iter()
-            .find(|item| item["id"] == format!("selftest-{index}"))
-            .ok_or_else(|| Refusal::closed("a self-test report is missing"))?;
-        let fired = report["results"].as_array().is_some_and(|results| {
-            results.iter().any(|result| {
-                let source = source_label(result, &shape_labels);
-                chain_contains(&source, shape, &owners)
-            })
-        });
+    for shape in &reported {
+        if let Some(saved) = reuse.get(shape) {
+            self_test.push(json!({
+                "shape": shape,
+                "fired": saved.fired,
+                "reason": saved.reason,
+            }));
+            continue;
+        }
+        let fired = fired_fresh.get(shape).copied().unwrap_or(false);
         self_test.push(json!({
             "shape": shape,
             "fired": fired,
@@ -1027,7 +1556,7 @@ fn validate_shacl(
         .count();
     let conforms = violation == 0 && self_test.iter().all(|item| item["fired"] == true);
     let mut shape_values = Vec::new();
-    for (shape, class) in &tests {
+    for (shape, class) in reported.iter().zip(classes.iter()) {
         let result_count = findings
             .iter()
             .filter(|item| item["shape"] == shape.as_str())
@@ -1042,7 +1571,6 @@ fn validate_shacl(
             "owners": [owner_value(project)],
         }));
     }
-    let _ = data;
     Ok(Section {
         conforms,
         value: json!({
@@ -1114,6 +1642,10 @@ fn target_class(shapes: &[Triple], shape: &str) -> Option<String> {
 }
 
 fn target_count(ontology: &[Triple], data: &[Triple], class: &str) -> usize {
+    focus_nodes(ontology, data, class).len()
+}
+
+fn focus_nodes(ontology: &[Triple], data: &[Triple], class: &str) -> Vec<String> {
     let mut classes = HashSet::new();
     classes.insert(class.to_owned());
     let mut changed = true;
@@ -1130,17 +1662,19 @@ fn target_count(ontology: &[Triple], data: &[Triple], class: &str) -> usize {
             }
         }
     }
-    let mut subjects = HashSet::new();
+    let mut subjects = Vec::new();
+    let mut seen = HashSet::new();
     for triple in data {
         if triple.predicate == RDF_TYPE {
             if let (Object::Iri(subject), Object::Iri(object)) = (&triple.subject, &triple.object) {
-                if classes.contains(object) {
-                    subjects.insert(subject.clone());
+                if classes.contains(object) && seen.insert(subject.clone()) {
+                    subjects.push(subject.clone());
                 }
             }
         }
     }
-    subjects.len()
+    subjects.sort_by(|left, right| cmp_utf16(left, right));
+    subjects
 }
 
 fn finding(
@@ -1526,4 +2060,188 @@ pub fn parse_args(args: &[String]) -> Result<Args, Refusal> {
 pub enum Args {
     Version,
     Check(PathBuf),
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::Path;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    use super::{Output, check_in, repo_root};
+    use crate::canonical::sha256_hex;
+
+    const PASS_IRI: &str = "https://example.invalid/erden/latency-gate/pass";
+    const FAIL_IRI: &str = "https://example.invalid/erden/latency-gate/fail";
+
+    #[test]
+    fn edit_sequence_matches_a_full_recompute() {
+        let root = repo_root().expect("qualified engines");
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let scratch = std::env::temp_dir().join(format!("erden-gate-delta-{stamp}"));
+        let pass = scratch.join("pass");
+        let fail = scratch.join("fail");
+        let prov = scratch.join("prov");
+        copy_fixture(&root.join("bench/latency/fixtures/pass"), &pass);
+        copy_fixture(&root.join("bench/latency/fixtures/fail"), &fail);
+
+        let first = check_in(&pass, &prov).expect("cold pass");
+        assert_output_eq(
+            &first,
+            &Output {
+                stdout: fs::read(root.join("bench/latency/golden/pass.stdout.json")).unwrap(),
+                stderr: fs::read(root.join("bench/latency/golden/pass.stderr")).unwrap(),
+                code: 0,
+            },
+        );
+        assert!(trace(&prov, PASS_IRI).contains("fallback=no-provenance"));
+
+        let second = check_in(&pass, &prov).expect("unchanged pass");
+        assert_output_eq(&second, &first);
+        let unchanged = trace(&prov, PASS_IRI);
+        assert!(unchanged.contains("reasoner=reuse"), "{unchanged}");
+        assert!(unchanged.contains("shapes_reused=2"), "{unchanged}");
+        assert!(unchanged.contains("fallback=none"), "{unchanged}");
+        assert!(unchanged.contains("asserted_del=0"), "{unchanged}");
+
+        replace_once(&pass.join("ontology.ttl"), "\"login\"", "\"logon\"");
+        let edited = check_in(&pass, &prov).expect("renamed function");
+        let renamed = trace(&prov, PASS_IRI);
+        assert!(renamed.contains("reasoner=run"), "{renamed}");
+        assert!(renamed.contains("fallback=full-reasoner"), "{renamed}");
+        assert!(renamed.contains("asserted_del=1"), "{renamed}");
+        assert!(renamed.contains("asserted_add=1"), "{renamed}");
+        assert!(renamed.contains("inferences_retract=1"), "{renamed}");
+        assert!(renamed.contains("shapes_fresh=1"), "{renamed}");
+        assert!(renamed.contains("shapes_reused=1"), "{renamed}");
+        assert_output_eq(&edited, &cold_check(&pass, &scratch, "rename"));
+
+        let ontology = fs::read_to_string(pass.join("ontology.ttl")).unwrap();
+        fs::write(
+            pass.join("ontology.ttl"),
+            format!("{ontology}\n# comment\n"),
+        )
+        .unwrap();
+        let commented = check_in(&pass, &prov).expect("comment");
+        let comment_trace = trace(&prov, PASS_IRI);
+        assert!(
+            comment_trace.contains("fallback=axiom-id-binds-file-digest"),
+            "{comment_trace}"
+        );
+        assert!(comment_trace.contains("shapes_reused=2"), "{comment_trace}");
+        assert_output_eq(&commented, &cold_check(&pass, &scratch, "comment"));
+
+        replace_once(
+            &pass.join("erden.config.json"),
+            "Latency gate, conforming code graph",
+            "Latency gate, retitled",
+        );
+        let retitled = check_in(&pass, &prov).expect("title");
+        let title_trace = trace(&prov, PASS_IRI);
+        assert!(title_trace.contains("reasoner=reuse"), "{title_trace}");
+        assert!(title_trace.contains("shapes_reused=2"), "{title_trace}");
+        assert_output_eq(&retitled, &cold_check(&pass, &scratch, "title"));
+
+        let fail_cold = check_in(&fail, &prov).expect("cold fail");
+        assert_output_eq(
+            &fail_cold,
+            &Output {
+                stdout: fs::read(root.join("bench/latency/golden/fail.stdout.json")).unwrap(),
+                stderr: fs::read(root.join("bench/latency/golden/fail.stderr")).unwrap(),
+                code: 1,
+            },
+        );
+        replace_once(&fail.join("ontology.ttl"), "\"src/auth\"", "\"src/auth2\"");
+        let module = check_in(&fail, &prov).expect("module rename");
+        let module_trace = trace(&prov, FAIL_IRI);
+        assert!(module_trace.contains("shapes_reused=1"), "{module_trace}");
+        assert!(module_trace.contains("shapes_fresh=1"), "{module_trace}");
+        assert!(
+            module_trace.contains("fallback=full-reasoner"),
+            "{module_trace}"
+        );
+        assert_output_eq(&module, &cold_check(&fail, &scratch, "module"));
+
+        replace_once(
+            &fail.join("shapes.ttl"),
+            "a function needs a name",
+            "a function needs a name.",
+        );
+        let message = check_in(&fail, &prov).expect("shape message");
+        let message_trace = trace(&prov, FAIL_IRI);
+        assert!(message_trace.contains("reasoner=reuse"), "{message_trace}");
+        assert!(message_trace.contains("shapes_fresh=2"), "{message_trace}");
+        assert_output_eq(&message, &cold_check(&fail, &scratch, "message"));
+
+        let prov_file = prov.join(format!("{}.prov", sha256_hex(FAIL_IRI.as_bytes())));
+        let mut stored = fs::read(&prov_file).unwrap();
+        let last = stored.len() - 1;
+        stored[last] ^= 0xff;
+        fs::write(&prov_file, &stored).unwrap();
+        let repaired = check_in(&fail, &prov).expect("corrupt provenance recomputes");
+        assert!(trace(&prov, FAIL_IRI).contains("fallback=no-provenance"));
+        assert_output_eq(&repaired, &cold_check(&fail, &scratch, "corrupt"));
+
+        let _ = fs::remove_dir_all(&scratch);
+    }
+
+    fn cold_check(project: &Path, scratch: &Path, label: &str) -> Output {
+        check_in(project, &scratch.join(format!("cold-{label}"))).expect(label)
+    }
+
+    fn copy_fixture(from: &Path, to: &Path) {
+        fs::create_dir_all(to).unwrap();
+        for name in [
+            "erden.config.json",
+            "erden.lock",
+            "ontology.ttl",
+            "shapes.ttl",
+            "question.rq",
+        ] {
+            fs::copy(from.join(name), to.join(name)).unwrap();
+        }
+    }
+
+    fn replace_once(path: &Path, from: &str, to: &str) {
+        let text = fs::read_to_string(path).unwrap();
+        let Some(index) = text.find(from) else {
+            panic!("missing {from} in {}", path.display());
+        };
+        let mut next = text;
+        next.replace_range(index..index + from.len(), to);
+        fs::write(path, next).unwrap();
+    }
+
+    fn trace(dir: &Path, iri: &str) -> String {
+        let path = dir.join(format!("{}.trace", sha256_hex(iri.as_bytes())));
+        fs::read_to_string(path).unwrap_or_default()
+    }
+
+    fn assert_output_eq(left: &Output, right: &Output) {
+        assert_eq!(left.code, right.code, "exit");
+        assert_eq!(left.stderr, right.stderr, "stderr");
+        if left.stdout != right.stdout {
+            let at = left
+                .stdout
+                .iter()
+                .zip(right.stdout.iter())
+                .position(|(a, b)| a != b)
+                .unwrap_or(left.stdout.len().min(right.stdout.len()));
+            let window = |bytes: &[u8]| {
+                let start = at.saturating_sub(120);
+                let end = (at + 120).min(bytes.len());
+                String::from_utf8_lossy(&bytes[start..end]).into_owned()
+            };
+            panic!(
+                "stdout differs at {at} ({} vs {})\nleft  {}\nright {}",
+                left.stdout.len(),
+                right.stdout.len(),
+                window(&left.stdout),
+                window(&right.stdout),
+            );
+        }
+    }
 }
