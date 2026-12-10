@@ -1314,6 +1314,86 @@ fn request_wire(set: &AxiomSet, executable: &str) -> String {
     )
 }
 
+/// Whether the local closure may stand in for the reasoner after a change of axioms.
+///
+/// The closure maintains entailments; it does not decide consistency or the reasoner's refusal
+/// diagnostics. It stands in only for a fragment where neither can arise, and every other change
+/// goes to the reasoner. The whole set must mention no `owl:Nothing` and no bottom property, hold
+/// no axiom twice, and stay within the input limit. Every added axiom must avoid reserved
+/// (`owl:`, `rdf:`, `rdfs:`, `xsd:`) terms. An added literal must be an `xsd:string` or a
+/// language-tagged string of XML characters whose property has only ranges that accept it, and
+/// an added range must be an object property's. Without a bottom concept or role, negation, or a
+/// datatype clash, such an ontology has a model, so the reasoner decides it consistent; and none
+/// of these axioms draws a reasoner diagnostic (reserved term, bottom property, cyclic
+/// expression, named graph, missing provenance). The stored state was decided by the reasoner,
+/// and removing an axiom from this fragment adds neither inconsistency nor a diagnostic.
+fn closure_may_stand_in(set: &AxiomSet, added: &HashSet<String>) -> bool {
+    use crate::axiom::Axiom;
+    const NOTHING: &str = "http://www.w3.org/2002/07/owl#Nothing";
+    const BOTTOM_OBJECT: &str = "http://www.w3.org/2002/07/owl#bottomObjectProperty";
+    const BOTTOM_DATA: &str = "http://www.w3.org/2002/07/owl#bottomDataProperty";
+    const LITERAL: &str = "http://www.w3.org/2000/01/rdf-schema#Literal";
+    const LANG_STRING: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#langString";
+    const STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
+    if set.axioms.len() as u64 > MAX_AXIOMS
+        || set.axioms.windows(2).any(|pair| pair[0].id == pair[1].id)
+    {
+        return false;
+    }
+    let bottom = |iri: &str| iri == NOTHING || iri == BOTTOM_OBJECT || iri == BOTTOM_DATA;
+    if set
+        .axioms
+        .iter()
+        .any(|ax| ax.axiom.iris().into_iter().any(bottom))
+    {
+        return false;
+    }
+    let reserved = |iri: &str| [OWL, RDF, RDFS, XSD].iter().any(|ns| iri.starts_with(ns));
+    let xml_text = |text: &str| {
+        text.chars().all(|ch| {
+            matches!(ch, '\t' | '\n' | '\r' | '\u{20}'..='\u{D7FF}' | '\u{E000}'..='\u{FFFD}')
+                || ch >= '\u{10000}'
+        })
+    };
+    set.axioms
+        .iter()
+        .filter(|ax| added.contains(&ax.id))
+        .all(|ax| match &ax.axiom {
+            Axiom::PropertyRange { kind, .. } if kind != "ObjectProperty" => false,
+            Axiom::DataPropertyAssertion {
+                property,
+                subject,
+                lexical,
+                datatype,
+                language,
+            } => {
+                let accepts = |range: &str| {
+                    range == LITERAL
+                        || (language.is_none() && range == STRING)
+                        || (language.is_some() && range == LANG_STRING)
+                };
+                let typed = if language.is_some() {
+                    datatype == LANG_STRING
+                } else {
+                    datatype == STRING
+                };
+                !reserved(property)
+                    && !reserved(subject)
+                    && typed
+                    && xml_text(lexical)
+                    && set.axioms.iter().all(|other| match &other.axiom {
+                        Axiom::PropertyRange {
+                            property: ranged,
+                            range,
+                            ..
+                        } => ranged != property || accepts(range),
+                        _ => true,
+                    })
+            }
+            other => !other.iris().into_iter().any(reserved),
+        })
+}
+
 /// Classify, or maintain the V1 closure when the hierarchy axioms are unchanged.
 ///
 /// A file-byte change with the same triples reuses the closure (`reuse`). A triple delta that
@@ -1349,7 +1429,8 @@ fn resolve_reasoner(
         }
     }
     let closure_at = std::time::Instant::now();
-    if authoritative && (!deleted_ids.is_empty() || !added_ids.is_empty()) {
+    let stand_in = closure_may_stand_in(set, added_ids);
+    if authoritative && stand_in && (!deleted_ids.is_empty() || !added_ids.is_empty()) {
         if let Some(previous) = prov.and_then(stored_statements) {
             ph("rr_stored_statements");
             let subclass_delta = set
@@ -1373,7 +1454,7 @@ fn resolve_reasoner(
     }
     let local = crate::closure::saturate(&set.axioms);
     let closure_us = closure_at.elapsed().as_micros();
-    if hierarchy_same && authoritative && local.is_some() {
+    if hierarchy_same && authoritative && (ids.same() || stand_in) && local.is_some() {
         let mode = if ids.same() { "reuse" } else { "closure" };
         return Ok((
             maintained_answer(set, &hierarchy, local.unwrap_or_default()),
@@ -1385,7 +1466,7 @@ fn resolve_reasoner(
     // A subclass-only edit does not change assertions, domains, or declarations. The local
     // closure is the maintained entailment; consistency was already decided and this fragment
     // has no disjointness to reclassify. Anything else still calls the reasoner.
-    if authoritative && subclass_only && local.is_some() {
+    if authoritative && stand_in && subclass_only && local.is_some() {
         let mut answer = maintained_answer(set, &hierarchy, local.unwrap_or_default());
         answer["closureAuthoritative"] = Value::Bool(true);
         answer["hierarchyFp"] = Value::String(hierarchy);
@@ -3387,7 +3468,7 @@ mod tests {
     use std::path::Path;
     use std::time::{SystemTime, UNIX_EPOCH};
 
-    use super::{Output, check_in, repo_root};
+    use super::{Output, Refusal, check_in, repo_root};
     use crate::canonical::sha256_hex;
 
     /// The request document is written straight from the typed axioms. It must be the bytes
@@ -3658,6 +3739,184 @@ mod tests {
             );
         }
         let _ = fs::remove_dir_all(&scratch);
+    }
+
+    /// The tier-3 delta, stored ids and hierarchy fingerprint come from the changed files only.
+    /// Edits across two files must still match a cold run, output and state. A triple held by
+    /// both files is a duplicate axiom, which a cold run refuses; the incremental run must refuse
+    /// it the same way, and recover when the duplicate goes.
+    #[test]
+    fn edits_across_two_files_match_a_cold_run() {
+        let root = repo_root().expect("qualified engines");
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let scratch = std::env::temp_dir().join(format!("erden-gate-two-{stamp}"));
+        let pass = scratch.join("pass");
+        let prov = scratch.join("prov");
+        copy_fixture(&root.join("bench/latency/fixtures/pass"), &pass);
+        let config = pass.join("erden.config.json");
+        let text = fs::read_to_string(&config).unwrap();
+        fs::write(
+            &config,
+            text.replace(
+                "\"ontology\": [\"ontology.ttl\"]",
+                "\"ontology\": [\"ontology.ttl\", \"extra.ttl\"]",
+            ),
+        )
+        .unwrap();
+        let extra = pass.join("extra.ttl");
+        fs::write(
+            &extra,
+            "@prefix gate: <https://example.invalid/erden/latency-gate/pass#> .\n\
+             @prefix owl: <http://www.w3.org/2002/07/owl#> .\n\
+             @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+             gate:Extra a owl:Class .\n\
+             gate:Extra rdfs:subClassOf gate:Function .\n\
+             gate:login gate:functionName \"extra\" .\n",
+        )
+        .unwrap();
+        check_in(&pass, &prov).expect("cold pass");
+
+        let ontology = pass.join("ontology.ttl");
+        let steps: [(&Path, &str, &str); 6] = [
+            // A literal in the second file.
+            (&extra, "\"extra\" .", "\"second\" ."),
+            // The second file repeats a declaration of the first: refused.
+            (
+                &extra,
+                "gate:Extra a owl:Class .",
+                "gate:Extra a owl:Class .\ngate:Module a owl:Class .",
+            ),
+            // The repeat goes again.
+            (&extra, "gate:Module a owl:Class .\n", ""),
+            // A subclass axiom moves: first added to the second file (refused, held twice)...
+            (
+                &extra,
+                "gate:Extra a owl:Class .",
+                "gate:Extra a owl:Class .\ngate:ExportedFunction rdfs:subClassOf gate:Function .",
+            ),
+            // ...then dropped from the first file.
+            (&ontology, "    rdfs:subClassOf gate:Function .", "    ."),
+            // The second file's subclass axiom changes its superclass.
+            (
+                &extra,
+                "gate:Extra rdfs:subClassOf gate:Function .",
+                "gate:Extra rdfs:subClassOf gate:Module .",
+            ),
+        ];
+        for (step, (file, from, to)) in steps.into_iter().enumerate() {
+            replace_once(file, from, to);
+            let label = format!("two-{step}");
+            let cold = scratch.join(format!("cold-{label}"));
+            match (check_in(&pass, &prov), check_in(&pass, &cold)) {
+                (Err(incremental), Err(full)) => {
+                    assert_eq!(incremental.message, full.message, "refusal at step {step}");
+                    assert_eq!(incremental.code, full.code, "refusal at step {step}");
+                    continue;
+                }
+                (Ok(incremental), Ok(full)) => assert_output_eq(&incremental, &full),
+                (incremental, full) => panic!(
+                    "step {step}: incremental {:?} but cold {:?}",
+                    incremental.err().map(|error| error.message),
+                    full.err().map(|error| error.message)
+                ),
+            }
+            for extension in ["nt", "request", "index"] {
+                let name = format!("{}.{extension}", sha256_hex(PASS_IRI.as_bytes()));
+                assert_eq!(
+                    fs::read_to_string(prov.join(&name)).unwrap(),
+                    fs::read_to_string(cold.join(&name)).unwrap(),
+                    "{extension} after step {step}"
+                );
+            }
+            let state = |dir: &Path| -> serde_json::Value {
+                let name = format!("{}.prov", sha256_hex(PASS_IRI.as_bytes()));
+                let text = fs::read_to_string(dir.join(name)).unwrap();
+                serde_json::from_str(text.split_once('\n').unwrap().1).unwrap()
+            };
+            let (incremental, full) = (state(&prov), state(&cold));
+            for key in [
+                "ontologySha",
+                "fileShas",
+                "hierarchyFp",
+                "closureAuthoritative",
+                "shapes",
+            ] {
+                assert_eq!(incremental[key], full[key], "{key} after step {step}");
+            }
+            assert_eq!(
+                incremental["answer"]["result"]["inferred"], full["answer"]["result"]["inferred"],
+                "inferred after step {step}"
+            );
+        }
+        let _ = fs::remove_dir_all(&scratch);
+    }
+
+    /// The closure maintains entailments but does not decide consistency or the reasoner's
+    /// refusals. An edit that could make either differ must go to the reasoner, so the
+    /// incremental result, refusal included, is the cold result.
+    #[test]
+    fn edits_the_reasoner_refuses_are_refused_incrementally() {
+        let root = repo_root().expect("qualified engines");
+        let cases: [(&str, &str, &str); 6] = [
+            (
+                "nothing-member",
+                "gate:login a gate:ExportedFunction ;",
+                "gate:login a gate:ExportedFunction, owl:Nothing ;",
+            ),
+            (
+                "reserved-class",
+                "gate:login a gate:ExportedFunction ;",
+                "gate:login a gate:ExportedFunction, owl:Restriction ;",
+            ),
+            (
+                "range-clash",
+                "gate:functionName \"login\"",
+                "gate:functionName \"abc\"^^xsd:integer",
+            ),
+            (
+                "lang-on-string-range",
+                "gate:functionName \"login\"",
+                "gate:functionName \"login\"@en",
+            ),
+            (
+                "nothing-subclass",
+                "    rdfs:subClassOf gate:Function .",
+                "    rdfs:subClassOf gate:Function, owl:Nothing .",
+            ),
+            (
+                "bottom-property",
+                "gate:login a gate:ExportedFunction ;",
+                "gate:login a gate:ExportedFunction, owl:bottomObjectProperty ;",
+            ),
+        ];
+        let show = |result: &Result<Output, Refusal>| match result {
+            Ok(output) => format!(
+                "code {} stdout {} stderr {}",
+                output.code,
+                sha256_hex(&output.stdout),
+                sha256_hex(&output.stderr)
+            ),
+            Err(error) => format!("refused {} {}", error.code, error.message),
+        };
+        for (name, from, to) in cases {
+            let stamp = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos();
+            let scratch = std::env::temp_dir().join(format!("erden-gate-refuse-{name}-{stamp}"));
+            let pass = scratch.join("pass");
+            let prov = scratch.join("prov");
+            copy_fixture(&root.join("bench/latency/fixtures/pass"), &pass);
+            check_in(&pass, &prov).expect("cold pass");
+            replace_once(&pass.join("ontology.ttl"), from, to);
+            let incremental = check_in(&pass, &prov);
+            let full = check_in(&pass, &scratch.join("cold"));
+            assert_eq!(show(&incremental), show(&full), "{name}");
+            let _ = fs::remove_dir_all(&scratch);
+        }
     }
 
     fn cold_check(project: &Path, scratch: &Path, label: &str) -> Output {

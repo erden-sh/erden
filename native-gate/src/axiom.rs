@@ -55,6 +55,29 @@ pub enum Axiom {
 }
 
 impl Axiom {
+    /// Every IRI the axiom names, in any position, except a literal's datatype.
+    pub fn iris(&self) -> Vec<&str> {
+        match self {
+            Self::Declaration { iri, .. } => vec![iri],
+            Self::ClassAssertion { class, individual } => vec![class, individual],
+            Self::SubClassOf { sub, sup } => vec![sub, sup],
+            Self::PropertyDomain {
+                property, domain, ..
+            } => vec![property, domain],
+            Self::PropertyRange {
+                property, range, ..
+            } => vec![property, range],
+            Self::DataPropertyAssertion {
+                property, subject, ..
+            } => vec![property, subject],
+            Self::ObjectPropertyAssertion {
+                property,
+                subject,
+                object,
+            } => vec![property, subject, object],
+        }
+    }
+
     /// Append the canonical JSON of this axiom with its `id` and `provenance`: the same bytes as
     /// `canonical` of the value `to_value` gives plus those two keys, without building a value.
     /// Keys are written in UTF-16 order.
