@@ -1,12 +1,14 @@
 // Offline resolver and integrity doctor for the bundled SHACL engine, erden-shacl. The reasoner's resolver
 // (reasoner/distribution/src/index.js) with this program's packages, identity and known answer: the same platform
-// selection, the same package and metadata contract, the same refusals and error codes. Nothing is downloaded,
-// installed or written; nothing runs before the binary's size and SHA-256 match the qualified mint.
+// selection, the same package and metadata contract, the same refusals and error codes. Nothing is downloaded
+// or installed, and nothing runs before the binary's size and SHA-256 match the qualified mint. The digest may be
+// reused from a cache when the file's device, inode, size, mtime and ctime are unchanged; the pin comparison stays.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { lstatSync, readFileSync, realpathSync } from 'node:fs';
+import { lstatSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
+import { tmpdir } from 'node:os';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 import { ENGINE_DIGEST, KNOWN_ANSWER_FIXTURE_DIGEST, PACKAGE_VERSION, QUALIFIED_ARTIFACTS } from './artifacts.js';
 
@@ -56,6 +58,37 @@ function fail(code, message, details) {
 }
 function sha256(value) {
     return `sha256:${createHash('sha256').update(value).digest('hex')}`;
+}
+
+/**
+ * SHA-256 of a file, reused when device, inode, size, mtime and ctime are unchanged.
+ * A content write updates ctime, which a caller cannot set back, so a tampered file misses.
+ * The cached value is still compared with the qualified pin; a miss or a bad cache entry reads the bytes.
+ */
+function sha256File(path) {
+    const stat = statSync(path);
+    const id = [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].map(String).join(':');
+    const cachePath = join(process.env.XDG_CACHE_HOME ?? tmpdir(), 'erden-engine-digest-v1.json');
+    let cache = {};
+    try {
+        const parsed = JSON.parse(readFileSync(cachePath, 'utf8'));
+        cache = isRecord(parsed) ? parsed : {};
+    } catch {
+        cache = {};
+    }
+    const hit = cache[path];
+    if (isRecord(hit) && hit.id === id && typeof hit.digest === 'string' && /^sha256:[0-9a-f]{64}$/u.test(hit.digest)) {
+        return hit.digest;
+    }
+    const digest = sha256(readFileSync(path));
+    cache[path] = { id, digest };
+    try {
+        mkdirSync(dirname(cachePath), { recursive: true, mode: 0o700 });
+        writeFileSync(cachePath, JSON.stringify(cache), { mode: 0o600 });
+    } catch {
+        // The digest was computed from the bytes. A cache that cannot be stored changes nothing.
+    }
+    return digest;
 }
 function isRecord(value) {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -345,7 +378,7 @@ function inspectAvailable(options = {}) {
     if (stat.size !== expected.bytes) {
         fail(ERROR_CODES.binarySizeMismatch, 'SHACL engine binary byte size does not match qualification', details);
     }
-    const digest = sha256(readFileSync(binaryPath));
+    const digest = sha256File(binaryPath);
     details.actualDigest = digest;
     if (digest !== expected.sha256) {
         fail(ERROR_CODES.binaryDigestMismatch, 'SHACL engine binary SHA-256 does not match qualification', details);
