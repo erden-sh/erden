@@ -656,6 +656,7 @@ fn build_report(project: &Project, prov: Option<&Prov>, prov_dir: &Path) -> Resu
         prov.and_then(|saved| saved.value["shapesSha"].as_str()) == Some(shapes_sha.as_str());
     let mut blanks = 0u32;
     let loaded_ontology = load_ontology_files(project, prov, ontology_bytes_same, &mut blanks)?;
+    ph("p_load_files");
     let ontology = loaded_ontology.triples;
     let ontology_tagged = loaded_ontology.tagged;
     let ontology_parsed = loaded_ontology.parsed_files;
@@ -690,7 +691,9 @@ fn build_report(project: &Project, prov: Option<&Prov>, prov_dir: &Path) -> Resu
         parsed
     };
     let kinds = property_kinds(ontology.iter())?;
+    ph("p_kinds");
     let edit = asserted_edit(prov, &ontology, &kinds);
+    ph("p_edit");
     let ontology_graph_same = ontology_bytes_same
         || edit
             .as_ref()
@@ -719,7 +722,9 @@ fn build_report(project: &Project, prov: Option<&Prov>, prov_dir: &Path) -> Resu
     let stored_ids = prov
         .filter(|_| edit.as_ref().is_some_and(|edit| edit.kinds_same))
         .and_then(stored_id_map);
+    ph("a_stored_ids");
     let previous_request = crate::slice::load_request(prov_dir, &project.canonical_iri);
+    ph("a_load_request");
     let previous_source =
         crate::slice::load_index(prov_dir, &project.canonical_iri).map(|index| index.source_digest);
     let set = axiom_set(
@@ -757,6 +762,7 @@ fn build_report(project: &Project, prov: Option<&Prov>, prov_dir: &Path) -> Resu
     let inferred_triples = inferred_triples(&answer)?;
     let mut data = ontology.clone();
     data.extend(inferred_triples.iter().cloned());
+    let focus = FocusIndex::new(&data);
     ph("br_data");
     let delta = shacl_delta(prov, &deleted, &added, &answer);
     let reuse = reusable_shapes(
@@ -765,8 +771,11 @@ fn build_report(project: &Project, prov: Option<&Prov>, prov_dir: &Path) -> Resu
         &shapes,
         shapes_graph_same,
         &delta,
-        &ontology,
-        &data,
+        &Graphs {
+            ontology: &ontology,
+            data: &data,
+            focus: &focus,
+        },
     );
     let reported_count = reported_shapes(&shapes).len();
     let shapes_reused = reuse
@@ -777,7 +786,7 @@ fn build_report(project: &Project, prov: Option<&Prov>, prov_dir: &Path) -> Resu
     let focuses_recheck: usize = reuse.values().map(|saved| saved.recheck.len()).sum();
     ph("br_reuse");
     let shacl_at = std::time::Instant::now();
-    let shacl = validate_shacl(project, &shapes, &data, &ontology, &reuse)?;
+    let shacl = validate_shacl(project, &shapes, &data, &focus, &reuse)?;
     let shacl_us = shacl_at.elapsed().as_micros();
     ph("br_shacl");
     let questions = competency(project, &ontology)?;
@@ -897,7 +906,8 @@ fn build_report(project: &Project, prov: Option<&Prov>, prov_dir: &Path) -> Resu
     prov::write_trace(prov_dir, &project.canonical_iri, &trace);
     ph("br_report_json");
     let inferences = inference_records(&answer, &set.ids_in_order, &ontology);
-    let shape_state = shape_records(&shacl, &shapes, &ontology, &data);
+    ph("r_inference_records");
+    let shape_state = shape_records(&shacl, &shapes, &focus);
     ph("br_records");
     let unchanged = if edit.as_ref().is_some_and(|edit| edit.kinds_same) {
         loaded_unchanged
@@ -1772,9 +1782,13 @@ fn reusable_shapes(
     shapes: &[Triple],
     shapes_graph_same: bool,
     delta: &[Value],
-    ontology: &[Triple],
-    data: &[Triple],
+    graphs: &Graphs<'_>,
 ) -> HashMap<String, SavedShape> {
+    let Graphs {
+        ontology,
+        data,
+        focus,
+    } = *graphs;
     let Some(prov) = prov else {
         return HashMap::new();
     };
@@ -1819,8 +1833,8 @@ fn reusable_shapes(
                 }
             }
         }
-        for iri in focus_nodes(ontology, data, &class) {
-            focuses.insert(iri);
+        for iri in focus.nodes(&class).iter() {
+            focuses.insert(iri.clone());
         }
         let findings = saved["findings"].as_array().cloned().unwrap_or_default();
         let fired = saved["fired"].as_bool().unwrap_or(false);
@@ -2304,12 +2318,7 @@ fn inference_records(answer: &Value, ids: &[String], triples: &[Triple]) -> Vec<
     records
 }
 
-fn shape_records(
-    section: &Section,
-    shapes: &[Triple],
-    ontology: &[Triple],
-    data: &[Triple],
-) -> Vec<Value> {
+fn shape_records(section: &Section, shapes: &[Triple], focus: &FocusIndex) -> Vec<Value> {
     let findings = section.value["findings"]
         .as_array()
         .cloned()
@@ -2324,8 +2333,10 @@ fn shape_records(
         let paths = shape_paths(shapes, shape)
             .map(|list| Value::Array(list.into_iter().map(Value::String).collect()))
             .unwrap_or(Value::Null);
-        let focus: Vec<Value> = focus_nodes(ontology, data, &class)
-            .into_iter()
+        let focus: Vec<Value> = focus
+            .nodes(&class)
+            .iter()
+            .cloned()
             .map(Value::String)
             .collect();
         let own: Vec<Value> = findings
@@ -2619,7 +2630,7 @@ fn validate_shacl(
     project: &Project,
     shapes: &[Triple],
     data: &[Triple],
-    ontology: &[Triple],
+    focus: &FocusIndex,
     reuse: &HashMap<String, SavedShape>,
 ) -> Result<Section, Refusal> {
     let owners = property_owners(shapes);
@@ -2781,7 +2792,7 @@ fn validate_shacl(
             "shape": shape,
             "targetKind": "targetClass",
             "targetTerm": class,
-            "targetCount": target_count(ontology, data, class),
+            "targetCount": focus.nodes(class).len(),
             "resultCount": result_count,
             "sourceIds": ["root:shapes:0000"],
             "owners": [owner_value(project)],
@@ -2854,40 +2865,82 @@ fn target_class(shapes: &[Triple], shape: &str) -> Option<String> {
     })
 }
 
-fn target_count(ontology: &[Triple], data: &[Triple], class: &str) -> usize {
-    focus_nodes(ontology, data, class).len()
+/// The asserted graph, the data graph (asserted plus inferred), and the focus index over it.
+#[derive(Clone, Copy)]
+struct Graphs<'a> {
+    ontology: &'a [Triple],
+    data: &'a [Triple],
+    focus: &'a FocusIndex,
 }
 
-fn focus_nodes(ontology: &[Triple], data: &[Triple], class: &str) -> Vec<String> {
-    let mut classes = HashSet::new();
-    classes.insert(class.to_owned());
-    let mut changed = true;
-    while changed {
-        changed = false;
-        for triple in ontology.iter().chain(data.iter()) {
+/// Focus nodes per target class, from one pass over the data graph, memoized per class.
+///
+/// The classes are the target and everything below it over `*subClassOf` edges between IRIs; the
+/// focus nodes are the IRI subjects typed with one of them, sorted and de-duplicated. The data
+/// graph already holds the ontology, so one pass over it sees every asserted and inferred edge.
+struct FocusIndex {
+    children: HashMap<String, Vec<String>>,
+    typed: HashMap<String, Vec<String>>,
+    memo: std::cell::RefCell<HashMap<String, std::rc::Rc<Vec<String>>>>,
+}
+
+impl FocusIndex {
+    fn new(data: &[Triple]) -> Self {
+        let mut children: HashMap<String, Vec<String>> = HashMap::new();
+        let mut typed: HashMap<String, Vec<String>> = HashMap::new();
+        for triple in data {
+            let (Object::Iri(subject), Object::Iri(object)) = (&triple.subject, &triple.object)
+            else {
+                continue;
+            };
             if triple.predicate.ends_with("subClassOf") {
-                if let (Object::Iri(child), Object::Iri(parent)) = (&triple.subject, &triple.object)
-                {
-                    if classes.contains(parent) && classes.insert(child.clone()) {
-                        changed = true;
-                    }
-                }
+                children
+                    .entry(object.clone())
+                    .or_default()
+                    .push(subject.clone());
+            }
+            if triple.predicate == RDF_TYPE {
+                typed
+                    .entry(object.clone())
+                    .or_default()
+                    .push(subject.clone());
             }
         }
-    }
-    let mut subjects = Vec::new();
-    let mut seen = HashSet::new();
-    for triple in data {
-        if triple.predicate == RDF_TYPE {
-            if let (Object::Iri(subject), Object::Iri(object)) = (&triple.subject, &triple.object) {
-                if classes.contains(object) && seen.insert(subject.clone()) {
-                    subjects.push(subject.clone());
-                }
-            }
+        Self {
+            children,
+            typed,
+            memo: std::cell::RefCell::new(HashMap::new()),
         }
     }
-    subjects.sort_by(|left, right| cmp_utf16(left, right));
-    subjects
+
+    fn nodes(&self, class: &str) -> std::rc::Rc<Vec<String>> {
+        if let Some(found) = self.memo.borrow().get(class) {
+            return std::rc::Rc::clone(found);
+        }
+        let mut classes: HashSet<&str> = HashSet::new();
+        let mut stack = vec![class];
+        while let Some(current) = stack.pop() {
+            if !classes.insert(current) {
+                continue;
+            }
+            for child in self.children.get(current).into_iter().flatten() {
+                stack.push(child);
+            }
+        }
+        let mut seen = HashSet::new();
+        let mut subjects: Vec<String> = classes
+            .iter()
+            .flat_map(|class| self.typed.get(*class).into_iter().flatten())
+            .filter(|subject| seen.insert(subject.as_str()))
+            .cloned()
+            .collect();
+        subjects.sort_by(|left, right| cmp_utf16(left, right));
+        let nodes = std::rc::Rc::new(subjects);
+        self.memo
+            .borrow_mut()
+            .insert(class.to_owned(), std::rc::Rc::clone(&nodes));
+        nodes
+    }
 }
 
 fn finding(
