@@ -9,6 +9,7 @@
 //! `erden_reasoner::run` and does not treat the closure as maintainable.
 
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use serde_json::{Value, json};
 
@@ -17,30 +18,147 @@ use crate::canonical::{canonical, canonical_sha256, cmp_utf16};
 const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
 const RDFS_SUBCLASS: &str = "http://www.w3.org/2000/01/rdf-schema#subClassOf";
 
+type Term = u32;
+
+/// Every term the saturation can name, interned once. `order` ranks a term by the text the
+/// candidate order compares (`object_key`), `canonical` by the text the fact order compares for
+/// an object (its canonical JSON). Equal texts share a rank.
+struct Terms {
+    iris: HashMap<String, Term>,
+    literals: HashMap<String, Term>,
+    values: Vec<Value>,
+    order: Vec<u32>,
+    canonical: Vec<u32>,
+}
+
+impl Terms {
+    fn new() -> Self {
+        Terms {
+            iris: HashMap::new(),
+            literals: HashMap::new(),
+            values: Vec::new(),
+            order: Vec::new(),
+            canonical: Vec::new(),
+        }
+    }
+
+    fn iri(&mut self, iri: &str) -> Term {
+        if let Some(&term) = self.iris.get(iri) {
+            return term;
+        }
+        let term = self.values.len() as Term;
+        self.iris.insert(iri.to_owned(), term);
+        self.values.push(Value::String(iri.to_owned()));
+        term
+    }
+
+    fn value(&mut self, value: Value) -> Term {
+        if let Some(iri) = value.as_str() {
+            return self.iri(iri);
+        }
+        let key = canonical(&value);
+        if let Some(&term) = self.literals.get(&key) {
+            return term;
+        }
+        let term = self.values.len() as Term;
+        self.literals.insert(key, term);
+        self.values.push(value);
+        term
+    }
+
+    fn is_iri(&self, term: Term) -> bool {
+        self.values[term as usize].is_string()
+    }
+
+    fn is_literal(&self, term: Term) -> bool {
+        self.values[term as usize].is_object()
+    }
+
+    fn text(&self, term: Term) -> &str {
+        self.values[term as usize].as_str().unwrap_or("")
+    }
+
+    /// Ranks every term. `None` when a compared text holds U+0000: the orders join their parts
+    /// with U+0000, so only without it does comparing part by part equal comparing the joined
+    /// text.
+    fn rank(&mut self) -> Option<()> {
+        let mut order_texts = Vec::with_capacity(self.values.len());
+        let mut canonical_texts = Vec::with_capacity(self.values.len());
+        for value in &self.values {
+            let order_text = object_key(value);
+            let canonical_text = canonical(value);
+            if order_text.contains('\0') || canonical_text.contains('\0') {
+                return None;
+            }
+            order_texts.push(order_text);
+            canonical_texts.push(canonical_text);
+        }
+        self.order = ranks(&order_texts);
+        self.canonical = ranks(&canonical_texts);
+        Some(())
+    }
+}
+
+/// The UTF-16 rank of each text; equal texts share a rank.
+fn ranks(texts: &[String]) -> Vec<u32> {
+    let mut positions: Vec<usize> = (0..texts.len()).collect();
+    positions.sort_unstable_by(|&left, &right| cmp_utf16(&texts[left], &texts[right]));
+    let mut out = vec![0; texts.len()];
+    let mut rank = 0;
+    for (index, &position) in positions.iter().enumerate() {
+        if index > 0 && texts[positions[index - 1]] != texts[position] {
+            rank += 1;
+        }
+        out[position] = rank;
+    }
+    out
+}
+
 struct Fact {
-    subject: String,
-    predicate: String,
-    object: Value,
-    premise_id: String,
+    subject: Term,
+    predicate: Term,
+    object: Term,
+    premise_id: Rc<str>,
 }
 
 struct Cand {
-    key: String,
-    order: String,
-    subject: String,
-    predicate: String,
-    object: Value,
+    key: (Term, Term, Term),
+    /// The `order` ranks of subject, predicate and object.
+    rank: (u32, u32, u32),
     rule: &'static str,
-    premises: Vec<String>,
+    premises: Vec<Rc<str>>,
+    /// The joined order text the ranks stand for, kept so tests can check the ranks against it.
+    #[cfg(test)]
+    order_text: String,
 }
 
-/// A queued candidate, ordered so a `BinaryHeap` pops the least `order` (UTF-16) first: the
-/// candidate `least` would pick from the same queue. Equal orders are equal candidates.
-struct Queued(Cand);
+impl Cand {
+    /// The reasoner's candidate order: subject, predicate, object, rule, then the sorted
+    /// premise ids, each compared in UTF-16 order.
+    fn order(&self, other: &Cand) -> std::cmp::Ordering {
+        self.rank
+            .cmp(&other.rank)
+            .then_with(|| cmp_utf16(self.rule, other.rule))
+            .then_with(|| {
+                for (left, right) in self.premises.iter().zip(&other.premises) {
+                    let step = cmp_utf16(left, right);
+                    if step.is_ne() {
+                        return step;
+                    }
+                }
+                self.premises.len().cmp(&other.premises.len())
+            })
+    }
+}
+
+/// A queued candidate with its arrival number. A `BinaryHeap` of these pops the least candidate
+/// order first and, among equal orders, the first to arrive: the candidate a scan of the queue
+/// for its first least element picks.
+struct Queued(Cand, u64);
 
 impl PartialEq for Queued {
     fn eq(&self, other: &Self) -> bool {
-        self.0.order == other.0.order
+        self.cmp(other).is_eq()
     }
 }
 
@@ -54,23 +172,30 @@ impl PartialOrd for Queued {
 
 impl Ord for Queued {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        cmp_utf16(&other.0.order, &self.0.order)
+        other.0.order(&self.0).then_with(|| other.1.cmp(&self.1))
     }
 }
 
-/// The candidates waiting in a saturation. `pop` returns a least `order` (UTF-16) among them.
+/// The candidates waiting in a saturation. `pop` returns the first least candidate.
 trait Pending: Default {
     fn push(&mut self, candidate: Cand);
     fn pop(&mut self) -> Option<Cand>;
 }
 
-impl Pending for std::collections::BinaryHeap<Queued> {
+#[derive(Default)]
+struct Heap {
+    heap: std::collections::BinaryHeap<Queued>,
+    arrivals: u64,
+}
+
+impl Pending for Heap {
     fn push(&mut self, candidate: Cand) {
-        std::collections::BinaryHeap::push(self, Queued(candidate));
+        self.heap.push(Queued(candidate, self.arrivals));
+        self.arrivals += 1;
     }
 
     fn pop(&mut self) -> Option<Cand> {
-        std::collections::BinaryHeap::pop(self).map(|Queued(candidate)| candidate)
+        self.heap.pop().map(|Queued(candidate, _)| candidate)
     }
 }
 
@@ -132,7 +257,7 @@ pub fn saturate<A: ClosureAxiom>(axioms: &[A]) -> Option<Vec<Value>> {
             return None;
         }
     }
-    Some(derive_all(axioms))
+    derive_all(axioms)
 }
 
 fn maintained(axiom: &Value) -> bool {
@@ -153,72 +278,85 @@ fn maintained(axiom: &Value) -> bool {
 }
 
 struct DomainRule {
-    id: String,
+    id: Rc<str>,
     rule: &'static str,
-    domain: Value,
+    domain: Term,
 }
 
 struct RangeRule {
-    id: String,
-    range: Value,
+    id: Rc<str>,
+    range: Term,
 }
 
 struct Index {
-    subclass_subject: HashMap<String, Vec<usize>>,
-    subclass_object: HashMap<String, Vec<usize>>,
-    type_class: HashMap<String, Vec<usize>>,
-    domains: HashMap<String, Vec<DomainRule>>,
-    ranges: HashMap<String, Vec<RangeRule>>,
+    rdf_type: Term,
+    subclass_of: Term,
+    subclass_subject: HashMap<Term, Vec<usize>>,
+    subclass_object: HashMap<Term, Vec<usize>>,
+    type_class: HashMap<Term, Vec<usize>>,
+    domains: HashMap<Term, Vec<DomainRule>>,
+    ranges: HashMap<Term, Vec<RangeRule>>,
 }
 
-fn derive_all<A: ClosureAxiom>(axioms: &[A]) -> Vec<Value> {
-    derive_all_with::<A, std::collections::BinaryHeap<Queued>>(axioms)
+fn derive_all<A: ClosureAxiom>(axioms: &[A]) -> Option<Vec<Value>> {
+    derive_all_with::<A, Heap>(axioms)
 }
 
-fn derive_all_with<A: ClosureAxiom, Q: Pending>(axioms: &[A]) -> Vec<Value> {
+fn derive_all_with<A: ClosureAxiom, Q: Pending>(axioms: &[A]) -> Option<Vec<Value>> {
+    let mut terms = Terms::new();
+    let rdf_type = terms.iri(RDF_TYPE);
+    let subclass_of = terms.iri(RDFS_SUBCLASS);
     let mut facts: Vec<Fact> = Vec::new();
-    let mut known: HashSet<String> = HashSet::new();
+    let mut known: HashSet<(Term, Term, Term)> = HashSet::new();
     for axiom in axioms {
+        let id = axiom.axiom_id();
+        if id.contains('\0') {
+            return None;
+        }
         let Some((subject, predicate, object)) = axiom.atomic() else {
             continue;
         };
-        let key = fact_key(&subject, &predicate, &object);
-        if !known.insert(key) {
+        let (subject, predicate, object) = (
+            terms.iri(&subject),
+            terms.iri(&predicate),
+            terms.value(object),
+        );
+        if !known.insert((subject, predicate, object)) {
             continue;
         }
-        let id = axiom.axiom_id().to_owned();
         facts.push(Fact {
             subject,
             predicate,
             object,
-            premise_id: id,
+            premise_id: Rc::from(id),
         });
     }
-    // Each key is computed once and the facts are sorted by it (UTF-16 order).
-    let mut keyed: Vec<(String, Fact)> = facts
-        .into_iter()
-        .map(|fact| (fact_key(&fact.subject, &fact.predicate, &fact.object), fact))
-        .collect();
-    keyed.sort_by(|left, right| cmp_utf16(&left.0, &right.0));
-    // Sorting rewrites positions, so the known set is rebuilt from the sorted facts.
-    known.clear();
-    let mut facts = Vec::with_capacity(keyed.len());
-    for (key, fact) in keyed {
-        known.insert(key);
-        facts.push(fact);
-    }
+    let domains = domain_index(axioms, &mut terms);
+    let ranges = range_index(axioms, &mut terms);
+    terms.rank()?;
+    // The facts in the reasoner's fact order: subject, predicate, object (UTF-16). A fact is
+    // held once, so no two compare equal.
+    facts.sort_unstable_by_key(|fact| {
+        (
+            terms.order[fact.subject as usize],
+            terms.order[fact.predicate as usize],
+            terms.canonical[fact.object as usize],
+        )
+    });
     let mut index = Index {
+        rdf_type,
+        subclass_of,
         subclass_subject: HashMap::new(),
         subclass_object: HashMap::new(),
         type_class: HashMap::new(),
-        domains: domain_index(axioms),
-        ranges: range_index(axioms),
+        domains,
+        ranges,
     };
     let mut fresh: Vec<Cand> = Vec::new();
     let mut queue = Q::default();
     for position in 0..facts.len() {
         remember(&mut index, &facts, position);
-        derive(&facts, &index, position, &known, &mut fresh, false);
+        derive(&terms, &facts, &index, position, &known, &mut fresh);
         for candidate in fresh.drain(..) {
             queue.push(candidate);
         }
@@ -228,81 +366,83 @@ fn derive_all_with<A: ClosureAxiom, Q: Pending>(axioms: &[A]) -> Vec<Value> {
         if known.contains(&candidate.key) {
             continue;
         }
+        let (subject, predicate, object) = candidate.key;
+        let premises: Vec<&str> = candidate.premises.iter().map(|id| &**id).collect();
+        let object_value = &terms.values[object as usize];
         let id = stable_id(
             candidate.rule,
-            &candidate.premises,
-            &candidate.subject,
-            &candidate.predicate,
-            &candidate.object,
+            &premises,
+            terms.text(subject),
+            terms.text(predicate),
+            object_value,
         );
         let digest = justification_digest(
             &id,
             candidate.rule,
-            &candidate.premises,
-            &candidate.subject,
-            &candidate.predicate,
-            &candidate.object,
+            &premises,
+            terms.text(subject),
+            terms.text(predicate),
+            object_value,
         );
         let statement = json!({
             "graph": {"kind": "DefaultGraph"},
             "id": id,
-            "object": candidate.object,
-            "predicate": candidate.predicate,
+            "object": object_value,
+            "predicate": terms.text(predicate),
             "provenance": {
                 "justificationDigest": digest,
                 "kind": "inferred",
-                "premiseIds": candidate.premises,
+                "premiseIds": premises,
                 "rule": candidate.rule,
             },
-            "subject": candidate.subject,
+            "subject": terms.text(subject),
         });
         known.insert(candidate.key);
         facts.push(Fact {
-            subject: statement["subject"].as_str().unwrap_or("").to_owned(),
-            predicate: statement["predicate"].as_str().unwrap_or("").to_owned(),
-            object: statement["object"].clone(),
-            premise_id: id,
+            subject,
+            predicate,
+            object,
+            premise_id: Rc::from(id),
         });
         let position = facts.len() - 1;
         remember(&mut index, &facts, position);
-        derive(&facts, &index, position, &known, &mut fresh, false);
+        derive(&terms, &facts, &index, position, &known, &mut fresh);
         for candidate in fresh.drain(..) {
             queue.push(candidate);
         }
         inferred.push(statement);
     }
-    inferred
+    Some(inferred)
 }
 
 fn remember(index: &mut Index, facts: &[Fact], position: usize) {
     let fact = &facts[position];
-    if fact.predicate == RDFS_SUBCLASS {
+    if fact.predicate == index.subclass_of {
         index
             .subclass_subject
-            .entry(fact.subject.clone())
+            .entry(fact.subject)
             .or_default()
             .push(position);
-        if let Some(object) = fact.object.as_str() {
-            index
-                .subclass_object
-                .entry(object.to_owned())
-                .or_default()
-                .push(position);
-        }
+        index
+            .subclass_object
+            .entry(fact.object)
+            .or_default()
+            .push(position);
     }
-    if fact.predicate == RDF_TYPE
-        && let Some(class) = fact.object.as_str()
-    {
+    if fact.predicate == index.rdf_type {
         index
             .type_class
-            .entry(class.to_owned())
+            .entry(fact.object)
             .or_default()
             .push(position);
     }
 }
 
-fn domain_index<A: ClosureAxiom>(axioms: &[A]) -> HashMap<String, Vec<DomainRule>> {
-    let mut domains: HashMap<String, Vec<DomainRule>> = HashMap::new();
+fn domain_index<A: ClosureAxiom>(
+    axioms: &[A],
+    terms: &mut Terms,
+) -> HashMap<Term, Vec<DomainRule>> {
+    let mut domains: HashMap<Term, Vec<DomainRule>> = HashMap::new();
     for axiom in axioms {
         let Some((property, kind, domain)) = axiom.domain_parts() else {
             continue;
@@ -312,20 +452,19 @@ fn domain_index<A: ClosureAxiom>(axioms: &[A]) -> HashMap<String, Vec<DomainRule
             "DataProperty" => "data-property-domain",
             _ => continue,
         };
-        domains
-            .entry(property.to_owned())
-            .or_default()
-            .push(DomainRule {
-                id: axiom.axiom_id().to_owned(),
-                rule,
-                domain,
-            });
+        let property = terms.iri(property);
+        let domain = terms.value(domain);
+        domains.entry(property).or_default().push(DomainRule {
+            id: Rc::from(axiom.axiom_id()),
+            rule,
+            domain,
+        });
     }
     domains
 }
 
-fn range_index<A: ClosureAxiom>(axioms: &[A]) -> HashMap<String, Vec<RangeRule>> {
-    let mut ranges: HashMap<String, Vec<RangeRule>> = HashMap::new();
+fn range_index<A: ClosureAxiom>(axioms: &[A], terms: &mut Terms) -> HashMap<Term, Vec<RangeRule>> {
+    let mut ranges: HashMap<Term, Vec<RangeRule>> = HashMap::new();
     for axiom in axioms {
         let Some((property, kind, range)) = axiom.range_parts() else {
             continue;
@@ -333,156 +472,160 @@ fn range_index<A: ClosureAxiom>(axioms: &[A]) -> HashMap<String, Vec<RangeRule>>
         if kind != "ObjectProperty" {
             continue;
         }
-        ranges
-            .entry(property.to_owned())
-            .or_default()
-            .push(RangeRule {
-                id: axiom.axiom_id().to_owned(),
-                range,
-            });
+        let property = terms.iri(property);
+        let range = terms.value(range);
+        ranges.entry(property).or_default().push(RangeRule {
+            id: Rc::from(axiom.axiom_id()),
+            range,
+        });
     }
     ranges
 }
 
 fn derive(
+    terms: &Terms,
     facts: &[Fact],
     index: &Index,
     at: usize,
-    known: &HashSet<String>,
+    known: &HashSet<(Term, Term, Term)>,
     queue: &mut Vec<Cand>,
-    open: bool,
 ) {
     let fact = &facts[at];
-    let subject = fact.subject.as_str();
-    let predicate = fact.predicate.as_str();
-    if predicate == RDF_TYPE
-        && let Some(class) = fact.object.as_str()
-    {
-        for &position in index.subclass_subject.get(class).into_iter().flatten() {
+    let (subject, predicate) = (fact.subject, fact.predicate);
+    let mut offer = |subject: Term, predicate: Term, object: Term, rule, premises| {
+        offer(
+            terms,
+            queue,
+            known,
+            (subject, predicate, object),
+            rule,
+            premises,
+        );
+    };
+    if predicate == index.rdf_type && terms.is_iri(fact.object) {
+        for &position in index
+            .subclass_subject
+            .get(&fact.object)
+            .into_iter()
+            .flatten()
+        {
             let right = &facts[position];
             offer(
-                queue,
-                known,
                 subject,
-                RDF_TYPE,
-                right.object.clone(),
+                index.rdf_type,
+                right.object,
                 "subclass-type",
-                vec![fact.premise_id.clone(), right.premise_id.clone()],
-                open,
+                [fact.premise_id.clone(), right.premise_id.clone()],
             );
         }
     }
-    if predicate == RDFS_SUBCLASS {
-        for &position in index.type_class.get(subject).into_iter().flatten() {
+    if predicate == index.subclass_of {
+        for &position in index.type_class.get(&subject).into_iter().flatten() {
             let left = &facts[position];
             offer(
-                queue,
-                known,
-                &left.subject,
-                RDF_TYPE,
-                fact.object.clone(),
+                left.subject,
+                index.rdf_type,
+                fact.object,
                 "subclass-type",
-                vec![left.premise_id.clone(), fact.premise_id.clone()],
-                open,
+                [left.premise_id.clone(), fact.premise_id.clone()],
             );
         }
-        if let Some(middle) = fact.object.as_str() {
-            for &position in index.subclass_subject.get(middle).into_iter().flatten() {
+        if terms.is_iri(fact.object) {
+            for &position in index
+                .subclass_subject
+                .get(&fact.object)
+                .into_iter()
+                .flatten()
+            {
                 let right = &facts[position];
                 offer(
-                    queue,
-                    known,
                     subject,
-                    RDFS_SUBCLASS,
-                    right.object.clone(),
+                    index.subclass_of,
+                    right.object,
                     "subclass-transitive",
-                    vec![fact.premise_id.clone(), right.premise_id.clone()],
-                    open,
+                    [fact.premise_id.clone(), right.premise_id.clone()],
                 );
             }
         }
-        for &position in index.subclass_object.get(subject).into_iter().flatten() {
+        for &position in index.subclass_object.get(&subject).into_iter().flatten() {
             let left = &facts[position];
             offer(
-                queue,
-                known,
-                &left.subject,
-                RDFS_SUBCLASS,
-                fact.object.clone(),
+                left.subject,
+                index.subclass_of,
+                fact.object,
                 "subclass-transitive",
-                vec![left.premise_id.clone(), fact.premise_id.clone()],
-                open,
+                [left.premise_id.clone(), fact.premise_id.clone()],
             );
         }
     }
-    for rule in index.domains.get(predicate).into_iter().flatten() {
+    for rule in index.domains.get(&predicate).into_iter().flatten() {
         let applies = if rule.rule == "object-property-domain" {
-            fact.object.is_string()
+            terms.is_iri(fact.object)
         } else {
-            fact.object.is_object()
+            terms.is_literal(fact.object)
         };
         if !applies {
             continue;
         }
         offer(
-            queue,
-            known,
             subject,
-            RDF_TYPE,
-            rule.domain.clone(),
+            index.rdf_type,
+            rule.domain,
             rule.rule,
-            vec![rule.id.clone(), fact.premise_id.clone()],
-            open,
+            [rule.id.clone(), fact.premise_id.clone()],
         );
     }
-    let Some(object) = fact.object.as_str() else {
+    if !terms.is_iri(fact.object) {
         return;
-    };
-    for rule in index.ranges.get(predicate).into_iter().flatten() {
+    }
+    for rule in index.ranges.get(&predicate).into_iter().flatten() {
         offer(
-            queue,
-            known,
-            object,
-            RDF_TYPE,
-            rule.range.clone(),
+            fact.object,
+            index.rdf_type,
+            rule.range,
             "object-property-range",
-            vec![rule.id.clone(), fact.premise_id.clone()],
-            open,
+            [rule.id.clone(), fact.premise_id.clone()],
         );
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn offer(
+    terms: &Terms,
     queue: &mut Vec<Cand>,
-    known: &HashSet<String>,
-    subject: &str,
-    predicate: &str,
-    object: Value,
+    known: &HashSet<(Term, Term, Term)>,
+    key: (Term, Term, Term),
     rule: &'static str,
-    mut premises: Vec<String>,
-    open: bool,
+    premises: [Rc<str>; 2],
 ) {
-    let key = fact_key(subject, predicate, &object);
-    // `open` still queues a second proof so maintenance can replace a worse one.
-    if !open && known.contains(&key) {
+    if known.contains(&key) {
         return;
     }
+    let mut premises = Vec::from(premises);
     premises.sort_by(|left, right| cmp_utf16(left, right));
     premises.dedup();
-    let order = candidate_order(subject, predicate, &object, rule, &premises);
-    if queue.iter().any(|item| item.order == order) {
+    let (subject, predicate, object) = key;
+    let candidate = Cand {
+        key,
+        rank: (
+            terms.order[subject as usize],
+            terms.order[predicate as usize],
+            terms.order[object as usize],
+        ),
+        rule,
+        #[cfg(test)]
+        order_text: candidate_order(
+            terms.text(subject),
+            terms.text(predicate),
+            &terms.values[object as usize],
+            rule,
+            &premises,
+        ),
+        premises,
+    };
+    if queue.iter().any(|item| item.order(&candidate).is_eq()) {
         return;
     }
-    queue.push(Cand {
-        key,
-        order,
-        subject: subject.to_owned(),
-        predicate: predicate.to_owned(),
-        object,
-        rule,
-        premises,
-    });
+    queue.push(candidate);
 }
 
 fn atomic(axiom: &Value) -> Option<(String, String, Value)> {
@@ -511,16 +654,13 @@ fn atomic(axiom: &Value) -> Option<(String, String, Value)> {
     }
 }
 
-fn fact_key(subject: &str, predicate: &str, object: &Value) -> String {
-    format!("{subject}\0{predicate}\0{}", canonical(object))
-}
-
+#[cfg(test)]
 fn candidate_order(
     subject: &str,
     predicate: &str,
     object: &Value,
     rule: &str,
-    premises: &[String],
+    premises: &[Rc<str>],
 ) -> String {
     let mut order = format!("{subject}\0{predicate}\0{}\0{rule}", object_key(object));
     for premise in premises {
@@ -544,7 +684,7 @@ fn object_key(object: &Value) -> String {
 
 fn stable_id(
     rule: &str,
-    premises: &[String],
+    premises: &[&str],
     subject: &str,
     predicate: &str,
     object: &Value,
@@ -562,7 +702,7 @@ fn stable_id(
 fn justification_digest(
     id: &str,
     rule: &str,
-    premises: &[String],
+    premises: &[&str],
     subject: &str,
     predicate: &str,
     object: &Value,
@@ -642,7 +782,7 @@ mod tests {
                 .iter()
                 .enumerate()
                 .min_by(|(_, left), (_, right)| {
-                    crate::canonical::cmp_utf16(&left.order, &right.order)
+                    crate::canonical::cmp_utf16(&left.order_text, &right.order_text)
                 })
                 .map(|(index, _)| index)?;
             Some(self.0.remove(position))
@@ -694,7 +834,7 @@ mod tests {
             let mut seen = std::collections::HashSet::new();
             axioms.retain(|axiom| seen.insert(axiom["id"].as_str().unwrap_or("").to_owned()));
             let heap = saturate(&axioms).expect("saturate");
-            let scanned = derive_all_with::<Value, Scanned>(&axioms);
+            let scanned = derive_all_with::<Value, Scanned>(&axioms).expect("scanned");
             assert!(!heap.is_empty(), "round {round}");
             assert_eq!(heap, scanned, "round {round}");
         }
