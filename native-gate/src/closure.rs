@@ -630,7 +630,8 @@ pub fn maintain(
                         statement["predicate"].as_str().unwrap_or(""),
                         &statement["object"],
                     );
-                    (key == candidate.key).then(|| statement["id"].as_str().unwrap_or("").to_owned())
+                    (key == candidate.key)
+                        .then(|| statement["id"].as_str().unwrap_or("").to_owned())
                 });
                 let surviving = winner_id
                     .as_deref()

@@ -1179,8 +1179,7 @@ fn resolve_reasoner(
                 &deleted_ids,
                 &added_ids,
                 subclass_delta,
-            )
-            {
+            ) {
                 let closure_us = closure_at.elapsed().as_micros();
                 let mut answer = maintained_answer(set, maintained.inferred);
                 answer["hierarchyFp"] = Value::String(hierarchy);
