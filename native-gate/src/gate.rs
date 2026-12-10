@@ -733,7 +733,7 @@ fn build_report(project: &Project, prov: Option<&Prov>, prov_dir: &Path) -> Resu
     ph("br_axiom_set");
     let reason_at = std::time::Instant::now();
     let ids = axiom_id_sets(prov, &set);
-    let subclass_only = subclass_edit_only(edit.as_ref(), &set.axioms, &kinds);
+    let subclass_only = subclass_edit_only(edit.as_ref(), &kinds);
     let (answer, reasoner_mode, closure_us, classify_us) =
         resolve_reasoner(project, prov, &set, &ids, subclass_only)?;
     ph("br_reasoner");
@@ -786,7 +786,7 @@ fn build_report(project: &Project, prov: Option<&Prov>, prov_dir: &Path) -> Resu
     ph("br_core");
     let source_id = "root:ontology:0000";
     let content = sha256_prefixed(&project.ontology);
-    let inferred_values = inferred_values(&answer, &set.axioms, source_id, project)?;
+    let inferred_values = inferred_values(&answer, source_id, project)?;
     ph("br_inferred_values");
     let input_axiom_count = set.axioms.len() as u64;
     let materialized = inferred_triples
@@ -896,7 +896,7 @@ fn build_report(project: &Project, prov: Option<&Prov>, prov_dir: &Path) -> Resu
     }
     prov::write_trace(prov_dir, &project.canonical_iri, &trace);
     ph("br_report_json");
-    let inferences = inference_records(&answer, &set.spo_by_id);
+    let inferences = inference_records(&answer, &set.ids_in_order, &ontology);
     let shape_state = shape_records(&shacl, &shapes, &ontology, &data);
     ph("br_records");
     let unchanged = if edit.as_ref().is_some_and(|edit| edit.kinds_same) {
@@ -1105,67 +1105,77 @@ fn files(project: &Project, graph: &str) -> Value {
 }
 
 struct AxiomSet {
-    axioms: Vec<Value>,
-    spo_by_id: HashMap<String, Value>,
+    /// Typed axioms in id order.
+    axioms: Vec<crate::axiom::Ax>,
+    source_digest: String,
     axioms_text: String,
     sources_text: String,
     input_digest: String,
     request_id: String,
     digest_document: String,
+    /// Axiom ids in the order of the asserted triples.
     ids_in_order: Vec<String>,
+}
+
+const ONTOLOGY_SOURCE_ID: &str = "root:ontology:0000";
+
+/// The reasoner-protocol object of one axiom: the semantic axiom, its id, and its provenance.
+fn axiom_value(ax: &crate::axiom::Ax, source_digest: &str) -> Value {
+    let mut value = ax.axiom.to_value();
+    if let Some(object) = value.as_object_mut() {
+        object.insert("id".into(), json!(ax.id));
+        object.insert(
+            "provenance".into(),
+            json!({
+                "status": "available",
+                "sourceId": ONTOLOGY_SOURCE_ID,
+                "sourceDigest": source_digest,
+                "locator": format!("erden-source:{ONTOLOGY_SOURCE_ID}#{}", ax.id),
+            }),
+        );
+    }
+    value
+}
+
+fn axiom_values(set: &AxiomSet) -> Value {
+    Value::Array(
+        set.axioms
+            .iter()
+            .map(|ax| axiom_value(ax, &set.source_digest))
+            .collect(),
+    )
 }
 
 fn axiom_set(
     project: &Project,
     triples: &[Triple],
     kinds: &HashMap<String, String>,
-    stored_ids: Option<&HashMap<String, String>>,
+    stored_ids: Option<&HashMap<&Triple, &str>>,
     previous_request: Option<&str>,
     previous_source: Option<&str>,
 ) -> Result<AxiomSet, Refusal> {
-    let source_id = "root:ontology:0000";
+    let source_id = ONTOLOGY_SOURCE_ID;
     let source_digest = ontology_source_digest(project);
-    let mut axioms = Vec::new();
-    let mut spo_by_id = HashMap::new();
-    let mut ids_in_order = Vec::new();
+    let mut axioms = Vec::with_capacity(triples.len());
+    let mut ids_in_order = Vec::with_capacity(triples.len());
     for triple in triples {
-        let semantic = semantic(triple, kinds)?;
-        let id = if let Some(stored) = stored_ids.and_then(|ids| ids.get(&triple_key(triple))) {
-            stored.clone()
+        let axiom = crate::axiom::Axiom::of(triple, kinds).map_err(Refusal::closed)?;
+        let id = if let Some(stored) = stored_ids.and_then(|ids| ids.get(triple)) {
+            (*stored).to_owned()
         } else {
             // The id names the semantic axiom and its source, not the bytes of the file. A comment
             // or an unrelated edit leaves this id in place. `sourceDigest` stays on the provenance
             // object, so the request digest still changes when the file bytes change.
             let digest = canonical_sha256(&json!({
-                "semantic": semantic,
+                "semantic": axiom.to_value(),
                 "sourceId": source_id,
             }));
             format!("axiom:{}", digest.trim_start_matches("sha256:"))
         };
         ids_in_order.push(id.clone());
-        spo_by_id.insert(id.clone(), spo_of_triple(triple));
-        let mut axiom = semantic;
-        let object = axiom
-            .as_object_mut()
-            .ok_or_else(|| Refusal::closed("an axiom is not an object"))?;
-        object.insert("id".into(), json!(id));
-        object.insert(
-            "provenance".into(),
-            json!({
-                "status": "available",
-                "sourceId": source_id,
-                "sourceDigest": source_digest,
-                "locator": format!("erden-source:{source_id}#{id}"),
-            }),
-        );
-        axioms.push(axiom);
+        axioms.push(crate::axiom::Ax { id, axiom });
     }
-    axioms.sort_by(|left, right| {
-        cmp_utf16(
-            left["id"].as_str().unwrap_or(""),
-            right["id"].as_str().unwrap_or(""),
-        )
-    });
+    axioms.sort_by(|left, right| cmp_utf16(&left.id, &right.id));
     let sources = json!([{
         "id": source_id,
         "kind": "root",
@@ -1174,7 +1184,7 @@ fn axiom_set(
     }]);
     let spliced = previous_request.and_then(|previous| {
         let old_ids = stored_ids?;
-        let old_set: HashSet<&str> = old_ids.values().map(String::as_str).collect();
+        let old_set: HashSet<&str> = old_ids.values().copied().collect();
         let new_ids: HashSet<&str> = ids_in_order.iter().map(String::as_str).collect();
         let remove: Vec<&str> = old_set
             .iter()
@@ -1183,20 +1193,20 @@ fn axiom_set(
             .collect();
         let add: Vec<(String, String)> = axioms
             .iter()
-            .filter(|axiom| axiom["id"].as_str().is_some_and(|id| !old_set.contains(id)))
-            .map(|axiom| {
-                (
-                    axiom["id"].as_str().unwrap_or("").to_owned(),
-                    canonical(axiom),
-                )
-            })
+            .filter(|ax| !old_set.contains(ax.id.as_str()))
+            .map(|ax| (ax.id.clone(), canonical(&axiom_value(ax, &source_digest))))
             .collect();
         splice_request(previous, previous_source?, &source_digest, &remove, &add)
     });
     let axioms_text = if spliced.is_some() {
         String::new()
     } else {
-        canonical(&Value::Array(axioms.clone()))
+        canonical(&Value::Array(
+            axioms
+                .iter()
+                .map(|ax| axiom_value(ax, &source_digest))
+                .collect(),
+        ))
     };
     let sources_text = canonical(&sources);
     let digest_document = if let Some(document) = spliced {
@@ -1208,7 +1218,7 @@ fn axiom_set(
     let request_id = format!("request:{}", input_digest.trim_start_matches("sha256:"));
     Ok(AxiomSet {
         axioms,
-        spo_by_id,
+        source_digest,
         axioms_text,
         sources_text,
         input_digest,
@@ -1220,7 +1230,7 @@ fn axiom_set(
 
 fn request_wire(set: &AxiomSet, executable: &str) -> String {
     let axioms_text = if set.axioms_text.is_empty() {
-        canonical(&Value::Array(set.axioms.clone()))
+        canonical(&axiom_values(set))
     } else {
         set.axioms_text.clone()
     };
@@ -1271,10 +1281,10 @@ fn resolve_reasoner(
     let closure_at = std::time::Instant::now();
     if authoritative && (!deleted_ids.is_empty() || !added_ids.is_empty()) {
         if let Some(previous) = prov.and_then(stored_statements) {
-            let subclass_delta = set.axioms.iter().any(|axiom| {
-                added_ids.contains(axiom["id"].as_str().unwrap_or(""))
-                    && axiom["kind"] == "SubClassOf"
-            });
+            let subclass_delta = set
+                .axioms
+                .iter()
+                .any(|ax| added_ids.contains(&ax.id) && ax.axiom.kind() == "SubClassOf");
             if let Some(maintained) = crate::closure::maintain(
                 &set.axioms,
                 &previous,
@@ -1371,43 +1381,28 @@ fn maintained_answer(set: &AxiomSet, statements: Vec<Value>) -> Value {
     })
 }
 
-fn hierarchy_fingerprint(axioms: &[Value]) -> String {
-    let mut ids = Vec::new();
-    for axiom in axioms {
-        if matches!(
-            axiom["kind"].as_str(),
-            Some("Declaration" | "SubClassOf" | "EquivalentClasses" | "DisjointClasses")
-        ) {
-            ids.push(axiom["id"].as_str().unwrap_or("").to_owned());
-        }
-    }
+fn hierarchy_fingerprint(axioms: &[crate::axiom::Ax]) -> String {
+    let mut ids: Vec<&str> = axioms
+        .iter()
+        .filter(|ax| matches!(ax.axiom.kind(), "Declaration" | "SubClassOf"))
+        .map(|ax| ax.id.as_str())
+        .collect();
     ids.sort_by(|left, right| cmp_utf16(left, right));
     sha256_hex(ids.join("\n").as_bytes())
 }
 
 /// The edit changed only `SubClassOf` axioms: every deleted and every added triple is one, and
 /// the property kinds did not move. Disjointness or equivalence anywhere still classifies.
-fn subclass_edit_only(
-    edit: Option<&Edit>,
-    axioms: &[Value],
-    kinds: &HashMap<String, String>,
-) -> bool {
+fn subclass_edit_only(edit: Option<&Edit>, kinds: &HashMap<String, String>) -> bool {
     let Some(edit) = edit else {
         return false;
     };
     if !edit.kinds_same {
         return false;
     }
-    if axioms.iter().any(|axiom| {
-        matches!(
-            axiom["kind"].as_str(),
-            Some("DisjointClasses" | "EquivalentClasses")
-        )
-    }) {
-        return false;
-    }
+    // This slice reads no disjointness or equivalence, so only the delta's kinds matter.
     let subclass = |triple: &Triple, kinds: &HashMap<String, String>| {
-        semantic(triple, kinds).is_ok_and(|value| value["kind"] == "SubClassOf")
+        crate::axiom::Axiom::of(triple, kinds).is_ok_and(|axiom| axiom.kind() == "SubClassOf")
     };
     edit.deleted
         .iter()
@@ -1515,38 +1510,14 @@ fn asserted_edit(
 
 /// Inferences reached by walking premise ids from the deleted axioms. The rest are kept.
 /// `rereduce` stays zero: an added axiom does not dirty every other inference.
-fn triple_key(triple: &Triple) -> String {
-    format!(
-        "{}|{}|{}",
-        term_key(&triple.subject),
-        triple.predicate,
-        term_key(&triple.object)
-    )
-}
-
-fn term_key(term: &Object) -> String {
-    match term {
-        Object::Iri(value) => format!("I{value}"),
-        Object::Blank(value) => format!("B{value}"),
-        Object::Literal {
-            lexical,
-            datatype,
-            language,
-        } => format!(
-            "L{lexical}|{datatype}|{}",
-            language.as_deref().unwrap_or("")
-        ),
-    }
-}
-
-fn stored_id_map(prov: &Prov) -> Option<HashMap<String, String>> {
-    let mut map = HashMap::new();
-    for item in &prov.asserted.items {
-        if item.id.is_empty() {
-            continue;
-        }
-        map.insert(triple_key(&item.triple), item.id.clone());
-    }
+fn stored_id_map(prov: &Prov) -> Option<HashMap<&Triple, &str>> {
+    let map: HashMap<&Triple, &str> = prov
+        .asserted
+        .items
+        .iter()
+        .filter(|item| !item.id.is_empty())
+        .map(|item| (&item.triple, item.id.as_str()))
+        .collect();
     if map.is_empty() { None } else { Some(map) }
 }
 
@@ -2295,10 +2266,11 @@ fn term_spo(term: &Object) -> Value {
     }
 }
 
-fn inference_records(answer: &Value, spo_by_id: &HashMap<String, Value>) -> Vec<Value> {
+fn inference_records(answer: &Value, ids: &[String], triples: &[Triple]) -> Vec<Value> {
     let Some(items) = answer["result"]["inferred"].as_array() else {
         return Vec::new();
     };
+    let by_id: HashMap<&str, &Triple> = ids.iter().map(String::as_str).zip(triples).collect();
     let mut records = Vec::new();
     for item in items {
         let premises: Vec<String> = item["provenance"]["premiseIds"]
@@ -2312,8 +2284,8 @@ fn inference_records(answer: &Value, spo_by_id: &HashMap<String, Value>) -> Vec<
         let mut triples = Vec::new();
         let mut known = true;
         for id in &premises {
-            if let Some(spo) = spo_by_id.get(id) {
-                triples.push(spo.clone());
+            if let Some(triple) = by_id.get(id.as_str()) {
+                triples.push(spo_of_triple(triple));
             } else {
                 known = false;
             }
@@ -2380,99 +2352,6 @@ fn exe_digest() -> Result<String, Refusal> {
     Ok(sha256_prefixed(&bytes))
 }
 
-fn semantic(triple: &Triple, kinds: &HashMap<String, String>) -> Result<Value, Refusal> {
-    let graph = json!({"kind": "DefaultGraph"});
-    let predicate = triple.predicate.as_str();
-    if predicate == RDF_TYPE {
-        let object = iri(&triple.object, "a type")?;
-        if let Some(entity) = entity_kind(&object) {
-            return Ok(json!({
-                "kind": "Declaration",
-                "graph": graph,
-                "entityKind": entity,
-                "iri": iri(&triple.subject, "a declaration")?,
-            }));
-        }
-        return Ok(json!({
-            "kind": "ClassAssertion",
-            "graph": graph,
-            "classExpression": {"kind": "NamedClass", "iri": object},
-            "individual": iri(&triple.subject, "a class assertion")?,
-        }));
-    }
-    if predicate == format!("{RDFS}subClassOf") {
-        return Ok(json!({
-            "kind": "SubClassOf",
-            "graph": graph,
-            "subClass": {"kind": "NamedClass", "iri": iri(&triple.subject, "a subclass")?},
-            "superClass": {"kind": "NamedClass", "iri": iri(&triple.object, "a superclass")?},
-        }));
-    }
-    if predicate == format!("{RDFS}domain") {
-        let property = iri(&triple.subject, "a domain")?;
-        let kind = kinds.get(&property).ok_or_else(|| {
-            Refusal::closed(format!("rdfs:domain on an untyped property {property}"))
-        })?;
-        return Ok(json!({
-            "kind": "PropertyDomain",
-            "graph": graph,
-            "property": property,
-            "propertyKind": kind,
-            "domain": {"kind": "NamedClass", "iri": iri(&triple.object, "a domain class")?},
-        }));
-    }
-    if predicate == format!("{RDFS}range") {
-        let property = iri(&triple.subject, "a range")?;
-        let kind = kinds.get(&property).ok_or_else(|| {
-            Refusal::closed(format!("rdfs:range on an untyped property {property}"))
-        })?;
-        return Ok(json!({
-            "kind": "PropertyRange",
-            "graph": graph,
-            "property": property,
-            "propertyKind": kind,
-            "range": iri(&triple.object, "a range")?,
-        }));
-    }
-    let property_kind = kinds
-        .get(predicate)
-        .ok_or_else(|| Refusal::closed(format!("this gate does not read predicate {predicate}")))?;
-    if property_kind == "DataProperty" {
-        let Object::Literal {
-            lexical,
-            datatype,
-            language,
-        } = &triple.object
-        else {
-            return Err(Refusal::closed("a data property value must be a literal"));
-        };
-        return Ok(json!({
-            "kind": "DataPropertyAssertion",
-            "graph": graph,
-            "property": predicate,
-            "subject": iri(&triple.subject, "a data assertion")?,
-            "value": {
-                "kind": "Literal",
-                "lexicalForm": lexical,
-                "datatype": datatype,
-                "language": language.clone().map(Value::String).unwrap_or(Value::Null),
-            },
-        }));
-    }
-    if property_kind == "ObjectProperty" {
-        return Ok(json!({
-            "kind": "ObjectPropertyAssertion",
-            "graph": graph,
-            "property": predicate,
-            "subject": iri(&triple.subject, "an object assertion")?,
-            "object": iri(&triple.object, "an object assertion")?,
-        }));
-    }
-    Err(Refusal::closed(format!(
-        "this gate does not assert {property_kind} properties"
-    )))
-}
-
 fn property_kinds<'a>(
     triples: impl Iterator<Item = &'a Triple>,
 ) -> Result<HashMap<String, String>, Refusal> {
@@ -2504,21 +2383,6 @@ fn property_kind_iri(iri: &str) -> Option<&'static str> {
         "http://www.w3.org/2002/07/owl#ObjectProperty" => Some("ObjectProperty"),
         "http://www.w3.org/2002/07/owl#DatatypeProperty" => Some("DataProperty"),
         "http://www.w3.org/2002/07/owl#AnnotationProperty" => Some("AnnotationProperty"),
-        _ => None,
-    }
-}
-
-fn entity_kind(iri: &str) -> Option<&'static str> {
-    match iri {
-        "http://www.w3.org/2002/07/owl#Ontology" => Some("Ontology"),
-        "http://www.w3.org/2002/07/owl#Class" | "http://www.w3.org/2000/01/rdf-schema#Class" => {
-            Some("Class")
-        }
-        "http://www.w3.org/2002/07/owl#ObjectProperty" => Some("ObjectProperty"),
-        "http://www.w3.org/2002/07/owl#DatatypeProperty" => Some("DataProperty"),
-        "http://www.w3.org/2002/07/owl#AnnotationProperty" => Some("AnnotationProperty"),
-        "http://www.w3.org/2002/07/owl#NamedIndividual" => Some("NamedIndividual"),
-        "http://www.w3.org/2000/01/rdf-schema#Datatype" => Some("Datatype"),
         _ => None,
     }
 }
@@ -2561,12 +2425,7 @@ fn inferred_triples(answer: &Value) -> Result<Vec<Triple>, Refusal> {
     Ok(triples)
 }
 
-fn inferred_values(
-    answer: &Value,
-    axioms: &[Value],
-    source_id: &str,
-    project: &Project,
-) -> Result<Value, Refusal> {
+fn inferred_values(answer: &Value, source_id: &str, project: &Project) -> Result<Value, Refusal> {
     let items = answer["result"]["inferred"]
         .as_array()
         .cloned()
@@ -2582,7 +2441,6 @@ fn inferred_values(
                     .collect()
             })
             .unwrap_or_default();
-        let _ = axioms;
         let object = item["object"].as_str().unwrap_or("").to_owned();
         values.push(json!({
             "id": id,
@@ -3519,7 +3377,7 @@ pub fn proto_bench(dir: &Path) -> Result<Output, Refusal> {
     let loaded = load_ontology_files(&project, None, false, &mut blanks)?;
     let kinds = property_kinds(loaded.triples.iter())?;
     let set = axiom_set(&project, &loaded.triples, &kinds, None, None, None)?;
-    let value = Value::Array(set.axioms);
+    let value = axiom_values(&set);
     let json_text = canonical(&value);
     let rounds = 21;
     let mut json_ser = Vec::with_capacity(rounds);

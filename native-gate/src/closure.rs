@@ -34,10 +34,61 @@ struct Cand {
     premises: Vec<String>,
 }
 
+/// What the closure reads from one axiom. The gate's typed axiom and the reasoner's JSON axiom
+/// object both implement it, so the same rules run over either.
+pub trait ClosureAxiom {
+    fn axiom_id(&self) -> &str;
+    /// `(subject, predicate, object)` of an atomic assertion. The object is an IRI string or the
+    /// literal object.
+    fn atomic(&self) -> Option<(String, String, Value)>;
+    /// `(property, propertyKind, domain IRI)` of a property domain over a named class.
+    fn domain_parts(&self) -> Option<(&str, &str, Value)>;
+    /// `(property, propertyKind, range)` of a property range.
+    fn range_parts(&self) -> Option<(&str, &str, Value)>;
+    /// The axiom kind is one these rules maintain.
+    fn maintained(&self) -> bool;
+}
+
+impl ClosureAxiom for Value {
+    fn axiom_id(&self) -> &str {
+        self["id"].as_str().unwrap_or("")
+    }
+
+    fn atomic(&self) -> Option<(String, String, Value)> {
+        atomic(self)
+    }
+
+    fn domain_parts(&self) -> Option<(&str, &str, Value)> {
+        if self["kind"] != "PropertyDomain" || self["domain"]["kind"] != "NamedClass" {
+            return None;
+        }
+        Some((
+            self["property"].as_str()?,
+            self["propertyKind"].as_str().unwrap_or(""),
+            self["domain"]["iri"].clone(),
+        ))
+    }
+
+    fn range_parts(&self) -> Option<(&str, &str, Value)> {
+        if self["kind"] != "PropertyRange" {
+            return None;
+        }
+        Some((
+            self["property"].as_str()?,
+            self["propertyKind"].as_str().unwrap_or(""),
+            self["range"].clone(),
+        ))
+    }
+
+    fn maintained(&self) -> bool {
+        maintained(self)
+    }
+}
+
 /// Inferred statements, each with a stable id and a justification digest of that id.
-pub fn saturate(axioms: &[Value]) -> Option<Vec<Value>> {
+pub fn saturate<A: ClosureAxiom>(axioms: &[A]) -> Option<Vec<Value>> {
     for axiom in axioms {
-        if !maintained(axiom) {
+        if !axiom.maintained() {
             return None;
         }
     }
@@ -80,18 +131,18 @@ struct Index {
     ranges: HashMap<String, Vec<RangeRule>>,
 }
 
-fn derive_all(axioms: &[Value]) -> Vec<Value> {
+fn derive_all<A: ClosureAxiom>(axioms: &[A]) -> Vec<Value> {
     let mut facts: Vec<Fact> = Vec::new();
     let mut known: HashSet<String> = HashSet::new();
     for axiom in axioms {
-        let Some((subject, predicate, object)) = atomic(axiom) else {
+        let Some((subject, predicate, object)) = axiom.atomic() else {
             continue;
         };
         let key = fact_key(&subject, &predicate, &object);
         if !known.insert(key) {
             continue;
         }
-        let id = axiom["id"].as_str().unwrap_or("").to_owned();
+        let id = axiom.axiom_id().to_owned();
         facts.push(Fact {
             subject,
             predicate,
@@ -198,49 +249,44 @@ fn remember(index: &mut Index, facts: &[Fact], position: usize) {
     }
 }
 
-fn domain_index(axioms: &[Value]) -> HashMap<String, Vec<DomainRule>> {
+fn domain_index<A: ClosureAxiom>(axioms: &[A]) -> HashMap<String, Vec<DomainRule>> {
     let mut domains: HashMap<String, Vec<DomainRule>> = HashMap::new();
     for axiom in axioms {
-        if axiom["kind"] != "PropertyDomain" || axiom["domain"]["kind"] != "NamedClass" {
-            continue;
-        }
-        let Some(rule) = (match axiom["propertyKind"].as_str() {
-            Some("ObjectProperty") => Some("object-property-domain"),
-            Some("DataProperty") => Some("data-property-domain"),
-            _ => None,
-        }) else {
+        let Some((property, kind, domain)) = axiom.domain_parts() else {
             continue;
         };
-        let Some(property) = axiom["property"].as_str() else {
-            continue;
+        let rule = match kind {
+            "ObjectProperty" => "object-property-domain",
+            "DataProperty" => "data-property-domain",
+            _ => continue,
         };
         domains
             .entry(property.to_owned())
             .or_default()
             .push(DomainRule {
-                id: axiom["id"].as_str().unwrap_or("").to_owned(),
+                id: axiom.axiom_id().to_owned(),
                 rule,
-                domain: axiom["domain"]["iri"].clone(),
+                domain,
             });
     }
     domains
 }
 
-fn range_index(axioms: &[Value]) -> HashMap<String, Vec<RangeRule>> {
+fn range_index<A: ClosureAxiom>(axioms: &[A]) -> HashMap<String, Vec<RangeRule>> {
     let mut ranges: HashMap<String, Vec<RangeRule>> = HashMap::new();
     for axiom in axioms {
-        if axiom["kind"] != "PropertyRange" || axiom["propertyKind"] != "ObjectProperty" {
-            continue;
-        }
-        let Some(property) = axiom["property"].as_str() else {
+        let Some((property, kind, range)) = axiom.range_parts() else {
             continue;
         };
+        if kind != "ObjectProperty" {
+            continue;
+        }
         ranges
             .entry(property.to_owned())
             .or_default()
             .push(RangeRule {
-                id: axiom["id"].as_str().unwrap_or("").to_owned(),
-                range: axiom["range"].clone(),
+                id: axiom.axiom_id().to_owned(),
+                range,
             });
     }
     ranges
@@ -484,14 +530,14 @@ pub struct Maintenance {
     pub rereduce: u32,
 }
 
-pub fn maintain(
-    axioms: &[Value],
+pub fn maintain<A: ClosureAxiom>(
+    axioms: &[A],
     previous: &[Value],
     deleted: &HashSet<String>,
     added: &HashSet<String>,
     subclass_delta: bool,
 ) -> Option<Maintenance> {
-    if axioms.iter().any(|axiom| !maintained(axiom)) {
+    if axioms.iter().any(|axiom| !axiom.maintained()) {
         return None;
     }
     if deleted.is_empty() && added.is_empty() {
@@ -567,7 +613,7 @@ pub fn maintain(
     let mut facts: Vec<Fact> = Vec::new();
     let mut known: HashSet<String> = HashSet::new();
     for axiom in axioms {
-        let Some((subject, predicate, object)) = atomic(axiom) else {
+        let Some((subject, predicate, object)) = axiom.atomic() else {
             continue;
         };
         let key = fact_key(&subject, &predicate, &object);
@@ -578,7 +624,7 @@ pub fn maintain(
             subject,
             predicate,
             object,
-            premise_id: axiom["id"].as_str().unwrap_or("").to_owned(),
+            premise_id: axiom.axiom_id().to_owned(),
         });
     }
     for statement in &inferred {
