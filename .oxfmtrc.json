@@ -42,6 +42,7 @@
         "shacl/qualification/**",
         "bench/latency/golden/**",
         "bench/latency/fixtures/**",
-        "bench/latency/results.tsv"
+        "bench/latency/results.tsv",
+        "bench/hook-e2e/results.tsv"
     ]
 }
