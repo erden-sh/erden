@@ -15,7 +15,6 @@ use std::io::{self, Write};
 use gate::{Args, Output, Refusal, parse_args, pins_ok, repo_root};
 
 fn main() {
-    heap::prefer_huge_pages();
     gate::ph("main");
     let args: Vec<String> = std::env::args().skip(1).collect();
     let outcome = match parse_args(&args) {
@@ -26,6 +25,7 @@ fn main() {
         },
         Ok(Args::Check(dir)) => {
             gate::one_shot();
+            heap::prefer_huge_pages();
             match run_check(&dir) {
                 Ok(output) => output,
                 Err(error) => refuse(error),
