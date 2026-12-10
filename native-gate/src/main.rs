@@ -14,6 +14,7 @@ use std::io::{self, Write};
 use gate::{Args, Output, Refusal, parse_args, pins_ok, repo_root};
 
 fn main() {
+    gate::ph("main");
     let args: Vec<String> = std::env::args().skip(1).collect();
     let outcome = match parse_args(&args) {
         Ok(Args::Version) => gate::version(),

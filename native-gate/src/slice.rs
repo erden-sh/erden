@@ -13,12 +13,14 @@ use serde_json::{Value, json};
 use crate::canonical::sha256_hex;
 use crate::turtle::{Object, Triple, ntriples};
 
+#[derive(Clone)]
 pub struct FileMark {
     pub name: String,
     pub sha: String,
     pub triples: String,
 }
 
+#[derive(Clone)]
 pub struct Index {
     pub iri: String,
     pub reasoner_pin: String,

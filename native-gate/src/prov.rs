@@ -28,7 +28,9 @@ pub fn load(dir: &Path, iri: &str, reasoner_pin: &str, shacl_pin: &str) -> Optio
     } else {
         load_json(dir, iri)?
     };
+    crate::gate::ph("s_prov_json");
     let asserted = crate::slice::load_asserted(dir, iri)?;
+    crate::gate::ph("s_nt_load");
     if value["v"] != 1
         || value["reasonerPin"] != reasoner_pin
         || value["shaclPin"] != shacl_pin
@@ -79,8 +81,11 @@ pub fn save(dir: &Path, iri: &str, value: &Value) {
         crate::binstate::save_prov(dir, iri, value);
         return;
     }
+    crate::gate::ph("ps_build");
     let body = canonical(value);
+    crate::gate::ph("ps_canonical");
     let digest = sha256_hex(body.as_bytes());
+    crate::gate::ph("ps_sha");
     let file = path(dir, iri);
     if fs::create_dir_all(dir).is_err() {
         return;

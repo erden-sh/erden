@@ -142,10 +142,25 @@ fn cached_pin_digest(path: &Path, meta: &fs::Metadata) -> Option<String> {
     Some(digest)
 }
 
-fn file_marks(files: &[InputFile], tagged: &[(String, Triple)]) -> Vec<crate::slice::FileMark> {
+/// Each ontology file's sha and normalized-graph fingerprint. A file whose bytes match the
+/// previous index keeps its stored fingerprint; only changed files are fingerprinted again.
+fn file_marks(
+    files: &[InputFile],
+    tagged: &[(String, Triple)],
+    previous: Option<&crate::slice::Index>,
+) -> Vec<crate::slice::FileMark> {
     files
         .iter()
         .map(|file| {
+            let digest = file.digest();
+            if let Some(mark) = previous.and_then(|index| {
+                index
+                    .ontology
+                    .iter()
+                    .find(|mark| mark.name == file.name && mark.sha == digest)
+            }) {
+                return mark.clone();
+            }
             let triples = tagged
                 .iter()
                 .filter(|(name, _)| name == &file.name)
@@ -153,7 +168,7 @@ fn file_marks(files: &[InputFile], tagged: &[(String, Triple)]) -> Vec<crate::sl
                 .collect::<Vec<_>>();
             crate::slice::FileMark {
                 name: file.name.clone(),
-                sha: sha256_prefixed(&file.bytes),
+                sha: digest,
                 triples: crate::slice::fingerprint(&triples),
             }
         })
@@ -162,8 +177,13 @@ fn file_marks(files: &[InputFile], tagged: &[(String, Triple)]) -> Vec<crate::sl
 
 /// A comment or reorder: the normalized graph of every changed file still matches the index.
 /// Patch the stored report's digests and do not parse the inference document.
-fn try_slice_reuse(dir: &Path, prov_dir: &Path, project: &Project) -> Option<Output> {
-    let index = crate::slice::load_index(prov_dir, &project.canonical_iri)?;
+fn try_slice_reuse(
+    dir: &Path,
+    prov_dir: &Path,
+    project: &Project,
+    index: Option<&crate::slice::Index>,
+) -> Option<Output> {
+    let index = index?;
     if index.reasoner_pin != REASONER_PIN || index.shacl_pin != SHACL_PIN {
         return None;
     }
@@ -179,7 +199,7 @@ fn try_slice_reuse(dir: &Path, prov_dir: &Path, project: &Project) -> Option<Out
         return None;
     }
     for (mark, file) in index.shapes.iter().zip(&project.shapes_files) {
-        if mark.name != file.name || mark.sha != sha256_prefixed(&file.bytes) {
+        if mark.name != file.name || mark.sha != file.digest() {
             return None;
         }
     }
@@ -188,7 +208,7 @@ fn try_slice_reuse(dir: &Path, prov_dir: &Path, project: &Project) -> Option<Out
         if mark.name != file.name {
             return None;
         }
-        let sha = sha256_prefixed(&file.bytes);
+        let sha = file.digest();
         if mark.sha != sha {
             changed.push((mark.name.clone(), mark.sha.clone()));
         }
@@ -242,7 +262,7 @@ fn try_slice_reuse(dir: &Path, prov_dir: &Path, project: &Project) -> Option<Out
             .ontology_files
             .iter()
             .find(|file| &file.name == name)?;
-        let sha = sha256_prefixed(&file.bytes);
+        let sha = file.digest();
         if old_sha == &sha {
             continue;
         }
@@ -256,14 +276,14 @@ fn try_slice_reuse(dir: &Path, prov_dir: &Path, project: &Project) -> Option<Out
         stderr: cached.stderr,
         code: cached.code,
     };
-    let mut index = index;
+    let mut index = index.clone();
     for mark in &mut index.ontology {
         if let Some(file) = project
             .ontology_files
             .iter()
             .find(|file| file.name == mark.name)
         {
-            mark.sha = sha256_prefixed(&file.bytes);
+            mark.sha = file.digest();
         }
     }
     index.source_digest = new_source;
@@ -294,7 +314,7 @@ thread_local! {
 
 /// Close the phase that ended here. `ERDEN_GATE_PHASES` prints each phase's microseconds to
 /// stderr; without it nothing is printed. Measurement only.
-fn ph(label: &'static str) {
+pub(crate) fn ph(label: &'static str) {
     PHASES.with(|cell| {
         let mut cell = cell.borrow_mut();
         let now = std::time::Instant::now();
@@ -336,7 +356,8 @@ pub fn check_in(dir: &Path, prov_dir: &Path) -> Result<Output, Refusal> {
     }
     let project = load(dir)?;
     ph("load");
-    if let Some(output) = try_slice_reuse(dir, prov_dir, &project) {
+    let index = crate::slice::load_index(prov_dir, &project.canonical_iri);
+    if let Some(output) = try_slice_reuse(dir, prov_dir, &project, index.as_ref()) {
         return Ok(output);
     }
     ph("slice_try");
@@ -347,7 +368,7 @@ pub fn check_in(dir: &Path, prov_dir: &Path) -> Result<Output, Refusal> {
         prov::write_trace(prov_dir, &project.canonical_iri, "tier=1 signal=bytes");
         return Ok(output);
     }
-    let report = build_report(&project, loaded.as_ref(), prov_dir)?;
+    let report = build_report(&project, loaded.as_ref(), index.as_ref(), prov_dir)?;
     discard(loaded);
     ph("build_report_total");
     let failed = report["outcome"] == "failed";
@@ -451,6 +472,21 @@ fn default_prov_dir() -> PathBuf {
 struct InputFile {
     name: String,
     bytes: Vec<u8>,
+    /// sha256 hex of `bytes`, computed once when the file is read.
+    sha: String,
+}
+
+impl InputFile {
+    fn read(dir: &Path, name: String) -> Result<Self, Refusal> {
+        let bytes = read_bytes(&dir.join(&name))?;
+        let sha = sha256_hex(&bytes);
+        Ok(Self { name, bytes, sha })
+    }
+
+    /// `sha256:<hex>` of the bytes.
+    fn digest(&self) -> String {
+        format!("sha256:{}", self.sha)
+    }
 }
 
 struct Project {
@@ -486,11 +522,11 @@ fn ontology_source_digest(project: &Project) -> String {
 
 fn bundle_sha(files: &[InputFile]) -> String {
     if files.len() == 1 {
-        return sha256_hex(&files[0].bytes);
+        return files[0].sha.clone();
     }
     let body = files
         .iter()
-        .map(|file| format!("{} {}", file.name, sha256_hex(&file.bytes)))
+        .map(|file| format!("{} {}", file.name, file.sha.clone()))
         .collect::<Vec<_>>()
         .join("\n");
     sha256_hex(body.as_bytes())
@@ -572,10 +608,7 @@ fn load(dir: &Path) -> Result<Project, Refusal> {
 fn read_inputs(dir: &Path, names: &[String]) -> Result<Vec<InputFile>, Refusal> {
     let mut files = Vec::with_capacity(names.len());
     for name in names {
-        files.push(InputFile {
-            bytes: read_bytes(&dir.join(name))?,
-            name: name.clone(),
-        });
+        files.push(InputFile::read(dir, name.clone())?);
     }
     Ok(files)
 }
@@ -643,7 +676,12 @@ fn unquote(value: &str) -> String {
     value.trim().trim_matches('"').to_owned()
 }
 
-fn build_report(project: &Project, prov: Option<&Prov>, prov_dir: &Path) -> Result<Value, Refusal> {
+fn build_report(
+    project: &Project,
+    prov: Option<&Prov>,
+    previous_index: Option<&crate::slice::Index>,
+    prov_dir: &Path,
+) -> Result<Value, Refusal> {
     let clock = std::time::Instant::now();
     let ontology_sha = bundle_sha(&project.ontology_files);
     let shapes_sha = bundle_sha(&project.shapes_files);
@@ -726,15 +764,14 @@ fn build_report(project: &Project, prov: Option<&Prov>, prov_dir: &Path) -> Resu
     ph("a_stored_ids");
     let previous_request = crate::slice::load_request(prov_dir, &project.canonical_iri);
     ph("a_load_request");
-    let previous_source =
-        crate::slice::load_index(prov_dir, &project.canonical_iri).map(|index| index.source_digest);
+    let previous_source = previous_index.map(|index| index.source_digest.as_str());
     let set = axiom_set(
         project,
         &ontology,
         &kinds,
         stored_ids.as_ref(),
         previous_request.as_deref(),
-        previous_source.as_deref(),
+        previous_source,
     )?;
     ph("br_axiom_set");
     let reason_at = std::time::Instant::now();
@@ -921,7 +958,9 @@ fn build_report(project: &Project, prov: Option<&Prov>, prov_dir: &Path) -> Resu
         prov.map(|saved| &saved.asserted),
         &unchanged,
     );
+    ph("s_nt_save");
     crate::slice::save_request(prov_dir, &project.canonical_iri, &set.digest_document);
+    ph("s_request_save");
     ph("br_save_slice");
     crate::slice::save_index(
         prov_dir,
@@ -937,13 +976,13 @@ fn build_report(project: &Project, prov: Option<&Prov>, prov_dir: &Path) -> Resu
             lock_sha: lock_sha.clone(),
             reported_shapes: u64::try_from(reported_count).unwrap_or(0),
             inferences: u64::try_from(inferred_triples.len()).unwrap_or(0),
-            ontology: file_marks(&project.ontology_files, &ontology_tagged),
+            ontology: file_marks(&project.ontology_files, &ontology_tagged, previous_index),
             shapes: project
                 .shapes_files
                 .iter()
                 .map(|file| crate::slice::FileMark {
                     name: file.name.clone(),
-                    sha: sha256_prefixed(&file.bytes),
+                    sha: file.digest(),
                     triples: String::new(),
                 })
                 .collect(),
@@ -951,7 +990,7 @@ fn build_report(project: &Project, prov: Option<&Prov>, prov_dir: &Path) -> Resu
     );
     let mut file_shas = serde_json::Map::new();
     for file in &project.ontology_files {
-        file_shas.insert(file.name.clone(), json!(sha256_hex(&file.bytes)));
+        file_shas.insert(file.name.clone(), json!(file.sha.clone()));
     }
     let state = json!({
         "v": 1,
@@ -1030,7 +1069,7 @@ fn shape_source_digests(project: &Project) -> Value {
             .map(|(index, file)| {
                 json!({
                     "sourceId": format!("root:shapes:{index:04}"),
-                    "contentDigest": sha256_prefixed(&file.bytes),
+                    "contentDigest": file.digest(),
                 })
             })
             .collect(),
@@ -1071,7 +1110,7 @@ fn files(project: &Project, graph: &str) -> Value {
                 "stage": "ontology",
                 "id": format!("root:ontology:{index:04}"),
                 "file": file.name,
-                "contentDigest": sha256_prefixed(&file.bytes),
+                "contentDigest": file.digest(),
                 "mediaType": media,
                 "parser": parser,
                 "graphHash": graph,
@@ -1082,7 +1121,7 @@ fn files(project: &Project, graph: &str) -> Value {
                 "stage": "shapes",
                 "id": format!("root:shapes:{index:04}"),
                 "file": file.name,
-                "contentDigest": sha256_prefixed(&file.bytes),
+                "contentDigest": file.digest(),
             }));
         }
         return Value::Array(items);
@@ -1273,6 +1312,7 @@ fn resolve_reasoner(
     subclass_only: bool,
 ) -> Result<(Value, &'static str, u128, u128), Refusal> {
     let hierarchy = hierarchy_fingerprint(&set.axioms);
+    ph("rr_hierarchy_fp");
     let same_project =
         prov.is_some_and(|saved| saved.value["canonicalIri"] == project.canonical_iri);
     let hierarchy_same = same_project
@@ -1284,12 +1324,18 @@ fn resolve_reasoner(
     // Tier 2: the normalized axiom graph is unchanged. Do not saturate.
     if hierarchy_same && authoritative && ids.same() {
         if let Some(statements) = prov.and_then(stored_statements) {
-            return Ok((maintained_answer(set, statements), "reuse", 0, 0));
+            return Ok((
+                maintained_answer(set, &hierarchy, statements),
+                "reuse",
+                0,
+                0,
+            ));
         }
     }
     let closure_at = std::time::Instant::now();
     if authoritative && (!deleted_ids.is_empty() || !added_ids.is_empty()) {
         if let Some(previous) = prov.and_then(stored_statements) {
+            ph("rr_stored_statements");
             let subclass_delta = set
                 .axioms
                 .iter()
@@ -1302,7 +1348,8 @@ fn resolve_reasoner(
                 subclass_delta,
             ) {
                 let closure_us = closure_at.elapsed().as_micros();
-                let mut answer = maintained_answer(set, maintained.inferred);
+                ph("rr_maintain");
+                let mut answer = maintained_answer(set, &hierarchy, maintained.inferred);
                 answer["hierarchyFp"] = Value::String(hierarchy);
                 return Ok((answer, "closure", closure_us, 0));
             }
@@ -1313,7 +1360,7 @@ fn resolve_reasoner(
     if hierarchy_same && authoritative && local.is_some() {
         let mode = if ids.same() { "reuse" } else { "closure" };
         return Ok((
-            maintained_answer(set, local.unwrap_or_default()),
+            maintained_answer(set, &hierarchy, local.unwrap_or_default()),
             mode,
             closure_us,
             0,
@@ -1323,7 +1370,7 @@ fn resolve_reasoner(
     // closure is the maintained entailment; consistency was already decided and this fragment
     // has no disjointness to reclassify. Anything else still calls the reasoner.
     if authoritative && subclass_only && local.is_some() {
-        let mut answer = maintained_answer(set, local.unwrap_or_default());
+        let mut answer = maintained_answer(set, &hierarchy, local.unwrap_or_default());
         answer["closureAuthoritative"] = Value::Bool(true);
         answer["hierarchyFp"] = Value::String(hierarchy);
         return Ok((answer, "closure", closure_us, 0));
@@ -1369,7 +1416,7 @@ fn classify(set: &AxiomSet) -> Result<Value, Refusal> {
     Ok(answer)
 }
 
-fn maintained_answer(set: &AxiomSet, statements: Vec<Value>) -> Value {
+fn maintained_answer(set: &AxiomSet, hierarchy: &str, statements: Vec<Value>) -> Value {
     json!({
         "result": {
             "outcome": "decided",
@@ -1386,7 +1433,7 @@ fn maintained_answer(set: &AxiomSet, statements: Vec<Value>) -> Value {
             "version": REASONER_VERSION,
         },
         "closureAuthoritative": true,
-        "hierarchyFp": hierarchy_fingerprint(&set.axioms),
+        "hierarchyFp": hierarchy,
     })
 }
 
@@ -2139,7 +2186,7 @@ fn load_ontology_files(
     let mut parsed_files = 0;
     let mut unchanged = HashSet::new();
     for file in &project.ontology_files {
-        let sha = sha256_hex(&file.bytes);
+        let sha = file.sha.clone();
         let same_bytes = shas
             .and_then(|map| map.get(&file.name))
             .and_then(Value::as_str)
@@ -3283,10 +3330,7 @@ fn local_layer_files(dir: &Path, lock: &str) -> Result<Vec<InputFile>, Refusal> 
         }
         for name in names {
             let relative = format!("{rel}/{name}");
-            files.push(InputFile {
-                bytes: read_bytes(&dir.join(&relative))?,
-                name: relative,
-            });
+            files.push(InputFile::read(dir, relative)?);
         }
     }
     Ok(files)

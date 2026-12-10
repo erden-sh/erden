@@ -548,6 +548,7 @@ pub fn maintain<A: ClosureAxiom>(
             rereduce: 0,
         });
     }
+    crate::gate::ph("m_start");
     let mut dependents: HashMap<String, Vec<usize>> = HashMap::new();
     for (index, statement) in previous.iter().enumerate() {
         let premises = statement["provenance"]["premiseIds"].as_array()?;
@@ -575,6 +576,7 @@ pub fn maintain<A: ClosureAxiom>(
             }
         }
     }
+    crate::gate::ph("m_retract_walk");
     let mut hot: HashSet<String> = HashSet::new();
     let mut previous_ids: HashSet<String> = HashSet::new();
     let mut inferred = Vec::new();
@@ -608,6 +610,7 @@ pub fn maintain<A: ClosureAxiom>(
         }
         inferred.push(statement.clone());
     }
+    crate::gate::ph("m_previous_scan");
     let keep = u32::try_from(inferred.len()).unwrap_or(u32::MAX);
     let retract = u32::try_from(retracted.len()).unwrap_or(u32::MAX);
     let mut facts: Vec<Fact> = Vec::new();
@@ -627,6 +630,7 @@ pub fn maintain<A: ClosureAxiom>(
             premise_id: axiom.axiom_id().to_owned(),
         });
     }
+    crate::gate::ph("m_axiom_facts");
     for statement in &inferred {
         let subject = statement["subject"].as_str()?.to_owned();
         let predicate = statement["predicate"].as_str()?.to_owned();
@@ -642,6 +646,7 @@ pub fn maintain<A: ClosureAxiom>(
             premise_id: statement["id"].as_str()?.to_owned(),
         });
     }
+    crate::gate::ph("m_inferred_facts");
     let mut index = Index {
         subclass_subject: HashMap::new(),
         subclass_object: HashMap::new(),
@@ -652,6 +657,7 @@ pub fn maintain<A: ClosureAxiom>(
     for position in 0..facts.len() {
         remember(&mut index, &facts, position);
     }
+    crate::gate::ph("m_index");
     let mut candidates = Vec::new();
     for position in 0..facts.len() {
         let fact = &facts[position];
@@ -663,6 +669,7 @@ pub fn maintain<A: ClosureAxiom>(
             derive(&facts, &index, position, &known, &mut candidates, false);
         }
     }
+    crate::gate::ph("m_derive");
     let mut rereduce = 0u32;
     while let Some(position) = least(&candidates) {
         let candidate = candidates.remove(position);
