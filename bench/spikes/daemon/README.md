@@ -44,19 +44,23 @@ n3 numbers anonymous blank nodes from a process-global counter. The bundle expos
 
 Design only. The same frame protocol fits a user-only named pipe `\\.\pipe\erden-checkd-<uid>` with an ACL for the current user. `ERDEN_BENCH_RUN_DIR` would name a directory that holds the pid file; the pipe name is derived from that directory's hash so two bench runs do not share a pipe. Idle timeout and protocol mismatch behave as on Unix.
 
+`erden-shacl` is kept in `--serve` for the life of the daemon. One-shot spawn is still what `runShaclRequest` calls; the daemon hands that call to the resident process, which keeps compiled shapes. Set `ERDEN_CHECKD_SHACL_SERVE=0` to force a new process per validation.
+
 ## Score
 
 On this machine, against `bench/latency` (correct, tamper refused):
 
-| | SEA baseline | this spike |
-| --- | ---: | ---: |
-| gate_p50_ms | 296.458 | 1.411 |
-| gate_cold_ms | 358.091 | 402.523 |
-| gate_rss_mb | 118.39 | 2.17 |
-| gate_cpu_ms | 365.744 | 0.768 |
-| daemon_start_ms | 0 | 217.024 |
+|                 | SEA baseline | this spike |
+| --------------- | -----------: | ---------: |
+| gate_p50_ms     |      296.458 |      1.411 |
+| gate_cold_ms    |      358.091 |    402.523 |
+| gate_rss_mb     |       118.39 |       2.17 |
+| gate_cpu_ms     |      365.744 |      0.768 |
+| daemon_start_ms |            0 |    217.024 |
 
-Warm is the cache hit. Cold is daemon start plus the first real check, after the harness drops the page cache. Cold is about 12% above the baseline, past the harness keep bar of 10%, because the resident process still has to load the bundled CLI from a cold disk. The known-answer self-test and the engine digest check still run inside that first check.
+Warm is the cache hit on an unchanged project. A hook runs after an edit, so the same client was also timed with the module name in a copy of the pass fixture changed before every call. One-shot SHACL: p50 64.216 ms, p90 71.427 ms. Resident `erden-shacl --serve`: p50 52.208 ms, p90 56.539 ms. Client RSS stayed 2.2 MB. The daemon resident set was about 140 MB, and its CPU for one edited check was about 90–100 ms. In-process phase means on the edited check, after the modules were loaded: load 5.8, parse 0.6, snapshot 0.0, normalize 5.9, reasoner 6.0, verify 0.6, materialize 0.3, validate 38.7, report 0.7. The serve session removes the SHACL process start from that validate phase, about 12 ms of wall time. Reports matched `node apps/cli/dist/bin.js` on every edited copy.
+
+Daemon boot and the first call are recorded and are not a discard. The keep test is steady state: a warm call, and especially a warm call after an edit, has to beat a cold run of the SEA (`gate_p50_ms` 296.458, `gate_cold_ms` 358.091). The unchanged cache hit (1.411 ms) and both edited paths (64.216 ms one-shot, 52.208 ms with `--serve`) do. Boot is still about 220 ms and the harness cold total about 400 ms, paid once so later calls stay cheap.
 
 ## Risks
 

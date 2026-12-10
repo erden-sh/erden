@@ -8,6 +8,7 @@
 
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { EventEmitter } from 'node:events';
 import {
     chmodSync,
     existsSync,
@@ -24,6 +25,7 @@ import { createRequire } from 'node:module';
 import net from 'node:net';
 import { homedir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
+import { PassThrough } from 'node:stream';
 import { pathToFileURL } from 'node:url';
 
 const PROTOCOL = 1;
@@ -48,6 +50,7 @@ const bundled = existsSync(bundlePath);
 // text is in the page cache before the first check hashes and execs them.
 warmEngines(hostEngines(repo));
 const nodeRequire = createRequire(import.meta.url);
+installShaclServe(nodeRequire);
 const bundledCli = bundled ? nodeRequire(bundlePath) : null;
 const sourceCli = bundled ? null : await import(pathToFileURL(join(repo, 'apps/cli/dist/index.js')).href);
 const resetBlankNodes = bundled ? resetBundledBlankNodes : installBlankNodeEpoch(repo);
@@ -86,6 +89,136 @@ server.on('error', (error) => {
     process.stderr.write(`erden-checkd: ${error.message}\n`);
     process.exit(1);
 });
+
+function installShaclServe(nodeRequire) {
+    if (process.env.ERDEN_CHECKD_SHACL_SERVE === '0') {
+        return;
+    }
+    const childProcess = nodeRequire('node:child_process');
+    const realSpawn = childProcess.spawn;
+    const sessions = new Map();
+
+    function failSession(session, detail) {
+        if (session.dead) {
+            return;
+        }
+        session.dead = true;
+        session.child.kill('SIGKILL');
+        for (const pending of session.queue.splice(0)) {
+            pending.fail(detail);
+        }
+    }
+
+    function sessionFor(executable, env) {
+        const key = executable;
+        const existing = sessions.get(key);
+        if (existing !== undefined && !existing.dead) {
+            return existing;
+        }
+        const child = realSpawn(executable, ['--serve'], {
+            stdio: ['pipe', 'pipe', 'pipe'],
+            windowsHide: true,
+            env: env ?? process.env,
+        });
+        const session = { child, dead: false, queue: [], buffer: '' };
+        child.stdout.setEncoding('utf8');
+        child.stdout.on('data', (chunk) => {
+            session.buffer += chunk;
+            let newline = session.buffer.indexOf('\n');
+            while (newline >= 0) {
+                const line = session.buffer.slice(0, newline + 1);
+                session.buffer = session.buffer.slice(newline + 1);
+                const pending = session.queue.shift();
+                if (pending === undefined) {
+                    failSession(session, 'unsolicited answer');
+                    return;
+                }
+                pending.finish(line);
+                newline = session.buffer.indexOf('\n');
+            }
+        });
+        child.stderr.setEncoding('utf8');
+        child.stderr.on('data', (chunk) => {
+            failSession(session, chunk.trim());
+        });
+        child.on('error', (error) => {
+            failSession(session, error.message);
+        });
+        child.on('close', () => {
+            failSession(session, 'session closed');
+        });
+        sessions.set(key, session);
+        return session;
+    }
+
+    function fakeChild(executable, options) {
+        const fake = new EventEmitter();
+        const stdin = new PassThrough();
+        const stdout = new PassThrough();
+        const stderr = new PassThrough();
+        fake.stdin = stdin;
+        fake.stdout = stdout;
+        fake.stderr = stderr;
+        fake.stdio = [stdin, stdout, stderr];
+        fake.pid = -1;
+        fake.killed = false;
+        const chunks = [];
+        stdin.on('data', (chunk) => {
+            chunks.push(chunk);
+        });
+        stdin.on('end', () => {
+            if (fake.killed) {
+                return;
+            }
+            const session = sessionFor(executable, options?.env);
+            const pending = {
+                finish(line) {
+                    if (fake.killed) {
+                        return;
+                    }
+                    stdout.end(Buffer.from(line, 'utf8'));
+                    process.nextTick(() => {
+                        fake.emit('close', 0, null);
+                    });
+                },
+                fail(detail) {
+                    if (fake.killed) {
+                        return;
+                    }
+                    stderr.end(String(detail));
+                    process.nextTick(() => {
+                        fake.emit('close', 1, null);
+                    });
+                },
+            };
+            session.queue.push(pending);
+            session.child.stdin.write(Buffer.concat(chunks));
+        });
+        fake.kill = () => {
+            if (fake.killed) {
+                return;
+            }
+            fake.killed = true;
+            const session = sessions.get(executable);
+            if (session !== undefined) {
+                failSession(session, 'killed');
+            }
+            process.nextTick(() => {
+                fake.emit('close', null, 'SIGKILL');
+            });
+        };
+        return fake;
+    }
+
+    childProcess.spawn = function spawn(command, args, options) {
+        const argv = args ?? [];
+        const base = String(command).split('/').pop();
+        if (base === 'erden-shacl' && argv.length === 0) {
+            return fakeChild(command, options);
+        }
+        return realSpawn(command, args, options);
+    };
+}
 
 function warmEngines(paths) {
     const wasm = join(repo, 'bench/spikes/daemon/stage/lib/node_modules/oxigraph/node_bg.wasm');
