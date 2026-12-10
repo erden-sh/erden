@@ -9,6 +9,7 @@ use std::collections::HashMap;
 
 use serde_json::{Value, json};
 
+use crate::canonical::push_string;
 use crate::closure::ClosureAxiom;
 use crate::turtle::{Object, RDF_TYPE, Triple};
 
@@ -51,6 +52,149 @@ pub enum Axiom {
         subject: String,
         object: String,
     },
+}
+
+impl Axiom {
+    /// Append the canonical JSON of this axiom with its `id` and `provenance`: the same bytes as
+    /// `canonical` of the value `to_value` gives plus those two keys, without building a value.
+    /// Keys are written in UTF-16 order.
+    pub fn write_json(&self, out: &mut String, id: &str, source_id: &str, source_digest: &str) {
+        const GRAPH: &str = "\"graph\":{\"kind\":\"DefaultGraph\"},";
+        let head = |out: &mut String| {
+            out.push_str("\"id\":");
+            push_string(out, id);
+            out.push(',');
+        };
+        let provenance = |out: &mut String| {
+            out.push_str("\"provenance\":{\"locator\":");
+            let mut locator = String::with_capacity(16 + source_id.len() + id.len());
+            locator.push_str("erden-source:");
+            locator.push_str(source_id);
+            locator.push('#');
+            locator.push_str(id);
+            push_string(out, &locator);
+            out.push_str(",\"sourceDigest\":");
+            push_string(out, source_digest);
+            out.push_str(",\"sourceId\":");
+            push_string(out, source_id);
+            out.push_str(",\"status\":\"available\"}");
+        };
+        let field = |out: &mut String, key: &str, value: &str| {
+            out.push('"');
+            out.push_str(key);
+            out.push_str("\":");
+            push_string(out, value);
+            out.push(',');
+        };
+        let class = |out: &mut String, key: &str, iri: &str| {
+            out.push('"');
+            out.push_str(key);
+            out.push_str("\":{\"iri\":");
+            push_string(out, iri);
+            out.push_str(",\"kind\":\"NamedClass\"},");
+        };
+        out.push('{');
+        match self {
+            Self::Declaration { entity, iri } => {
+                field(out, "entityKind", entity);
+                out.push_str(GRAPH);
+                head(out);
+                field(out, "iri", iri);
+                out.push_str("\"kind\":\"Declaration\",");
+                provenance(out);
+            }
+            Self::ClassAssertion {
+                class: owner,
+                individual,
+            } => {
+                class(out, "classExpression", owner);
+                out.push_str(GRAPH);
+                head(out);
+                field(out, "individual", individual);
+                out.push_str("\"kind\":\"ClassAssertion\",");
+                provenance(out);
+            }
+            Self::SubClassOf { sub, sup } => {
+                out.push_str(GRAPH);
+                head(out);
+                out.push_str("\"kind\":\"SubClassOf\",");
+                provenance(out);
+                out.push(',');
+                class(out, "subClass", sub);
+                class(out, "superClass", sup);
+                out.pop();
+            }
+            Self::PropertyDomain {
+                property,
+                kind,
+                domain,
+            } => {
+                class(out, "domain", domain);
+                out.push_str(GRAPH);
+                head(out);
+                out.push_str("\"kind\":\"PropertyDomain\",");
+                field(out, "property", property);
+                field(out, "propertyKind", kind);
+                provenance(out);
+            }
+            Self::PropertyRange {
+                property,
+                kind,
+                range,
+            } => {
+                out.push_str(GRAPH);
+                head(out);
+                out.push_str("\"kind\":\"PropertyRange\",");
+                field(out, "property", property);
+                field(out, "propertyKind", kind);
+                provenance(out);
+                out.push(',');
+                field(out, "range", range);
+                out.pop();
+            }
+            Self::DataPropertyAssertion {
+                property,
+                subject,
+                lexical,
+                datatype,
+                language,
+            } => {
+                out.push_str(GRAPH);
+                head(out);
+                out.push_str("\"kind\":\"DataPropertyAssertion\",");
+                field(out, "property", property);
+                provenance(out);
+                out.push(',');
+                field(out, "subject", subject);
+                out.push_str("\"value\":{");
+                field(out, "datatype", datatype);
+                out.push_str("\"kind\":\"Literal\",\"language\":");
+                match language {
+                    Some(language) => push_string(out, language),
+                    None => out.push_str("null"),
+                }
+                out.push_str(",\"lexicalForm\":");
+                push_string(out, lexical);
+                out.push('}');
+            }
+            Self::ObjectPropertyAssertion {
+                property,
+                subject,
+                object,
+            } => {
+                out.push_str(GRAPH);
+                head(out);
+                out.push_str("\"kind\":\"ObjectPropertyAssertion\",");
+                field(out, "object", object);
+                field(out, "property", property);
+                provenance(out);
+                out.push(',');
+                field(out, "subject", subject);
+                out.pop();
+            }
+        }
+        out.push('}');
+    }
 }
 
 /// An axiom and its stable id.

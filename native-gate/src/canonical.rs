@@ -73,7 +73,7 @@ fn number_text(number: &Number) -> String {
     serde_json::to_string(number).unwrap_or_else(|_| "null".to_owned())
 }
 
-fn push_string(out: &mut String, text: &str) {
+pub fn push_string(out: &mut String, text: &str) {
     out.push('"');
     for character in text.chars() {
         match character {
@@ -95,6 +95,10 @@ fn push_string(out: &mut String, text: &str) {
 
 /// JavaScript `<` on strings: unsigned UTF-16 code units.
 pub fn cmp_utf16(left: &str, right: &str) -> std::cmp::Ordering {
+    // UTF-8 byte order and UTF-16 code-unit order agree on ASCII.
+    if left.is_ascii() && right.is_ascii() {
+        return left.cmp(right);
+    }
     left.encode_utf16().cmp(right.encode_utf16())
 }
 

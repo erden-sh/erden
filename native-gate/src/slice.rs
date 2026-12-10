@@ -93,6 +93,11 @@ pub fn save_request(dir: &Path, iri: &str, body: &str) {
     write_hashed(&path(dir, iri, "request"), body);
 }
 
+/// Write the request document whose sha256 hex the caller already holds (its `inputDigest`).
+pub fn save_request_digested(dir: &Path, iri: &str, body: &str, digest: &str) {
+    write_with_digest(&path(dir, iri, "request"), body, digest);
+}
+
 pub fn load_request(dir: &Path, iri: &str) -> Option<String> {
     read_hashed(&path(dir, iri, "request"))
 }
@@ -334,15 +339,26 @@ fn path(dir: &Path, iri: &str, ext: &str) -> PathBuf {
 }
 
 fn write_hashed(path: &Path, body: &str) {
+    write_with_digest(path, body, &sha256_hex(body.as_bytes()));
+}
+
+/// The digest line, then the body, written to a temporary file and renamed into place.
+fn write_with_digest(path: &Path, body: &str, digest: &str) {
+    use std::io::Write as _;
     let Some(dir) = path.parent() else {
         return;
     };
     if fs::create_dir_all(dir).is_err() {
         return;
     }
-    let digest = sha256_hex(body.as_bytes());
     let tmp = path.with_extension("tmp");
-    if fs::write(&tmp, format!("{digest}\n{body}")).is_err() {
+    let written = fs::File::create(&tmp).and_then(|mut file| {
+        file.write_all(digest.as_bytes())?;
+        file.write_all(b"\n")?;
+        file.write_all(body.as_bytes())
+    });
+    if written.is_err() {
+        let _ = fs::remove_file(&tmp);
         return;
     }
     if fs::rename(&tmp, path).is_err() {

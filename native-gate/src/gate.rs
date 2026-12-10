@@ -519,7 +519,7 @@ struct Project {
 
 fn ontology_source_digest(project: &Project) -> String {
     if project.ontology_files.len() == 1 {
-        return sha256_prefixed(&project.ontology_files[0].bytes);
+        return project.ontology_files[0].digest();
     }
     let mut material = Vec::new();
     for file in &project.ontology_files {
@@ -771,17 +771,7 @@ fn build_report(
         .filter(|_| edit.as_ref().is_some_and(|edit| edit.kinds_same))
         .and_then(stored_id_map);
     ph("a_stored_ids");
-    let previous_request = crate::slice::load_request(prov_dir, &project.canonical_iri);
-    ph("a_load_request");
-    let previous_source = previous_index.map(|index| index.source_digest.as_str());
-    let set = axiom_set(
-        project,
-        &ontology,
-        &kinds,
-        stored_ids.as_ref(),
-        previous_request.as_deref(),
-        previous_source,
-    )?;
+    let set = axiom_set(project, &ontology, &kinds, stored_ids.as_ref())?;
     ph("br_axiom_set");
     let reason_at = std::time::Instant::now();
     let ids = axiom_id_sets(prov, &set);
@@ -975,7 +965,12 @@ fn build_report(
         &unchanged,
     );
     ph("s_nt_save");
-    crate::slice::save_request(prov_dir, &project.canonical_iri, &set.digest_document);
+    crate::slice::save_request_digested(
+        prov_dir,
+        &project.canonical_iri,
+        &set.digest_document,
+        set.input_digest.trim_start_matches("sha256:"),
+    );
     ph("s_request_save");
     ph("br_save_slice");
     crate::slice::save_index(
@@ -1174,11 +1169,13 @@ struct AxiomSet {
     /// Typed axioms in id order.
     axioms: Vec<crate::axiom::Ax>,
     source_digest: String,
-    axioms_text: String,
     sources_text: String,
     input_digest: String,
     request_id: String,
+    /// `{"axioms":[…],"sources":[…]}` and a newline: the document `inputDigest` hashes.
     digest_document: String,
+    /// Where the axiom array sits in `digest_document`.
+    axioms_range: std::ops::Range<usize>,
     /// Axiom ids in the order of the asserted triples.
     ids_in_order: Vec<String>,
 }
@@ -1217,8 +1214,6 @@ fn axiom_set(
     triples: &[Triple],
     kinds: &HashMap<String, String>,
     stored_ids: Option<&HashMap<&Triple, &str>>,
-    previous_request: Option<&str>,
-    previous_source: Option<&str>,
 ) -> Result<AxiomSet, Refusal> {
     let source_id = ONTOLOGY_SOURCE_ID;
     let source_digest = ontology_source_digest(project);
@@ -1241,6 +1236,7 @@ fn axiom_set(
         ids_in_order.push(id.clone());
         axioms.push(crate::axiom::Ax { id, axiom });
     }
+    ph("as_build");
     axioms.sort_by(|left, right| cmp_utf16(&left.id, &right.id));
     let sources = json!([{
         "id": source_id,
@@ -1248,58 +1244,43 @@ fn axiom_set(
         "ontologyIri": project.canonical_iri,
         "contentDigest": source_digest,
     }]);
-    let spliced = previous_request.and_then(|previous| {
-        let old_ids = stored_ids?;
-        let old_set: HashSet<&str> = old_ids.values().copied().collect();
-        let new_ids: HashSet<&str> = ids_in_order.iter().map(String::as_str).collect();
-        let remove: Vec<&str> = old_set
-            .iter()
-            .copied()
-            .filter(|id| !new_ids.contains(id))
-            .collect();
-        let add: Vec<(String, String)> = axioms
-            .iter()
-            .filter(|ax| !old_set.contains(ax.id.as_str()))
-            .map(|ax| (ax.id.clone(), canonical(&axiom_value(ax, &source_digest))))
-            .collect();
-        splice_request(previous, previous_source?, &source_digest, &remove, &add)
-    });
-    let axioms_text = if spliced.is_some() {
-        String::new()
-    } else {
-        canonical(&Value::Array(
-            axioms
-                .iter()
-                .map(|ax| axiom_value(ax, &source_digest))
-                .collect(),
-        ))
-    };
+    ph("as_sort");
     let sources_text = canonical(&sources);
-    let digest_document = if let Some(document) = spliced {
-        document
-    } else {
-        format!("{{\"axioms\":{axioms_text},\"sources\":{sources_text}}}\n")
-    };
+    // Rendered straight from the typed axioms, byte for byte `canonical` of the axiom values.
+    let mut digest_document = String::with_capacity(320 * axioms.len() + sources_text.len() + 32);
+    digest_document.push_str("{\"axioms\":");
+    let axioms_start = digest_document.len();
+    digest_document.push('[');
+    for (index, ax) in axioms.iter().enumerate() {
+        if index > 0 {
+            digest_document.push(',');
+        }
+        ax.axiom
+            .write_json(&mut digest_document, &ax.id, source_id, &source_digest);
+    }
+    digest_document.push(']');
+    let axioms_range = axioms_start..digest_document.len();
+    digest_document.push_str(",\"sources\":");
+    digest_document.push_str(&sources_text);
+    digest_document.push_str("}\n");
+    ph("as_text");
     let input_digest = sha256_prefixed(digest_document.as_bytes());
     let request_id = format!("request:{}", input_digest.trim_start_matches("sha256:"));
+    ph("as_sha");
     Ok(AxiomSet {
         axioms,
         source_digest,
-        axioms_text,
         sources_text,
         input_digest,
         request_id,
         digest_document,
+        axioms_range,
         ids_in_order,
     })
 }
 
 fn request_wire(set: &AxiomSet, executable: &str) -> String {
-    let axioms_text = if set.axioms_text.is_empty() {
-        canonical(&axiom_values(set))
-    } else {
-        set.axioms_text.clone()
-    };
+    let axioms_text = &set.digest_document[set.axioms_range.clone()];
     let adapter = sha256_prefixed(ADAPTER_CONTRACT.as_bytes());
     let calculus = sha256_prefixed(CALCULUS_CONTRACT.as_bytes());
     format!(
@@ -1595,103 +1576,6 @@ fn stored_id_map(prov: &Prov) -> Option<HashMap<&Triple, &str>> {
 
 /// The previous request document, with the source digest replaced and the changed axiom
 /// objects removed and inserted in id order. `None` if the text is not the shape we wrote.
-fn splice_request(
-    document: &str,
-    old_source: &str,
-    new_source: &str,
-    remove: &[&str],
-    add: &[(String, String)],
-) -> Option<String> {
-    if old_source != new_source && !document.contains(old_source) {
-        return None;
-    }
-    let mut text = if old_source == new_source {
-        document.to_owned()
-    } else {
-        document.replace(old_source, new_source)
-    };
-    for id in remove {
-        let (start, end) = object_span(&text, id)?;
-        let mut drop_from = start;
-        let mut drop_to = end;
-        if text.as_bytes().get(end) == Some(&b',') {
-            drop_to = end + 1;
-        } else if start > 0 && text.as_bytes()[start - 1] == b',' {
-            drop_from = start - 1;
-        }
-        text.replace_range(drop_from..drop_to, "");
-    }
-    for (id, body) in add {
-        let at = insert_at(&text, id)?;
-        let comma_before = text.as_bytes().get(at.saturating_sub(1)) == Some(&b'}');
-        let piece = if comma_before {
-            format!(",{body}")
-        } else if text.as_bytes().get(at) == Some(&b'{') {
-            format!("{body},")
-        } else {
-            body.clone()
-        };
-        text.insert_str(at, &piece);
-    }
-    if !text.starts_with("{\"axioms\":[") || !text.contains("],\"sources\":") {
-        return None;
-    }
-    Some(text)
-}
-
-fn object_span(text: &str, id: &str) -> Option<(usize, usize)> {
-    let needle = format!("\"id\":\"{id}\"");
-    let at = text.find(&needle)?;
-    let bytes = text.as_bytes();
-    let mut index = at;
-    let mut depth = 0i32;
-    let start = loop {
-        if index == 0 {
-            return None;
-        }
-        index -= 1;
-        match bytes[index] {
-            b'}' => depth += 1,
-            b'{' => {
-                if depth == 0 {
-                    break index;
-                }
-                depth -= 1;
-            }
-            _ => {}
-        }
-    };
-    let mut depth = 0i32;
-    for (offset, byte) in bytes[start..].iter().enumerate() {
-        match byte {
-            b'{' => depth += 1,
-            b'}' => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some((start, start + offset + 1));
-                }
-            }
-            _ => {}
-        }
-    }
-    None
-}
-
-fn insert_at(text: &str, id: &str) -> Option<usize> {
-    let array = text.find("{\"axioms\":[")? + "{\"axioms\":[".len();
-    let mut cursor = array;
-    while let Some(relative) = text[cursor..].find("\"id\":\"axiom:") {
-        let at = cursor + relative + "\"id\":\"".len();
-        let end = text[at..].find('"')? + at;
-        let found = &text[at..end];
-        if cmp_utf16(id, found) == std::cmp::Ordering::Less {
-            return object_span(text, found).map(|(start, _)| start);
-        }
-        cursor = end;
-    }
-    text.find("],\"sources\":")
-}
-
 /// Inferences reached by walking premise ids from the deleted axioms, over the stored inferred
 /// statements. The rest are kept. `rereduce` stays zero: an added axiom does not dirty every
 /// other inference.
@@ -3430,7 +3314,7 @@ pub fn proto_bench(dir: &Path) -> Result<Output, Refusal> {
     let mut blanks = 0;
     let loaded = load_ontology_files(&project, None, false, &mut blanks)?;
     let kinds = property_kinds(loaded.triples.iter())?;
-    let set = axiom_set(&project, &loaded.triples, &kinds, None, None, None)?;
+    let set = axiom_set(&project, &loaded.triples, &kinds, None)?;
     let value = axiom_values(&set);
     let json_text = canonical(&value);
     let rounds = 21;
@@ -3488,6 +3372,93 @@ mod tests {
 
     use super::{Output, check_in, repo_root};
     use crate::canonical::sha256_hex;
+
+    /// The request document is written straight from the typed axioms. It must be the bytes
+    /// `canonical` gives for the axiom values, for every axiom kind and for literals that need
+    /// escaping, and for every axiom of the fixtures.
+    #[test]
+    fn direct_request_json_matches_canonical_values() {
+        use crate::axiom::{Ax, Axiom};
+        use crate::canonical::canonical;
+        let hard = "q\"b\\s\n\r\t\u{8}\u{c}\u{1}\u{1f} {}[] café ☕ 𝄞 \u{e000}\u{ffff}";
+        let axioms = vec![
+            Axiom::Declaration {
+                entity: "Class",
+                iri: "https://x.invalid/A".into(),
+            },
+            Axiom::ClassAssertion {
+                class: "https://x.invalid/A".into(),
+                individual: hard.into(),
+            },
+            Axiom::SubClassOf {
+                sub: "https://x.invalid/A".into(),
+                sup: "https://x.invalid/B".into(),
+            },
+            Axiom::PropertyDomain {
+                property: "https://x.invalid/p".into(),
+                kind: "ObjectProperty".into(),
+                domain: "https://x.invalid/A".into(),
+            },
+            Axiom::PropertyRange {
+                property: "https://x.invalid/p".into(),
+                kind: "DatatypeProperty".into(),
+                range: "http://www.w3.org/2001/XMLSchema#string".into(),
+            },
+            Axiom::DataPropertyAssertion {
+                property: "https://x.invalid/p".into(),
+                subject: "https://x.invalid/s".into(),
+                lexical: hard.into(),
+                datatype: "http://www.w3.org/1999/02/22-rdf-syntax-ns#langString".into(),
+                language: Some("en-US".into()),
+            },
+            Axiom::DataPropertyAssertion {
+                property: "https://x.invalid/p".into(),
+                subject: "https://x.invalid/s".into(),
+                lexical: "}{\"id\":\"axiom:0\"}".into(),
+                datatype: "http://www.w3.org/2001/XMLSchema#string".into(),
+                language: None,
+            },
+            Axiom::ObjectPropertyAssertion {
+                property: "https://x.invalid/p".into(),
+                subject: "https://x.invalid/s".into(),
+                object: "https://x.invalid/o".into(),
+            },
+        ];
+        for axiom in axioms {
+            let ax = Ax {
+                id: "axiom:00ff".into(),
+                axiom,
+            };
+            let mut direct = String::new();
+            ax.axiom
+                .write_json(&mut direct, &ax.id, super::ONTOLOGY_SOURCE_ID, "sha256:ab");
+            assert_eq!(direct, canonical(&super::axiom_value(&ax, "sha256:ab")));
+        }
+        for fixture in ["pass", "fail"] {
+            let dir = repo_root()
+                .expect("root")
+                .join("bench/latency/fixtures")
+                .join(fixture);
+            let project = super::load(&dir).expect("project");
+            let mut blanks = 0;
+            let loaded =
+                super::load_ontology_files(&project, None, false, &mut blanks).expect("ontology");
+            let kinds = super::property_kinds(loaded.triples.iter()).expect("kinds");
+            let set = super::axiom_set(&project, &loaded.triples, &kinds, None).expect("axioms");
+            assert!(!set.axioms.is_empty());
+            assert_eq!(
+                &set.digest_document[set.axioms_range.clone()],
+                canonical(&super::axiom_values(&set)),
+                "{fixture}"
+            );
+            let expected = format!(
+                "{{\"axioms\":{},\"sources\":{}}}\n",
+                canonical(&super::axiom_values(&set)),
+                set.sources_text
+            );
+            assert_eq!(set.digest_document, expected, "{fixture}");
+        }
+    }
 
     const PASS_IRI: &str = "https://example.invalid/erden/latency-gate/pass";
     const FAIL_IRI: &str = "https://example.invalid/erden/latency-gate/fail";
