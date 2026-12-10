@@ -1,2 +1,2 @@
 commit	gate_p50_ms	gate_cold_ms	gate_rss_mb	gate_cpu_ms	artifact_mb	daemon_start_ms	status	description
-01145842a85131df5713eacbfbad47a74fca0c46	288.658	339.255	118.42	351.930	115.07	0.000	keep	baseline SEA bin/erden, erden check --offline --json, no daemon
+01145842a85131df5713eacbfbad47a74fca0c46	296.458	358.091	118.39	365.744	115.07	0.000	keep	baseline SEA bin/erden, erden check --offline --json, no daemon

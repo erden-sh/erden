@@ -8,7 +8,11 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { assertBinaryRefused, assertResponseRefused } from './tamper.mjs';
+
 const HERE = dirname(fileURLToPath(import.meta.url));
+const REPO = resolve(HERE, '../..');
+const REQUIRED_NODE = 'v26.13.1';
 const WARMUP = 2;
 const WARM_N = 10;
 const COLD_N = 3;
@@ -218,57 +222,40 @@ function percentile(sorted, fraction) {
 }
 
 function summarize(samples, pick) {
+    if (samples.length === 0) {
+        return null;
+    }
     const sorted = samples.map(pick).sort((left, right) => left - right);
     return { min: sorted[0], p50: median(sorted), p90: percentile(sorted, 0.9), n: sorted.length };
 }
 
-function sortValue(value) {
-    if (Array.isArray(value)) {
-        return value.map(sortValue);
-    }
-    if (value !== null && typeof value === 'object') {
-        const out = {};
-        for (const key of Object.keys(value).sort()) {
-            out[key] = sortValue(value[key]);
-        }
-        return out;
-    }
-    return value;
-}
-
-function canonicalJson(bytes) {
-    const text = bytes.toString('utf8').trim();
-    return `${JSON.stringify(sortValue(JSON.parse(text)))}\n`;
+function show(stats, key, render = fmt) {
+    return stats === null ? 'invalid' : render(stats[key]);
 }
 
 function readGolden(name) {
     return readFileSync(join(GOLDEN, name));
 }
 
-function checkSample(kind, sample, mismatches) {
+/** Exit 3 and any golden mismatch are not timings. Reports are compared byte for byte. */
+function keepTiming(kind, sample, mismatches, label = kind) {
+    if (sample.status === 3) {
+        mismatches.push(`${label}: exit 3 is operational (often CHECK_TOOLCHAIN_UNAVAILABLE) and is not a timing`);
+        return false;
+    }
+    const before = mismatches.length;
     const expectedExit = Number(readGolden(`${kind}.exit`).toString('utf8').trim());
     if (sample.status !== expectedExit) {
-        mismatches.push(`${kind}: exit ${String(sample.status)}, expected ${String(expectedExit)}`);
+        mismatches.push(`${label}: exit ${String(sample.status)}, expected ${String(expectedExit)}`);
     }
-    const expectedErr = readGolden(`${kind}.stderr`);
-    if (!sample.stderr.equals(expectedErr)) {
-        mismatches.push(`${kind}: stderr mismatch (${String(sample.stderr.length)} bytes)`);
+    if (!sample.stderr.equals(readGolden(`${kind}.stderr`))) {
+        mismatches.push(`${label}: stderr is not byte-identical to the golden`);
     }
-    if (kind === 'floor') {
-        if (!sample.stdout.equals(readGolden('floor.stdout'))) {
-            mismatches.push(`floor: stdout ${JSON.stringify(sample.stdout.toString('utf8'))}`);
-        }
-        return;
+    const stdoutGolden = kind === 'floor' ? 'floor.stdout' : `${kind}.stdout.json`;
+    if (!sample.stdout.equals(readGolden(stdoutGolden))) {
+        mismatches.push(`${label}: stdout is not byte-identical to the golden`);
     }
-    try {
-        const actual = canonicalJson(sample.stdout);
-        const expected = canonicalJson(readGolden(`${kind}.stdout.json`));
-        if (actual !== expected) {
-            mismatches.push(`${kind}: stdout JSON mismatch`);
-        }
-    } catch (error) {
-        mismatches.push(`${kind}: stdout is not the golden JSON (${error instanceof Error ? error.message : 'parse'})`);
-    }
+    return mismatches.length === before;
 }
 
 function workloadArgv(command, kind) {
@@ -279,12 +266,13 @@ function workloadArgv(command, kind) {
     return [...command, 'check', dir, '--offline', '--json'];
 }
 
-function runSeries(command, kind, count, dirs, mismatches) {
+function runSeries(command, kind, count, dirs, mismatches, label = kind) {
     const samples = [];
     for (let index = 0; index < count; index += 1) {
         const sample = timeCommand(workloadArgv(command, kind), childEnv(dirs), dirs.tmp);
-        checkSample(kind, sample, mismatches);
-        samples.push(sample);
+        if (keepTiming(kind, sample, mismatches, label)) {
+            samples.push(sample);
+        }
     }
     return samples;
 }
@@ -307,9 +295,10 @@ function runCold(command, kind, setup, teardown, mismatches, caches) {
             }
         }
         const sample = timeCommand(workloadArgv(command, kind), env, dirs.tmp);
-        checkSample(kind, sample, mismatches);
-        starts.push(startMs);
-        walls.push(startMs + sample.wallMs);
+        if (keepTiming(kind, sample, mismatches)) {
+            starts.push(startMs);
+            walls.push(startMs + sample.wallMs);
+        }
         if (teardown !== null) {
             const stopped = timeCommand(teardown, env, dirs.tmp);
             if (stopped.status !== 0) {
@@ -380,7 +369,10 @@ function machineLine() {
     return `${uname}; ${cpu}; ${libc}`;
 }
 
-function main() {
+async function main() {
+    if (process.version !== REQUIRED_NODE) {
+        throw new Error(`The harness must run on Node ${REQUIRED_NODE}, not ${process.version}`);
+    }
     const command = commandFromEnv('ERDEN_BENCH_COMMAND');
     if (command === null) {
         throw new Error(
@@ -391,8 +383,23 @@ function main() {
     const teardown = commandFromEnv('ERDEN_BENCH_TEARDOWN');
     timerBinary = ensureTimer();
     const bytes = measuredArtifactBytes(command);
-    const caches = { ok: dropOsCaches() };
     const mismatches = [];
+    let tamperBinary = 'not-run';
+    let tamperResponse = 'not-run';
+    try {
+        tamperResponse = await assertResponseRefused();
+        tamperBinary = assertBinaryRefused(command, (argv) => {
+            const dirs = scratch();
+            try {
+                return timeCommand(argv, childEnv(dirs), dirs.tmp);
+            } finally {
+                rmSync(dirs.root, { recursive: true, force: true });
+            }
+        });
+    } catch (error) {
+        mismatches.push(`tamper: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    const caches = { ok: dropOsCaches() };
 
     const overhead = [];
     for (let index = 0; index < OVERHEAD_N; index += 1) {
@@ -406,6 +413,19 @@ function main() {
     runSeries(command, 'floor', WARMUP, floorDirs, mismatches);
     const floor = runSeries(command, 'floor', WARM_N, floorDirs, mismatches);
     rmSync(floorDirs.root, { recursive: true, force: true });
+
+    const unbundledPath = join(REPO, 'apps/cli/dist/bin.js');
+    let unbundled = null;
+    let unbundledGate = null;
+    if (existsSync(unbundledPath)) {
+        const unbundledArgv = [process.execPath, unbundledPath];
+        const unbundledDirs = scratch();
+        runSeries(unbundledArgv, 'floor', WARMUP, unbundledDirs, mismatches, 'floor_unbundled');
+        unbundled = runSeries(unbundledArgv, 'floor', WARM_N, unbundledDirs, mismatches, 'floor_unbundled');
+        runSeries(unbundledArgv, 'pass', WARMUP, unbundledDirs, mismatches, 'gate_unbundled');
+        unbundledGate = runSeries(unbundledArgv, 'pass', WARM_N, unbundledDirs, mismatches, 'gate_unbundled');
+        rmSync(unbundledDirs.root, { recursive: true, force: true });
+    }
 
     const passCold = runCold(command, 'pass', setup, teardown, mismatches, caches);
     const failCold = runCold(command, 'fail', setup, teardown, mismatches, caches);
@@ -437,7 +457,9 @@ function main() {
     const passRss = summarize(passWarm, (sample) => sample.rssMb);
     const failWall = summarize(failWarm, (sample) => sample.wallMs);
     const floorWall = summarize(floor, (sample) => sample.wallMs);
-    const daemonStart = setup === null ? 0 : passCold.daemon.p50;
+    const unbundledWall = unbundled === null ? null : summarize(unbundled, (sample) => sample.wallMs);
+    const unbundledGateWall = unbundledGate === null ? null : summarize(unbundledGate, (sample) => sample.wallMs);
+    const daemonStart = setup === null ? 0 : (passCold.daemon?.p50 ?? null);
     const correct = mismatches.length === 0;
 
     const detail = [
@@ -449,20 +471,28 @@ function main() {
         `samples: warmup ${String(WARMUP)}, warm ${String(WARM_N)}, cold ${String(COLD_N)}, overhead ${String(OVERHEAD_N)}`,
         `overhead_p50_ms: ${fmt(overheadStats.p50)}`,
         `overhead_p90_ms: ${fmt(overheadStats.p90)}`,
-        `floor_min_ms: ${fmt(floorWall.min)}`,
-        `floor_p50_ms: ${fmt(floorWall.p50)}`,
-        `floor_p90_ms: ${fmt(floorWall.p90)}`,
-        `gate_pass_min_ms: ${fmt(passWall.min)}`,
-        `gate_pass_p50_ms: ${fmt(passWall.p50)}`,
-        `gate_pass_p90_ms: ${fmt(passWall.p90)}`,
-        `gate_pass_cold_ms: ${fmt(passCold.cold.p50)}`,
-        `gate_fail_p50_ms: ${fmt(failWall.p50)}`,
-        `gate_fail_p90_ms: ${fmt(failWall.p90)}`,
-        `gate_fail_cold_ms: ${fmt(failCold.cold.p50)}`,
-        `gate_rss_mb: ${fmtMb(passRss.p50)}`,
-        `gate_cpu_ms: ${fmt(passCpu.p50)}`,
-        `root_rss_p50_mb: ${fmtMb(summarize(passWarm, (sample) => sample.rootRssMb).p50)}`,
-        `daemon_start_ms: ${fmt(daemonStart)}`,
+        `floor_min_ms: ${show(floorWall, 'min')}`,
+        `floor_p50_ms: ${show(floorWall, 'p50')}`,
+        `floor_p90_ms: ${show(floorWall, 'p90')}`,
+        `floor_unbundled_p50_ms: ${unbundled === null ? 'na' : show(unbundledWall, 'p50')}`,
+        `gate_unbundled_p50_ms: ${unbundledGate === null ? 'na' : show(unbundledGateWall, 'p50')}`,
+        `gate_pass_min_ms: ${show(passWall, 'min')}`,
+        `gate_pass_p50_ms: ${show(passWall, 'p50')}`,
+        `gate_pass_p90_ms: ${show(passWall, 'p90')}`,
+        `gate_pass_cold_ms: ${show(passCold.cold, 'p50')}`,
+        `gate_fail_p50_ms: ${show(failWall, 'p50')}`,
+        `gate_fail_p90_ms: ${show(failWall, 'p90')}`,
+        `gate_fail_cold_ms: ${show(failCold.cold, 'p50')}`,
+        `gate_rss_mb: ${show(passRss, 'p50', fmtMb)}`,
+        `gate_cpu_ms: ${show(passCpu, 'p50')}`,
+        `root_rss_p50_mb: ${show(
+            summarize(passWarm, (sample) => sample.rootRssMb),
+            'p50',
+            fmtMb,
+        )}`,
+        `daemon_start_ms: ${daemonStart === null ? 'invalid' : fmt(daemonStart)}`,
+        `tamper_response: ${tamperResponse}`,
+        `tamper_binary: ${tamperBinary}`,
         `warm_daemon_start_ms: ${fmt(warmDaemonMs)}`,
         `artifact_bytes: ${String(bytes)}`,
         `artifact_mb: ${fmtMb(bytes / MIB)}`,
@@ -472,15 +502,18 @@ function main() {
     }
     process.stdout.write(`${detail.join('\n')}\n---\n`);
     const block = [
-        `gate_p50_ms: ${fmt(passWall.p50)}`,
-        `gate_p90_ms: ${fmt(passWall.p90)}`,
-        `gate_cold_ms: ${fmt(passCold.cold.p50)}`,
-        `gate_rss_mb: ${fmtMb(passRss.p50)}`,
-        `gate_cpu_ms: ${fmt(passCpu.p50)}`,
-        `floor_p50_ms: ${fmt(floorWall.p50)}`,
+        `gate_p50_ms: ${show(passWall, 'p50')}`,
+        `gate_p90_ms: ${show(passWall, 'p90')}`,
+        `gate_cold_ms: ${show(passCold.cold, 'p50')}`,
+        `gate_rss_mb: ${show(passRss, 'p50', fmtMb)}`,
+        `gate_cpu_ms: ${show(passCpu, 'p50')}`,
+        `floor_p50_ms: ${show(floorWall, 'p50')}`,
+        `floor_unbundled_p50_ms: ${unbundled === null ? 'na' : show(unbundledWall, 'p50')}`,
+        `gate_unbundled_p50_ms: ${unbundledGate === null ? 'na' : show(unbundledGateWall, 'p50')}`,
         `artifact_mb: ${fmtMb(bytes / MIB)}`,
-        `daemon_start_ms: ${fmt(daemonStart)}`,
-        `overhead_p50_ms: ${fmt(overheadStats.p50)}`,
+        `daemon_start_ms: ${daemonStart === null ? 'invalid' : fmt(daemonStart)}`,
+        `overhead_p50_ms: ${show(overheadStats, 'p50')}`,
+        `tamper_refused: ${tamperResponse === 'not-run' || tamperBinary === 'not-run' ? 'false' : 'true'}`,
         `correct: ${correct ? 'true' : 'false'}`,
     ];
     process.stdout.write(`${block.join('\n')}\n---\n`);
@@ -490,7 +523,7 @@ function main() {
 }
 
 try {
-    main();
+    await main();
 } catch (error) {
     process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
     process.stdout.write('---\ncorrect: false\n---\n');
