@@ -1,0 +1,63 @@
+# Spike: check daemon and native client
+
+Not for merge. A Claude Code hook can run `erden check` at the end of every turn. The SEA pays about 140 ms before any check work. This spike keeps that work in one process and gives the hook a small client.
+
+## What runs
+
+`bench/spikes/daemon/client` is a Rust binary, `erden-check`, with no dependencies beyond the standard library. It prints `0.2.2` for `--version` and does not start a process for that. `check` connects to a Unix socket, sends the argv, and writes the daemon's stdout, stderr, and exit code through unchanged.
+
+`checkd.mjs` is the resident process. It loads one bundled copy of the CLI (`stage/bin/checkd.cjs`, built by `build-bundle.mjs` with the release bundler) and answers one check at a time by calling the same `runCli` path the SEA uses. A repeated check whose project bytes and engine identity are unchanged returns the stored stdout, stderr, and exit code. Exit 3 is not stored.
+
+Build the bundle once, from the repository root, after `apps/cli` has been built and the pinned engine binaries are installed:
+
+```bash
+node bench/spikes/daemon/build-bundle.mjs
+cargo build --release --manifest-path bench/spikes/daemon/client/Cargo.toml
+```
+
+Score it with the fixed harness:
+
+```bash
+ERDEN_BENCH_COMMAND="$PWD/bench/spikes/daemon/client/target/release/erden-check" \
+ERDEN_BENCH_SETUP="$PWD/bench/spikes/daemon/client/target/release/erden-check --daemon-start" \
+ERDEN_BENCH_TEARDOWN="$PWD/bench/spikes/daemon/client/target/release/erden-check --daemon-stop" \
+pnpm bench:latency
+```
+
+## Protocol
+
+Version 1, little-endian, one request per connection. Magic `ERD1`.
+
+Request: magic, version, cwd, argv, then `ERDEN_*` environment entries that are not `ERDEN_BENCH_*` or `ERDEN_CHECKD*`. Response: magic, version, exit code, stdout, stderr. A version the client does not speak makes the client stop that daemon and start one of its own version. If the daemon cannot be started or the frame is truncated, the client exits 3 and does not print a passing report.
+
+## Lifecycle
+
+The socket is `$ERDEN_BENCH_RUN_DIR/checkd.sock` under the harness, else `$XDG_RUNTIME_DIR/erden/checkd.sock`, else `~/.erden/run/checkd.sock`. The directory is `0700` and the socket is `0600`. The client starts the daemon if the socket is missing, and the daemon exits after 10 minutes idle (`ERDEN_CHECKD_IDLE_MS`, `0` disables it). One daemon serves every repository; the cache key includes the project root.
+
+## Invalidation and integrity
+
+The cache key is the check argv, the forwarded environment, and a SHA-256 of every regular file under the project (manifest directory). A symlink in that tree, or an `erden.lock` whose `packages` list is not `[]`, skips the cache and runs the check. Engine binaries are part of the key by device, inode, size, mtime, and content hash. The hash is recomputed when the stat identity changes. The stage's engine files are hard links to the workspace binaries, so a one-byte flip of the workspace reasoner is the file the daemon runs, and the existing resolver still refuses it (`CHECK_TOOLCHAIN_UNAVAILABLE`).
+
+n3 numbers anonymous blank nodes from a process-global counter. The bundle exposes `__erdenResetBlankNodes`, and each check restores the counter to the value module load left it at, so a second project in the same process keeps the same `sourceShape` labels as a fresh process.
+
+## Windows
+
+Design only. The same frame protocol fits a user-only named pipe `\\.\pipe\erden-checkd-<uid>` with an ACL for the current user. `ERDEN_BENCH_RUN_DIR` would name a directory that holds the pid file; the pipe name is derived from that directory's hash so two bench runs do not share a pipe. Idle timeout and protocol mismatch behave as on Unix.
+
+## Score
+
+On this machine, against `bench/latency` (correct, tamper refused):
+
+| | SEA baseline | this spike |
+| --- | ---: | ---: |
+| gate_p50_ms | 296.458 | 1.411 |
+| gate_cold_ms | 358.091 | 402.523 |
+| gate_rss_mb | 118.39 | 2.17 |
+| gate_cpu_ms | 365.744 | 0.768 |
+| daemon_start_ms | 0 | 217.024 |
+
+Warm is the cache hit. Cold is daemon start plus the first real check, after the harness drops the page cache. Cold is about 12% above the baseline, past the harness keep bar of 10%, because the resident process still has to load the bundled CLI from a cold disk. The known-answer self-test and the engine digest check still run inside that first check.
+
+## Risks
+
+A same-size write that restores mtime and inode metadata before the next stat can keep a stale engine hash until the next content read. The check path still hashes the binary when a check actually runs; the hole is a cache hit. Inotify on the engine files would close it. The project walk hashes bytes on every call, which is cheap for these fixtures and too expensive for a huge tree; a directory watch plus per-file hashes is the next step. The daemon trusts the local user who can connect to the socket. It is not a multi-user service.
