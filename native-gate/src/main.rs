@@ -3,6 +3,7 @@ mod binstate;
 mod canonical;
 mod closure;
 mod gate;
+mod heap;
 mod prov;
 mod rdfxml;
 mod slice;
@@ -14,6 +15,7 @@ use std::io::{self, Write};
 use gate::{Args, Output, Refusal, parse_args, pins_ok, repo_root};
 
 fn main() {
+    heap::prefer_huge_pages();
     gate::ph("main");
     let args: Vec<String> = std::env::args().skip(1).collect();
     let outcome = match parse_args(&args) {
