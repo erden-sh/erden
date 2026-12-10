@@ -2,8 +2,9 @@
 //
 // One process loads the CLI, verifies nothing beyond what `runCli` already
 // refuses, and answers check requests on a Unix socket. A repeated request
-// whose project bytes and engine identity are unchanged returns the previous
-// stdout, stderr, and exit code. Exit 3 is never cached. A tampered engine
+// whose project is unchanged at the cheapest tier — metadata, raw bytes, or the
+// canonical RDF graph — returns the previous stdout, stderr, and exit code.
+// A real triple change runs a full check. Exit 3 is never cached. A tampered engine
 // still goes through the CLI resolver, which refuses it.
 
 import { spawn } from 'node:child_process';
@@ -14,7 +15,6 @@ import {
     existsSync,
     lstatSync,
     mkdirSync,
-    readdirSync,
     readFile,
     readFileSync,
     statSync,
@@ -24,11 +24,11 @@ import {
 import { createRequire } from 'node:module';
 import net from 'node:net';
 import { homedir } from 'node:os';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { pathToFileURL } from 'node:url';
 
-import { observeEdit } from './incremental.mjs';
+import { classifyChange } from './incremental.mjs';
 
 const PROTOCOL = 1;
 const MAGIC = 'ERD1';
@@ -57,7 +57,7 @@ const bundledCli = bundled ? nodeRequire(bundlePath) : null;
 const sourceCli = bundled ? null : await import(pathToFileURL(join(repo, 'apps/cli/dist/index.js')).href);
 const resetBlankNodes = bundled ? resetBundledBlankNodes : installBlankNodeEpoch(repo);
 
-const cache = new Map();
+const results = new Map();
 let chain = Promise.resolve();
 let idleTimer;
 const enginePaths = hostEngines(repo);
@@ -323,37 +323,43 @@ async function handle(socket) {
 }
 
 async function answer(request) {
-    const key = fingerprint(request);
-    if (key !== null && cache.has(key)) {
-        const hit = cache.get(key);
-        cache.delete(key);
-        cache.set(key, hit);
-        return hit;
+    if (process.env.ERDEN_CHECKD_NO_CACHE === '1' || request.args[0] !== 'check') {
+        return runCheck(request);
     }
-    noteEditCone(request);
+    let root = null;
+    try {
+        root = projectRoot(request.cwd, request.args.slice(1));
+    } catch {
+        root = null;
+    }
+    if (root === null) {
+        return runCheck(request);
+    }
+    const requestKey = requestKeyOf(request);
+    let change;
+    try {
+        change = classifyChange(root);
+    } catch {
+        return runCheck(request);
+    }
+    const engines = engineStamp();
+    const stored = results.get(root);
+    if (change.reuse && stored !== undefined && stored.requestKey === requestKey && stored.engines === engines) {
+        return stored.result;
+    }
     const result = await runCheck(request);
-    if (key !== null && result.exit !== 3) {
-        cache.set(key, result);
-        while (cache.size > CACHE_LIMIT) {
-            const oldest = cache.keys().next().value;
-            cache.delete(oldest);
+    if (change.cacheable && result.exit !== 3 && engines !== null) {
+        results.set(root, { requestKey, engines, result });
+        while (results.size > CACHE_LIMIT) {
+            const oldest = results.keys().next().value;
+            results.delete(oldest);
         }
     }
     return result;
 }
 
-function noteEditCone(request) {
-    if (request.args[0] !== 'check') {
-        return;
-    }
-    try {
-        const root = projectRoot(request.cwd, request.args.slice(1));
-        if (root !== null) {
-            observeEdit(root);
-        }
-    } catch {
-        // Missing provenance or an unreadable file: the check below is the full recompute.
-    }
+function requestKeyOf(request) {
+    return `${request.args.join('\0')}\0${request.env.map(([key, value]) => `${key}=${value}`).join('\0')}`;
 }
 
 function resetBundledBlankNodes() {
@@ -497,49 +503,6 @@ async function runCheck(request) {
     };
 }
 
-function fingerprint(request) {
-    if (process.env.ERDEN_CHECKD_NO_CACHE === '1') {
-        return null;
-    }
-    if (request.args[0] !== 'check') {
-        return null;
-    }
-    let root;
-    try {
-        root = projectRoot(request.cwd, request.args.slice(1));
-    } catch {
-        return null;
-    }
-    if (root === null || hasExternalPackages(root) || hasSymlink(root)) {
-        return null;
-    }
-    const hash = createHash('sha256');
-    hash.update(String(PROTOCOL));
-    hash.update('\0');
-    hash.update(request.args.join('\0'));
-    hash.update('\0');
-    for (const [key, value] of request.env) {
-        hash.update(key);
-        hash.update('=');
-        hash.update(value);
-        hash.update('\0');
-    }
-    hash.update(root);
-    hash.update('\0');
-    for (const file of listFiles(root)) {
-        hash.update(relative(root, file));
-        hash.update('\0');
-        hash.update(readFileSync(file));
-        hash.update('\0');
-    }
-    const engines = engineStamp();
-    if (engines === null) {
-        return null;
-    }
-    hash.update(engines);
-    return hash.digest('hex');
-}
-
 function projectRoot(cwd, args) {
     let config;
     const positional = [];
@@ -594,49 +557,6 @@ function projectRoot(cwd, args) {
     }
 }
 
-function hasExternalPackages(root) {
-    const lock = join(root, 'erden.lock');
-    if (!existsSync(lock)) {
-        return false;
-    }
-    const text = readFileSync(lock, 'utf8');
-    return !/^packages:\s*\[\]\s*$/mu.test(text);
-}
-
-function hasSymlink(root) {
-    const pending = [root];
-    while (pending.length > 0) {
-        const directory = pending.pop();
-        for (const entry of readdirSync(directory, { withFileTypes: true })) {
-            if (entry.isSymbolicLink()) {
-                return true;
-            }
-            if (entry.isDirectory()) {
-                pending.push(join(directory, entry.name));
-            }
-        }
-    }
-    return false;
-}
-
-function listFiles(root) {
-    const files = [];
-    const pending = [root];
-    while (pending.length > 0) {
-        const directory = pending.pop();
-        for (const entry of readdirSync(directory, { withFileTypes: true })) {
-            const path = join(directory, entry.name);
-            if (entry.isDirectory()) {
-                pending.push(path);
-            } else if (entry.isFile()) {
-                files.push(path);
-            }
-        }
-    }
-    files.sort();
-    return files;
-}
-
 const engineDigests = new Map();
 
 function engineStamp() {
@@ -644,7 +564,7 @@ function engineStamp() {
     for (const path of enginePaths) {
         let stat;
         try {
-            stat = lstatSync(path);
+            stat = lstatSync(path, { bigint: true });
         } catch {
             return null;
         }
