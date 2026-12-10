@@ -1,0 +1,14 @@
+[package]
+name = "erden-check"
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "Tiny native client for the erden check daemon (spike, not for merge)"
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = "z"
+strip = true
+panic = "abort"

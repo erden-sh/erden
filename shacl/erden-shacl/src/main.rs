@@ -2,7 +2,9 @@
 //!
 //! - no arguments: read one request line from stdin, write one answer line to stdout, exit 0;
 //! - `--serve`: a long-lived session that answers request lines in order until stdin closes, keeping the shapes
-//!   graphs it compiled so a request can name one by digest.
+//!   graphs it compiled so a request can name one by digest. An edit is revalidated at the focus nodes it touches
+//!   and merged with the previous report. The merge is deterministic; it matches a full run as a canonical graph,
+//!   not as numbered bytes. A cone the session cannot see completely is validated in full.
 //!
 //! Exit status 2, with a message on stderr and nothing on stdout, means no answer could be framed at all (unreadable
 //! stdin, a line above the wire limit, no final newline, an unknown argument, an unreadable own executable).

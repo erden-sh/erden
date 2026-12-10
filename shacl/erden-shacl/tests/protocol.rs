@@ -52,13 +52,15 @@ fn run(args: &[&str], input: &[u8]) -> Run {
         .stderr(Stdio::piped())
         .spawn()
         .expect("spawn erden-shacl");
-    child
-        .stdin
-        .take()
-        .expect("stdin")
-        .write_all(input)
-        .expect("write stdin");
+    let mut stdin = child.stdin.take().expect("stdin");
+    let payload = input.to_vec();
+    // The child writes an answer per request. Reading that answer only after stdin is closed deadlocks once the
+    // answers fill the pipe.
+    let writer = std::thread::spawn(move || {
+        stdin.write_all(&payload).expect("write stdin");
+    });
     let output = child.wait_with_output().expect("wait");
+    writer.join().expect("stdin thread");
     Run {
         status: output.status.code().unwrap_or(-1),
         stdout: String::from_utf8(output.stdout).expect("utf-8 stdout"),
@@ -364,6 +366,95 @@ fn a_long_lived_session_reuses_shapes_by_digest() {
     // A one-shot process keeps nothing.
     let (answer, _) = one_shot(&second);
     assert_eq!(refusal(&answer).0, "shapes-not-loaded");
+}
+
+/// Result order is not part of the contract. Blank labels in these fixtures are the shapes graph's own labels, which
+/// both a full run and a merge carry unchanged; the in-process test is what checks a renamed blank against RDFC-1.0.
+fn normalized_reports(reports: &Value) -> Value {
+    let mut reports = reports.clone();
+    for report in reports.as_array_mut().expect("reports") {
+        sort_results(&mut report["results"]);
+        sort_results(&mut report["diagnostics"]);
+    }
+    reports
+}
+
+fn sort_results(results: &mut Value) {
+    let Some(array) = results.as_array_mut() else {
+        return;
+    };
+    for result in array.iter_mut() {
+        sort_results(&mut result["details"]);
+    }
+    array.sort_by(|left, right| {
+        left.to_string()
+            .cmp(&right.to_string())
+    });
+}
+
+#[test]
+fn a_session_matches_a_full_run_across_an_edit_sequence() {
+    let sh = "http://www.w3.org/ns/shacl#";
+    let shapes = format!(
+        "<http://ex/ModuleShape> {RDF_TYPE} <{sh}NodeShape> .\n\
+         <http://ex/ModuleShape> <{sh}targetClass> <http://ex/Module> .\n\
+         <http://ex/ModuleShape> <{sh}property> _:n .\n\
+         _:n <{sh}path> <http://ex/moduleName> .\n\
+         _:n <{sh}datatype> <http://www.w3.org/2001/XMLSchema#string> .\n\
+         _:n <{sh}minCount> \"1\"^^{XSD_INTEGER} .\n\
+         <http://ex/FunctionShape> {RDF_TYPE} <{sh}NodeShape> .\n\
+         <http://ex/FunctionShape> <{sh}targetClass> <http://ex/Function> .\n\
+         <http://ex/FunctionShape> <{sh}property> _:f .\n\
+         _:f <{sh}path> <http://ex/functionName> .\n\
+         _:f <{sh}datatype> <http://www.w3.org/2001/XMLSchema#string> .\n\
+         _:f <{sh}minCount> \"1\"^^{XSD_INTEGER} .\n"
+    );
+    let other = format!("<http://ex/z> {RDF_TYPE} <http://ex/Module> .\n");
+    let data = |module_name: &str, function_name: &str| {
+        format!(
+            "<http://ex/a> {RDF_TYPE} <http://ex/Module> .\n\
+             <http://ex/a> <http://ex/moduleName> \"{module_name}\" .\n\
+             <http://ex/b> {RDF_TYPE} <http://ex/Function> .\n\
+             <http://ex/b> <http://ex/functionName> \"{function_name}\" .\n"
+        )
+    };
+    let steps = [
+        data("src/a.rs", "run"),
+        data("src/a.rs", "run"),
+        data("NOPE", "run"),
+        data("src/a.rs", "1bad"),
+        format!(
+            "{}<http://ex/Module> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <http://ex/Thing> .\n",
+            data("src/a.rs", "run")
+        ),
+    ];
+    let mut lines = String::new();
+    for (index, step) in steps.iter().enumerate() {
+        lines.push_str(&request(&format!("s{index}"), &shapes, &[("data", step), ("selftest-0", &other)]).to_string());
+        lines.push('\n');
+    }
+    let run = run(&["--serve"], lines.as_bytes());
+    assert_eq!(run.status, 0, "{}", run.stderr);
+    assert_eq!(run.stderr, "");
+    let answers: Vec<Value> = run
+        .stdout
+        .lines()
+        .map(|line| serde_json::from_str(line).expect(line))
+        .collect();
+    assert_eq!(answers.len(), steps.len());
+    for (index, step) in steps.iter().enumerate() {
+        let (full, _) = one_shot(&request(
+            &format!("full{index}"),
+            &shapes,
+            &[("data", step), ("selftest-0", &other)],
+        ));
+        assert_eq!(answers[index]["outcome"], "validated", "{index}");
+        assert_eq!(
+            normalized_reports(&answers[index]["reports"]),
+            normalized_reports(&full["reports"]),
+            "serve step {index} is not the same result graph as a full run"
+        );
+    }
 }
 
 #[test]
