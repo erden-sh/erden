@@ -164,6 +164,7 @@ pub fn save_asserted(
 /// parse: the caller then recomputes from scratch.
 pub fn load_asserted(dir: &Path, iri: &str) -> Option<Asserted> {
     let text = read_hashed(&path(dir, iri, "nt"))?;
+    crate::gate::ph("nt_read_hashed");
     let mut items = Vec::new();
     let mut groups = std::collections::HashMap::new();
     let mut file = String::new();
@@ -204,6 +205,7 @@ pub fn load_asserted(dir: &Path, iri: &str) -> Option<Asserted> {
     if !file.is_empty() {
         groups.insert(file, text[group_start..].to_owned());
     }
+    crate::gate::ph("nt_parse");
     Some(Asserted { items, groups })
 }
 

@@ -322,15 +322,32 @@ thread_local! {
 }
 
 /// Close the phase that ended here. `ERDEN_GATE_PHASES` prints each phase's microseconds to
-/// stderr; without it nothing is printed. Measurement only.
+/// stderr; without it nothing is printed. With `ERDEN_GATE_FAULTS` too, each phase reports its
+/// minor page faults instead of microseconds. Measurement only.
 pub(crate) fn ph(label: &'static str) {
     PHASES.with(|cell| {
         let mut cell = cell.borrow_mut();
         let now = std::time::Instant::now();
         let elapsed = cell.0.map_or(0, |at| now.duration_since(at).as_micros());
         cell.0 = Some(now);
+        if std::env::var_os("ERDEN_GATE_FAULTS").is_some() {
+            let stat = std::fs::read_to_string("/proc/self/stat").unwrap_or_default();
+            let after = stat.rsplit_once(')').map_or("", |(_, rest)| rest);
+            let minflt: u128 = after
+                .split_whitespace()
+                .nth(7)
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(0);
+            let previous = FAULT_MARK.with(|mark| mark.replace(minflt));
+            cell.1.push((label, minflt - previous));
+            return;
+        }
         cell.1.push((label, elapsed));
     });
+}
+
+thread_local! {
+    static FAULT_MARK: std::cell::Cell<u128> = const { std::cell::Cell::new(0) };
 }
 
 fn ph_dump() {
@@ -1247,7 +1264,7 @@ fn axiom_set(
     ph("as_sort");
     let sources_text = canonical(&sources);
     // Rendered straight from the typed axioms, byte for byte `canonical` of the axiom values.
-    let mut digest_document = String::with_capacity(320 * axioms.len() + sources_text.len() + 32);
+    let mut digest_document = String::with_capacity(640 * axioms.len() + sources_text.len() + 32);
     digest_document.push_str("{\"axioms\":");
     let axioms_start = digest_document.len();
     digest_document.push('[');

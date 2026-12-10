@@ -74,22 +74,33 @@ fn number_text(number: &Number) -> String {
 }
 
 pub fn push_string(out: &mut String, text: &str) {
+    out.reserve(text.len() + 2);
     out.push('"');
-    for character in text.chars() {
-        match character {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\u{0008}' => out.push_str("\\b"),
-            '\u{000c}' => out.push_str("\\f"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            ch if (ch as u32) < 0x20 => {
-                out.push_str(&format!("\\u{ch:04x}", ch = ch as u32));
-            }
-            ch => out.push(ch),
+    // Copy runs of bytes that need no escape in one go. Every escaped character is ASCII, so a
+    // run boundary is always a char boundary.
+    let bytes = text.as_bytes();
+    let mut run = 0;
+    for (index, &byte) in bytes.iter().enumerate() {
+        let escape = match byte {
+            b'"' => "\\\"",
+            b'\\' => "\\\\",
+            0x08 => "\\b",
+            0x0c => "\\f",
+            b'\n' => "\\n",
+            b'\r' => "\\r",
+            b'\t' => "\\t",
+            0x00..=0x1f => "",
+            _ => continue,
+        };
+        out.push_str(&text[run..index]);
+        if escape.is_empty() {
+            out.push_str(&format!("\\u{byte:04x}"));
+        } else {
+            out.push_str(escape);
         }
+        run = index + 1;
     }
+    out.push_str(&text[run..]);
     out.push('"');
 }
 
@@ -104,7 +115,45 @@ pub fn cmp_utf16(left: &str, right: &str) -> std::cmp::Ordering {
 
 #[cfg(test)]
 mod tests {
-    use super::canonical;
+    use super::{canonical, push_string};
+
+    /// The run-copying escape gives the bytes of the per-character form for every character.
+    #[test]
+    fn push_string_matches_per_character_escapes() {
+        fn reference(text: &str) -> String {
+            let mut out = String::from("\"");
+            for character in text.chars() {
+                match character {
+                    '"' => out.push_str("\\\""),
+                    '\\' => out.push_str("\\\\"),
+                    '\u{0008}' => out.push_str("\\b"),
+                    '\u{000c}' => out.push_str("\\f"),
+                    '\n' => out.push_str("\\n"),
+                    '\r' => out.push_str("\\r"),
+                    '\t' => out.push_str("\\t"),
+                    ch if (ch as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", ch as u32)),
+                    ch => out.push(ch),
+                }
+            }
+            out.push('"');
+            out
+        }
+        let mut all: String = (0u32..0x250).filter_map(char::from_u32).collect();
+        all.push_str("café ☕ 𝄞 \u{e000}\u{ffff}\u{7f}\"\\");
+        for text in [
+            "",
+            "plain",
+            "\"",
+            "\\\\",
+            "a\u{0}b\u{1f}c",
+            "end\n",
+            all.as_str(),
+        ] {
+            let mut out = String::new();
+            push_string(&mut out, text);
+            assert_eq!(out, reference(text), "{text:?}");
+        }
+    }
 
     #[test]
     fn pass_report_round_trips() {
