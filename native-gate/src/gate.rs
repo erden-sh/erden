@@ -797,7 +797,6 @@ fn build_report(
     ph("br_axiom_set");
     let reason_at = std::time::Instant::now();
     let ids = axiom_id_sets(prov, &set);
-    let subclass_only = subclass_edit_only(edit.as_ref(), &kinds);
     let hierarchy = changed
         .as_ref()
         .filter(|_| kinds_same)
@@ -805,8 +804,18 @@ fn build_report(
         .and_then(|_| prov?.value["hierarchyFp"].as_str())
         .map_or_else(|| hierarchy_fingerprint(&set.axioms), str::to_owned);
     ph("rr_hierarchy_fp");
-    let (answer, reasoner_mode, closure_us, classify_us) =
-        resolve_reasoner(project, prov, &set, &ids, subclass_only, hierarchy)?;
+    let (mut answer, reasoner_mode, closure_us, classify_us) =
+        resolve_reasoner(project, prov, &set, &ids, hierarchy)?;
+    // The stored inferences are kept in id order, so maintenance and a full run store the same
+    // list; the report sorts its own copy.
+    if let Some(items) = answer["result"]["inferred"].as_array_mut() {
+        items.sort_by(|left, right| {
+            cmp_utf16(
+                left["id"].as_str().unwrap_or_default(),
+                right["id"].as_str().unwrap_or_default(),
+            )
+        });
+    }
     ph("br_reasoner");
     let reason_us = reason_at.elapsed().as_micros();
     let _ = reason_us;
@@ -1438,7 +1447,6 @@ fn resolve_reasoner(
     prov: Option<&Prov>,
     set: &AxiomSet,
     ids: &IdDelta,
-    subclass_only: bool,
     hierarchy: String,
 ) -> Result<(Value, &'static str, u128, u128), Refusal> {
     let same_project =
@@ -1448,9 +1456,10 @@ fn resolve_reasoner(
             .is_some_and(|saved| saved.value["hierarchyFp"].as_str() == Some(hierarchy.as_str()));
     let authoritative =
         same_project && prov.is_some_and(|saved| saved.value["closureAuthoritative"] == true);
-    let (deleted_ids, added_ids) = (&ids.deleted, &ids.added);
+    // Checked first on every path: an id set does not count an axiom held twice.
+    let stand_in = closure_may_stand_in(set, &ids.added);
     // Tier 2: the normalized axiom graph is unchanged. Do not saturate.
-    if hierarchy_same && authoritative && ids.same() {
+    if hierarchy_same && authoritative && stand_in && ids.same() {
         if let Some(statements) = prov.and_then(stored_statements) {
             return Ok((
                 maintained_answer(set, &hierarchy, statements),
@@ -1461,36 +1470,17 @@ fn resolve_reasoner(
         }
     }
     let closure_at = std::time::Instant::now();
-    let stand_in = closure_may_stand_in(set, added_ids);
-    if authoritative && stand_in && (!deleted_ids.is_empty() || !added_ids.is_empty()) {
-        if let Some(previous) = prov.and_then(stored_statements) {
-            ph("rr_stored_statements");
-            let subclass_delta = set
-                .axioms
-                .iter()
-                .any(|ax| added_ids.contains(&ax.id) && ax.axiom.kind() == "SubClassOf");
-            if let Some(maintained) = crate::closure::maintain(
-                &set.axioms,
-                &previous,
-                deleted_ids,
-                added_ids,
-                subclass_delta,
-            ) && within_inference_budget(maintained.inferred.len())
-            {
-                let closure_us = closure_at.elapsed().as_micros();
-                ph("rr_maintain");
-                let mut answer = maintained_answer(set, &hierarchy, maintained.inferred);
-                answer["hierarchyFp"] = Value::String(hierarchy);
-                return Ok((answer, "closure", closure_us, 0));
-            }
-        }
-    }
+    // The local saturation is the closure a full run keeps when the reasoner agrees with it, so
+    // where the closure may stand in for the reasoner its result is the full run's result. It is
+    // computed in full, not repaired from the stored closure: the proof a saturation keeps for a
+    // statement depends on the order it reached it, which a local repair does not reproduce.
     let local = crate::closure::saturate(&set.axioms);
+    ph("rr_saturate");
     let closure_us = closure_at.elapsed().as_micros();
     let local_fits = local
         .as_ref()
         .is_some_and(|statements| within_inference_budget(statements.len()));
-    if hierarchy_same && authoritative && (ids.same() || stand_in) && local_fits {
+    if authoritative && stand_in && local_fits {
         let mode = if ids.same() { "reuse" } else { "closure" };
         return Ok((
             maintained_answer(set, &hierarchy, local.unwrap_or_default()),
@@ -1498,15 +1488,6 @@ fn resolve_reasoner(
             closure_us,
             0,
         ));
-    }
-    // A subclass-only edit does not change assertions, domains, or declarations. The local
-    // closure is the maintained entailment; consistency was already decided and this fragment
-    // has no disjointness to reclassify. Anything else still calls the reasoner.
-    if authoritative && stand_in && subclass_only && local_fits {
-        let mut answer = maintained_answer(set, &hierarchy, local.unwrap_or_default());
-        answer["closureAuthoritative"] = Value::Bool(true);
-        answer["hierarchyFp"] = Value::String(hierarchy);
-        return Ok((answer, "closure", closure_us, 0));
     }
     let classify_at = std::time::Instant::now();
     let answer = classify(set)?;
@@ -1580,25 +1561,6 @@ fn hierarchy_fingerprint(axioms: &[crate::axiom::Ax]) -> String {
     sha256_hex(ids.join("\n").as_bytes())
 }
 
-/// The edit changed only `SubClassOf` axioms: every deleted and every added triple is one, and
-/// the property kinds did not move. Disjointness or equivalence anywhere still classifies.
-fn subclass_edit_only(edit: Option<&Edit>, kinds: &HashMap<String, String>) -> bool {
-    let Some(edit) = edit else {
-        return false;
-    };
-    if !edit.kinds_same {
-        return false;
-    }
-    // This slice reads no disjointness or equivalence, so only the delta's kinds matter.
-    let subclass = |triple: &Triple, kinds: &HashMap<String, String>| {
-        crate::axiom::Axiom::of(triple, kinds).is_ok_and(|axiom| axiom.kind() == "SubClassOf")
-    };
-    edit.deleted
-        .iter()
-        .all(|triple| subclass(triple, &edit.old_kinds))
-        && edit.added.iter().all(|triple| subclass(triple, kinds))
-}
-
 fn stored_statements(prov: &Prov) -> Option<Vec<Value>> {
     prov.value["answer"]["result"]["inferred"]
         .as_array()
@@ -1662,8 +1624,6 @@ struct Edit {
     deleted: Vec<Triple>,
     /// Asserted triples that were not stored, in source order.
     added: Vec<Triple>,
-    /// The property kinds before the edit.
-    old_kinds: HashMap<String, String>,
     /// The property kinds did not move, so a stored axiom id still names the same axiom.
     kinds_same: bool,
 }
@@ -1788,17 +1748,14 @@ fn asserted_edit(
         triple.predicate == RDF_TYPE
             && matches!(&triple.object, Object::Iri(object) if property_kind_iri(object).is_some())
     };
-    let (old_kinds, kinds_same) = if deleted.iter().chain(&added).any(kind_triple) {
-        let old_kinds = property_kinds(items.iter().map(|item| &item.triple)).ok()?;
-        let same = &old_kinds == kinds;
-        (old_kinds, same)
+    let kinds_same = if deleted.iter().chain(&added).any(kind_triple) {
+        &property_kinds(items.iter().map(|item| &item.triple)).ok()? == kinds
     } else {
-        (kinds.clone(), true)
+        true
     };
     Some(Edit {
         deleted,
         added,
-        old_kinds,
         kinds_same,
     })
 }
@@ -2859,7 +2816,24 @@ fn validate_shacl(
             .find(|report| report["id"] == "data")
             .ok_or_else(|| Refusal::closed("erden-shacl returned no data report"))?;
         for result in data_report["results"].as_array().unwrap_or(&Vec::new()) {
-            findings.push(finding(result, &shape_labels, &owners, project)?);
+            let found = finding(result, &shape_labels, &owners, project)?;
+            // A partial graph holds more nodes than the rechecked focuses: the typed values of
+            // `sh:class` paths, and every shape's focuses at once. Only a rechecked focus of
+            // its own shape has all its statements there, so only those findings count.
+            if partial_only {
+                let rechecked = found["shape"]
+                    .as_str()
+                    .and_then(|shape| reuse.get(shape))
+                    .is_some_and(|saved| {
+                        found["focus"]
+                            .as_str()
+                            .is_some_and(|focus| saved.recheck.contains(focus))
+                    });
+                if !rechecked {
+                    continue;
+                }
+            }
+            findings.push(found);
         }
         for (index, shape) in selftest_shapes.iter().enumerate() {
             let report = reports
@@ -4057,6 +4031,292 @@ mod tests {
             assert_eq!(show(&incremental), show(&full), "{name}");
             let _ = fs::remove_dir_all(&scratch);
         }
+    }
+
+    /// Differential test: single-triple edits from a two-file pass project, each compared with a
+    /// cold run, refusal included, and the stored state with the cold run's; then the edit is
+    /// reverted and the report must be the base report again. `stride` keeps every `stride`-th
+    /// addition; deletions of every base triple always run.
+    fn differential(stride: usize) {
+        use super::{OWL, RDF, RDFS, RDFS_DOMAIN, RDFS_RANGE, RDFS_SUBCLASS_OF, XSD};
+        use crate::turtle::{Object as Term, RDF_TYPE, Triple as T};
+        let root = repo_root().expect("qualified engines");
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let scratch = std::env::temp_dir().join(format!("erden-gate-diff-{stamp}"));
+        let base = scratch.join("base");
+        copy_fixture(&root.join("bench/latency/fixtures/pass"), &base);
+        // One triple per line, so a deletion is a removed line.
+        let mut blanks = 0;
+        let parsed = crate::turtle::parse(
+            &fs::read_to_string(base.join("ontology.ttl")).unwrap(),
+            &mut blanks,
+        )
+        .expect("fixture");
+        let line = |triple: &T| crate::turtle::ntriples(std::slice::from_ref(triple), "b").0;
+        let first: Vec<String> = parsed.iter().map(line).collect();
+        let g = |local: &str| format!("https://example.invalid/erden/latency-gate/pass#{local}");
+        let iri = |text: String| Term::Iri(text);
+        let extra_triples = [
+            T {
+                subject: iri(g("Extra")),
+                predicate: RDF_TYPE.into(),
+                object: iri(format!("{OWL}Class")),
+            },
+            T {
+                subject: iri(g("Extra")),
+                predicate: RDFS_SUBCLASS_OF.into(),
+                object: iri(g("Function")),
+            },
+            T {
+                subject: iri(g("helper")),
+                predicate: RDF_TYPE.into(),
+                object: iri(g("Extra")),
+            },
+            T {
+                subject: iri(g("helper")),
+                predicate: g("functionName"),
+                object: Term::Literal {
+                    lexical: "helper".into(),
+                    datatype: format!("{XSD}string"),
+                    language: None,
+                },
+            },
+        ];
+        let second: Vec<String> = extra_triples.iter().map(line).collect();
+        let write = |dir: &Path, first: &[String], second: &[String]| {
+            fs::write(dir.join("ontology.ttl"), first.concat()).unwrap();
+            fs::write(dir.join("extra.ttl"), second.concat()).unwrap();
+        };
+        let config = base.join("erden.config.json");
+        let text = fs::read_to_string(&config).unwrap();
+        fs::write(
+            &config,
+            text.replace(
+                "\"ontology\": [\"ontology.ttl\"]",
+                "\"ontology\": [\"ontology.ttl\", \"extra.ttl\"]",
+            ),
+        )
+        .unwrap();
+        write(&base, &first, &second);
+        let show = |result: &Result<Output, Refusal>| match result {
+            Ok(output) => format!(
+                "code {} stdout {} stderr {}",
+                output.code,
+                sha256_hex(&output.stdout),
+                sha256_hex(&output.stderr)
+            ),
+            Err(error) => format!("refused {} {}", error.code, error.message),
+        };
+        let base_prov = scratch.join("base-prov");
+        let base_out = check_in(&base, &base_prov);
+        assert!(base_out.is_ok(), "base: {}", show(&base_out));
+        let base_shown = show(&base_out);
+        let dump_outputs = |case: usize,
+                            kind: &str,
+                            left: &Result<Output, Refusal>,
+                            right: &Result<Output, Refusal>,
+                            label: &str| {
+            let Some(dump) = std::env::var_os("ERDEN_GATE_DIFF_DUMP") else {
+                return;
+            };
+            let dump = std::path::PathBuf::from(dump);
+            fs::create_dir_all(&dump).unwrap();
+            if let (Ok(left), Ok(right)) = (left, right) {
+                fs::write(dump.join(format!("{case}.{kind}.left.json")), &left.stdout).unwrap();
+                fs::write(
+                    dump.join(format!("{case}.{kind}.right.json")),
+                    &right.stdout,
+                )
+                .unwrap();
+                fs::write(dump.join(format!("{case}.{kind}.label")), label).unwrap();
+            }
+        };
+
+        let subjects = [
+            g("n1"),
+            g("Function"),
+            g("login"),
+            g("calls"),
+            g("functionName"),
+            format!("{OWL}Thing"),
+        ];
+        let predicates = [
+            RDF_TYPE.to_owned(),
+            RDFS_SUBCLASS_OF.to_owned(),
+            RDFS_DOMAIN.to_owned(),
+            RDFS_RANGE.to_owned(),
+            g("calls"),
+            g("declares"),
+            g("functionName"),
+            g("moduleName"),
+        ];
+        let literal = |lexical: &str, datatype: String, language: Option<&str>| Term::Literal {
+            lexical: lexical.into(),
+            datatype,
+            language: language.map(str::to_owned),
+        };
+        let objects = [
+            iri(g("n2")),
+            iri(g("Function")),
+            iri(g("Module")),
+            iri(g("checkToken")),
+            iri(g("calls")),
+            iri(format!("{OWL}Class")),
+            iri(format!("{OWL}ObjectProperty")),
+            iri(format!("{OWL}DatatypeProperty")),
+            iri(format!("{OWL}NamedIndividual")),
+            iri(format!("{OWL}Nothing")),
+            iri(format!("{OWL}Thing")),
+            iri(format!("{RDFS}Datatype")),
+            iri(format!("{XSD}string")),
+            literal("x", format!("{XSD}string"), None),
+            literal("src/x", format!("{XSD}string"), None),
+            literal("1", format!("{XSD}integer"), None),
+            literal("x", format!("{RDF}langString"), Some("en")),
+        ];
+        // (label, first file, second file)
+        let mut cases: Vec<(String, Vec<String>, Vec<String>)> = Vec::new();
+        let mut index = 0usize;
+        for subject in &subjects {
+            for predicate in &predicates {
+                for object in &objects {
+                    index += 1;
+                    if !index.is_multiple_of(stride) {
+                        continue;
+                    }
+                    let added = line(&T {
+                        subject: iri(subject.clone()),
+                        predicate: predicate.clone(),
+                        object: object.clone(),
+                    });
+                    let label = format!("add#{index} {}", added.trim_end());
+                    if index.is_multiple_of(2) {
+                        let mut more = second.clone();
+                        more.push(added);
+                        cases.push((label, first.clone(), more));
+                    } else {
+                        let mut more = first.clone();
+                        more.push(added);
+                        cases.push((label, more, second.clone()));
+                    }
+                }
+            }
+        }
+        for at in 0..first.len() {
+            let mut less = first.clone();
+            let removed = less.remove(at);
+            cases.push((format!("del {}", removed.trim_end()), less, second.clone()));
+        }
+        for at in 0..second.len() {
+            let mut less = second.clone();
+            let removed = less.remove(at);
+            cases.push((format!("del {}", removed.trim_end()), first.clone(), less));
+        }
+
+        let name = |extension: &str| format!("{}.{extension}", sha256_hex(PASS_IRI.as_bytes()));
+        let state = |dir: &Path| -> Option<serde_json::Value> {
+            let text = fs::read_to_string(dir.join(name("prov"))).ok()?;
+            serde_json::from_str(text.split_once('\n')?.1).ok()
+        };
+        let mut failures = Vec::new();
+        for (case, (label, first_lines, second_lines)) in cases.iter().enumerate() {
+            let project = scratch.join(format!("p{case}"));
+            let prov = scratch.join(format!("prov{case}"));
+            let cold = scratch.join(format!("cold{case}"));
+            copy_fixture(&base, &project);
+            fs::copy(
+                base.join("erden.config.json"),
+                project.join("erden.config.json"),
+            )
+            .unwrap();
+            fs::create_dir_all(&prov).unwrap();
+            for entry in fs::read_dir(&base_prov).unwrap() {
+                let entry = entry.unwrap();
+                fs::copy(entry.path(), prov.join(entry.file_name())).unwrap();
+            }
+            write(&project, first_lines, second_lines);
+            let incremental = check_in(&project, &prov);
+            let full = check_in(&project, &cold);
+            if show(&incremental) != show(&full) {
+                dump_outputs(case, "out", &incremental, &full, label);
+                failures.push(format!(
+                    "{label}: incremental [{}] cold [{}]",
+                    show(&incremental),
+                    show(&full)
+                ));
+            } else if full.is_ok() {
+                for extension in ["nt", "request", "index"] {
+                    if fs::read(prov.join(name(extension))).ok()
+                        != fs::read(cold.join(name(extension))).ok()
+                    {
+                        failures.push(format!("{label}: .{extension} differs from cold"));
+                    }
+                }
+                if let (Some(left), Some(right)) = (state(&prov), state(&cold)) {
+                    for key in [
+                        "ontologySha",
+                        "fileShas",
+                        "hierarchyFp",
+                        "closureAuthoritative",
+                        "shapes",
+                    ] {
+                        if left[key] != right[key] {
+                            failures.push(format!("{label}: state {key} differs from cold"));
+                        }
+                    }
+                    if left["answer"]["result"]["inferred"] != right["answer"]["result"]["inferred"]
+                    {
+                        failures.push(format!("{label}: stored inferences differ from cold"));
+                        if let Some(dump) = std::env::var_os("ERDEN_GATE_DIFF_DUMP") {
+                            let dump = std::path::PathBuf::from(dump);
+                            fs::create_dir_all(&dump).unwrap();
+                            fs::write(dump.join(format!("{case}.inc.json")), left.to_string())
+                                .unwrap();
+                            fs::write(dump.join(format!("{case}.cold.json")), right.to_string())
+                                .unwrap();
+                            fs::write(dump.join(format!("{case}.label")), label).unwrap();
+                        }
+                    }
+                }
+            }
+            write(&project, &first, &second);
+            let reverted = check_in(&project, &prov);
+            if show(&reverted) != base_shown {
+                dump_outputs(case, "revert", &reverted, &base_out, label);
+                failures.push(format!(
+                    "{label}: revert [{}] base [{base_shown}]",
+                    show(&reverted)
+                ));
+            }
+            let _ = fs::remove_dir_all(&project);
+            let _ = fs::remove_dir_all(&prov);
+            let _ = fs::remove_dir_all(&cold);
+        }
+        let _ = fs::remove_dir_all(&scratch);
+        assert!(
+            failures.is_empty(),
+            "{} of {} cases differ:\n{}",
+            failures.len(),
+            cases.len(),
+            failures.join("\n")
+        );
+    }
+
+    /// Every addition in the enumeration, plus every deletion. Slow; run it on demand.
+    #[test]
+    #[ignore]
+    fn differential_all_edits() {
+        differential(1);
+    }
+
+    /// A stride through the enumeration that still reaches every predicate and object, plus
+    /// every deletion.
+    #[test]
+    fn differential_sampled_edits() {
+        differential(7);
     }
 
     fn cold_check(project: &Path, scratch: &Path, label: &str) -> Output {
