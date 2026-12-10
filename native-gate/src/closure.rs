@@ -120,7 +120,7 @@ fn derive_all(axioms: &[Value]) -> Vec<Value> {
     let mut queue: Vec<Cand> = Vec::new();
     for position in 0..facts.len() {
         remember(&mut index, &facts, position);
-        derive(&facts, &index, position, &known, &mut queue);
+        derive(&facts, &index, position, &known, &mut queue, false);
     }
     let mut inferred = Vec::new();
     while let Some(position) = least(&queue) {
@@ -165,7 +165,7 @@ fn derive_all(axioms: &[Value]) -> Vec<Value> {
         });
         let position = facts.len() - 1;
         remember(&mut index, &facts, position);
-        derive(&facts, &index, position, &known, &mut queue);
+        derive(&facts, &index, position, &known, &mut queue, false);
         inferred.push(statement);
     }
     inferred
@@ -252,6 +252,7 @@ fn derive(
     at: usize,
     known: &HashSet<String>,
     queue: &mut Vec<Cand>,
+    open: bool,
 ) {
     let fact = &facts[at];
     let subject = fact.subject.as_str();
@@ -269,6 +270,7 @@ fn derive(
                 right.object.clone(),
                 "subclass-type",
                 vec![fact.premise_id.clone(), right.premise_id.clone()],
+                open,
             );
         }
     }
@@ -283,6 +285,7 @@ fn derive(
                 fact.object.clone(),
                 "subclass-type",
                 vec![left.premise_id.clone(), fact.premise_id.clone()],
+                open,
             );
         }
         if let Some(middle) = fact.object.as_str() {
@@ -296,6 +299,7 @@ fn derive(
                     right.object.clone(),
                     "subclass-transitive",
                     vec![fact.premise_id.clone(), right.premise_id.clone()],
+                    open,
                 );
             }
         }
@@ -309,6 +313,7 @@ fn derive(
                 fact.object.clone(),
                 "subclass-transitive",
                 vec![left.premise_id.clone(), fact.premise_id.clone()],
+                open,
             );
         }
     }
@@ -329,6 +334,7 @@ fn derive(
             rule.domain.clone(),
             rule.rule,
             vec![rule.id.clone(), fact.premise_id.clone()],
+            open,
         );
     }
     let Some(object) = fact.object.as_str() else {
@@ -343,10 +349,12 @@ fn derive(
             rule.range.clone(),
             "object-property-range",
             vec![rule.id.clone(), fact.premise_id.clone()],
+            open,
         );
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn offer(
     queue: &mut Vec<Cand>,
     known: &HashSet<String>,
@@ -355,9 +363,11 @@ fn offer(
     object: Value,
     rule: &'static str,
     mut premises: Vec<String>,
+    open: bool,
 ) {
     let key = fact_key(subject, predicate, &object);
-    if known.contains(&key) {
+    // `open` still queues a second proof so maintenance can replace a worse one.
+    if !open && known.contains(&key) {
         return;
     }
     premises.sort_by(|left, right| cmp_utf16(left, right));
@@ -459,6 +469,298 @@ fn stable_id(
     format!("inferred:{}", digest.trim_start_matches("sha256:"))
 }
 
+#[allow(dead_code)]
+/// Walk premise ids and re-derive only the inferences the deleted axioms support.
+///
+/// `deleted` and `added` are axiom ids. An inference is retracted when one of its premises was
+/// deleted, or when that premise is itself an inference already retracted. Surviving inferences
+/// stay. Rules fire again only from the added axioms and from facts the retracted cone named.
+/// The result matches `saturate` on the same axioms, or this returns `None` and the caller
+/// saturates from scratch.
+pub struct Maintenance {
+    pub inferred: Vec<Value>,
+    pub retract: u32,
+    pub keep: u32,
+    pub rereduce: u32,
+}
+
+pub fn maintain(
+    axioms: &[Value],
+    previous: &[Value],
+    deleted: &HashSet<String>,
+    added: &HashSet<String>,
+    subclass_delta: bool,
+) -> Option<Maintenance> {
+    if axioms.iter().any(|axiom| !maintained(axiom)) {
+        return None;
+    }
+    if deleted.is_empty() && added.is_empty() {
+        return Some(Maintenance {
+            inferred: previous.to_vec(),
+            retract: 0,
+            keep: u32::try_from(previous.len()).unwrap_or(u32::MAX),
+            rereduce: 0,
+        });
+    }
+    let mut dependents: HashMap<String, Vec<usize>> = HashMap::new();
+    for (index, statement) in previous.iter().enumerate() {
+        let premises = statement["provenance"]["premiseIds"].as_array()?;
+        for premise in premises {
+            dependents
+                .entry(premise.as_str()?.to_owned())
+                .or_default()
+                .push(index);
+        }
+    }
+    let mut retracted: HashSet<usize> = HashSet::new();
+    let mut queue_ids: Vec<String> = deleted.iter().cloned().collect();
+    let mut seen_ids: HashSet<String> = HashSet::new();
+    while let Some(id) = queue_ids.pop() {
+        if !seen_ids.insert(id.clone()) {
+            continue;
+        }
+        if let Some(children) = dependents.get(&id) {
+            for &index in children {
+                if retracted.insert(index)
+                    && let Some(child) = previous[index]["id"].as_str()
+                {
+                    queue_ids.push(child.to_owned());
+                }
+            }
+        }
+    }
+    let mut hot: HashSet<String> = HashSet::new();
+    let mut previous_ids: HashSet<String> = HashSet::new();
+    let mut inferred = Vec::new();
+    let mut orders: HashMap<String, String> = HashMap::new();
+    for (index, statement) in previous.iter().enumerate() {
+        if retracted.contains(&index) {
+            if let Some(subject) = statement["subject"].as_str() {
+                hot.insert(subject.to_owned());
+            }
+            if let Some(object) = statement["object"].as_str() {
+                hot.insert(object.to_owned());
+            }
+            continue;
+        }
+        let key = fact_key(
+            statement["subject"].as_str()?,
+            statement["predicate"].as_str()?,
+            &statement["object"],
+        );
+        let premises = string_list(&statement["provenance"]["premiseIds"])?;
+        let order = candidate_order(
+            statement["subject"].as_str()?,
+            statement["predicate"].as_str()?,
+            &statement["object"],
+            statement["provenance"]["rule"].as_str()?,
+            &premises,
+        );
+        orders.insert(key, order);
+        if let Some(id) = statement["id"].as_str() {
+            previous_ids.insert(id.to_owned());
+        }
+        inferred.push(statement.clone());
+    }
+    let keep = u32::try_from(inferred.len()).unwrap_or(u32::MAX);
+    let retract = u32::try_from(retracted.len()).unwrap_or(u32::MAX);
+    let mut facts: Vec<Fact> = Vec::new();
+    let mut known: HashSet<String> = HashSet::new();
+    for axiom in axioms {
+        let Some((subject, predicate, object)) = atomic(axiom) else {
+            continue;
+        };
+        let key = fact_key(&subject, &predicate, &object);
+        if !known.insert(key) {
+            continue;
+        }
+        facts.push(Fact {
+            subject,
+            predicate,
+            object,
+            premise_id: axiom["id"].as_str().unwrap_or("").to_owned(),
+        });
+    }
+    for statement in &inferred {
+        let subject = statement["subject"].as_str()?.to_owned();
+        let predicate = statement["predicate"].as_str()?.to_owned();
+        let object = statement["object"].clone();
+        let key = fact_key(&subject, &predicate, &object);
+        if !known.insert(key) {
+            continue;
+        }
+        facts.push(Fact {
+            subject,
+            predicate,
+            object,
+            premise_id: statement["id"].as_str()?.to_owned(),
+        });
+    }
+    let mut index = Index {
+        subclass_subject: HashMap::new(),
+        subclass_object: HashMap::new(),
+        type_class: HashMap::new(),
+        domains: domain_index(axioms),
+        ranges: range_index(axioms),
+    };
+    for position in 0..facts.len() {
+        remember(&mut index, &facts, position);
+    }
+    let mut candidates = Vec::new();
+    for position in 0..facts.len() {
+        let fact = &facts[position];
+        let object_hot = fact
+            .object
+            .as_str()
+            .is_some_and(|object| hot.contains(object));
+        if added.contains(&fact.premise_id) || hot.contains(&fact.subject) || object_hot {
+            derive(&facts, &index, position, &known, &mut candidates, false);
+        }
+    }
+    let mut rereduce = 0u32;
+    while let Some(position) = least(&candidates) {
+        let candidate = candidates.remove(position);
+        if known.contains(&candidate.key) {
+            if let Some(existing) = orders.get(&candidate.key)
+                && existing != &candidate.order
+            {
+                let winner_id = inferred.iter().find_map(|statement| {
+                    let key = fact_key(
+                        statement["subject"].as_str().unwrap_or(""),
+                        statement["predicate"].as_str().unwrap_or(""),
+                        &statement["object"],
+                    );
+                    (key == candidate.key).then(|| statement["id"].as_str().unwrap_or("").to_owned())
+                });
+                let surviving = winner_id
+                    .as_deref()
+                    .is_some_and(|id| previous_ids.contains(id));
+                let better = cmp_utf16(&candidate.order, existing) == std::cmp::Ordering::Less;
+                if surviving && better {
+                    return None;
+                }
+                if !surviving && !better && subclass_delta {
+                    // A subclass edit can queue the proof `saturate` keeps after ours.
+                    // A data edit does not; the first proof matches a full saturation.
+                    return None;
+                }
+                if !surviving && better {
+                    let Some(idx) = inferred.iter().position(|statement| {
+                        fact_key(
+                            statement["subject"].as_str().unwrap_or(""),
+                            statement["predicate"].as_str().unwrap_or(""),
+                            &statement["object"],
+                        ) == candidate.key
+                    }) else {
+                        continue;
+                    };
+                    let old_id = inferred[idx]["id"].as_str()?.to_owned();
+                    let cited = inferred.iter().any(|statement| {
+                        statement["provenance"]["premiseIds"]
+                            .as_array()
+                            .is_some_and(|premises| {
+                                premises
+                                    .iter()
+                                    .any(|premise| premise.as_str() == Some(old_id.as_str()))
+                            })
+                    });
+                    if cited {
+                        return None;
+                    }
+                    let id = stable_id(
+                        candidate.rule,
+                        &candidate.premises,
+                        &candidate.subject,
+                        &candidate.predicate,
+                        &candidate.object,
+                    );
+                    let digest = justification_digest(
+                        &id,
+                        candidate.rule,
+                        &candidate.premises,
+                        &candidate.subject,
+                        &candidate.predicate,
+                        &candidate.object,
+                    );
+                    inferred[idx] = json!({
+                        "graph": {"kind": "DefaultGraph"},
+                        "id": id,
+                        "object": candidate.object.clone(),
+                        "predicate": candidate.predicate,
+                        "provenance": {
+                            "justificationDigest": digest,
+                            "kind": "inferred",
+                            "premiseIds": candidate.premises.clone(),
+                            "rule": candidate.rule,
+                        },
+                        "subject": candidate.subject.clone(),
+                    });
+                    orders.insert(candidate.key.clone(), candidate.order.clone());
+                    if let Some(fact) = facts.iter_mut().find(|fact| fact.premise_id == old_id) {
+                        fact.premise_id = id;
+                    }
+                }
+            }
+            continue;
+        }
+        let id = stable_id(
+            candidate.rule,
+            &candidate.premises,
+            &candidate.subject,
+            &candidate.predicate,
+            &candidate.object,
+        );
+        let digest = justification_digest(
+            &id,
+            candidate.rule,
+            &candidate.premises,
+            &candidate.subject,
+            &candidate.predicate,
+            &candidate.object,
+        );
+        let statement = json!({
+            "graph": {"kind": "DefaultGraph"},
+            "id": id,
+            "object": candidate.object,
+            "predicate": candidate.predicate,
+            "provenance": {
+                "justificationDigest": digest,
+                "kind": "inferred",
+                "premiseIds": candidate.premises,
+                "rule": candidate.rule,
+            },
+            "subject": candidate.subject,
+        });
+        orders.insert(candidate.key.clone(), candidate.order);
+        known.insert(candidate.key);
+        facts.push(Fact {
+            subject: statement["subject"].as_str().unwrap_or("").to_owned(),
+            predicate: statement["predicate"].as_str().unwrap_or("").to_owned(),
+            object: statement["object"].clone(),
+            premise_id: id,
+        });
+        let at = facts.len() - 1;
+        remember(&mut index, &facts, at);
+        derive(&facts, &index, at, &known, &mut candidates, true);
+        inferred.push(statement);
+        rereduce += 1;
+    }
+    Some(Maintenance {
+        inferred,
+        retract,
+        keep,
+        rereduce,
+    })
+}
+
+fn string_list(value: &Value) -> Option<Vec<String>> {
+    value
+        .as_array()?
+        .iter()
+        .map(|item| item.as_str().map(str::to_owned))
+        .collect()
+}
+
 fn justification_digest(
     id: &str,
     rule: &str,
@@ -476,4 +778,129 @@ fn justification_digest(
         "rule": rule,
         "subject": subject,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{maintain, saturate};
+    use serde_json::{Value, json};
+    use std::collections::HashSet;
+
+    fn subclass(id: &str, child: &str, parent: &str) -> Value {
+        json!({
+            "id": id,
+            "kind": "SubClassOf",
+            "subClass": {"iri": child, "kind": "NamedClass"},
+            "superClass": {"iri": parent, "kind": "NamedClass"},
+        })
+    }
+
+    fn typed(id: &str, individual: &str, class: &str) -> Value {
+        json!({
+            "id": id,
+            "kind": "ClassAssertion",
+            "individual": individual,
+            "classExpression": {"iri": class, "kind": "NamedClass"},
+        })
+    }
+
+    fn label(id: &str, individual: &str, lexical: &str) -> Value {
+        json!({
+            "id": id,
+            "kind": "DataPropertyAssertion",
+            "subject": individual,
+            "property": "https://example.invalid/p",
+            "value": {
+                "kind": "Literal",
+                "lexicalForm": lexical,
+                "datatype": "http://www.w3.org/2001/XMLSchema#string",
+                "language": null,
+            },
+        })
+    }
+
+    fn domain(id: &str) -> Value {
+        json!({
+            "id": id,
+            "kind": "PropertyDomain",
+            "propertyKind": "DataProperty",
+            "property": "https://example.invalid/p",
+            "domain": {"kind": "NamedClass", "iri": "https://example.invalid/Fun"},
+        })
+    }
+
+    fn ids(statements: &[Value]) -> Vec<String> {
+        let mut out: Vec<String> = statements
+            .iter()
+            .map(|item| {
+                format!(
+                    "{} {} {}",
+                    item["id"].as_str().unwrap_or(""),
+                    item["subject"].as_str().unwrap_or(""),
+                    item["predicate"].as_str().unwrap_or("")
+                )
+            })
+            .collect();
+        out.sort();
+        out
+    }
+
+    #[test]
+    fn an_edit_matches_saturation() {
+        let base = vec![
+            subclass(
+                "s1",
+                "https://example.invalid/Fun",
+                "https://example.invalid/Ent",
+            ),
+            typed(
+                "t1",
+                "https://example.invalid/n",
+                "https://example.invalid/Fun",
+            ),
+            domain("d1"),
+            label("a1", "https://example.invalid/n", "login"),
+        ];
+        let previous = saturate(&base).expect("saturate");
+        let edited = vec![
+            subclass(
+                "s1",
+                "https://example.invalid/Fun",
+                "https://example.invalid/Ent",
+            ),
+            typed(
+                "t1",
+                "https://example.invalid/n",
+                "https://example.invalid/Fun",
+            ),
+            domain("d1"),
+            label("a2", "https://example.invalid/n", "logon"),
+        ];
+        let fresh = saturate(&edited).expect("fresh");
+        let deleted: HashSet<String> = ["a1".to_owned()].into_iter().collect();
+        let added: HashSet<String> = ["a2".to_owned()].into_iter().collect();
+        let maintained = maintain(&edited, &previous, &deleted, &added, false).expect("maintain");
+        assert_eq!(ids(&maintained.inferred), ids(&fresh));
+        let _ = (maintained.retract, maintained.keep, maintained.rereduce);
+
+        let moved = vec![
+            subclass(
+                "s2",
+                "https://example.invalid/Fun",
+                "https://example.invalid/Other",
+            ),
+            typed(
+                "t1",
+                "https://example.invalid/n",
+                "https://example.invalid/Fun",
+            ),
+            domain("d1"),
+            label("a2", "https://example.invalid/n", "logon"),
+        ];
+        let moved_fresh = saturate(&moved).expect("moved");
+        let deleted: HashSet<String> = ["s1".to_owned()].into_iter().collect();
+        let added: HashSet<String> = ["s2".to_owned()].into_iter().collect();
+        let maintained = maintain(&moved, &fresh, &deleted, &added, true).expect("hierarchy");
+        assert_eq!(ids(&maintained.inferred), ids(&moved_fresh));
+    }
 }

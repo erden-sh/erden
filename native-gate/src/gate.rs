@@ -142,6 +142,149 @@ fn cached_pin_digest(path: &Path, meta: &fs::Metadata) -> Option<String> {
     Some(digest)
 }
 
+fn file_marks(files: &[InputFile], tagged: &[(String, Triple)]) -> Vec<crate::slice::FileMark> {
+    files
+        .iter()
+        .map(|file| {
+            let triples = tagged
+                .iter()
+                .filter(|(name, _)| name == &file.name)
+                .map(|(_, triple)| triple.clone())
+                .collect::<Vec<_>>();
+            crate::slice::FileMark {
+                name: file.name.clone(),
+                sha: sha256_prefixed(&file.bytes),
+                triples: crate::slice::fingerprint(&triples),
+            }
+        })
+        .collect()
+}
+
+/// A comment or reorder: the normalized graph of every changed file still matches the index.
+/// Patch the stored report's digests and do not parse the inference document.
+fn try_slice_reuse(dir: &Path, prov_dir: &Path, project: &Project) -> Option<Output> {
+    let index = crate::slice::load_index(prov_dir, &project.canonical_iri)?;
+    if index.reasoner_pin != REASONER_PIN || index.shacl_pin != SHACL_PIN {
+        return None;
+    }
+    if index.question_sha != sha256_hex(&project.question)
+        || index.manifest_sha != sha256_hex(&project.manifest)
+        || index.lock_sha != sha256_hex(&project.lock)
+    {
+        return None;
+    }
+    if index.ontology.len() != project.ontology_files.len()
+        || index.shapes.len() != project.shapes_files.len()
+    {
+        return None;
+    }
+    for (mark, file) in index.shapes.iter().zip(&project.shapes_files) {
+        if mark.name != file.name || mark.sha != sha256_prefixed(&file.bytes) {
+            return None;
+        }
+    }
+    let mut changed: Vec<(String, String)> = Vec::new();
+    for (mark, file) in index.ontology.iter().zip(&project.ontology_files) {
+        if mark.name != file.name {
+            return None;
+        }
+        let sha = sha256_prefixed(&file.bytes);
+        if mark.sha != sha {
+            changed.push((mark.name.clone(), mark.sha.clone()));
+        }
+    }
+    if changed.is_empty() {
+        return None;
+    }
+    let started = std::time::Instant::now();
+    let mut blanks = 0u32;
+    for (name, _) in &changed {
+        let file = project
+            .ontology_files
+            .iter()
+            .find(|file| &file.name == name)?;
+        let text = utf8(&file.bytes, &file.name).ok()?;
+        let triples = parse_named(&file.name, text, &mut blanks).ok()?;
+        if triples
+            .iter()
+            .any(|triple| is_blank(&triple.subject) || is_blank(&triple.object))
+        {
+            return None;
+        }
+        let stored = index
+            .ontology
+            .iter()
+            .find(|mark| &mark.name == name)?
+            .triples
+            .clone();
+        if crate::slice::fingerprint(&triples) != stored {
+            return None;
+        }
+    }
+    let parse_us = started.elapsed().as_micros();
+    let new_source = ontology_source_digest(project);
+    let request = crate::slice::load_request(prov_dir, &project.canonical_iri)?;
+    if !request.contains(&index.source_digest) {
+        return None;
+    }
+    let rewritten = request.replace(&index.source_digest, &new_source);
+    let new_input = sha256_prefixed(rewritten.as_bytes());
+    let new_request = format!("request:{}", new_input.trim_start_matches("sha256:"));
+    let cached = crate::tier::stored_output(dir, prov_dir, REASONER_PIN, SHACL_PIN)?;
+    let mut stdout = String::from_utf8(cached.stdout).ok()?;
+    if !stdout.contains(&index.input_digest) || !stdout.contains(&index.request_id) {
+        return None;
+    }
+    stdout = stdout.replace(&index.input_digest, &new_input);
+    stdout = stdout.replace(&index.request_id, &new_request);
+    for (name, old_sha) in &changed {
+        let file = project
+            .ontology_files
+            .iter()
+            .find(|file| &file.name == name)?;
+        let sha = sha256_prefixed(&file.bytes);
+        if old_sha == &sha {
+            continue;
+        }
+        if !stdout.contains(old_sha) {
+            return None;
+        }
+        stdout = stdout.replace(old_sha, &sha);
+    }
+    let output = Output {
+        stdout: stdout.into_bytes(),
+        stderr: cached.stderr,
+        code: cached.code,
+    };
+    let mut index = index;
+    for mark in &mut index.ontology {
+        if let Some(file) = project
+            .ontology_files
+            .iter()
+            .find(|file| file.name == mark.name)
+        {
+            mark.sha = sha256_prefixed(&file.bytes);
+        }
+    }
+    index.source_digest = new_source;
+    index.input_digest = new_input;
+    index.request_id = new_request;
+    crate::slice::save_request(prov_dir, &project.canonical_iri, &rewritten);
+    crate::slice::save_index(prov_dir, &index);
+    remember(dir, prov_dir, project, &output);
+    prov::write_trace(
+        prov_dir,
+        &project.canonical_iri,
+        &format!(
+            "tier=2 reasoner=reuse parse_us={parse_us} ontology_parsed={} closure_us=0 classify_us=0 shacl_us=0 asserted_del=0 asserted_add=0 inferences_retract=0 inferences_keep={} inferences_rereduce=0 inferences_unknown=0 shapes_fresh=0 shapes_reused={} focuses_recheck=0 fallback=none signal=slice",
+            changed.len(),
+            index.inferences,
+            index.reported_shapes,
+        ),
+    );
+    Some(output)
+}
+
 pub fn check(dir: &Path) -> Result<Output, Refusal> {
     check_in(dir, &default_prov_dir())
 }
@@ -162,6 +305,9 @@ pub fn check_in(dir: &Path, prov_dir: &Path) -> Result<Output, Refusal> {
         });
     }
     let project = load(dir)?;
+    if let Some(output) = try_slice_reuse(dir, prov_dir, &project) {
+        return Ok(output);
+    }
     let loaded = prov::load(prov_dir, &project.canonical_iri, REASONER_PIN, SHACL_PIN);
     if let Some(output) = tier1_bytes(dir, prov_dir, &project, loaded.as_ref()) {
         remember(dir, prov_dir, &project, &output);
@@ -523,15 +669,27 @@ fn build_report(project: &Project, prov: Option<&Prov>, prov_dir: &Path) -> Resu
     };
     let graph = graph_hash(&ontology).map_err(|error| Refusal::closed(error.message))?;
     let parse_us = clock.elapsed().as_micros();
-    let set = axiom_set(project, &ontology)?;
+    let stored_ids = prov.and_then(stored_id_map);
+    let previous_request = crate::slice::load_request(prov_dir, &project.canonical_iri);
+    let previous_source =
+        crate::slice::load_index(prov_dir, &project.canonical_iri).map(|index| index.source_digest);
+    let set = axiom_set(
+        project,
+        &ontology,
+        stored_ids.as_ref(),
+        previous_request.as_deref(),
+        previous_source.as_deref(),
+    )?;
     let reason_at = std::time::Instant::now();
     let (answer, reasoner_mode, closure_us, classify_us) = resolve_reasoner(project, prov, &set)?;
     let reason_us = reason_at.elapsed().as_micros();
     let _ = reason_us;
     let (deleted, added, had_asserted) = asserted_delta(prov, &ontology);
-    let (retract, keep, rereduce, unknown) = match prov {
-        Some(saved) if had_asserted => inference_cone(saved, &deleted, added.is_empty()),
-        _ => (0, 0, 0, 0),
+    let (deleted_ids, _) = axiom_id_sets(prov, &set);
+    let (retract, keep, rereduce, unknown) = if had_asserted {
+        walked_cone(prov, &deleted_ids)
+    } else {
+        (0, 0, 0, 0)
     };
     let inferred_triples = inferred_triples(&answer)?;
     let mut data = ontology.clone();
@@ -670,15 +828,39 @@ fn build_report(project: &Project, prov: Option<&Prov>, prov_dir: &Path) -> Resu
     prov::write_trace(prov_dir, &project.canonical_iri, &trace);
     let inferences = inference_records(&answer, &set.spo_by_id);
     let shape_state = shape_records(&shacl, &shapes, &ontology, &data);
-    let asserted: Vec<Value> = ontology_tagged
-        .iter()
-        .map(|(file, triple)| {
-            json!({
-                "file": file,
-                "triple": spo_of_triple(triple),
-            })
-        })
-        .collect();
+    crate::slice::save_asserted(
+        prov_dir,
+        &project.canonical_iri,
+        &ontology_tagged,
+        &set.ids_in_order,
+    );
+    crate::slice::save_request(prov_dir, &project.canonical_iri, &set.digest_document);
+    crate::slice::save_index(
+        prov_dir,
+        &crate::slice::Index {
+            iri: project.canonical_iri.clone(),
+            reasoner_pin: REASONER_PIN.to_owned(),
+            shacl_pin: SHACL_PIN.to_owned(),
+            source_digest: ontology_source_digest(project),
+            input_digest: set.input_digest.clone(),
+            request_id: set.request_id.clone(),
+            question_sha: question_sha.clone(),
+            manifest_sha: manifest_sha.clone(),
+            lock_sha: lock_sha.clone(),
+            reported_shapes: u64::try_from(reported_count).unwrap_or(0),
+            inferences: u64::try_from(inferred_triples.len()).unwrap_or(0),
+            ontology: file_marks(&project.ontology_files, &ontology_tagged),
+            shapes: project
+                .shapes_files
+                .iter()
+                .map(|file| crate::slice::FileMark {
+                    name: file.name.clone(),
+                    sha: sha256_prefixed(&file.bytes),
+                    triples: String::new(),
+                })
+                .collect(),
+        },
+    );
     let mut file_shas = serde_json::Map::new();
     for file in &project.ontology_files {
         file_shas.insert(file.name.clone(), json!(sha256_hex(&file.bytes)));
@@ -698,7 +880,7 @@ fn build_report(project: &Project, prov: Option<&Prov>, prov_dir: &Path) -> Resu
             "manifestSha": manifest_sha,
             "lockSha": lock_sha,
             "shapesTriples": shapes.iter().map(spo_of_triple).collect::<Vec<_>>(),
-            "asserted": asserted,
+            "assertedFrom": "nt",
             "fileShas": file_shas,
             "axiomIds": set.axioms.iter().filter_map(|axiom| axiom["id"].as_str().map(str::to_owned)).collect::<Vec<_>>(),
             "hierarchyFp": answer["hierarchyFp"],
@@ -829,24 +1011,38 @@ struct AxiomSet {
     sources_text: String,
     input_digest: String,
     request_id: String,
+    digest_document: String,
+    ids_in_order: Vec<String>,
 }
 
-fn axiom_set(project: &Project, triples: &[Triple]) -> Result<AxiomSet, Refusal> {
+fn axiom_set(
+    project: &Project,
+    triples: &[Triple],
+    stored_ids: Option<&HashMap<String, String>>,
+    previous_request: Option<&str>,
+    previous_source: Option<&str>,
+) -> Result<AxiomSet, Refusal> {
     let source_id = "root:ontology:0000";
     let source_digest = ontology_source_digest(project);
     let kinds = property_kinds(triples)?;
     let mut axioms = Vec::new();
     let mut spo_by_id = HashMap::new();
+    let mut ids_in_order = Vec::new();
     for triple in triples {
         let semantic = semantic(triple, &kinds)?;
-        // The id names the semantic axiom and its source, not the bytes of the file. A comment
-        // or an unrelated edit leaves this id in place. `sourceDigest` stays on the provenance
-        // object, so the request digest still changes when the file bytes change.
-        let digest = canonical_sha256(&json!({
-            "semantic": semantic,
-            "sourceId": source_id,
-        }));
-        let id = format!("axiom:{}", digest.trim_start_matches("sha256:"));
+        let id = if let Some(stored) = stored_ids.and_then(|ids| ids.get(&triple_key(triple))) {
+            stored.clone()
+        } else {
+            // The id names the semantic axiom and its source, not the bytes of the file. A comment
+            // or an unrelated edit leaves this id in place. `sourceDigest` stays on the provenance
+            // object, so the request digest still changes when the file bytes change.
+            let digest = canonical_sha256(&json!({
+                "semantic": semantic,
+                "sourceId": source_id,
+            }));
+            format!("axiom:{}", digest.trim_start_matches("sha256:"))
+        };
+        ids_in_order.push(id.clone());
         spo_by_id.insert(id.clone(), spo_of_triple(triple));
         let mut axiom = semantic;
         let object = axiom
@@ -876,9 +1072,38 @@ fn axiom_set(project: &Project, triples: &[Triple]) -> Result<AxiomSet, Refusal>
         "ontologyIri": project.canonical_iri,
         "contentDigest": source_digest,
     }]);
-    let axioms_text = canonical(&Value::Array(axioms.clone()));
+    let spliced = previous_request.and_then(|previous| {
+        let old_ids = stored_ids?;
+        let old_set: HashSet<&str> = old_ids.values().map(String::as_str).collect();
+        let new_ids: HashSet<&str> = ids_in_order.iter().map(String::as_str).collect();
+        let remove: Vec<&str> = old_set
+            .iter()
+            .copied()
+            .filter(|id| !new_ids.contains(id))
+            .collect();
+        let add: Vec<(String, String)> = axioms
+            .iter()
+            .filter(|axiom| axiom["id"].as_str().is_some_and(|id| !old_set.contains(id)))
+            .map(|axiom| {
+                (
+                    axiom["id"].as_str().unwrap_or("").to_owned(),
+                    canonical(axiom),
+                )
+            })
+            .collect();
+        splice_request(previous, previous_source?, &source_digest, &remove, &add)
+    });
+    let axioms_text = if spliced.is_some() {
+        String::new()
+    } else {
+        canonical(&Value::Array(axioms.clone()))
+    };
     let sources_text = canonical(&sources);
-    let digest_document = format!("{{\"axioms\":{axioms_text},\"sources\":{sources_text}}}\n");
+    let digest_document = if let Some(document) = spliced {
+        document
+    } else {
+        format!("{{\"axioms\":{axioms_text},\"sources\":{sources_text}}}\n")
+    };
     let input_digest = sha256_prefixed(digest_document.as_bytes());
     let request_id = format!("request:{}", input_digest.trim_start_matches("sha256:"));
     Ok(AxiomSet {
@@ -888,15 +1113,22 @@ fn axiom_set(project: &Project, triples: &[Triple]) -> Result<AxiomSet, Refusal>
         sources_text,
         input_digest,
         request_id,
+        digest_document,
+        ids_in_order,
     })
 }
 
 fn request_wire(set: &AxiomSet, executable: &str) -> String {
+    let axioms_text = if set.axioms_text.is_empty() {
+        canonical(&Value::Array(set.axioms.clone()))
+    } else {
+        set.axioms_text.clone()
+    };
     let adapter = sha256_prefixed(ADAPTER_CONTRACT.as_bytes());
     let calculus = sha256_prefixed(CALCULUS_CONTRACT.as_bytes());
     format!(
         "{{\"kind\":\"ReasonerRequest\",\"limits\":{{\"maxInferences\":{MAX_INFERENCES},\"maxInputAxioms\":{MAX_AXIOMS},\"maxWallTimeMs\":{MAX_WALL_MS}}},\"ontology\":{{\"axioms\":{axioms},\"digest\":{digest},\"sources\":{sources}}},\"operation\":\"classify-and-materialize\",\"profile\":{{\"digest\":{profile},\"id\":\"{PROFILE_ID}\"}},\"protocolVersion\":1,\"requestId\":{request},\"requiredTool\":{{\"adapterDigest\":{adapter},\"calculusDigest\":{calculus},\"executableDigest\":{executable},\"name\":\"erden-reasoner\",\"version\":{version}}}}}\n",
-        axioms = set.axioms_text,
+        axioms = axioms_text,
         digest = serde_json::to_string(&set.input_digest).unwrap_or_default(),
         sources = set.sources_text,
         profile = serde_json::to_string(PROFILE_DIGEST).unwrap_or_default(),
@@ -927,6 +1159,7 @@ fn resolve_reasoner(
             .is_some_and(|saved| saved.value["hierarchyFp"].as_str() == Some(hierarchy.as_str()));
     let authoritative =
         same_project && prov.is_some_and(|saved| saved.value["closureAuthoritative"] == true);
+    let (deleted_ids, added_ids) = axiom_id_sets(prov, set);
     // Tier 2: the normalized axiom graph is unchanged. Do not saturate.
     if hierarchy_same && authoritative && prov.is_some_and(|saved| same_axioms(saved, set)) {
         if let Some(statements) = prov.and_then(stored_statements) {
@@ -934,6 +1167,27 @@ fn resolve_reasoner(
         }
     }
     let closure_at = std::time::Instant::now();
+    if authoritative && (!deleted_ids.is_empty() || !added_ids.is_empty()) {
+        if let Some(previous) = prov.and_then(stored_statements) {
+            let subclass_delta = set.axioms.iter().any(|axiom| {
+                added_ids.contains(axiom["id"].as_str().unwrap_or(""))
+                    && axiom["kind"] == "SubClassOf"
+            });
+            if let Some(maintained) = crate::closure::maintain(
+                &set.axioms,
+                &previous,
+                &deleted_ids,
+                &added_ids,
+                subclass_delta,
+            )
+            {
+                let closure_us = closure_at.elapsed().as_micros();
+                let mut answer = maintained_answer(set, maintained.inferred);
+                answer["hierarchyFp"] = Value::String(hierarchy);
+                return Ok((answer, "closure", closure_us, 0));
+            }
+        }
+    }
     let local = crate::closure::saturate(&set.axioms);
     let closure_us = closure_at.elapsed().as_micros();
     if hierarchy_same && authoritative && local.is_some() {
@@ -1139,57 +1393,229 @@ fn asserted_delta(prov: Option<&Prov>, ontology: &[Triple]) -> (Vec<Value>, Vec<
     let Some(old) = prov.value["asserted"].as_array() else {
         return (Vec::new(), Vec::new(), false);
     };
-    let new_triples: Vec<Value> = ontology.iter().map(spo_of_triple).collect();
-    let old_keys: HashSet<String> = old.iter().map(|item| canonical(&item["triple"])).collect();
-    let new_keys: HashSet<String> = new_triples.iter().map(canonical).collect();
+    let old_keys: HashSet<String> = old
+        .iter()
+        .filter_map(|item| triple_from_spo(&item["triple"]).map(|triple| triple_key(&triple)))
+        .collect();
+    let new_keys: HashSet<String> = ontology.iter().map(triple_key).collect();
     let deleted = old
         .iter()
         .filter(|item| {
-            let key = canonical(&item["triple"]);
-            !new_keys.contains(&key)
+            triple_from_spo(&item["triple"])
+                .is_none_or(|triple| !new_keys.contains(&triple_key(&triple)))
         })
         .map(|item| item["triple"].clone())
         .collect();
-    let added = new_triples
-        .into_iter()
-        .filter(|triple| {
-            let key = canonical(triple);
-            !old_keys.contains(&key)
-        })
+    let added = ontology
+        .iter()
+        .filter(|triple| !old_keys.contains(&triple_key(triple)))
+        .map(spo_of_triple)
         .collect();
     (deleted, added, true)
 }
 
-/// How many stored inferences a deleted premise would retract. An added axiom is not a retraction,
-/// but it can derive a new conclusion, so those inferences are counted as needing re-derivation.
-/// The reasoner has no maintenance API, so the caller still classifies from scratch.
-fn inference_cone(prov: &Prov, deleted: &[Value], additions_empty: bool) -> (u32, u32, u32, u32) {
-    let deleted_keys: HashSet<String> = deleted.iter().map(canonical).collect();
-    let Some(items) = prov.value["inferences"].as_array() else {
+/// Inferences reached by walking premise ids from the deleted axioms. The rest are kept.
+/// `rereduce` stays zero: an added axiom does not dirty every other inference.
+fn triple_key(triple: &Triple) -> String {
+    format!(
+        "{}|{}|{}",
+        term_key(&triple.subject),
+        triple.predicate,
+        term_key(&triple.object)
+    )
+}
+
+fn term_key(term: &Object) -> String {
+    match term {
+        Object::Iri(value) => format!("I{value}"),
+        Object::Blank(value) => format!("B{value}"),
+        Object::Literal {
+            lexical,
+            datatype,
+            language,
+        } => format!(
+            "L{lexical}|{datatype}|{}",
+            language.as_deref().unwrap_or("")
+        ),
+    }
+}
+
+fn stored_id_map(prov: &Prov) -> Option<HashMap<String, String>> {
+    let items = prov.value["asserted"].as_array()?;
+    let mut map = HashMap::new();
+    for item in items {
+        let Some(id) = item["id"].as_str() else {
+            continue;
+        };
+        if id.is_empty() {
+            continue;
+        }
+        let Some(triple) = triple_from_spo(&item["triple"]) else {
+            continue;
+        };
+        map.insert(triple_key(&triple), id.to_owned());
+    }
+    if map.is_empty() { None } else { Some(map) }
+}
+
+/// The previous request document, with the source digest replaced and the changed axiom
+/// objects removed and inserted in id order. `None` if the text is not the shape we wrote.
+fn splice_request(
+    document: &str,
+    old_source: &str,
+    new_source: &str,
+    remove: &[&str],
+    add: &[(String, String)],
+) -> Option<String> {
+    if old_source != new_source && !document.contains(old_source) {
+        return None;
+    }
+    let mut text = if old_source == new_source {
+        document.to_owned()
+    } else {
+        document.replace(old_source, new_source)
+    };
+    for id in remove {
+        let (start, end) = object_span(&text, id)?;
+        let mut drop_from = start;
+        let mut drop_to = end;
+        if text.as_bytes().get(end) == Some(&b',') {
+            drop_to = end + 1;
+        } else if start > 0 && text.as_bytes()[start - 1] == b',' {
+            drop_from = start - 1;
+        }
+        text.replace_range(drop_from..drop_to, "");
+    }
+    for (id, body) in add {
+        let at = insert_at(&text, id)?;
+        let comma_before = text.as_bytes().get(at.saturating_sub(1)) == Some(&b'}');
+        let piece = if comma_before {
+            format!(",{body}")
+        } else if text.as_bytes().get(at) == Some(&b'{') {
+            format!("{body},")
+        } else {
+            body.clone()
+        };
+        text.insert_str(at, &piece);
+    }
+    if !text.starts_with("{\"axioms\":[") || !text.contains("],\"sources\":") {
+        return None;
+    }
+    Some(text)
+}
+
+fn object_span(text: &str, id: &str) -> Option<(usize, usize)> {
+    let needle = format!("\"id\":\"{id}\"");
+    let at = text.find(&needle)?;
+    let bytes = text.as_bytes();
+    let mut index = at;
+    let mut depth = 0i32;
+    let start = loop {
+        if index == 0 {
+            return None;
+        }
+        index -= 1;
+        match bytes[index] {
+            b'}' => depth += 1,
+            b'{' => {
+                if depth == 0 {
+                    break index;
+                }
+                depth -= 1;
+            }
+            _ => {}
+        }
+    };
+    let mut depth = 0i32;
+    for (offset, byte) in bytes[start..].iter().enumerate() {
+        match byte {
+            b'{' => depth += 1,
+            b'}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some((start, start + offset + 1));
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn insert_at(text: &str, id: &str) -> Option<usize> {
+    let array = text.find("{\"axioms\":[")? + "{\"axioms\":[".len();
+    let mut cursor = array;
+    while let Some(relative) = text[cursor..].find("\"id\":\"axiom:") {
+        let at = cursor + relative + "\"id\":\"".len();
+        let end = text[at..].find('"')? + at;
+        let found = &text[at..end];
+        if cmp_utf16(id, found) == std::cmp::Ordering::Less {
+            return object_span(text, found).map(|(start, _)| start);
+        }
+        cursor = end;
+    }
+    text.find("],\"sources\":")
+}
+
+fn walked_cone(prov: Option<&Prov>, deleted: &HashSet<String>) -> (u32, u32, u32, u32) {
+    let Some(items) = prov.and_then(|saved| saved.value["inferences"].as_array()) else {
         return (0, 0, 0, 0);
     };
-    let mut retract = 0;
-    let mut keep = 0;
-    let mut rereduce = 0;
-    let mut unknown = 0;
-    for item in items {
-        let Some(premises) = item["premiseTriples"].as_array() else {
+    let mut dependents: HashMap<String, Vec<usize>> = HashMap::new();
+    let mut unknown = 0u32;
+    for (index, item) in items.iter().enumerate() {
+        let Some(premises) = item["premiseIds"].as_array() else {
             unknown += 1;
             continue;
         };
-        let hit = premises.iter().any(|premise| {
-            let key = canonical(premise);
-            deleted_keys.contains(&key)
-        });
-        if hit {
-            retract += 1;
-        } else if additions_empty {
-            keep += 1;
-        } else {
-            rereduce += 1;
+        for premise in premises {
+            if let Some(id) = premise.as_str() {
+                dependents.entry(id.to_owned()).or_default().push(index);
+            }
         }
     }
-    (retract, keep, rereduce, unknown)
+    let mut retracted: HashSet<usize> = HashSet::new();
+    let mut queue: Vec<String> = deleted.iter().cloned().collect();
+    let mut seen: HashSet<String> = HashSet::new();
+    while let Some(id) = queue.pop() {
+        if !seen.insert(id.clone()) {
+            continue;
+        }
+        if let Some(children) = dependents.get(&id) {
+            for &index in children {
+                if retracted.insert(index) {
+                    if let Some(child) = items[index]["id"].as_str() {
+                        queue.push(child.to_owned());
+                    }
+                }
+            }
+        }
+    }
+    let retract = u32::try_from(retracted.len()).unwrap_or(u32::MAX);
+    let keep = u32::try_from(items.len())
+        .unwrap_or(u32::MAX)
+        .saturating_sub(retract)
+        .saturating_sub(unknown);
+    (retract, keep, 0, unknown)
+}
+
+fn axiom_id_sets(prov: Option<&Prov>, set: &AxiomSet) -> (HashSet<String>, HashSet<String>) {
+    let Some(stored) = prov.and_then(|saved| saved.value["axiomIds"].as_array()) else {
+        return (HashSet::new(), HashSet::new());
+    };
+    let old: HashSet<String> = stored
+        .iter()
+        .filter_map(|item| item.as_str().map(str::to_owned))
+        .collect();
+    let new: HashSet<String> = set
+        .axioms
+        .iter()
+        .filter_map(|axiom| axiom["id"].as_str().map(str::to_owned))
+        .collect();
+    (
+        old.difference(&new).cloned().collect(),
+        new.difference(&old).cloned().collect(),
+    )
 }
 
 fn shacl_delta(
@@ -1314,7 +1740,7 @@ fn reusable_shapes(
         let findings = saved["findings"].as_array().cloned().unwrap_or_default();
         let fired = saved["fired"].as_bool().unwrap_or(false);
         let reason = saved["reason"].clone();
-        match affected_focuses(&paths, &focuses, delta, &class, ontology) {
+        match affected_focuses(&paths, &focuses, delta, &class, ontology, data) {
             ShapeDelta::None => {
                 reusable.insert(
                     shape,
@@ -1363,16 +1789,30 @@ fn affected_focuses(
     delta: &[Value],
     target: &str,
     ontology: &[Triple],
+    data: &[Triple],
 ) -> ShapeDelta {
     let subclass = format!("{RDFS}subClassOf");
     let mut hit = HashSet::new();
+    let mut retyped = Vec::new();
     let mut children = HashSet::new();
     let mut parents = HashSet::new();
     let mut structural = false;
     for triple in delta {
         let predicate = triple["p"].as_str().unwrap_or("");
         if predicate == RDF_TYPE {
-            return ShapeDelta::All;
+            // A type change rechecks this shape only when the subject is one of its focuses
+            // or the new class is the shape's target. It does not revalidate every shape.
+            let Some(subject) = triple["s"]["I"].as_str() else {
+                return ShapeDelta::All;
+            };
+            let Some(class) = triple["o"]["I"].as_str() else {
+                return ShapeDelta::All;
+            };
+            if focuses.contains(subject) || class == target {
+                hit.insert(subject.to_owned());
+            }
+            retyped.push(subject.to_owned());
+            continue;
         }
         if predicate == subclass {
             structural = true;
@@ -1389,6 +1829,24 @@ fn affected_focuses(
         };
         if focuses.contains(subject) && paths.iter().any(|path| path == predicate) {
             hit.insert(subject.to_owned());
+        }
+    }
+    if !retyped.is_empty() {
+        // `sh:class` reads the types of a value. A focus that points at a retyped node is rechecked.
+        let named: HashSet<&str> = retyped.iter().map(String::as_str).collect();
+        for triple in data {
+            let Some(object) = term_iri(&triple.object) else {
+                continue;
+            };
+            if !named.contains(object) {
+                continue;
+            }
+            let Some(subject) = term_iri(&triple.subject) else {
+                return ShapeDelta::All;
+            };
+            if focuses.contains(subject) {
+                hit.insert(subject.to_owned());
+            }
         }
     }
     if structural && subclass_cone(&children, &parents, ontology).contains(target) {
@@ -2941,7 +3399,7 @@ pub fn proto_bench(dir: &Path) -> Result<Output, Refusal> {
     let project = load(dir)?;
     let mut blanks = 0;
     let loaded = load_ontology_files(&project, None, false, &mut blanks)?;
-    let set = axiom_set(&project, &loaded.triples)?;
+    let set = axiom_set(&project, &loaded.triples, None, None, None)?;
     let value = Value::Array(set.axioms);
     let json_text = canonical(&value);
     let rounds = 21;

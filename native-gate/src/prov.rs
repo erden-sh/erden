@@ -20,11 +20,14 @@ pub struct Prov {
 }
 
 pub fn load(dir: &Path, iri: &str, reasoner_pin: &str, shacl_pin: &str) -> Option<Prov> {
-    let value = if crate::binstate::enabled() {
+    let mut value = if crate::binstate::enabled() {
         crate::binstate::load_prov(dir, iri)?
     } else {
         load_json(dir, iri)?
     };
+    if !value["asserted"].is_array() {
+        value["asserted"] = Value::Array(crate::slice::load_asserted(dir, iri)?);
+    }
     if value["v"] != 1
         || value["reasonerPin"] != reasoner_pin
         || value["shaclPin"] != shacl_pin

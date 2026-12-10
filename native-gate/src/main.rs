@@ -4,6 +4,7 @@ mod closure;
 mod gate;
 mod prov;
 mod rdfxml;
+mod slice;
 mod tier;
 mod turtle;
 
