@@ -725,6 +725,7 @@ fn build_report(
     let ontology_files = loaded_ontology.files;
     let ontology_parsed = loaded_ontology.parsed_files;
     let loaded_unchanged = loaded_ontology.unchanged;
+    let loaded_ids = loaded_ontology.stored_ids;
     let shapes = if let Some(stored) = shapes_bytes_same
         .then(|| {
             restore_triples(
@@ -756,8 +757,10 @@ fn build_report(
     };
     let kinds = property_kinds(ontology.iter())?;
     ph("p_kinds");
-    let asserted_set: HashSet<&Triple> = ontology.iter().collect();
-    let edit = asserted_edit(prov, &ontology, &asserted_set, &kinds);
+    let asserted_counts = occurrences(ontology.iter());
+    let changed =
+        prov.map(|saved| Changed::of(saved, &ontology, &ontology_files, &loaded_unchanged));
+    let edit = asserted_edit(prov, changed.as_ref(), &asserted_counts, &kinds);
     ph("p_edit");
     let ontology_graph_same = ontology_bytes_same
         || edit
@@ -784,17 +787,26 @@ fn build_report(
     let parse_us = clock.elapsed().as_micros();
     // A stored id names the semantic axiom under the stored property kinds. If the kinds moved,
     // every id is recomputed, as a full run would.
-    let stored_ids = prov
-        .filter(|_| edit.as_ref().is_some_and(|edit| edit.kinds_same))
-        .and_then(stored_id_map);
+    let kinds_same = edit.as_ref().is_some_and(|edit| edit.kinds_same);
+    let stored_ids = changed
+        .as_ref()
+        .filter(|_| kinds_same)
+        .map(|changed| changed.ids(&ontology, &loaded_ids));
     ph("a_stored_ids");
-    let set = axiom_set(project, &ontology, &kinds, stored_ids.as_ref())?;
+    let set = axiom_set(project, &ontology, &kinds, stored_ids.as_deref())?;
     ph("br_axiom_set");
     let reason_at = std::time::Instant::now();
     let ids = axiom_id_sets(prov, &set);
     let subclass_only = subclass_edit_only(edit.as_ref(), &kinds);
+    let hierarchy = changed
+        .as_ref()
+        .filter(|_| kinds_same)
+        .and_then(|changed| changed.same_hierarchy(&kinds))
+        .and_then(|_| prov?.value["hierarchyFp"].as_str())
+        .map_or_else(|| hierarchy_fingerprint(&set.axioms), str::to_owned);
+    ph("rr_hierarchy_fp");
     let (answer, reasoner_mode, closure_us, classify_us) =
-        resolve_reasoner(project, prov, &set, &ids, subclass_only)?;
+        resolve_reasoner(project, prov, &set, &ids, subclass_only, hierarchy)?;
     ph("br_reasoner");
     let reason_us = reason_at.elapsed().as_micros();
     let _ = reason_us;
@@ -817,9 +829,9 @@ fn build_report(
     let inferred_count = inferred_triples.len();
     let materialized = inferred_triples
         .iter()
-        .filter(|triple| !asserted_iri_triple(&asserted_set, triple))
+        .filter(|triple| !asserted_iri_triple(&asserted_counts, triple))
         .count() as u64;
-    discard(asserted_set);
+    discard((asserted_counts, changed));
     // The data graph is the asserted triples followed by the inferred ones. The asserted graph
     // stays a view of its front, so neither is copied.
     let asserted_len = ontology.len();
@@ -1230,26 +1242,27 @@ fn axiom_set(
     project: &Project,
     triples: &[Triple],
     kinds: &HashMap<String, String>,
-    stored_ids: Option<&HashMap<&Triple, &str>>,
+    stored_ids: Option<&[Option<&str>]>,
 ) -> Result<AxiomSet, Refusal> {
     let source_id = ONTOLOGY_SOURCE_ID;
     let source_digest = ontology_source_digest(project);
     let mut axioms = Vec::with_capacity(triples.len());
     let mut ids_in_order = Vec::with_capacity(triples.len());
-    for triple in triples {
+    for (position, triple) in triples.iter().enumerate() {
         let axiom = crate::axiom::Axiom::of(triple, kinds).map_err(Refusal::closed)?;
-        let id = if let Some(stored) = stored_ids.and_then(|ids| ids.get(triple)) {
-            (*stored).to_owned()
-        } else {
-            // The id names the semantic axiom and its source, not the bytes of the file. A comment
-            // or an unrelated edit leaves this id in place. `sourceDigest` stays on the provenance
-            // object, so the request digest still changes when the file bytes change.
-            let digest = canonical_sha256(&json!({
-                "semantic": axiom.to_value(),
-                "sourceId": source_id,
-            }));
-            format!("axiom:{}", digest.trim_start_matches("sha256:"))
-        };
+        let id =
+            if let Some(stored) = stored_ids.and_then(|ids| ids.get(position).copied().flatten()) {
+                (*stored).to_owned()
+            } else {
+                // The id names the semantic axiom and its source, not the bytes of the file. A comment
+                // or an unrelated edit leaves this id in place. `sourceDigest` stays on the provenance
+                // object, so the request digest still changes when the file bytes change.
+                let digest = canonical_sha256(&json!({
+                    "semantic": axiom.to_value(),
+                    "sourceId": source_id,
+                }));
+                format!("axiom:{}", digest.trim_start_matches("sha256:"))
+            };
         ids_in_order.push(id.clone());
         axioms.push(crate::axiom::Ax { id, axiom });
     }
@@ -1406,9 +1419,8 @@ fn resolve_reasoner(
     set: &AxiomSet,
     ids: &IdDelta,
     subclass_only: bool,
+    hierarchy: String,
 ) -> Result<(Value, &'static str, u128, u128), Refusal> {
-    let hierarchy = hierarchy_fingerprint(&set.axioms);
-    ph("rr_hierarchy_fp");
     let same_project =
         prov.is_some_and(|saved| saved.value["canonicalIri"] == project.canonical_iri);
     let hierarchy_same = same_project
@@ -1632,44 +1644,139 @@ struct Edit {
     kinds_same: bool,
 }
 
+/// How often each triple occurs in a graph.
+fn occurrences<'a>(triples: impl Iterator<Item = &'a Triple>) -> HashMap<&'a Triple, u32> {
+    let mut counts: HashMap<&Triple, u32> = HashMap::new();
+    for triple in triples {
+        *counts.entry(triple).or_default() += 1;
+    }
+    counts
+}
+
+/// The stored and current triples of the files whose bytes changed (stored triples of a
+/// removed file count as changed). A file with the same bytes reuses its stored triples as is,
+/// so the two graphs differ only here, and unchanged files hold the same triples on both sides.
+struct Changed<'a> {
+    old: Vec<&'a crate::slice::StoredTriple>,
+    new: Vec<&'a Triple>,
+}
+
+impl<'a> Changed<'a> {
+    fn of(
+        prov: &'a Prov,
+        ontology: &'a [Triple],
+        files: &[&str],
+        unchanged: &HashSet<String>,
+    ) -> Self {
+        Self {
+            old: prov
+                .asserted
+                .items
+                .iter()
+                .filter(|item| !unchanged.contains(&item.file))
+                .collect(),
+            new: ontology
+                .iter()
+                .zip(files)
+                .filter(|(_, file)| !unchanged.contains(**file))
+                .map(|(triple, _)| triple)
+                .collect(),
+        }
+    }
+
+    /// The stored id of each current triple, aligned with `ontology`: by position for an
+    /// unchanged file, else from the changed files' stored triples. A triple with no stored id
+    /// gets `None` and its id is computed, which gives the same id: an axiom id is a function of
+    /// the triple and the property kinds, and these are unchanged when this is used.
+    fn ids(&self, ontology: &[Triple], positional: &[Option<&'a str>]) -> Vec<Option<&'a str>> {
+        let changed: HashMap<&Triple, &str> = self
+            .old
+            .iter()
+            .filter(|item| !item.id.is_empty())
+            .map(|item| (&item.triple, item.id.as_str()))
+            .collect();
+        ontology
+            .iter()
+            .zip(positional)
+            .map(|(triple, id)| id.or_else(|| changed.get(triple).copied()))
+            .collect()
+    }
+
+    /// The changed files hold the same declaration and subclass axioms, with multiplicity,
+    /// before and after, so the hierarchy fingerprint is unchanged. Call only when the property
+    /// kinds are unchanged.
+    fn same_hierarchy(&self, kinds: &HashMap<String, String>) -> Option<()> {
+        let mut balance: HashMap<&Triple, i64> = HashMap::new();
+        let hierarchy = |triple: &Triple| {
+            crate::axiom::Axiom::of(triple, kinds)
+                .map(|axiom| matches!(axiom.kind(), "Declaration" | "SubClassOf"))
+        };
+        for item in &self.old {
+            if hierarchy(&item.triple).ok()? {
+                *balance.entry(&item.triple).or_default() -= 1;
+            }
+        }
+        for triple in &self.new {
+            if hierarchy(triple).ok()? {
+                *balance.entry(triple).or_default() += 1;
+            }
+        }
+        balance.values().all(|count| *count == 0).then_some(())
+    }
+}
+
+/// The asserted delta, with set semantics over the whole graph, computed from the changed files
+/// alone. A stored triple of a changed file is deleted when the current graph lacks it. A
+/// current triple of a changed file is added when no stored triple of a changed file matches it
+/// and no unchanged file holds it; an unchanged file holds it exactly when it occurs more often
+/// in the whole current graph than in the changed files.
 fn asserted_edit(
     prov: Option<&Prov>,
-    ontology: &[Triple],
-    new: &HashSet<&Triple>,
+    changed: Option<&Changed<'_>>,
+    current: &HashMap<&Triple, u32>,
     kinds: &HashMap<String, String>,
 ) -> Option<Edit> {
     let items = &prov?.asserted.items;
-    let old: HashSet<&Triple> = items.iter().map(|item| &item.triple).collect();
-    let deleted = items
+    let changed = changed?;
+    let old: HashSet<&Triple> = changed.old.iter().map(|item| &item.triple).collect();
+    let in_changed = occurrences(changed.new.iter().copied());
+    let deleted: Vec<Triple> = changed
+        .old
         .iter()
         .map(|item| &item.triple)
-        .filter(|triple| !new.contains(triple))
+        .filter(|triple| !current.contains_key(triple))
         .cloned()
         .collect();
-    let added = ontology
+    let added: Vec<Triple> = changed
+        .new
         .iter()
-        .filter(|triple| !old.contains(triple))
+        .copied()
+        .filter(|triple| {
+            !old.contains(triple)
+                && current.get(triple).copied().unwrap_or(0)
+                    <= in_changed.get(triple).copied().unwrap_or(0)
+        })
         .cloned()
         .collect();
-    let old_kinds = property_kinds(items.iter().map(|item| &item.triple)).ok()?;
-    let kinds_same = &old_kinds == kinds;
+    // The kinds come only from property-kind type triples. A delta without one leaves them as
+    // they were.
+    let kind_triple = |triple: &Triple| {
+        triple.predicate == RDF_TYPE
+            && matches!(&triple.object, Object::Iri(object) if property_kind_iri(object).is_some())
+    };
+    let (old_kinds, kinds_same) = if deleted.iter().chain(&added).any(kind_triple) {
+        let old_kinds = property_kinds(items.iter().map(|item| &item.triple)).ok()?;
+        let same = &old_kinds == kinds;
+        (old_kinds, same)
+    } else {
+        (kinds.clone(), true)
+    };
     Some(Edit {
         deleted,
         added,
         old_kinds,
         kinds_same,
     })
-}
-
-fn stored_id_map(prov: &Prov) -> Option<HashMap<&Triple, &str>> {
-    let map: HashMap<&Triple, &str> = prov
-        .asserted
-        .items
-        .iter()
-        .filter(|item| !item.id.is_empty())
-        .map(|item| (&item.triple, item.id.as_str()))
-        .collect();
-    if map.is_empty() { None } else { Some(map) }
 }
 
 /// The previous request document, with the source digest replaced and the changed axiom
@@ -2146,27 +2253,28 @@ struct LoadedOntology<'a> {
     parsed_files: usize,
     /// Files whose bytes match the stored sha; their stored triples were reused as is.
     unchanged: HashSet<String>,
+    /// The stored axiom id of each triple of an unchanged file, aligned with `triples`; `None`
+    /// for a parsed triple. Valid only while the property kinds are unchanged.
+    stored_ids: Vec<Option<&'a str>>,
 }
 
 fn load_ontology_files<'a>(
     project: &'a Project,
-    prov: Option<&Prov>,
+    prov: Option<&'a Prov>,
     bytes_same: bool,
     blanks: &mut u32,
 ) -> Result<LoadedOntology<'a>, Refusal> {
     let stored = prov.map(|saved| &saved.asserted);
-    let mut by_file: HashMap<&str, Vec<&Triple>> = HashMap::new();
+    let mut by_file: HashMap<&str, Vec<&crate::slice::StoredTriple>> = HashMap::new();
     if let Some(asserted) = stored {
         for item in &asserted.items {
-            by_file
-                .entry(item.file.as_str())
-                .or_default()
-                .push(&item.triple);
+            by_file.entry(item.file.as_str()).or_default().push(item);
         }
     }
     let shas = prov.and_then(|saved| saved.value.get("fileShas").and_then(Value::as_object));
     let mut triples = Vec::new();
     let mut files = Vec::new();
+    let mut stored_ids = Vec::new();
     let mut parsed_files = 0;
     let mut unchanged = HashSet::new();
     for file in &project.ontology_files {
@@ -2176,9 +2284,10 @@ fn load_ontology_files<'a>(
                 .and_then(Value::as_str)
                 == Some(file.sha.as_str());
         if same_bytes && let Some(stored) = by_file.get(file.name.as_str()) {
-            for triple in stored {
-                triples.push((*triple).clone());
+            for item in stored {
+                triples.push(item.triple.clone());
                 files.push(file.name.as_str());
+                stored_ids.push(Some(item.id.as_str()).filter(|id| !id.is_empty()));
             }
             unchanged.insert(file.name.clone());
             continue;
@@ -2197,6 +2306,7 @@ fn load_ontology_files<'a>(
         for triple in parsed {
             triples.push(triple);
             files.push(file.name.as_str());
+            stored_ids.push(None);
         }
     }
     Ok(LoadedOntology {
@@ -2204,6 +2314,7 @@ fn load_ontology_files<'a>(
         files,
         parsed_files,
         unchanged,
+        stored_ids,
     })
 }
 
@@ -2468,11 +2579,11 @@ fn inferred_values(answer: &Value, source_id: &str, project: &Project) -> Result
 
 /// The asserted graph holds `needle`, and its subject and object are IRIs. A literal or blank
 /// term never matches, so an inferred literal statement always counts as materialized.
-fn asserted_iri_triple(asserted: &HashSet<&Triple>, needle: &Triple) -> bool {
+fn asserted_iri_triple(asserted: &HashMap<&Triple, u32>, needle: &Triple) -> bool {
     matches!(
         (&needle.subject, &needle.object),
         (Object::Iri(_), Object::Iri(_))
-    ) && asserted.contains(needle)
+    ) && asserted.contains_key(needle)
 }
 
 struct CoreOut {
