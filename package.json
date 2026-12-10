@@ -42,7 +42,8 @@
         "check:fast": "pnpm run check:workspace",
         "check": "pnpm run check:workspace",
         "check:cached": "node scripts/gate.mjs check",
-        "test:cached": "node scripts/gate.mjs test"
+        "test:cached": "node scripts/gate.mjs test",
+        "bench:latency": "node bench/latency/run.mjs"
     },
     "devDependencies": {
         "@types/node": "26.6.11",
