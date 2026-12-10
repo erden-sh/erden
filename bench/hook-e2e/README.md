@@ -70,3 +70,15 @@ A build id in `sea`, `slim-js`, `native`, `resident` that was not passed becomes
 `origin` has no branch `autoresearch/dec10-resident-gate`. The client that does exist is `autoresearch/dec10-daemon` (draft PR #55): `bench/spikes/daemon/client` speaks `check <project> --offline --json`, `--daemon-start` returns when the socket accepts, and `--daemon-stop` stops it. The socket is `$ERDEN_BENCH_RUN_DIR/checkd.sock`. That is the contract this harness measures. Anything else needs those three behaviors, or a `discard` slot stays in the table.
 
 To be measured here the daemon also needs Node 26.13.1 on `PATH` (`ERDEN_NODE` is set to the harness's Node) and a checkout the client can find by walking up from its own binary to `apps/cli/dist/bin.js` and `bench/spikes/daemon/checkd.mjs`. Build `checkd`'s bundle and the client on that branch, then pass the client as `--build resident=...` with the start and stop commands.
+
+## Results so far
+
+Measured on this machine (Linux 6.18.67+ x86_64). Cold p99 with 5 samples is the max. `keep` is a finished N=100 run whose decisions matched. `discard` on a numbered row is a one-sample smoke that passed correctness and is not the score. The N=100 matrix was stopped during slim-js `post-tool-use` warm, before it wrote `results.tsv`, so slim-js has no sample.
+
+Shell plus the parse-only wrapper is about 1 ms (complete). On the native gate, that is the whole hook overhead: warm `PreToolUse` p50 2.092 ms, p90 2.454 ms, about 1.01 ms over the direct check (1.082 ms). A comment is about 3.6 ms p50 and a real edit about 4.2 ms p50, cold about 78 ms. MCP startup is under 1 ms. An MCP call on the native gate matches the direct check (overhead 0.006 ms). The native gate's own warm RSS on that run was not recorded; the hook process peaked near 3.8 MB. The MCP series cgroup peaked at 41 MB because it includes the gate.
+
+One SEA sample, no cold run, sat near 350–400 ms with RSS near 118 MB, in line with the latency harness baseline. The overhead column is noise at N=1. One resident-client sample: warm unchanged about 1.7 ms direct and about 2.9 ms as a hook, a comment about 17 ms, a real edit about 69 ms, cold call about 230 ms, daemon boot about 280 ms, client RSS about 2.2 MB, daemon RSS about 183 MB.
+
+Proposal, not a measured limit: `PreToolUse` under 50 ms p90 feels inline. The native gate is under that, including a real edit. The SEA is not. The resident client's edit is past it on the one sample and needs the N=100 run before anyone treats 69 ms as the number.
+
+Direct RSS for the native gate was added to the harness after the complete run and has not been remeasured.
