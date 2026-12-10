@@ -1276,7 +1276,12 @@ fn axiom_set(
         axioms.push(crate::axiom::Ax { id, axiom });
     }
     ph("as_build");
-    axioms.sort_by(|left, right| cmp_utf16(&left.id, &right.id));
+    // Byte order is UTF-16 order on ASCII, so check that once instead of on every comparison.
+    if axioms.iter().all(|ax| ax.id.is_ascii()) {
+        axioms.sort_by(|left, right| left.id.cmp(&right.id));
+    } else {
+        axioms.sort_by(|left, right| cmp_utf16(&left.id, &right.id));
+    }
     let sources = json!([{
         "id": source_id,
         "kind": "root",
