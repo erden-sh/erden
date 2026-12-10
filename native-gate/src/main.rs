@@ -1,6 +1,8 @@
 mod canonical;
+mod closure;
 mod gate;
 mod prov;
+mod tier;
 mod turtle;
 
 use std::io::{self, Write};
