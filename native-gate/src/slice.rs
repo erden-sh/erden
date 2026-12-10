@@ -95,7 +95,7 @@ pub fn save_request(dir: &Path, iri: &str, body: &str) {
 
 /// Write the request document whose sha256 hex the caller already holds (its `inputDigest`).
 pub fn save_request_digested(dir: &Path, iri: &str, body: &str, digest: &str) {
-    write_with_digest(&path(dir, iri, "request"), body, digest);
+    write_state(&path(dir, iri, "request"), digest, body);
 }
 
 pub fn load_request(dir: &Path, iri: &str) -> Option<String> {
@@ -341,24 +341,31 @@ fn path(dir: &Path, iri: &str, ext: &str) -> PathBuf {
 }
 
 fn write_hashed(path: &Path, body: &str) {
-    write_with_digest(path, body, &sha256_hex(body.as_bytes()));
+    write_state(path, &sha256_hex(body.as_bytes()), body);
 }
 
-/// The digest line, then the body, written to a temporary file and renamed into place.
-fn write_with_digest(path: &Path, body: &str, digest: &str) {
-    use std::io::Write as _;
+/// Write a state file: the sha256 hex digest line, then the body.
+///
+/// An existing regular file is overwritten in place. Replacing a file by rename makes ext4 flush
+/// its data (`auto_da_alloc`), which measured 2.6 ms against 0.5 ms for a 2 MB file. In-place
+/// writes stay fail-closed: every reader checks the body against the digest line, so a torn,
+/// interleaved, or truncated file reads as missing and the check recomputes. The overwrite does
+/// not follow a symlink and refuses a file with more than one link; those, a missing file, and
+/// any failed overwrite fall back to a temporary file renamed into place.
+pub(crate) fn write_state(path: &Path, digest: &str, body: &str) {
+    if overwrite(path, digest, body).is_ok() {
+        return;
+    }
     let Some(dir) = path.parent() else {
         return;
     };
     if fs::create_dir_all(dir).is_err() {
         return;
     }
-    let tmp = path.with_extension("tmp");
-    let written = fs::File::create(&tmp).and_then(|mut file| {
-        file.write_all(digest.as_bytes())?;
-        file.write_all(b"\n")?;
-        file.write_all(body.as_bytes())
-    });
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = std::path::PathBuf::from(tmp);
+    let written = fs::File::create(&tmp).and_then(|mut file| write_body(&mut file, digest, body));
     if written.is_err() {
         let _ = fs::remove_file(&tmp);
         return;
@@ -366,6 +373,33 @@ fn write_with_digest(path: &Path, body: &str, digest: &str) {
     if fs::rename(&tmp, path).is_err() {
         let _ = fs::remove_file(&tmp);
     }
+}
+
+fn write_body(file: &mut fs::File, digest: &str, body: &str) -> std::io::Result<()> {
+    use std::io::Write as _;
+    file.write_all(digest.as_bytes())?;
+    file.write_all(b"\n")?;
+    file.write_all(body.as_bytes())
+}
+
+#[cfg(unix)]
+fn overwrite(path: &Path, digest: &str, body: &str) -> std::io::Result<()> {
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(path)?;
+    let meta = file.metadata()?;
+    if !meta.is_file() || meta.nlink() != 1 {
+        return Err(std::io::Error::other("not a single-link regular file"));
+    }
+    write_body(&mut file, digest, body)?;
+    file.set_len((digest.len() + 1 + body.len()) as u64)
+}
+
+#[cfg(not(unix))]
+fn overwrite(_path: &Path, _digest: &str, _body: &str) -> std::io::Result<()> {
+    Err(std::io::Error::other("rename only"))
 }
 
 fn read_hashed(path: &Path) -> Option<String> {
@@ -381,7 +415,7 @@ fn read_hashed(path: &Path) -> Option<String> {
 mod tests {
     use std::collections::HashSet;
 
-    use super::{load_asserted, save_asserted};
+    use super::{load_asserted, read_hashed, save_asserted, write_hashed};
     use crate::turtle::{Object, Triple};
 
     /// Every stored triple reads back as the triple that was written, including non-ASCII
@@ -436,6 +470,51 @@ mod tests {
             .map(|((file, triple), id)| (file, id, triple))
             .collect();
         assert_eq!(read, written);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// State files are overwritten in place only when that is safe: a symlink or a hard-linked
+    /// file is replaced, not written through, and a shorter body leaves no stale tail. A file
+    /// whose body does not match its digest line reads as missing.
+    #[cfg(unix)]
+    #[test]
+    fn state_writes_do_not_follow_links_and_fail_closed() {
+        let dir = std::env::temp_dir().join(format!(
+            "erden-gate-state-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let state = dir.join("state.nt");
+        write_hashed(&state, "a longer first body\n");
+        write_hashed(&state, "short\n");
+        assert_eq!(read_hashed(&state).as_deref(), Some("short\n"));
+
+        let victim = dir.join("victim.txt");
+        std::fs::write(&victim, "keep me").unwrap();
+        let linked = dir.join("linked.nt");
+        std::os::unix::fs::symlink(&victim, &linked).unwrap();
+        write_hashed(&linked, "state\n");
+        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "keep me");
+        assert!(
+            !std::fs::symlink_metadata(&linked)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert_eq!(read_hashed(&linked).as_deref(), Some("state\n"));
+
+        let hard = dir.join("hard.nt");
+        std::fs::hard_link(&victim, &hard).unwrap();
+        write_hashed(&hard, "state\n");
+        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "keep me");
+        assert_eq!(read_hashed(&hard).as_deref(), Some("state\n"));
+
+        let torn = std::fs::read_to_string(&state).unwrap() + "tail";
+        std::fs::write(&state, torn).unwrap();
+        assert_eq!(read_hashed(&state), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

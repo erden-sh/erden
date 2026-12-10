@@ -86,17 +86,7 @@ pub fn save(dir: &Path, iri: &str, value: &Value) {
     crate::gate::ph("ps_canonical");
     let digest = sha256_hex(body.as_bytes());
     crate::gate::ph("ps_sha");
-    let file = path(dir, iri);
-    if fs::create_dir_all(dir).is_err() {
-        return;
-    }
-    let tmp = file.with_extension("prov.tmp");
-    if fs::write(&tmp, format!("{digest}\n{body}")).is_err() {
-        return;
-    }
-    if fs::rename(&tmp, &file).is_err() {
-        let _ = fs::remove_file(&tmp);
-    }
+    crate::slice::write_state(&path(dir, iri), &digest, &body);
 }
 
 pub fn write_trace(dir: &Path, iri: &str, line: &str) {

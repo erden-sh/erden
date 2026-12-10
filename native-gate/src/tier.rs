@@ -134,17 +134,7 @@ pub fn save_stamp(write: &StampWrite<'_>) {
     });
     let text = canonical(&body);
     let digest = sha256_hex(text.as_bytes());
-    if fs::create_dir_all(prov_dir).is_err() {
-        return;
-    }
-    let path = stamp_path(dir, prov_dir);
-    let tmp = path.with_extension("stamp.tmp");
-    if fs::write(&tmp, format!("{digest}\n{text}")).is_err() {
-        return;
-    }
-    if fs::rename(&tmp, &path).is_err() {
-        let _ = fs::remove_file(&tmp);
-    }
+    crate::slice::write_state(&stamp_path(dir, prov_dir), &digest, &text);
 }
 
 fn load_stamp(dir: &Path, prov_dir: &Path) -> Option<Value> {
