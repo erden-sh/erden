@@ -13,7 +13,9 @@ use std::rc::Rc;
 
 use serde_json::{Value, json};
 
-use crate::canonical::{canonical, canonical_sha256, cmp_utf16};
+#[cfg(test)]
+use crate::canonical::canonical_sha256;
+use crate::canonical::{canonical, cmp_utf16, push_string, sha256_hex};
 
 const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
 const RDFS_SUBCLASS: &str = "http://www.w3.org/2000/01/rdf-schema#subClassOf";
@@ -29,6 +31,8 @@ struct Terms {
     values: Vec<Value>,
     order: Vec<u32>,
     canonical: Vec<u32>,
+    /// Each term's canonical JSON, kept for hashing inference ids.
+    canonical_text: Vec<String>,
 }
 
 impl Terms {
@@ -39,6 +43,7 @@ impl Terms {
             values: Vec::new(),
             order: Vec::new(),
             canonical: Vec::new(),
+            canonical_text: Vec::new(),
         }
     }
 
@@ -95,6 +100,7 @@ impl Terms {
         }
         self.order = ranks(&order_texts);
         self.canonical = ranks(&canonical_texts);
+        self.canonical_text = canonical_texts;
         Some(())
     }
 }
@@ -369,21 +375,16 @@ fn derive_all_with<A: ClosureAxiom, Q: Pending>(axioms: &[A]) -> Option<Vec<Valu
         let (subject, predicate, object) = candidate.key;
         let premises: Vec<&str> = candidate.premises.iter().map(|id| &**id).collect();
         let object_value = &terms.values[object as usize];
-        let id = stable_id(
-            candidate.rule,
+        let rule = candidate.rule;
+        let tail = id_tail(
+            &terms.canonical_text[object as usize],
+            &terms.canonical_text[predicate as usize],
             &premises,
-            terms.text(subject),
-            terms.text(predicate),
-            object_value,
+            rule,
+            &terms.canonical_text[subject as usize],
         );
-        let digest = justification_digest(
-            &id,
-            candidate.rule,
-            &premises,
-            terms.text(subject),
-            terms.text(predicate),
-            object_value,
-        );
+        let id = format!("inferred:{}", sha256_hex(tail.as_bytes()));
+        let digest = justification_text(&id, &tail);
         let statement = json!({
             "graph": {"kind": "DefaultGraph"},
             "id": id,
@@ -682,6 +683,45 @@ fn object_key(object: &Value) -> String {
     )
 }
 
+/// The canonical JSON of an inference id's document, from `"object"` on, with its trailing LF:
+/// `{"object":…,"predicate":…,"premiseIds":[…],"rule":…,"subject":…}`. The keys are already in
+/// canonical (UTF-16) order, and the term texts are their canonical JSON.
+fn id_tail(object: &str, predicate: &str, premises: &[&str], rule: &str, subject: &str) -> String {
+    let mut out = String::with_capacity(160 + object.len() + predicate.len() + subject.len());
+    out.push_str("{\"object\":");
+    out.push_str(object);
+    out.push_str(",\"predicate\":");
+    out.push_str(predicate);
+    out.push_str(",\"premiseIds\":[");
+    for (index, premise) in premises.iter().enumerate() {
+        if index > 0 {
+            out.push(',');
+        }
+        push_string(&mut out, premise);
+    }
+    out.push_str("],\"rule\":");
+    push_string(&mut out, rule);
+    out.push_str(",\"subject\":");
+    out.push_str(subject);
+    out.push_str("}\n");
+    out
+}
+
+/// The justification digest: the id document with `graph` and `id` added, which sort before
+/// `object`, so it is a prefix and the id document's body.
+fn justification_text(id: &str, tail: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let mut prefix = String::with_capacity(48 + id.len());
+    prefix.push_str("{\"graph\":{\"kind\":\"DefaultGraph\"},\"id\":");
+    push_string(&mut prefix, id);
+    prefix.push(',');
+    let mut hasher = Sha256::new();
+    hasher.update(prefix.as_bytes());
+    hasher.update(&tail.as_bytes()[1..]);
+    format!("sha256:{:x}", hasher.finalize())
+}
+
+#[cfg(test)]
 fn stable_id(
     rule: &str,
     premises: &[&str],
@@ -699,6 +739,7 @@ fn stable_id(
     format!("inferred:{}", digest.trim_start_matches("sha256:"))
 }
 
+#[cfg(test)]
 fn justification_digest(
     id: &str,
     rule: &str,
@@ -720,7 +761,11 @@ fn justification_digest(
 
 #[cfg(test)]
 mod tests {
-    use super::{Cand, Pending, derive_all_with, saturate};
+    use super::{
+        Cand, Pending, derive_all_with, id_tail, justification_digest, justification_text,
+        saturate, stable_id,
+    };
+    use crate::canonical::{canonical, sha256_hex};
     use serde_json::{Value, json};
 
     fn subclass(id: &str, child: &str, parent: &str) -> Value {
@@ -792,6 +837,39 @@ mod tests {
     /// The heap pops the candidates the scan picks, so both keep the same proofs in the same
     /// order. Checked on generated ontologies with subclass chains and diamonds, class
     /// assertions, data assertions and domains, where many statements have several proofs.
+    #[test]
+    fn written_id_documents_match_the_json_ones() {
+        let objects = [
+            json!("https://example.org/C"),
+            json!("urn:x:\"quoted\"\\back\u{1}é𝄞"),
+            json!({"kind": "Literal", "lexical": "a\nb", "datatype": "http://www.w3.org/2001/XMLSchema#string"}),
+            json!({"kind": "Literal", "lexical": "x", "language": "en", "datatype": "http://www.w3.org/1999/02/22-rdf-syntax-ns#langString"}),
+        ];
+        let premise_sets: [&[&str]; 3] =
+            [&[], &["axiom:a"], &["inferred:00ff", "axiom:\"b\"\t", "é"]];
+        for object in &objects {
+            for premises in premise_sets {
+                for rule in ["subclass-type", "range\u{7f}"] {
+                    let (subject, predicate) =
+                        ("https://example.org/s\u{2028}", "https://example.org/p");
+                    let tail = id_tail(
+                        &canonical(object),
+                        &canonical(&json!(predicate)),
+                        premises,
+                        rule,
+                        &canonical(&json!(subject)),
+                    );
+                    let id = format!("inferred:{}", sha256_hex(tail.as_bytes()));
+                    assert_eq!(id, stable_id(rule, premises, subject, predicate, object));
+                    assert_eq!(
+                        justification_text(&id, &tail),
+                        justification_digest(&id, rule, premises, subject, predicate, object)
+                    );
+                }
+            }
+        }
+    }
+
     #[test]
     fn heap_saturation_matches_the_scanning_one() {
         let iri = |name: String| format!("https://example.invalid/{name}");
