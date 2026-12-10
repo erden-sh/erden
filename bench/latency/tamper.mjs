@@ -39,11 +39,11 @@ function reasonerInTree(root) {
     } catch {
         return null;
     }
+    function hostScore(entry) {
+        return basename(entry).includes('linux-x64-gnu') ? 0 : 1;
+    }
     const reasoners = candidates.filter((entry) => basename(entry).startsWith('reasoner-'));
-    reasoners.sort((left, right) => {
-        const score = (entry) => (basename(entry).includes('linux-x64-gnu') ? 0 : 1);
-        return score(left) - score(right);
-    });
+    reasoners.sort((left, right) => hostScore(left) - hostScore(right));
     for (const entry of reasoners) {
         const binary = join(entry, 'bin', 'erden-reasoner');
         try {
