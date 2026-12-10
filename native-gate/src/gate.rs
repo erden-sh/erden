@@ -905,8 +905,6 @@ fn build_report(project: &Project, prov: Option<&Prov>, prov_dir: &Path) -> Resu
     }
     prov::write_trace(prov_dir, &project.canonical_iri, &trace);
     ph("br_report_json");
-    let inferences = inference_records(&answer, &set.ids_in_order, &ontology);
-    ph("r_inference_records");
     let shape_state = shape_records(&shacl, &shapes, &focus);
     ph("br_records");
     let unchanged = if edit.as_ref().is_some_and(|edit| edit.kinds_same) {
@@ -971,7 +969,6 @@ fn build_report(project: &Project, prov: Option<&Prov>, prov_dir: &Path) -> Resu
         "hierarchyFp": answer["hierarchyFp"],
         "closureAuthoritative": answer["closureAuthoritative"],
         "answer": answer,
-        "inferences": inferences,
         "shapes": shape_state,
     });
     prov::save(prov_dir, &project.canonical_iri, &state);
@@ -1518,8 +1515,6 @@ fn asserted_edit(
     })
 }
 
-/// Inferences reached by walking premise ids from the deleted axioms. The rest are kept.
-/// `rereduce` stays zero: an added axiom does not dirty every other inference.
 fn stored_id_map(prov: &Prov) -> Option<HashMap<&Triple, &str>> {
     let map: HashMap<&Triple, &str> = prov
         .asserted
@@ -1630,14 +1625,18 @@ fn insert_at(text: &str, id: &str) -> Option<usize> {
     text.find("],\"sources\":")
 }
 
+/// Inferences reached by walking premise ids from the deleted axioms, over the stored inferred
+/// statements. The rest are kept. `rereduce` stays zero: an added axiom does not dirty every
+/// other inference.
 fn walked_cone(prov: Option<&Prov>, deleted: &HashSet<String>) -> (u32, u32, u32, u32) {
-    let Some(items) = prov.and_then(|saved| saved.value["inferences"].as_array()) else {
+    let Some(items) = prov.and_then(|saved| saved.value["answer"]["result"]["inferred"].as_array())
+    else {
         return (0, 0, 0, 0);
     };
     let mut dependents: HashMap<String, Vec<usize>> = HashMap::new();
     let mut unknown = 0u32;
     for (index, item) in items.iter().enumerate() {
-        let Some(premises) = item["premiseIds"].as_array() else {
+        let Some(premises) = item["provenance"]["premiseIds"].as_array() else {
             unknown += 1;
             continue;
         };
@@ -1741,7 +1740,7 @@ fn shacl_delta(
 }
 
 fn stored_inferred(prov: &Prov) -> Vec<Value> {
-    prov.value["inferences"]
+    prov.value["answer"]["result"]["inferred"]
         .as_array()
         .map(|items| {
             items
@@ -2278,44 +2277,6 @@ fn term_spo(term: &Object) -> Value {
             "G": language.clone().unwrap_or_default(),
         }),
     }
-}
-
-fn inference_records(answer: &Value, ids: &[String], triples: &[Triple]) -> Vec<Value> {
-    let Some(items) = answer["result"]["inferred"].as_array() else {
-        return Vec::new();
-    };
-    let by_id: HashMap<&str, &Triple> = ids.iter().map(String::as_str).zip(triples).collect();
-    let mut records = Vec::new();
-    for item in items {
-        let premises: Vec<String> = item["provenance"]["premiseIds"]
-            .as_array()
-            .map(|list| {
-                list.iter()
-                    .filter_map(|entry| entry.as_str().map(str::to_owned))
-                    .collect()
-            })
-            .unwrap_or_default();
-        let mut triples = Vec::new();
-        let mut known = true;
-        for id in &premises {
-            if let Some(triple) = by_id.get(id.as_str()) {
-                triples.push(spo_of_triple(triple));
-            } else {
-                known = false;
-            }
-        }
-        records.push(json!({
-            "id": item["id"],
-            "rule": item["provenance"]["rule"],
-            "subject": item["subject"],
-            "predicate": item["predicate"],
-            "object": item["object"],
-            "premiseIds": premises,
-            "premiseTriples": if known { Value::Array(triples) } else { Value::Null },
-            "support": if known { json!(1) } else { Value::Null },
-        }));
-    }
-    records
 }
 
 fn shape_records(section: &Section, shapes: &[Triple], focus: &FocusIndex) -> Vec<Value> {
@@ -3659,7 +3620,6 @@ mod tests {
                 "shapesTriples",
                 "hierarchyFp",
                 "closureAuthoritative",
-                "inferences",
                 "shapes",
             ] {
                 assert_eq!(incremental[key], full[key], "{key} after step {step}");

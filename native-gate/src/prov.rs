@@ -2,8 +2,9 @@
 //!
 //! A content hash only detects that a file changed. What may be reused is the part of the
 //! entailment graph whose premises did not. The document records which asserted triples came
-//! from which file, which inferred triples were justified by which premise triples (one support,
-//! which is all `erden-reasoner` emits), and which SHACL shapes read which paths and focus nodes.
+//! from which file (in the per-file sidecar), which inferred statements were justified by which
+//! premise ids (one support, which is all `erden-reasoner` emits), and which SHACL shapes read
+//! which paths and focus nodes.
 //!
 //! The stored bytes are `sha256-hex` of the canonical JSON, a newline, then that JSON. A mismatch,
 //! a pin mismatch, or a missing field drops the document and the gate recomputes from scratch.
@@ -38,16 +39,16 @@ pub fn load(dir: &Path, iri: &str, reasoner_pin: &str, shacl_pin: &str) -> Optio
         || !value["manifestSha"].is_string()
         || !value["lockSha"].is_string()
         || !value["owned"].is_array()
-        || !value["answer"].is_object()
-        || !value["inferences"].is_array()
+        || !value["answer"]["result"]["inferred"].is_array()
         || !value["shapes"].is_array()
     {
         return None;
     }
-    let inferences = value["inferences"].as_array()?;
-    if inferences.iter().any(|item| {
-        !item["predicate"].is_string()
-            || (!item["premiseTriples"].is_array() && !item["premiseTriples"].is_null())
+    let inferred = value["answer"]["result"]["inferred"].as_array()?;
+    if inferred.iter().any(|item| {
+        !item["id"].is_string()
+            || !item["predicate"].is_string()
+            || !item["provenance"]["premiseIds"].is_array()
     }) {
         return None;
     }
