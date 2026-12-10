@@ -1953,6 +1953,9 @@ fn reusable_shapes(
         {
             continue;
         }
+        if !reuse_modeled(shapes, &shape) {
+            continue;
+        }
         let Some(paths) = shape_paths(shapes, &shape) else {
             continue;
         };
@@ -2010,6 +2013,99 @@ fn reusable_shapes(
         }
     }
     reusable
+}
+
+/// Whether `affected_focuses` models everything `shape` reads, so a stored result for it may be
+/// reused. It models one `sh:targetClass` (instances over the materialized types and the subclass
+/// cone) and property shapes over one predicate path whose constraints read only the focus
+/// node's values on that path, and the types of those values for `sh:class`. Every triple about
+/// the shape and its property nodes must use that vocabulary, so a shape with another target,
+/// a SPARQL constraint, a reference to another shape, a list, or a comparison of two paths is
+/// validated in full. The shape is the only owner of each of its property nodes.
+fn reuse_modeled(shapes: &[Triple], shape: &str) -> bool {
+    const SH: &str = "http://www.w3.org/ns/shacl#";
+    const RDFS: &str = "http://www.w3.org/2000/01/rdf-schema#";
+    const NOTES: [&str; 6] = [
+        "name",
+        "description",
+        "message",
+        "severity",
+        "order",
+        "group",
+    ];
+    const VALUES: [&str; 15] = [
+        "path",
+        "minCount",
+        "maxCount",
+        "datatype",
+        "class",
+        "nodeKind",
+        "pattern",
+        "flags",
+        "minLength",
+        "maxLength",
+        "minInclusive",
+        "maxInclusive",
+        "minExclusive",
+        "maxExclusive",
+        "hasValue",
+    ];
+    let named = |predicate: &str, local: &[&str]| {
+        predicate
+            .strip_prefix(SH)
+            .is_some_and(|name| local.contains(&name))
+            || predicate == format!("{RDFS}label")
+            || predicate == format!("{RDFS}comment")
+    };
+    let mut nodes: HashSet<&str> = HashSet::new();
+    let mut targets = 0;
+    for triple in shapes {
+        if term_iri(&triple.subject) != Some(shape) {
+            continue;
+        }
+        let predicate = triple.predicate.as_str();
+        match (predicate, &triple.object) {
+            (RDF_TYPE, object) if term_iri(object) == Some(SH_NODE_SHAPE) => {}
+            (SH_TARGET_CLASS, Object::Iri(_)) => targets += 1,
+            (SH_PROPERTY, Object::Blank(node)) => {
+                nodes.insert(node);
+            }
+            (_, Object::Blank(_)) => return false,
+            _ if named(predicate, &NOTES) || predicate == format!("{SH}deactivated") => {}
+            _ => return false,
+        }
+    }
+    if targets != 1 {
+        return false;
+    }
+    let mut paths: HashMap<&str, usize> = HashMap::new();
+    for triple in shapes {
+        if triple.predicate == SH_PROPERTY
+            && let Object::Blank(node) = &triple.object
+            && nodes.contains(node.as_str())
+            && term_iri(&triple.subject) != Some(shape)
+        {
+            return false;
+        }
+        let Object::Blank(node) = &triple.subject else {
+            continue;
+        };
+        if !nodes.contains(node.as_str()) {
+            continue;
+        }
+        let predicate = triple.predicate.as_str();
+        if matches!(triple.object, Object::Blank(_))
+            || !(named(predicate, &VALUES)
+                || named(predicate, &NOTES)
+                || predicate == "http://www.w3.org/ns/shacl#uniqueLang")
+        {
+            return false;
+        }
+        if predicate == SH_PATH {
+            *paths.entry(node).or_default() += 1;
+        }
+    }
+    nodes.iter().all(|node| paths.get(node) == Some(&1))
 }
 
 enum ShapeDelta {
@@ -3576,6 +3672,47 @@ mod tests {
     use std::fs;
     use std::path::Path;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    /// Shape reuse is screened: only shapes whose every triple `affected_focuses` models keep a
+    /// stored result.
+    #[test]
+    fn only_shapes_the_cone_models_are_reused() {
+        let root = repo_root().expect("repo root");
+        let base = fs::read_to_string(root.join("bench/latency/fixtures/pass/shapes.ttl"))
+            .expect("pass shapes");
+        let shape = "https://example.invalid/erden/latency-gate/pass#FunctionShape";
+        let modeled = |extra: &str| {
+            let text = format!("{base}\n{extra}\n");
+            let triples = crate::turtle::parse(&text, &mut 0)
+                .unwrap_or_else(|error| panic!("{extra}: {error:?}"));
+            super::reuse_modeled(&triples, shape)
+        };
+        assert!(modeled(""));
+        assert!(super::reuse_modeled(
+            &crate::turtle::parse(&base, &mut 0).expect("shapes parse"),
+            "https://example.invalid/erden/latency-gate/pass#ModuleShape",
+        ));
+        assert!(modeled(
+            "gate:FunctionShape sh:name \"functions\" ; sh:severity sh:Warning ."
+        ));
+        let outside = [
+            "gate:FunctionShape sh:targetNode gate:login .",
+            "gate:FunctionShape sh:targetSubjectsOf gate:calls .",
+            "gate:FunctionShape sh:targetClass gate:Module .",
+            "gate:FunctionShape a rdfs:Class .",
+            "gate:FunctionShape sh:node gate:ModuleShape .",
+            "gate:FunctionShape sh:sparql [ sh:select \"SELECT $this WHERE { }\" ] .",
+            "gate:FunctionShape sh:property [ sh:path gate:calls ; sh:node gate:ModuleShape ] .",
+            "gate:FunctionShape sh:property [ sh:path gate:calls ; sh:in [ <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> gate:a ; <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> ] ] .",
+            "gate:FunctionShape sh:property [ sh:path [ sh:inversePath gate:calls ] ] .",
+            "gate:FunctionShape sh:property [ sh:path gate:calls ; sh:equals gate:declares ] .",
+            "gate:FunctionShape sh:property [ sh:minCount 1 ] .",
+        ];
+        for extra in outside {
+            let extra = format!("@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n{extra}");
+            assert!(!modeled(&extra), "{extra}");
+        }
+    }
 
     use super::{Output, Refusal, check_in, repo_root};
     use crate::canonical::sha256_hex;
