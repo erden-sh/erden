@@ -62,6 +62,14 @@ Warm is the cache hit on an unchanged project. A hook runs after an edit, so the
 
 Daemon boot and the first call are recorded and are not a discard. The keep test is steady state: a warm call, and especially a warm call after an edit, has to beat a cold run of the SEA (`gate_p50_ms` 296.458, `gate_cold_ms` 358.091). The unchanged cache hit (1.411 ms) and both edited paths (64.216 ms one-shot, 52.208 ms with `--serve`) do. Boot is still about 220 ms and the harness cold total about 400 ms, paid once so later calls stay cheap.
 
+## Dependency cone
+
+`incremental.mjs` parses each ontology file to triples and diffs them after an edit. A shape is affected when a changed triple is `rdf:type` of its `sh:targetClass` or uses one of its predicate paths. A comment-only edit has an empty delta, so no shape is affected and no entailment depends on it. A `moduleName` edit affects `ModuleShape` and not `FunctionShape`. Schema triples (`rdfs:subClassOf` and the like) mark the cone doubtful, because focus nodes can move through entailment.
+
+The reasoner still cannot apply that cone. Axiom ids in the report are hashes of the normalizer's canonical form plus the source digest; the report does not list the asserted triples those ids name. `erden-reasoner` has no retract or derive operation, so a non-empty delta is `entailments: doubtful` and the daemon runs a full check. `erden-shacl` answers every shape in one report, so an affected-shape set is not yet a partial validation. Both engines would need a delta API: assert and retract triples, return the inferences whose justifications changed, and validate one shape (or one focus node) without renumbering the rest of the report. Until that exists, any doubt falls back to the full check. The cone itself is what `incremental.test.mjs` checks, including byte identity with the CLI across an edit sequence.
+
+A warm edited check with the cone recorded and the full check still run is about 56 ms (p90 61 ms), a few milliseconds more than `--serve` alone, and still under the SEA cold check.
+
 ## Risks
 
 A same-size write that restores mtime and inode metadata before the next stat can keep a stale engine hash until the next content read. The check path still hashes the binary when a check actually runs; the hole is a cache hit. Inotify on the engine files would close it. The project walk hashes bytes on every call, which is cheap for these fixtures and too expensive for a huge tree; a directory watch plus per-file hashes is the next step. The daemon trusts the local user who can connect to the socket. It is not a multi-user service.

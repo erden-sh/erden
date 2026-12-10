@@ -28,6 +28,8 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { pathToFileURL } from 'node:url';
 
+import { observeEdit } from './incremental.mjs';
+
 const PROTOCOL = 1;
 const MAGIC = 'ERD1';
 const MANIFESTS = [
@@ -328,6 +330,7 @@ async function answer(request) {
         cache.set(key, hit);
         return hit;
     }
+    noteEditCone(request);
     const result = await runCheck(request);
     if (key !== null && result.exit !== 3) {
         cache.set(key, result);
@@ -337,6 +340,20 @@ async function answer(request) {
         }
     }
     return result;
+}
+
+function noteEditCone(request) {
+    if (request.args[0] !== 'check') {
+        return;
+    }
+    try {
+        const root = projectRoot(request.cwd, request.args.slice(1));
+        if (root !== null) {
+            observeEdit(root);
+        }
+    } catch {
+        // Missing provenance or an unreadable file: the check below is the full recompute.
+    }
 }
 
 function resetBundledBlankNodes() {
