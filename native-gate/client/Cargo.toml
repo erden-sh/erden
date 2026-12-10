@@ -1,0 +1,11 @@
+[package]
+name = "erden-gatec"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "Std-only client for the resident erden gate"
+
+[[bin]]
+name = "erden-gatec"
+path = "src/main.rs"

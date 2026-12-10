@@ -78,6 +78,46 @@ pub struct StampWrite<'a> {
 }
 
 pub fn save_stamp(write: &StampWrite<'_>) {
+    let Some(body) = stamp_body(write) else {
+        return;
+    };
+    if crate::store::active() {
+        crate::store::set_stamp(body);
+        return;
+    }
+    if crate::binstate::enabled() {
+        let mut meta = body.clone();
+        if let Some(object) = meta.as_object_mut() {
+            object.remove("stdout");
+            object.remove("stderr");
+            object.remove("code");
+        }
+        crate::binstate::save_stamp(
+            write.dir,
+            write.prov_dir,
+            &meta,
+            write.stdout,
+            write.stderr,
+            write.code,
+        );
+        return;
+    }
+    let text = canonical(&body);
+    let digest = sha256_hex(text.as_bytes());
+    if fs::create_dir_all(write.prov_dir).is_err() {
+        return;
+    }
+    let path = stamp_path(write.dir, write.prov_dir);
+    let tmp = path.with_extension("stamp.tmp");
+    if fs::write(&tmp, format!("{digest}\n{text}")).is_err() {
+        return;
+    }
+    if fs::rename(&tmp, &path).is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+}
+
+fn stamp_body(write: &StampWrite<'_>) -> Option<Value> {
     let StampWrite {
         dir,
         prov_dir,
@@ -91,9 +131,7 @@ pub fn save_stamp(write: &StampWrite<'_>) {
     } = write;
     let mut files = Vec::new();
     for name in *names {
-        let Ok(meta) = fs::metadata(dir.join(name)) else {
-            return;
-        };
+        let meta = fs::metadata(dir.join(name)).ok()?;
         files.push(json!({
             "name": name,
             "len": meta.len(),
@@ -105,49 +143,30 @@ pub fn save_stamp(write: &StampWrite<'_>) {
             "dev": meta.dev(),
         }));
     }
-    let prov_meta = fs::metadata(prov_file(prov_dir, iri)).ok();
-    let Some(prov_meta) = prov_meta else {
-        return;
+    let prov = if crate::store::active() {
+        json!({
+            "len": 0, "mtime": 0, "mtimeNsec": 0, "ctime": 0, "ctimeNsec": 0, "ino": 0, "dev": 0,
+        })
+    } else {
+        meta_json(&fs::metadata(prov_file(prov_dir, iri)).ok()?)
     };
-    if crate::binstate::enabled() {
-        let meta = json!({
-            "v": 1,
-            "iri": iri,
-            "reasonerPin": reasoner_pin,
-            "shaclPin": shacl_pin,
-            "prov": meta_json(&prov_meta),
-            "files": files,
-        });
-        crate::binstate::save_stamp(dir, prov_dir, &meta, stdout, stderr, *code);
-        return;
-    }
-    let body = json!({
+    Some(json!({
         "v": 1,
         "iri": iri,
         "reasonerPin": reasoner_pin,
         "shaclPin": shacl_pin,
-        "prov": meta_json(&prov_meta),
+        "prov": prov,
         "files": files,
         "stdout": String::from_utf8_lossy(stdout),
         "stderr": String::from_utf8_lossy(stderr),
         "code": code,
-    });
-    let text = canonical(&body);
-    let digest = sha256_hex(text.as_bytes());
-    if fs::create_dir_all(prov_dir).is_err() {
-        return;
-    }
-    let path = stamp_path(dir, prov_dir);
-    let tmp = path.with_extension("stamp.tmp");
-    if fs::write(&tmp, format!("{digest}\n{text}")).is_err() {
-        return;
-    }
-    if fs::rename(&tmp, &path).is_err() {
-        let _ = fs::remove_file(&tmp);
-    }
+    }))
 }
 
 fn load_stamp(dir: &Path, prov_dir: &Path) -> Option<Value> {
+    if crate::store::active() {
+        return crate::store::stamp().filter(|value| value["v"] == 1);
+    }
     if crate::binstate::enabled() {
         return crate::binstate::load_stamp(dir, prov_dir);
     }
@@ -175,6 +194,9 @@ fn output_of(stamp: &Value) -> Option<CachedOutput> {
 }
 
 fn meta_matches(prov_dir: &Path, stamp: &Value) -> bool {
+    if crate::store::active() {
+        return crate::store::has_prov();
+    }
     let Some(iri) = stamp["iri"].as_str() else {
         return false;
     };

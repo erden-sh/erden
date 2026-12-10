@@ -20,11 +20,31 @@ pub struct Prov {
 }
 
 pub fn load(dir: &Path, iri: &str, reasoner_pin: &str, shacl_pin: &str) -> Option<Prov> {
+    if crate::store::active() {
+        if crate::store::prov_trusted() {
+            return Some(Prov {
+                value: crate::store::prov()?,
+            });
+        }
+        let value = crate::store::prov()?;
+        if !acceptable(&value, iri, reasoner_pin, shacl_pin) {
+            return None;
+        }
+        crate::store::set_prov_trusted(true);
+        return Some(Prov { value });
+    }
     let value = if crate::binstate::enabled() {
         crate::binstate::load_prov(dir, iri)?
     } else {
         load_json(dir, iri)?
     };
+    if !acceptable(&value, iri, reasoner_pin, shacl_pin) {
+        return None;
+    }
+    Some(Prov { value })
+}
+
+pub(crate) fn acceptable(value: &Value, iri: &str, reasoner_pin: &str, shacl_pin: &str) -> bool {
     if value["v"] != 1
         || value["reasonerPin"] != reasoner_pin
         || value["shaclPin"] != shacl_pin
@@ -40,32 +60,35 @@ pub fn load(dir: &Path, iri: &str, reasoner_pin: &str, shacl_pin: &str) -> Optio
         || !value["inferences"].is_array()
         || !value["shapes"].is_array()
     {
-        return None;
+        return false;
     }
-    let asserted = value["asserted"].as_array()?;
+    let Some(asserted) = value["asserted"].as_array() else {
+        return false;
+    };
     if asserted.iter().any(|item| {
         !item["file"].is_string() || !item["triple"].is_object() || !item["triple"]["p"].is_string()
     }) {
-        return None;
+        return false;
     }
-    let inferences = value["inferences"].as_array()?;
+    let Some(inferences) = value["inferences"].as_array() else {
+        return false;
+    };
     if inferences.iter().any(|item| {
         !item["predicate"].is_string()
             || (!item["premiseTriples"].is_array() && !item["premiseTriples"].is_null())
     }) {
-        return None;
+        return false;
     }
-    let shapes = value["shapes"].as_array()?;
-    if shapes.iter().any(|item| {
+    let Some(shapes) = value["shapes"].as_array() else {
+        return false;
+    };
+    !shapes.iter().any(|item| {
         !item["shape"].is_string()
             || !item["findings"].is_array()
             || !item["fired"].is_boolean()
             || (!item["paths"].is_array() && !item["paths"].is_null())
             || !item["focus"].is_array()
-    }) {
-        return None;
-    }
-    Some(Prov { value })
+    })
 }
 
 fn load_json(dir: &Path, iri: &str) -> Option<Value> {
@@ -78,6 +101,10 @@ fn load_json(dir: &Path, iri: &str) -> Option<Value> {
 }
 
 pub fn save(dir: &Path, iri: &str, value: &Value) {
+    if crate::store::active() {
+        crate::store::set_prov(value.clone(), true);
+        return;
+    }
     if crate::binstate::enabled() {
         crate::binstate::save_prov(dir, iri, value);
         return;
@@ -98,6 +125,10 @@ pub fn save(dir: &Path, iri: &str, value: &Value) {
 }
 
 pub fn write_trace(dir: &Path, iri: &str, line: &str) {
+    if crate::store::active() {
+        crate::store::set_trace(line);
+        return;
+    }
     if fs::create_dir_all(dir).is_err() {
         return;
     }

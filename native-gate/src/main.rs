@@ -1,11 +1,15 @@
 mod binstate;
 mod canonical;
 mod closure;
+mod codec;
+mod daemon;
 mod gate;
 mod prov;
 mod rdfxml;
+mod store;
 mod tier;
 mod turtle;
+mod watch;
 
 use std::io::{self, Write};
 
@@ -13,6 +17,12 @@ use gate::{Args, Output, Refusal, parse_args, pins_ok, repo_root};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.first().map(String::as_str) {
+        Some("daemon") => std::process::exit(daemon::serve(&args[1..])),
+        Some("bench-codec") => std::process::exit(daemon::bench_codec(&args[1..])),
+        Some("bench-seed") => std::process::exit(daemon::bench_seed(&args[1..])),
+        _ => {}
+    }
     let outcome = match parse_args(&args) {
         Ok(Args::Version) => gate::version(),
         Ok(Args::Proto(dir)) => match gate::proto_bench(&dir) {

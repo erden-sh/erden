@@ -15,9 +15,9 @@ use crate::prov::{self, Prov};
 use crate::turtle::{Object, RDF_TYPE, Triple, graph_hash, ntriples, parse};
 
 const CLI_VERSION: &str = "0.2.2";
-const REASONER_PIN: &str =
+pub(crate) const REASONER_PIN: &str =
     "sha256:56f645ac0ae61e286bcd5f204c28ed75728b90e54ce25ad9bcc75318605677cb";
-const SHACL_PIN: &str = "sha256:844b8a8035c4ee280e41dd430a3a20c27f9cced6963a59831bef1ecbbe4db33b";
+pub(crate) const SHACL_PIN: &str = "sha256:844b8a8035c4ee280e41dd430a3a20c27f9cced6963a59831bef1ecbbe4db33b";
 const VALIDATOR_SHA: &str = "6b7bf9de052e8bef68025cc0c6102bb5b4bc04dad929d4278aa1d96ee2584519";
 const CALCULUS_SHA: &str = "fc444990f8c8c180df359a6beca8811fa3f4f2382f590fcb2f2a56957c19529c";
 const PROFILE_ID: &str = "erden-required-constructs-v2";
@@ -54,7 +54,7 @@ pub struct Refusal {
 }
 
 impl Refusal {
-    fn closed(message: impl Into<String>) -> Self {
+    pub(crate) fn closed(message: impl Into<String>) -> Self {
         Self {
             message: message.into(),
             code: 3,
