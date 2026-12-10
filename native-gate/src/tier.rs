@@ -109,6 +109,18 @@ pub fn save_stamp(write: &StampWrite<'_>) {
     let Some(prov_meta) = prov_meta else {
         return;
     };
+    if crate::binstate::enabled() {
+        let meta = json!({
+            "v": 1,
+            "iri": iri,
+            "reasonerPin": reasoner_pin,
+            "shaclPin": shacl_pin,
+            "prov": meta_json(&prov_meta),
+            "files": files,
+        });
+        crate::binstate::save_stamp(dir, prov_dir, &meta, stdout, stderr, *code);
+        return;
+    }
     let body = json!({
         "v": 1,
         "iri": iri,
@@ -136,6 +148,9 @@ pub fn save_stamp(write: &StampWrite<'_>) {
 }
 
 fn load_stamp(dir: &Path, prov_dir: &Path) -> Option<Value> {
+    if crate::binstate::enabled() {
+        return crate::binstate::load_stamp(dir, prov_dir);
+    }
     let text = fs::read_to_string(stamp_path(dir, prov_dir)).ok()?;
     let (digest, body) = text.split_once('\n')?;
     if sha256_hex(body.as_bytes()) != digest {
@@ -189,10 +204,16 @@ fn meta_json(meta: &fs::Metadata) -> Value {
 }
 
 fn prov_file(prov_dir: &Path, iri: &str) -> PathBuf {
+    if crate::binstate::enabled() {
+        return crate::binstate::prov_path(prov_dir, iri);
+    }
     prov_dir.join(format!("{}.prov", sha256_hex(iri.as_bytes())))
 }
 
 fn stamp_path(dir: &Path, prov_dir: &Path) -> PathBuf {
+    if crate::binstate::enabled() {
+        return crate::binstate::stamp_path(dir, prov_dir);
+    }
     let key = sha256_hex(dir.to_string_lossy().as_bytes());
     prov_dir.join(format!("{key}.stamp"))
 }

@@ -186,6 +186,9 @@ pub fn check_in(dir: &Path, prov_dir: &Path) -> Result<Output, Refusal> {
 }
 
 fn cached_iri(prov_dir: &Path, dir: &Path) -> String {
+    if crate::binstate::enabled() {
+        return crate::binstate::stamp_iri(dir, prov_dir);
+    }
     let key = sha256_hex(dir.to_string_lossy().as_bytes());
     let Ok(text) = fs::read_to_string(prov_dir.join(format!("{key}.stamp"))) else {
         return String::new();
@@ -206,8 +209,9 @@ fn tier1_bytes(
     prov: Option<&Prov>,
 ) -> Option<Output> {
     let prov = prov?;
-    let same = prov.value["ontologySha"].as_str() == Some(sha256_hex(&project.ontology).as_str())
-        && prov.value["shapesSha"].as_str() == Some(sha256_hex(&project.shapes).as_str())
+    let same = prov.value["ontologySha"].as_str()
+        == Some(bundle_sha(&project.ontology_files).as_str())
+        && prov.value["shapesSha"].as_str() == Some(bundle_sha(&project.shapes_files).as_str())
         && prov.value["questionSha"].as_str() == Some(sha256_hex(&project.question).as_str())
         && prov.value["manifestSha"].as_str() == Some(sha256_hex(&project.manifest).as_str())
         && prov.value["lockSha"].as_str() == Some(sha256_hex(&project.lock).as_str())
@@ -224,13 +228,19 @@ fn tier1_bytes(
 }
 
 fn remember(dir: &Path, prov_dir: &Path, project: &Project, output: &Output) {
-    let names = [
-        "erden.config.json",
-        "erden.lock",
-        project.ontology_name.as_str(),
-        project.shapes_name.as_str(),
-        project.question_name.as_str(),
+    let mut owned_names = vec![
+        "erden.config.json".to_owned(),
+        "erden.lock".to_owned(),
+        project.question_name.clone(),
     ];
+    for file in project
+        .ontology_files
+        .iter()
+        .chain(project.shapes_files.iter())
+    {
+        owned_names.push(file.name.clone());
+    }
+    let names: Vec<&str> = owned_names.iter().map(String::as_str).collect();
     crate::tier::save_stamp(&crate::tier::StampWrite {
         dir,
         prov_dir,
@@ -253,6 +263,11 @@ fn default_prov_dir() -> PathBuf {
     base.join("erden-native-gate/v1/prov")
 }
 
+struct InputFile {
+    name: String,
+    bytes: Vec<u8>,
+}
+
 struct Project {
     canonical_iri: String,
     alias: String,
@@ -261,11 +276,39 @@ struct Project {
     ontology_name: String,
     shapes_name: String,
     question_name: String,
+    /// The sole ontology file when the manifest lists one. Multi-file projects leave this empty
+    /// and use `ontology_files`.
     ontology: Vec<u8>,
     shapes: Vec<u8>,
+    ontology_files: Vec<InputFile>,
+    shapes_files: Vec<InputFile>,
     question: Vec<u8>,
     manifest: Vec<u8>,
     lock: Vec<u8>,
+}
+
+fn ontology_source_digest(project: &Project) -> String {
+    if project.ontology_files.len() == 1 {
+        return sha256_prefixed(&project.ontology_files[0].bytes);
+    }
+    let mut material = Vec::new();
+    for file in &project.ontology_files {
+        material.extend_from_slice(&(file.bytes.len() as u64).to_le_bytes());
+        material.extend_from_slice(&file.bytes);
+    }
+    sha256_prefixed(&material)
+}
+
+fn bundle_sha(files: &[InputFile]) -> String {
+    if files.len() == 1 {
+        return sha256_hex(&files[0].bytes);
+    }
+    let body = files
+        .iter()
+        .map(|file| format!("{} {}", file.name, sha256_hex(&file.bytes)))
+        .collect::<Vec<_>>()
+        .join("\n");
+    sha256_hex(body.as_bytes())
 }
 
 fn load(dir: &Path) -> Result<Project, Refusal> {
@@ -300,24 +343,56 @@ fn load(dir: &Path) -> Result<Project, Refusal> {
     let sources = value
         .get("sources")
         .ok_or_else(|| Refusal::closed("the manifest has no sources"))?;
-    let ontology_name = one_file(sources, "ontology", ".ttl")?;
-    let shapes_name = one_file(sources, "shapes", ".ttl")?;
+    let ontology_names = many_ontology(sources)?;
+    let shapes_names = many_files(sources, "shapes", ".ttl")?;
     let question_name = one_file(sources, "competencyQuestions", ".rq")?;
-    check_lock(utf8(&lock, "erden.lock")?, &canonical_iri, &alias)?;
+    let lock_text = utf8(&lock, "erden.lock")?;
+    check_lock(lock_text, &canonical_iri, &alias)?;
+    let mut ontology_files = local_layer_files(dir, lock_text)?;
+    ontology_files.extend(read_inputs(dir, &ontology_names)?);
+    if ontology_files.is_empty() || ontology_files.len() > 256 {
+        return Err(Refusal::closed(
+            "this gate reads 1 to 256 ontology files, including local layers",
+        ));
+    }
+    let shapes_files = read_inputs(dir, &shapes_names)?;
+    let ontology = if ontology_files.len() == 1 {
+        ontology_files[0].bytes.clone()
+    } else {
+        Vec::new()
+    };
+    let shapes = if shapes_files.len() == 1 {
+        shapes_files[0].bytes.clone()
+    } else {
+        Vec::new()
+    };
     Ok(Project {
         canonical_iri,
         alias,
         title,
         owned,
-        ontology: read_bytes(&dir.join(&ontology_name))?,
-        shapes: read_bytes(&dir.join(&shapes_name))?,
+        ontology_name: ontology_names[0].clone(),
+        shapes_name: shapes_names[0].clone(),
+        ontology,
+        shapes,
+        ontology_files,
+        shapes_files,
         question: read_bytes(&dir.join(&question_name))?,
-        ontology_name,
-        shapes_name,
         question_name,
         manifest,
         lock,
     })
+}
+
+fn read_inputs(dir: &Path, names: &[String]) -> Result<Vec<InputFile>, Refusal> {
+    let mut files = Vec::with_capacity(names.len());
+    for name in names {
+        files.push(InputFile {
+            bytes: read_bytes(&dir.join(name))?,
+            name: name.clone(),
+        });
+    }
+    Ok(files)
 }
 
 fn check_lock(text: &str, canonical_iri: &str, alias: &str) -> Result<(), Refusal> {
@@ -384,8 +459,9 @@ fn unquote(value: &str) -> String {
 }
 
 fn build_report(project: &Project, prov: Option<&Prov>, prov_dir: &Path) -> Result<Value, Refusal> {
-    let ontology_sha = sha256_hex(&project.ontology);
-    let shapes_sha = sha256_hex(&project.shapes);
+    let clock = std::time::Instant::now();
+    let ontology_sha = bundle_sha(&project.ontology_files);
+    let shapes_sha = bundle_sha(&project.shapes_files);
     let question_sha = sha256_hex(&project.question);
     let manifest_sha = sha256_hex(&project.manifest);
     let lock_sha = sha256_hex(&project.lock);
@@ -394,25 +470,10 @@ fn build_report(project: &Project, prov: Option<&Prov>, prov_dir: &Path) -> Resu
     let shapes_bytes_same =
         prov.and_then(|saved| saved.value["shapesSha"].as_str()) == Some(shapes_sha.as_str());
     let mut blanks = 0u32;
-    let ontology = if let Some(stored) = ontology_bytes_same
-        .then(|| restore_triples(prov.and_then(|saved| saved.value.get("asserted")), true))
-        .flatten()
-    {
-        stored
-    } else {
-        let ontology_text = utf8(&project.ontology, &project.ontology_name)?;
-        let parsed =
-            parse(ontology_text, &mut blanks).map_err(|error| Refusal::closed(error.message))?;
-        if parsed
-            .iter()
-            .any(|triple| is_blank(&triple.subject) || is_blank(&triple.object))
-        {
-            return Err(Refusal::closed(
-                "this gate does not reason over blank nodes in the ontology",
-            ));
-        }
-        parsed
-    };
+    let loaded_ontology = load_ontology_files(project, prov, ontology_bytes_same, &mut blanks)?;
+    let ontology = loaded_ontology.triples;
+    let ontology_tagged = loaded_ontology.tagged;
+    let ontology_parsed = loaded_ontology.parsed_files;
     let shapes = if let Some(stored) = shapes_bytes_same
         .then(|| {
             restore_triples(
@@ -424,12 +485,23 @@ fn build_report(project: &Project, prov: Option<&Prov>, prov_dir: &Path) -> Resu
     {
         stored
     } else {
-        let shapes_text = utf8(&project.shapes, &project.shapes_name)?;
+        let mut parsed = Vec::new();
+        let mut texts = Vec::new();
+        for file in &project.shapes_files {
+            texts.push(utf8(&file.bytes, &file.name)?);
+        }
+        for text in &texts {
+            let _preflight =
+                parse(text, &mut blanks).map_err(|error| Refusal::closed(error.message))?;
+        }
+        for text in &texts {
+            parsed
+                .extend(parse(text, &mut blanks).map_err(|error| Refusal::closed(error.message))?);
+        }
         // The CLI parses shapes once to discover them and again to validate. n3's blank counter is
-        // process-global, so the labels in the report are the second parse.
-        let _preflight =
-            parse(shapes_text, &mut blanks).map_err(|error| Refusal::closed(error.message))?;
-        parse(shapes_text, &mut blanks).map_err(|error| Refusal::closed(error.message))?
+        // process-global, so the labels in the report are the second parse. One file is a
+        // preflight then a load. Several files preflight in order, then load in order.
+        parsed
     };
     let ontology_graph_same =
         ontology_bytes_same || stored_graph_matches(prov, "asserted", &ontology, true);
@@ -450,8 +522,12 @@ fn build_report(project: &Project, prov: Option<&Prov>, prov_dir: &Path) -> Resu
         3
     };
     let graph = graph_hash(&ontology).map_err(|error| Refusal::closed(error.message))?;
+    let parse_us = clock.elapsed().as_micros();
     let set = axiom_set(project, &ontology)?;
-    let (answer, reasoner_mode) = resolve_reasoner(project, prov, &set)?;
+    let reason_at = std::time::Instant::now();
+    let (answer, reasoner_mode, closure_us, classify_us) = resolve_reasoner(project, prov, &set)?;
+    let reason_us = reason_at.elapsed().as_micros();
+    let _ = reason_us;
     let (deleted, added, had_asserted) = asserted_delta(prov, &ontology);
     let (retract, keep, rereduce, unknown) = match prov {
         Some(saved) if had_asserted => inference_cone(saved, &deleted, added.is_empty()),
@@ -477,7 +553,9 @@ fn build_report(project: &Project, prov: Option<&Prov>, prov_dir: &Path) -> Resu
         .count();
     let shapes_fresh = reported_count.saturating_sub(shapes_reused);
     let focuses_recheck: usize = reuse.values().map(|saved| saved.recheck.len()).sum();
+    let shacl_at = std::time::Instant::now();
     let shacl = validate_shacl(project, &shapes, &data, &ontology, &reuse)?;
+    let shacl_us = shacl_at.elapsed().as_micros();
     let questions = competency(project, &ontology)?;
     let (borrowed, domain) = core(&data, &project.owned);
     let source_id = "root:ontology:0000";
@@ -549,8 +627,8 @@ fn build_report(project: &Project, prov: Option<&Prov>, prov_dir: &Path) -> Resu
             "sources": {
                 "status": "passed",
                 "failureCodes": [],
-                "ontologyFiles": 1,
-                "shapeFiles": 1,
+                "ontologyFiles": project.ontology_files.len(),
+                "shapeFiles": project.shapes_files.len(),
                 "competencyQuestionFiles": 1,
             },
             "reasoning": {"status": "passed", "failureCodes": []},
@@ -582,7 +660,7 @@ fn build_report(project: &Project, prov: Option<&Prov>, prov_dir: &Path) -> Resu
     let _ = (owner, content);
     let fallback = reasoner_fallback(reasoner_mode, prov.is_some(), &deleted, &added);
     let trace = format!(
-        "tier={tier} reasoner={reasoner_mode} asserted_del={} asserted_add={} inferences_retract={retract} inferences_keep={keep} inferences_rereduce={rereduce} inferences_unknown={unknown} shapes_fresh={shapes_fresh} shapes_reused={shapes_reused} focuses_recheck={focuses_recheck} fallback={fallback}",
+        "tier={tier} reasoner={reasoner_mode} parse_us={parse_us} ontology_parsed={ontology_parsed} closure_us={closure_us} classify_us={classify_us} shacl_us={shacl_us} asserted_del={} asserted_add={} inferences_retract={retract} inferences_keep={keep} inferences_rereduce={rereduce} inferences_unknown={unknown} shapes_fresh={shapes_fresh} shapes_reused={shapes_reused} focuses_recheck={focuses_recheck} fallback={fallback}",
         deleted.len(),
         added.len(),
     );
@@ -592,15 +670,19 @@ fn build_report(project: &Project, prov: Option<&Prov>, prov_dir: &Path) -> Resu
     prov::write_trace(prov_dir, &project.canonical_iri, &trace);
     let inferences = inference_records(&answer, &set.spo_by_id);
     let shape_state = shape_records(&shacl, &shapes, &ontology, &data);
-    let asserted: Vec<Value> = ontology
+    let asserted: Vec<Value> = ontology_tagged
         .iter()
-        .map(|triple| {
+        .map(|(file, triple)| {
             json!({
-                "file": project.ontology_name,
+                "file": file,
                 "triple": spo_of_triple(triple),
             })
         })
         .collect();
+    let mut file_shas = serde_json::Map::new();
+    for file in &project.ontology_files {
+        file_shas.insert(file.name.clone(), json!(sha256_hex(&file.bytes)));
+    }
     prov::save(
         prov_dir,
         &project.canonical_iri,
@@ -617,9 +699,16 @@ fn build_report(project: &Project, prov: Option<&Prov>, prov_dir: &Path) -> Resu
             "lockSha": lock_sha,
             "shapesTriples": shapes.iter().map(spo_of_triple).collect::<Vec<_>>(),
             "asserted": asserted,
+            "fileShas": file_shas,
             "axiomIds": set.axioms.iter().filter_map(|axiom| axiom["id"].as_str().map(str::to_owned)).collect::<Vec<_>>(),
             "hierarchyFp": answer["hierarchyFp"],
             "closureAuthoritative": answer["closureAuthoritative"],
+            "fixedIds": set
+                .axioms
+                .iter()
+                .filter(|axiom| axiom["kind"] != "SubClassOf")
+                .filter_map(|axiom| axiom["id"].as_str())
+                .collect::<Vec<_>>(),
             "answer": answer,
             "inferences": inferences,
             "shapes": shape_state,
@@ -641,15 +730,73 @@ fn owner_value(project: &Project) -> Value {
     })
 }
 
+fn shape_source_digests(project: &Project) -> Value {
+    Value::Array(
+        project
+            .shapes_files
+            .iter()
+            .enumerate()
+            .map(|(index, file)| {
+                json!({
+                    "sourceId": format!("root:shapes:{index:04}"),
+                    "contentDigest": sha256_prefixed(&file.bytes),
+                })
+            })
+            .collect(),
+    )
+}
+
 fn selectors(project: &Project) -> Value {
-    json!([
-        {"id": "root:competency-questions-selector:0000", "stage": "competency-questions", "kind": "file", "selector": project.question_name},
-        {"id": "root:ontology-selector:0000", "stage": "ontology", "kind": "file", "selector": project.ontology_name},
-        {"id": "root:shapes-selector:0000", "stage": "shapes", "kind": "file", "selector": project.shapes_name},
-    ])
+    if project.ontology_files.len() == 1 && project.shapes_files.len() == 1 {
+        return json!([
+            {"id": "root:competency-questions-selector:0000", "stage": "competency-questions", "kind": "file", "selector": project.question_name},
+            {"id": "root:ontology-selector:0000", "stage": "ontology", "kind": "file", "selector": project.ontology_name},
+            {"id": "root:shapes-selector:0000", "stage": "shapes", "kind": "file", "selector": project.shapes_name},
+        ]);
+    }
+    let mut items = vec![
+        json!({"id": "root:competency-questions-selector:0000", "stage": "competency-questions", "kind": "file", "selector": project.question_name}),
+    ];
+    for (index, file) in project.ontology_files.iter().enumerate() {
+        items.push(json!({"id": format!("root:ontology-selector:{index:04}"), "stage": "ontology", "kind": "file", "selector": file.name}));
+    }
+    for (index, file) in project.shapes_files.iter().enumerate() {
+        items.push(json!({"id": format!("root:shapes-selector:{index:04}"), "stage": "shapes", "kind": "file", "selector": file.name}));
+    }
+    Value::Array(items)
 }
 
 fn files(project: &Project, graph: &str) -> Value {
+    if project.ontology_files.len() != 1 || project.shapes_files.len() != 1 {
+        let mut items = vec![json!({
+            "stage": "competency-questions",
+            "id": "root:competency-questions:0000",
+            "file": project.question_name,
+            "contentDigest": sha256_prefixed(&project.question),
+        })];
+        for (index, file) in project.ontology_files.iter().enumerate() {
+            let (media, parser) = ontology_format(&file.name);
+            items.push(json!({
+                "stage": "ontology",
+                "id": format!("root:ontology:{index:04}"),
+                "file": file.name,
+                "contentDigest": sha256_prefixed(&file.bytes),
+                "mediaType": media,
+                "parser": parser,
+                "graphHash": graph,
+            }));
+        }
+        for (index, file) in project.shapes_files.iter().enumerate() {
+            items.push(json!({
+                "stage": "shapes",
+                "id": format!("root:shapes:{index:04}"),
+                "file": file.name,
+                "contentDigest": sha256_prefixed(&file.bytes),
+            }));
+        }
+        return Value::Array(items);
+    }
+    let (media, parser) = ontology_format(&project.ontology_name);
     json!([
         {
             "stage": "competency-questions",
@@ -662,8 +809,8 @@ fn files(project: &Project, graph: &str) -> Value {
             "id": "root:ontology:0000",
             "file": project.ontology_name,
             "contentDigest": sha256_prefixed(&project.ontology),
-            "mediaType": "text/turtle",
-            "parser": "n3@2.1.1",
+            "mediaType": media,
+            "parser": parser,
             "graphHash": graph,
         },
         {
@@ -686,7 +833,7 @@ struct AxiomSet {
 
 fn axiom_set(project: &Project, triples: &[Triple]) -> Result<AxiomSet, Refusal> {
     let source_id = "root:ontology:0000";
-    let source_digest = sha256_prefixed(&project.ontology);
+    let source_digest = ontology_source_digest(project);
     let kinds = property_kinds(triples)?;
     let mut axioms = Vec::new();
     let mut spo_by_id = HashMap::new();
@@ -771,9 +918,8 @@ fn resolve_reasoner(
     project: &Project,
     prov: Option<&Prov>,
     set: &AxiomSet,
-) -> Result<(Value, &'static str), Refusal> {
+) -> Result<(Value, &'static str, u128, u128), Refusal> {
     let hierarchy = hierarchy_fingerprint(&set.axioms);
-    let local = crate::closure::saturate(&set.axioms);
     let same_project =
         prov.is_some_and(|saved| saved.value["canonicalIri"] == project.canonical_iri);
     let hierarchy_same = same_project
@@ -781,15 +927,40 @@ fn resolve_reasoner(
             .is_some_and(|saved| saved.value["hierarchyFp"].as_str() == Some(hierarchy.as_str()));
     let authoritative =
         same_project && prov.is_some_and(|saved| saved.value["closureAuthoritative"] == true);
+    // Tier 2: the normalized axiom graph is unchanged. Do not saturate.
+    if hierarchy_same && authoritative && prov.is_some_and(|saved| same_axioms(saved, set)) {
+        if let Some(statements) = prov.and_then(stored_statements) {
+            return Ok((maintained_answer(set, statements), "reuse", 0, 0));
+        }
+    }
+    let closure_at = std::time::Instant::now();
+    let local = crate::closure::saturate(&set.axioms);
+    let closure_us = closure_at.elapsed().as_micros();
     if hierarchy_same && authoritative && local.is_some() {
         let mode = if prov.is_some_and(|saved| same_axioms(saved, set)) {
             "reuse"
         } else {
             "closure"
         };
-        return Ok((maintained_answer(set, local.unwrap_or_default()), mode));
+        return Ok((
+            maintained_answer(set, local.unwrap_or_default()),
+            mode,
+            closure_us,
+            0,
+        ));
     }
+    // A subclass-only edit does not change assertions, domains, or declarations. The local
+    // closure is the maintained entailment; consistency was already decided and this fragment
+    // has no disjointness to reclassify. Anything else still calls the reasoner.
+    if authoritative && subclass_edit_only(prov, &set.axioms) && local.is_some() {
+        let mut answer = maintained_answer(set, local.unwrap_or_default());
+        answer["closureAuthoritative"] = Value::Bool(true);
+        answer["hierarchyFp"] = Value::String(hierarchy);
+        return Ok((answer, "closure", closure_us, 0));
+    }
+    let classify_at = std::time::Instant::now();
     let answer = classify(set)?;
+    let classify_us = classify_at.elapsed().as_micros();
     let authoritative =
         matches!(&local, Some(statements) if same_inferred_graph(&answer, statements));
     if authoritative {
@@ -797,12 +968,12 @@ fn resolve_reasoner(
         answer["result"]["inferred"] = Value::Array(local.unwrap_or_default());
         answer["closureAuthoritative"] = Value::Bool(true);
         answer["hierarchyFp"] = Value::String(hierarchy);
-        return Ok((answer, "run"));
+        return Ok((answer, "run", closure_us, classify_us));
     }
     let mut answer = answer;
     answer["closureAuthoritative"] = Value::Bool(false);
     answer["hierarchyFp"] = Value::String(hierarchy);
-    Ok((answer, "run"))
+    Ok((answer, "run", closure_us, classify_us))
 }
 
 fn classify(set: &AxiomSet) -> Result<Value, Refusal> {
@@ -861,6 +1032,38 @@ fn hierarchy_fingerprint(axioms: &[Value]) -> String {
     }
     ids.sort_by(|left, right| cmp_utf16(left, right));
     sha256_hex(ids.join("\n").as_bytes())
+}
+
+fn subclass_edit_only(prov: Option<&Prov>, axioms: &[Value]) -> bool {
+    let Some(prov) = prov else {
+        return false;
+    };
+    if axioms.iter().any(|axiom| {
+        matches!(
+            axiom["kind"].as_str(),
+            Some("DisjointClasses" | "EquivalentClasses")
+        )
+    }) {
+        return false;
+    }
+    let Some(stored) = prov.value["fixedIds"].as_array() else {
+        return false;
+    };
+    let mut previous: Vec<&str> = stored.iter().filter_map(Value::as_str).collect();
+    let mut current: Vec<&str> = axioms
+        .iter()
+        .filter(|axiom| axiom["kind"] != "SubClassOf")
+        .filter_map(|axiom| axiom["id"].as_str())
+        .collect();
+    previous.sort_by(|left, right| cmp_utf16(left, right));
+    current.sort_by(|left, right| cmp_utf16(left, right));
+    previous == current
+}
+
+fn stored_statements(prov: &Prov) -> Option<Vec<Value>> {
+    prov.value["answer"]["result"]["inferred"]
+        .as_array()
+        .cloned()
 }
 
 fn same_axioms(prov: &Prov, set: &AxiomSet) -> bool {
@@ -1111,7 +1314,7 @@ fn reusable_shapes(
         let findings = saved["findings"].as_array().cloned().unwrap_or_default();
         let fired = saved["fired"].as_bool().unwrap_or(false);
         let reason = saved["reason"].clone();
-        match affected_focuses(&paths, &focuses, delta) {
+        match affected_focuses(&paths, &focuses, delta, &class, ontology) {
             ShapeDelta::None => {
                 reusable.insert(
                     shape,
@@ -1154,13 +1357,32 @@ enum ShapeDelta {
     All,
 }
 
-fn affected_focuses(paths: &[String], focuses: &HashSet<String>, delta: &[Value]) -> ShapeDelta {
+fn affected_focuses(
+    paths: &[String],
+    focuses: &HashSet<String>,
+    delta: &[Value],
+    target: &str,
+    ontology: &[Triple],
+) -> ShapeDelta {
     let subclass = format!("{RDFS}subClassOf");
     let mut hit = HashSet::new();
+    let mut children = HashSet::new();
+    let mut parents = HashSet::new();
+    let mut structural = false;
     for triple in delta {
         let predicate = triple["p"].as_str().unwrap_or("");
-        if predicate == RDF_TYPE || predicate == subclass {
+        if predicate == RDF_TYPE {
             return ShapeDelta::All;
+        }
+        if predicate == subclass {
+            structural = true;
+            if let Some(subject) = triple["s"]["I"].as_str() {
+                children.insert(subject.to_owned());
+            }
+            if let Some(object) = triple["o"]["I"].as_str() {
+                parents.insert(object.to_owned());
+            }
+            continue;
         }
         let Some(subject) = triple["s"]["I"].as_str() else {
             return ShapeDelta::All;
@@ -1169,11 +1391,43 @@ fn affected_focuses(paths: &[String], focuses: &HashSet<String>, delta: &[Value]
             hit.insert(subject.to_owned());
         }
     }
+    if structural && subclass_cone(&children, &parents, ontology).contains(target) {
+        return ShapeDelta::All;
+    }
     if hit.is_empty() {
         ShapeDelta::None
     } else {
         ShapeDelta::Focuses(hit)
     }
+}
+
+/// The moved classes, their new and old parents, and the descendants of the moved classes.
+/// Descendants of the parents are left out: a parent such as `Entity` would otherwise pull in
+/// every class.
+fn subclass_cone(
+    children: &HashSet<String>,
+    parents: &HashSet<String>,
+    ontology: &[Triple],
+) -> HashSet<String> {
+    let mut cone = children.clone();
+    let mut grew = true;
+    while grew {
+        grew = false;
+        for triple in ontology {
+            if !triple.predicate.ends_with("subClassOf") {
+                continue;
+            }
+            let (Some(child), Some(parent)) = (term_iri(&triple.subject), term_iri(&triple.object))
+            else {
+                continue;
+            };
+            if cone.contains(parent) && cone.insert(child.to_owned()) {
+                grew = true;
+            }
+        }
+    }
+    cone.extend(parents.iter().cloned());
+    cone
 }
 
 fn shape_paths(shapes: &[Triple], shape: &str) -> Option<Vec<String>> {
@@ -1278,6 +1532,111 @@ fn shape_triples(shapes: &[Triple], wanted: &HashSet<String>) -> Vec<Triple> {
         })
         .cloned()
         .collect()
+}
+
+struct LoadedOntology {
+    triples: Vec<Triple>,
+    tagged: Vec<(String, Triple)>,
+    parsed_files: usize,
+}
+
+fn load_ontology_files(
+    project: &Project,
+    prov: Option<&Prov>,
+    bytes_same: bool,
+    blanks: &mut u32,
+) -> Result<LoadedOntology, Refusal> {
+    if bytes_same {
+        if let Some(tagged) = restore_tagged(prov.and_then(|saved| saved.value.get("asserted"))) {
+            let triples = tagged
+                .iter()
+                .map(|(_, triple)| triple.clone())
+                .collect::<Vec<_>>();
+            return Ok(LoadedOntology {
+                triples,
+                tagged,
+                parsed_files: 0,
+            });
+        }
+    }
+    let mut by_file: HashMap<String, Vec<Triple>> = HashMap::new();
+    if let Some(tagged) = restore_tagged(prov.and_then(|saved| saved.value.get("asserted"))) {
+        for (file, triple) in tagged {
+            by_file.entry(file).or_default().push(triple);
+        }
+    }
+    let shas = prov.and_then(|saved| saved.value.get("fileShas").and_then(Value::as_object));
+    let mut tagged = Vec::new();
+    let mut parsed_files = 0;
+    for file in &project.ontology_files {
+        let sha = sha256_hex(&file.bytes);
+        let unchanged = shas
+            .and_then(|map| map.get(&file.name))
+            .and_then(Value::as_str)
+            == Some(sha.as_str());
+        if unchanged {
+            if let Some(stored) = by_file.get(&file.name) {
+                for triple in stored {
+                    tagged.push((file.name.clone(), triple.clone()));
+                }
+                continue;
+            }
+        }
+        parsed_files += 1;
+        let text = utf8(&file.bytes, &file.name)?;
+        let triples = parse_named(&file.name, text, blanks)?;
+        if triples
+            .iter()
+            .any(|triple| is_blank(&triple.subject) || is_blank(&triple.object))
+        {
+            return Err(Refusal::closed(
+                "this gate does not reason over blank nodes in the ontology",
+            ));
+        }
+        for triple in triples {
+            tagged.push((file.name.clone(), triple));
+        }
+    }
+    let triples = tagged
+        .iter()
+        .map(|(_, triple)| triple.clone())
+        .collect::<Vec<_>>();
+    Ok(LoadedOntology {
+        triples,
+        tagged,
+        parsed_files,
+    })
+}
+
+fn parse_named(name: &str, text: &str, blanks: &mut u32) -> Result<Vec<Triple>, Refusal> {
+    let parsed = if name.ends_with(".rdf") || name.ends_with(".owl") {
+        crate::rdfxml::parse(text, blanks)
+    } else if name.ends_with(".ttl") {
+        parse(text, blanks)
+    } else {
+        return Err(Refusal::closed(
+            "this gate reads .ttl, .rdf, and .owl ontology files",
+        ));
+    };
+    parsed.map_err(|error| Refusal::closed(error.message))
+}
+
+fn ontology_format(name: &str) -> (&'static str, &'static str) {
+    if name.ends_with(".rdf") || name.ends_with(".owl") {
+        ("application/rdf+xml", "erden-rdfxml-subset@1")
+    } else {
+        ("text/turtle", "n3@2.1.1")
+    }
+}
+
+fn restore_tagged(value: Option<&Value>) -> Option<Vec<(String, Triple)>> {
+    let items = value?.as_array()?;
+    let mut tagged = Vec::with_capacity(items.len());
+    for item in items {
+        let file = item["file"].as_str()?.to_owned();
+        tagged.push((file, triple_from_spo(&item["triple"])?));
+    }
+    Some(tagged)
 }
 
 fn restore_triples(value: Option<&Value>, nested: bool) -> Option<Vec<Triple>> {
@@ -2002,10 +2361,7 @@ fn validate_shacl(
             "findings": findings,
             "shapes": shape_values,
             "selfTest": self_test,
-            "sourceDigests": [{
-                "sourceId": "root:shapes:0000",
-                "contentDigest": sha256_prefixed(&project.shapes),
-            }],
+            "sourceDigests": shape_source_digests(project),
             "engine": {
                 "name": "erden-shacl",
                 "version": SHACL_VERSION,
@@ -2413,18 +2769,100 @@ fn string_array(value: &Value) -> Result<Vec<String>, Refusal> {
 }
 
 fn one_file(sources: &Value, key: &str, extension: &str) -> Result<String, Refusal> {
-    let items = string_array(sources.get(key).unwrap_or(&json!([])))?;
+    let items = many_files(sources, key, extension)?;
     let [name] = items.as_slice() else {
         return Err(Refusal::closed(format!(
             "this gate reads exactly one {key} file"
         )));
     };
-    if name.contains("..") || name.starts_with('/') || !name.ends_with(extension) {
+    Ok(name.clone())
+}
+
+fn many_ontology(sources: &Value) -> Result<Vec<String>, Refusal> {
+    let items = string_array(sources.get("ontology").unwrap_or(&json!([])))?;
+    if items.is_empty() || items.len() > 256 {
+        return Err(Refusal::closed(
+            "this gate reads 1 to 256 ontology files".to_owned(),
+        ));
+    }
+    for name in &items {
+        let ok = name.ends_with(".ttl") || name.ends_with(".rdf") || name.ends_with(".owl");
+        if name.contains("..") || name.starts_with('/') || !ok {
+            return Err(Refusal::closed(
+                "this gate reads relative .ttl, .rdf, or .owl ontology files",
+            ));
+        }
+    }
+    Ok(items)
+}
+
+fn local_layer_files(dir: &Path, lock: &str) -> Result<Vec<InputFile>, Refusal> {
+    let mut lines = lock.lines();
+    if lines.find(|line| line.trim() == "localLayers:").is_none() {
+        return Ok(Vec::new());
+    }
+    let mut files = Vec::new();
+    for line in lines {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if !line.starts_with(' ') && !line.starts_with('\t') {
+            break;
+        }
+        let Some(rest) = trimmed.strip_prefix("- dir:") else {
+            return Err(Refusal::closed(
+                "a localLayers entry must be `- dir: <relative directory>`",
+            ));
+        };
+        let rel = rest.trim().trim_matches('"');
+        if rel.is_empty() || rel.contains("..") || rel.starts_with('/') || rel.contains('\\') {
+            return Err(Refusal::closed(
+                "a local layer directory must be a relative path inside the project",
+            ));
+        }
+        let mut names = Vec::new();
+        let entries = fs::read_dir(dir.join(rel))
+            .map_err(|_| Refusal::closed(format!("local layer {rel} is not a directory")))?;
+        for entry in entries {
+            let entry = entry.map_err(|_| Refusal::closed("a local layer could not be read"))?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.ends_with(".ttl") {
+                names.push(name);
+            }
+        }
+        names.sort();
+        if names.is_empty() {
+            return Err(Refusal::closed(format!(
+                "local layer {rel} has no Turtle files"
+            )));
+        }
+        for name in names {
+            let relative = format!("{rel}/{name}");
+            files.push(InputFile {
+                bytes: read_bytes(&dir.join(&relative))?,
+                name: relative,
+            });
+        }
+    }
+    Ok(files)
+}
+
+fn many_files(sources: &Value, key: &str, extension: &str) -> Result<Vec<String>, Refusal> {
+    let items = string_array(sources.get(key).unwrap_or(&json!([])))?;
+    if items.is_empty() || items.len() > 256 {
         return Err(Refusal::closed(format!(
-            "this gate reads a single relative {extension} {key} file"
+            "this gate reads 1 to 256 {key} files"
         )));
     }
-    Ok(name.clone())
+    for name in &items {
+        if name.contains("..") || name.starts_with('/') || !name.ends_with(extension) {
+            return Err(Refusal::closed(format!(
+                "this gate reads relative {extension} {key} files"
+            )));
+        }
+    }
+    Ok(items)
 }
 
 pub fn repo_root() -> Result<PathBuf, Refusal> {
@@ -2446,6 +2884,15 @@ pub fn repo_root() -> Result<PathBuf, Refusal> {
 pub fn parse_args(args: &[String]) -> Result<Args, Refusal> {
     if args.len() == 1 && args[0] == "--version" {
         return Ok(Args::Version);
+    }
+    if args.first().map(String::as_str) == Some("proto-bench") {
+        let Some(dir) = args.get(1) else {
+            return Err(Refusal::usage("usage: erden-gate proto-bench <project>"));
+        };
+        if args.len() != 2 {
+            return Err(Refusal::usage("usage: erden-gate proto-bench <project>"));
+        }
+        return Ok(Args::Proto(PathBuf::from(dir)));
     }
     if args.first().map(String::as_str) != Some("check") {
         return Err(Refusal::usage(
@@ -2482,7 +2929,66 @@ pub fn parse_args(args: &[String]) -> Result<Args, Refusal> {
 
 pub enum Args {
     Version,
+    Proto(PathBuf),
     Check(PathBuf),
+}
+
+/// Time JSON against the length-prefixed encoding of the reasoner axiom payload.
+///
+/// The qualified engines still read the JSON request. This does not switch that wire; it reports
+/// the size and the serialize/parse cost of the same axiom array.
+pub fn proto_bench(dir: &Path) -> Result<Output, Refusal> {
+    let project = load(dir)?;
+    let mut blanks = 0;
+    let loaded = load_ontology_files(&project, None, false, &mut blanks)?;
+    let set = axiom_set(&project, &loaded.triples)?;
+    let value = Value::Array(set.axioms);
+    let json_text = canonical(&value);
+    let rounds = 21;
+    let mut json_ser = Vec::with_capacity(rounds);
+    let mut json_de = Vec::with_capacity(rounds);
+    let mut bin_ser = Vec::with_capacity(rounds);
+    let mut bin_de = Vec::with_capacity(rounds);
+    let mut packed = Vec::new();
+    for _ in 0..rounds {
+        let started = std::time::Instant::now();
+        let text = canonical(&value);
+        json_ser.push(started.elapsed().as_micros());
+        let started = std::time::Instant::now();
+        let parsed: Value =
+            serde_json::from_str(&text).map_err(|error| Refusal::closed(error.to_string()))?;
+        json_de.push(started.elapsed().as_micros());
+        std::hint::black_box(&parsed);
+        let started = std::time::Instant::now();
+        packed = crate::binstate::pack_value(&value);
+        bin_ser.push(started.elapsed().as_micros());
+        let started = std::time::Instant::now();
+        let unpacked = crate::binstate::unpack_value(&packed)
+            .ok_or_else(|| Refusal::closed("binary axiom payload did not round-trip"))?;
+        bin_de.push(started.elapsed().as_micros());
+        if unpacked.as_array().map(Vec::len) != value.as_array().map(Vec::len) {
+            return Err(Refusal::closed("binary axiom payload changed length"));
+        }
+    }
+    let line = format!(
+        "json_bytes={json} bin_bytes={bin} json_ser_us={jsr} json_de_us={jde} bin_ser_us={bsr} bin_de_us={bde}\n",
+        json = json_text.len(),
+        bin = packed.len(),
+        jsr = median_us(&mut json_ser),
+        jde = median_us(&mut json_de),
+        bsr = median_us(&mut bin_ser),
+        bde = median_us(&mut bin_de),
+    );
+    Ok(Output {
+        stdout: line.into_bytes(),
+        stderr: Vec::new(),
+        code: 0,
+    })
+}
+
+fn median_us(samples: &mut [u128]) -> u128 {
+    samples.sort_unstable();
+    samples[samples.len() / 2]
 }
 
 #[cfg(test)]

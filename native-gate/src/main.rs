@@ -1,7 +1,9 @@
+mod binstate;
 mod canonical;
 mod closure;
 mod gate;
 mod prov;
+mod rdfxml;
 mod tier;
 mod turtle;
 
@@ -13,6 +15,10 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let outcome = match parse_args(&args) {
         Ok(Args::Version) => gate::version(),
+        Ok(Args::Proto(dir)) => match gate::proto_bench(&dir) {
+            Ok(output) => output,
+            Err(error) => refuse(error),
+        },
         Ok(Args::Check(dir)) => match run_check(&dir) {
             Ok(output) => output,
             Err(error) => refuse(error),

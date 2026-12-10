@@ -20,12 +20,11 @@ pub struct Prov {
 }
 
 pub fn load(dir: &Path, iri: &str, reasoner_pin: &str, shacl_pin: &str) -> Option<Prov> {
-    let text = fs::read_to_string(path(dir, iri)).ok()?;
-    let (digest, body) = text.split_once('\n')?;
-    if sha256_hex(body.as_bytes()) != digest {
-        return None;
-    }
-    let value: Value = serde_json::from_str(body).ok()?;
+    let value = if crate::binstate::enabled() {
+        crate::binstate::load_prov(dir, iri)?
+    } else {
+        load_json(dir, iri)?
+    };
     if value["v"] != 1
         || value["reasonerPin"] != reasoner_pin
         || value["shaclPin"] != shacl_pin
@@ -69,7 +68,20 @@ pub fn load(dir: &Path, iri: &str, reasoner_pin: &str, shacl_pin: &str) -> Optio
     Some(Prov { value })
 }
 
+fn load_json(dir: &Path, iri: &str) -> Option<Value> {
+    let text = fs::read_to_string(path(dir, iri)).ok()?;
+    let (digest, body) = text.split_once('\n')?;
+    if sha256_hex(body.as_bytes()) != digest {
+        return None;
+    }
+    serde_json::from_str(body).ok()
+}
+
 pub fn save(dir: &Path, iri: &str, value: &Value) {
+    if crate::binstate::enabled() {
+        crate::binstate::save_prov(dir, iri, value);
+        return;
+    }
     let body = canonical(value);
     let digest = sha256_hex(body.as_bytes());
     let file = path(dir, iri);

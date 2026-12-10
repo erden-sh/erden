@@ -8,6 +8,8 @@
 //! Returns `None` when an axiom kind is outside this set. The caller then classifies with
 //! `erden_reasoner::run` and does not treat the closure as maintainable.
 
+use std::collections::{HashMap, HashSet};
+
 use serde_json::{Value, json};
 
 use crate::canonical::{canonical, canonical_sha256, cmp_utf16};
@@ -59,18 +61,36 @@ fn maintained(axiom: &Value) -> bool {
     }
 }
 
+struct DomainRule {
+    id: String,
+    rule: &'static str,
+    domain: Value,
+}
+
+struct RangeRule {
+    id: String,
+    range: Value,
+}
+
+struct Index {
+    subclass_subject: HashMap<String, Vec<usize>>,
+    subclass_object: HashMap<String, Vec<usize>>,
+    type_class: HashMap<String, Vec<usize>>,
+    domains: HashMap<String, Vec<DomainRule>>,
+    ranges: HashMap<String, Vec<RangeRule>>,
+}
+
 fn derive_all(axioms: &[Value]) -> Vec<Value> {
     let mut facts: Vec<Fact> = Vec::new();
-    let mut known: Vec<String> = Vec::new();
+    let mut known: HashSet<String> = HashSet::new();
     for axiom in axioms {
         let Some((subject, predicate, object)) = atomic(axiom) else {
             continue;
         };
         let key = fact_key(&subject, &predicate, &object);
-        if known.iter().any(|item| item == &key) {
+        if !known.insert(key) {
             continue;
         }
-        known.push(key);
         let id = axiom["id"].as_str().unwrap_or("").to_owned();
         facts.push(Fact {
             subject,
@@ -85,14 +105,27 @@ fn derive_all(axioms: &[Value]) -> Vec<Value> {
             &fact_key(&right.subject, &right.predicate, &right.object),
         )
     });
+    // Sorting rewrites positions, so the known set is rebuilt from the sorted facts.
+    known.clear();
+    for fact in &facts {
+        known.insert(fact_key(&fact.subject, &fact.predicate, &fact.object));
+    }
+    let mut index = Index {
+        subclass_subject: HashMap::new(),
+        subclass_object: HashMap::new(),
+        type_class: HashMap::new(),
+        domains: domain_index(axioms),
+        ranges: range_index(axioms),
+    };
     let mut queue: Vec<Cand> = Vec::new();
-    for index in 0..facts.len() {
-        derive(&facts, axioms, index, &known, &mut queue);
+    for position in 0..facts.len() {
+        remember(&mut index, &facts, position);
+        derive(&facts, &index, position, &known, &mut queue);
     }
     let mut inferred = Vec::new();
     while let Some(position) = least(&queue) {
         let candidate = queue.remove(position);
-        if known.iter().any(|item| item == &candidate.key) {
+        if known.contains(&candidate.key) {
             continue;
         }
         let id = stable_id(
@@ -123,31 +156,111 @@ fn derive_all(axioms: &[Value]) -> Vec<Value> {
             },
             "subject": candidate.subject,
         });
-        known.push(candidate.key);
+        known.insert(candidate.key);
         facts.push(Fact {
             subject: statement["subject"].as_str().unwrap_or("").to_owned(),
             predicate: statement["predicate"].as_str().unwrap_or("").to_owned(),
             object: statement["object"].clone(),
             premise_id: id,
         });
-        let index = facts.len() - 1;
-        derive(&facts, axioms, index, &known, &mut queue);
+        let position = facts.len() - 1;
+        remember(&mut index, &facts, position);
+        derive(&facts, &index, position, &known, &mut queue);
         inferred.push(statement);
     }
     inferred
 }
 
-fn derive(facts: &[Fact], axioms: &[Value], index: usize, known: &[String], queue: &mut Vec<Cand>) {
-    let fact = &facts[index];
+fn remember(index: &mut Index, facts: &[Fact], position: usize) {
+    let fact = &facts[position];
+    if fact.predicate == RDFS_SUBCLASS {
+        index
+            .subclass_subject
+            .entry(fact.subject.clone())
+            .or_default()
+            .push(position);
+        if let Some(object) = fact.object.as_str() {
+            index
+                .subclass_object
+                .entry(object.to_owned())
+                .or_default()
+                .push(position);
+        }
+    }
+    if fact.predicate == RDF_TYPE
+        && let Some(class) = fact.object.as_str()
+    {
+        index
+            .type_class
+            .entry(class.to_owned())
+            .or_default()
+            .push(position);
+    }
+}
+
+fn domain_index(axioms: &[Value]) -> HashMap<String, Vec<DomainRule>> {
+    let mut domains: HashMap<String, Vec<DomainRule>> = HashMap::new();
+    for axiom in axioms {
+        if axiom["kind"] != "PropertyDomain" || axiom["domain"]["kind"] != "NamedClass" {
+            continue;
+        }
+        let Some(rule) = (match axiom["propertyKind"].as_str() {
+            Some("ObjectProperty") => Some("object-property-domain"),
+            Some("DataProperty") => Some("data-property-domain"),
+            _ => None,
+        }) else {
+            continue;
+        };
+        let Some(property) = axiom["property"].as_str() else {
+            continue;
+        };
+        domains
+            .entry(property.to_owned())
+            .or_default()
+            .push(DomainRule {
+                id: axiom["id"].as_str().unwrap_or("").to_owned(),
+                rule,
+                domain: axiom["domain"]["iri"].clone(),
+            });
+    }
+    domains
+}
+
+fn range_index(axioms: &[Value]) -> HashMap<String, Vec<RangeRule>> {
+    let mut ranges: HashMap<String, Vec<RangeRule>> = HashMap::new();
+    for axiom in axioms {
+        if axiom["kind"] != "PropertyRange" || axiom["propertyKind"] != "ObjectProperty" {
+            continue;
+        }
+        let Some(property) = axiom["property"].as_str() else {
+            continue;
+        };
+        ranges
+            .entry(property.to_owned())
+            .or_default()
+            .push(RangeRule {
+                id: axiom["id"].as_str().unwrap_or("").to_owned(),
+                range: axiom["range"].clone(),
+            });
+    }
+    ranges
+}
+
+fn derive(
+    facts: &[Fact],
+    index: &Index,
+    at: usize,
+    known: &HashSet<String>,
+    queue: &mut Vec<Cand>,
+) {
+    let fact = &facts[at];
     let subject = fact.subject.as_str();
     let predicate = fact.predicate.as_str();
     if predicate == RDF_TYPE
         && let Some(class) = fact.object.as_str()
     {
-        for right in facts
-            .iter()
-            .filter(|item| item.predicate == RDFS_SUBCLASS && item.subject == class)
-        {
+        for &position in index.subclass_subject.get(class).into_iter().flatten() {
+            let right = &facts[position];
             offer(
                 queue,
                 known,
@@ -160,10 +273,8 @@ fn derive(facts: &[Fact], axioms: &[Value], index: usize, known: &[String], queu
         }
     }
     if predicate == RDFS_SUBCLASS {
-        for left in facts
-            .iter()
-            .filter(|item| item.predicate == RDF_TYPE && item.object.as_str() == Some(subject))
-        {
+        for &position in index.type_class.get(subject).into_iter().flatten() {
+            let left = &facts[position];
             offer(
                 queue,
                 known,
@@ -175,10 +286,8 @@ fn derive(facts: &[Fact], axioms: &[Value], index: usize, known: &[String], queu
             );
         }
         if let Some(middle) = fact.object.as_str() {
-            for right in facts
-                .iter()
-                .filter(|item| item.predicate == RDFS_SUBCLASS && item.subject == middle)
-            {
+            for &position in index.subclass_subject.get(middle).into_iter().flatten() {
+                let right = &facts[position];
                 offer(
                     queue,
                     known,
@@ -190,10 +299,8 @@ fn derive(facts: &[Fact], axioms: &[Value], index: usize, known: &[String], queu
                 );
             }
         }
-        for left in facts
-            .iter()
-            .filter(|item| item.predicate == RDFS_SUBCLASS && item.object.as_str() == Some(subject))
-        {
+        for &position in index.subclass_object.get(subject).into_iter().flatten() {
+            let left = &facts[position];
             offer(
                 queue,
                 known,
@@ -205,19 +312,8 @@ fn derive(facts: &[Fact], axioms: &[Value], index: usize, known: &[String], queu
             );
         }
     }
-    for axiom in axioms {
-        if axiom["kind"] != "PropertyDomain" || axiom["domain"]["kind"] != "NamedClass" {
-            continue;
-        }
-        let rule = match axiom["propertyKind"].as_str() {
-            Some("ObjectProperty") => "object-property-domain",
-            Some("DataProperty") => "data-property-domain",
-            _ => continue,
-        };
-        if axiom["property"].as_str() != Some(predicate) {
-            continue;
-        }
-        let applies = if rule == "object-property-domain" {
+    for rule in index.domains.get(predicate).into_iter().flatten() {
+        let applies = if rule.rule == "object-property-domain" {
             fact.object.is_string()
         } else {
             fact.object.is_object()
@@ -225,44 +321,35 @@ fn derive(facts: &[Fact], axioms: &[Value], index: usize, known: &[String], queu
         if !applies {
             continue;
         }
-        let domain = axiom["domain"]["iri"].clone();
-        let axiom_id = axiom["id"].as_str().unwrap_or("").to_owned();
         offer(
             queue,
             known,
             subject,
             RDF_TYPE,
-            domain,
-            rule,
-            vec![axiom_id, fact.premise_id.clone()],
+            rule.domain.clone(),
+            rule.rule,
+            vec![rule.id.clone(), fact.premise_id.clone()],
         );
     }
     let Some(object) = fact.object.as_str() else {
         return;
     };
-    for axiom in axioms {
-        if axiom["kind"] != "PropertyRange" || axiom["propertyKind"] != "ObjectProperty" {
-            continue;
-        }
-        if axiom["property"].as_str() != Some(predicate) {
-            continue;
-        }
-        let axiom_id = axiom["id"].as_str().unwrap_or("").to_owned();
+    for rule in index.ranges.get(predicate).into_iter().flatten() {
         offer(
             queue,
             known,
             object,
             RDF_TYPE,
-            axiom["range"].clone(),
+            rule.range.clone(),
             "object-property-range",
-            vec![axiom_id, fact.premise_id.clone()],
+            vec![rule.id.clone(), fact.premise_id.clone()],
         );
     }
 }
 
 fn offer(
     queue: &mut Vec<Cand>,
-    known: &[String],
+    known: &HashSet<String>,
     subject: &str,
     predicate: &str,
     object: Value,
@@ -270,7 +357,7 @@ fn offer(
     mut premises: Vec<String>,
 ) {
     let key = fact_key(subject, predicate, &object);
-    if known.iter().any(|item| item == &key) {
+    if known.contains(&key) {
         return;
     }
     premises.sort_by(|left, right| cmp_utf16(left, right));
