@@ -17,17 +17,17 @@ use crate::canonical::{canonical, sha256_hex};
 
 pub struct Prov {
     pub value: Value,
+    /// The asserted graph, read typed from the per-file sidecar.
+    pub asserted: crate::slice::Asserted,
 }
 
 pub fn load(dir: &Path, iri: &str, reasoner_pin: &str, shacl_pin: &str) -> Option<Prov> {
-    let mut value = if crate::binstate::enabled() {
+    let value = if crate::binstate::enabled() {
         crate::binstate::load_prov(dir, iri)?
     } else {
         load_json(dir, iri)?
     };
-    if !value["asserted"].is_array() {
-        value["asserted"] = Value::Array(crate::slice::load_asserted(dir, iri)?);
-    }
+    let asserted = crate::slice::load_asserted(dir, iri)?;
     if value["v"] != 1
         || value["reasonerPin"] != reasoner_pin
         || value["shaclPin"] != shacl_pin
@@ -38,17 +38,10 @@ pub fn load(dir: &Path, iri: &str, reasoner_pin: &str, shacl_pin: &str) -> Optio
         || !value["manifestSha"].is_string()
         || !value["lockSha"].is_string()
         || !value["owned"].is_array()
-        || !value["asserted"].is_array()
         || !value["answer"].is_object()
         || !value["inferences"].is_array()
         || !value["shapes"].is_array()
     {
-        return None;
-    }
-    let asserted = value["asserted"].as_array()?;
-    if asserted.iter().any(|item| {
-        !item["file"].is_string() || !item["triple"].is_object() || !item["triple"]["p"].is_string()
-    }) {
         return None;
     }
     let inferences = value["inferences"].as_array()?;
@@ -68,7 +61,7 @@ pub fn load(dir: &Path, iri: &str, reasoner_pin: &str, shacl_pin: &str) -> Optio
     }) {
         return None;
     }
-    Some(Prov { value })
+    Some(Prov { value, asserted })
 }
 
 fn load_json(dir: &Path, iri: &str) -> Option<Value> {

@@ -20,13 +20,13 @@ fn main() {
             Ok(output) => output,
             Err(error) => refuse(error),
         },
-        Ok(Args::Check(dir)) => match {
+        Ok(Args::Check(dir)) => {
             gate::one_shot();
-            run_check(&dir)
-        } {
-            Ok(output) => output,
-            Err(error) => refuse(error),
-        },
+            match run_check(&dir) {
+                Ok(output) => output,
+                Err(error) => refuse(error),
+            }
+        }
         Err(error) => refuse(error),
     };
     let mut stdout = io::stdout().lock();

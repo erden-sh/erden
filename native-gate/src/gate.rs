@@ -285,9 +285,11 @@ fn try_slice_reuse(dir: &Path, prov_dir: &Path, project: &Project) -> Option<Out
     Some(output)
 }
 
+/// When the last phase closed, and each closed phase's label and microseconds.
+type PhaseLog = (Option<std::time::Instant>, Vec<(&'static str, u128)>);
+
 thread_local! {
-    static PHASES: std::cell::RefCell<(Option<std::time::Instant>, Vec<(&'static str, u128)>)> =
-        const { std::cell::RefCell::new((None, Vec::new())) };
+    static PHASES: std::cell::RefCell<PhaseLog> = const { std::cell::RefCell::new((None, Vec::new())) };
 }
 
 /// Close the phase that ended here. `ERDEN_GATE_PHASES` prints each phase's microseconds to
@@ -657,6 +659,7 @@ fn build_report(project: &Project, prov: Option<&Prov>, prov_dir: &Path) -> Resu
     let ontology = loaded_ontology.triples;
     let ontology_tagged = loaded_ontology.tagged;
     let ontology_parsed = loaded_ontology.parsed_files;
+    let loaded_unchanged = loaded_ontology.unchanged;
     let shapes = if let Some(stored) = shapes_bytes_same
         .then(|| {
             restore_triples(
@@ -686,8 +689,12 @@ fn build_report(project: &Project, prov: Option<&Prov>, prov_dir: &Path) -> Resu
         // preflight then a load. Several files preflight in order, then load in order.
         parsed
     };
-    let ontology_graph_same =
-        ontology_bytes_same || stored_graph_matches(prov, "asserted", &ontology, true);
+    let kinds = property_kinds(ontology.iter())?;
+    let edit = asserted_edit(prov, &ontology, &kinds);
+    let ontology_graph_same = ontology_bytes_same
+        || edit
+            .as_ref()
+            .is_some_and(|edit| edit.deleted.is_empty() && edit.added.is_empty());
     let shapes_graph_same =
         shapes_bytes_same || stored_graph_matches(prov, "shapesTriples", &shapes, false);
     let bytes_changed = !(ontology_bytes_same
@@ -707,27 +714,42 @@ fn build_report(project: &Project, prov: Option<&Prov>, prov_dir: &Path) -> Resu
     let graph = graph_hash(&ontology).map_err(|error| Refusal::closed(error.message))?;
     ph("br_parse_graph");
     let parse_us = clock.elapsed().as_micros();
-    let stored_ids = prov.and_then(stored_id_map);
+    // A stored id names the semantic axiom under the stored property kinds. If the kinds moved,
+    // every id is recomputed, as a full run would.
+    let stored_ids = prov
+        .filter(|_| edit.as_ref().is_some_and(|edit| edit.kinds_same))
+        .and_then(stored_id_map);
     let previous_request = crate::slice::load_request(prov_dir, &project.canonical_iri);
     let previous_source =
         crate::slice::load_index(prov_dir, &project.canonical_iri).map(|index| index.source_digest);
     let set = axiom_set(
         project,
         &ontology,
+        &kinds,
         stored_ids.as_ref(),
         previous_request.as_deref(),
         previous_source.as_deref(),
     )?;
     ph("br_axiom_set");
     let reason_at = std::time::Instant::now();
-    let (answer, reasoner_mode, closure_us, classify_us) = resolve_reasoner(project, prov, &set)?;
+    let ids = axiom_id_sets(prov, &set);
+    let subclass_only = subclass_edit_only(edit.as_ref(), &set.axioms, &kinds);
+    let (answer, reasoner_mode, closure_us, classify_us) =
+        resolve_reasoner(project, prov, &set, &ids, subclass_only)?;
     ph("br_reasoner");
     let reason_us = reason_at.elapsed().as_micros();
     let _ = reason_us;
-    let (deleted, added, had_asserted) = asserted_delta(prov, &ontology);
-    let (deleted_ids, _) = axiom_id_sets(prov, &set);
+    let (deleted, added, had_asserted) = match &edit {
+        Some(edit) => (
+            edit.deleted.iter().map(spo_of_triple).collect::<Vec<_>>(),
+            edit.added.iter().map(spo_of_triple).collect::<Vec<_>>(),
+            true,
+        ),
+        None => (Vec::new(), Vec::new(), false),
+    };
+    let deleted_ids = &ids.deleted;
     let (retract, keep, rereduce, unknown) = if had_asserted {
-        walked_cone(prov, &deleted_ids)
+        walked_cone(prov, deleted_ids)
     } else {
         (0, 0, 0, 0)
     };
@@ -877,11 +899,18 @@ fn build_report(project: &Project, prov: Option<&Prov>, prov_dir: &Path) -> Resu
     let inferences = inference_records(&answer, &set.spo_by_id);
     let shape_state = shape_records(&shacl, &shapes, &ontology, &data);
     ph("br_records");
+    let unchanged = if edit.as_ref().is_some_and(|edit| edit.kinds_same) {
+        loaded_unchanged
+    } else {
+        HashSet::new()
+    };
     crate::slice::save_asserted(
         prov_dir,
         &project.canonical_iri,
         &ontology_tagged,
         &set.ids_in_order,
+        prov.map(|saved| &saved.asserted),
+        &unchanged,
     );
     crate::slice::save_request(prov_dir, &project.canonical_iri, &set.digest_document);
     ph("br_save_slice");
@@ -929,15 +958,8 @@ fn build_report(project: &Project, prov: Option<&Prov>, prov_dir: &Path) -> Resu
         "shapesTriples": shapes.iter().map(spo_of_triple).collect::<Vec<_>>(),
         "assertedFrom": "nt",
         "fileShas": file_shas,
-        "axiomIds": set.axioms.iter().filter_map(|axiom| axiom["id"].as_str().map(str::to_owned)).collect::<Vec<_>>(),
         "hierarchyFp": answer["hierarchyFp"],
         "closureAuthoritative": answer["closureAuthoritative"],
-        "fixedIds": set
-            .axioms
-            .iter()
-            .filter(|axiom| axiom["kind"] != "SubClassOf")
-            .filter_map(|axiom| axiom["id"].as_str())
-            .collect::<Vec<_>>(),
         "answer": answer,
         "inferences": inferences,
         "shapes": shape_state,
@@ -946,6 +968,8 @@ fn build_report(project: &Project, prov: Option<&Prov>, prov_dir: &Path) -> Resu
     ph("br_prov_save");
     discard((
         state,
+        edit,
+        kinds,
         set,
         data,
         ontology,
@@ -1094,18 +1118,18 @@ struct AxiomSet {
 fn axiom_set(
     project: &Project,
     triples: &[Triple],
+    kinds: &HashMap<String, String>,
     stored_ids: Option<&HashMap<String, String>>,
     previous_request: Option<&str>,
     previous_source: Option<&str>,
 ) -> Result<AxiomSet, Refusal> {
     let source_id = "root:ontology:0000";
     let source_digest = ontology_source_digest(project);
-    let kinds = property_kinds(triples)?;
     let mut axioms = Vec::new();
     let mut spo_by_id = HashMap::new();
     let mut ids_in_order = Vec::new();
     for triple in triples {
-        let semantic = semantic(triple, &kinds)?;
+        let semantic = semantic(triple, kinds)?;
         let id = if let Some(stored) = stored_ids.and_then(|ids| ids.get(&triple_key(triple))) {
             stored.clone()
         } else {
@@ -1226,6 +1250,8 @@ fn resolve_reasoner(
     project: &Project,
     prov: Option<&Prov>,
     set: &AxiomSet,
+    ids: &IdDelta,
+    subclass_only: bool,
 ) -> Result<(Value, &'static str, u128, u128), Refusal> {
     let hierarchy = hierarchy_fingerprint(&set.axioms);
     let same_project =
@@ -1235,9 +1261,9 @@ fn resolve_reasoner(
             .is_some_and(|saved| saved.value["hierarchyFp"].as_str() == Some(hierarchy.as_str()));
     let authoritative =
         same_project && prov.is_some_and(|saved| saved.value["closureAuthoritative"] == true);
-    let (deleted_ids, added_ids) = axiom_id_sets(prov, set);
+    let (deleted_ids, added_ids) = (&ids.deleted, &ids.added);
     // Tier 2: the normalized axiom graph is unchanged. Do not saturate.
-    if hierarchy_same && authoritative && prov.is_some_and(|saved| same_axioms(saved, set)) {
+    if hierarchy_same && authoritative && ids.same() {
         if let Some(statements) = prov.and_then(stored_statements) {
             return Ok((maintained_answer(set, statements), "reuse", 0, 0));
         }
@@ -1252,8 +1278,8 @@ fn resolve_reasoner(
             if let Some(maintained) = crate::closure::maintain(
                 &set.axioms,
                 &previous,
-                &deleted_ids,
-                &added_ids,
+                deleted_ids,
+                added_ids,
                 subclass_delta,
             ) {
                 let closure_us = closure_at.elapsed().as_micros();
@@ -1266,11 +1292,7 @@ fn resolve_reasoner(
     let local = crate::closure::saturate(&set.axioms);
     let closure_us = closure_at.elapsed().as_micros();
     if hierarchy_same && authoritative && local.is_some() {
-        let mode = if prov.is_some_and(|saved| same_axioms(saved, set)) {
-            "reuse"
-        } else {
-            "closure"
-        };
+        let mode = if ids.same() { "reuse" } else { "closure" };
         return Ok((
             maintained_answer(set, local.unwrap_or_default()),
             mode,
@@ -1281,7 +1303,7 @@ fn resolve_reasoner(
     // A subclass-only edit does not change assertions, domains, or declarations. The local
     // closure is the maintained entailment; consistency was already decided and this fragment
     // has no disjointness to reclassify. Anything else still calls the reasoner.
-    if authoritative && subclass_edit_only(prov, &set.axioms) && local.is_some() {
+    if authoritative && subclass_only && local.is_some() {
         let mut answer = maintained_answer(set, local.unwrap_or_default());
         answer["closureAuthoritative"] = Value::Bool(true);
         answer["hierarchyFp"] = Value::String(hierarchy);
@@ -1363,10 +1385,19 @@ fn hierarchy_fingerprint(axioms: &[Value]) -> String {
     sha256_hex(ids.join("\n").as_bytes())
 }
 
-fn subclass_edit_only(prov: Option<&Prov>, axioms: &[Value]) -> bool {
-    let Some(prov) = prov else {
+/// The edit changed only `SubClassOf` axioms: every deleted and every added triple is one, and
+/// the property kinds did not move. Disjointness or equivalence anywhere still classifies.
+fn subclass_edit_only(
+    edit: Option<&Edit>,
+    axioms: &[Value],
+    kinds: &HashMap<String, String>,
+) -> bool {
+    let Some(edit) = edit else {
         return false;
     };
+    if !edit.kinds_same {
+        return false;
+    }
     if axioms.iter().any(|axiom| {
         matches!(
             axiom["kind"].as_str(),
@@ -1375,39 +1406,19 @@ fn subclass_edit_only(prov: Option<&Prov>, axioms: &[Value]) -> bool {
     }) {
         return false;
     }
-    let Some(stored) = prov.value["fixedIds"].as_array() else {
-        return false;
+    let subclass = |triple: &Triple, kinds: &HashMap<String, String>| {
+        semantic(triple, kinds).is_ok_and(|value| value["kind"] == "SubClassOf")
     };
-    let mut previous: Vec<&str> = stored.iter().filter_map(Value::as_str).collect();
-    let mut current: Vec<&str> = axioms
+    edit.deleted
         .iter()
-        .filter(|axiom| axiom["kind"] != "SubClassOf")
-        .filter_map(|axiom| axiom["id"].as_str())
-        .collect();
-    previous.sort_by(|left, right| cmp_utf16(left, right));
-    current.sort_by(|left, right| cmp_utf16(left, right));
-    previous == current
+        .all(|triple| subclass(triple, &edit.old_kinds))
+        && edit.added.iter().all(|triple| subclass(triple, kinds))
 }
 
 fn stored_statements(prov: &Prov) -> Option<Vec<Value>> {
     prov.value["answer"]["result"]["inferred"]
         .as_array()
         .cloned()
-}
-
-fn same_axioms(prov: &Prov, set: &AxiomSet) -> bool {
-    let Some(stored) = prov.value["axiomIds"].as_array() else {
-        return false;
-    };
-    let mut current: Vec<&str> = set
-        .axioms
-        .iter()
-        .filter_map(|axiom| axiom["id"].as_str())
-        .collect();
-    current.sort_by(|left, right| cmp_utf16(left, right));
-    let mut previous: Vec<&str> = stored.iter().filter_map(Value::as_str).collect();
-    previous.sort_by(|left, right| cmp_utf16(left, right));
-    current == previous
 }
 
 fn same_inferred_graph(answer: &Value, statements: &[Value]) -> bool {
@@ -1461,32 +1472,45 @@ fn reasoner_fallback(
     }
 }
 
-fn asserted_delta(prov: Option<&Prov>, ontology: &[Triple]) -> (Vec<Value>, Vec<Value>, bool) {
-    let Some(prov) = prov else {
-        return (Vec::new(), Vec::new(), false);
-    };
-    let Some(old) = prov.value["asserted"].as_array() else {
-        return (Vec::new(), Vec::new(), false);
-    };
-    let old_keys: HashSet<String> = old
+/// What changed in the asserted graph since the stored state. Computed once per check.
+struct Edit {
+    /// Stored triples no longer asserted, in stored order.
+    deleted: Vec<Triple>,
+    /// Asserted triples that were not stored, in source order.
+    added: Vec<Triple>,
+    /// The property kinds before the edit.
+    old_kinds: HashMap<String, String>,
+    /// The property kinds did not move, so a stored axiom id still names the same axiom.
+    kinds_same: bool,
+}
+
+fn asserted_edit(
+    prov: Option<&Prov>,
+    ontology: &[Triple],
+    kinds: &HashMap<String, String>,
+) -> Option<Edit> {
+    let items = &prov?.asserted.items;
+    let old: HashSet<&Triple> = items.iter().map(|item| &item.triple).collect();
+    let new: HashSet<&Triple> = ontology.iter().collect();
+    let deleted = items
         .iter()
-        .filter_map(|item| triple_from_spo(&item["triple"]).map(|triple| triple_key(&triple)))
-        .collect();
-    let new_keys: HashSet<String> = ontology.iter().map(triple_key).collect();
-    let deleted = old
-        .iter()
-        .filter(|item| {
-            triple_from_spo(&item["triple"])
-                .is_none_or(|triple| !new_keys.contains(&triple_key(&triple)))
-        })
-        .map(|item| item["triple"].clone())
+        .map(|item| &item.triple)
+        .filter(|triple| !new.contains(triple))
+        .cloned()
         .collect();
     let added = ontology
         .iter()
-        .filter(|triple| !old_keys.contains(&triple_key(triple)))
-        .map(spo_of_triple)
+        .filter(|triple| !old.contains(triple))
+        .cloned()
         .collect();
-    (deleted, added, true)
+    let old_kinds = property_kinds(items.iter().map(|item| &item.triple)).ok()?;
+    let kinds_same = &old_kinds == kinds;
+    Some(Edit {
+        deleted,
+        added,
+        old_kinds,
+        kinds_same,
+    })
 }
 
 /// Inferences reached by walking premise ids from the deleted axioms. The rest are kept.
@@ -1516,19 +1540,12 @@ fn term_key(term: &Object) -> String {
 }
 
 fn stored_id_map(prov: &Prov) -> Option<HashMap<String, String>> {
-    let items = prov.value["asserted"].as_array()?;
     let mut map = HashMap::new();
-    for item in items {
-        let Some(id) = item["id"].as_str() else {
-            continue;
-        };
-        if id.is_empty() {
+    for item in &prov.asserted.items {
+        if item.id.is_empty() {
             continue;
         }
-        let Some(triple) = triple_from_spo(&item["triple"]) else {
-            continue;
-        };
-        map.insert(triple_key(&triple), id.to_owned());
+        map.insert(triple_key(&item.triple), item.id.clone());
     }
     if map.is_empty() { None } else { Some(map) }
 }
@@ -1674,23 +1691,45 @@ fn walked_cone(prov: Option<&Prov>, deleted: &HashSet<String>) -> (u32, u32, u32
     (retract, keep, 0, unknown)
 }
 
-fn axiom_id_sets(prov: Option<&Prov>, set: &AxiomSet) -> (HashSet<String>, HashSet<String>) {
-    let Some(stored) = prov.and_then(|saved| saved.value["axiomIds"].as_array()) else {
-        return (HashSet::new(), HashSet::new());
-    };
-    let old: HashSet<String> = stored
-        .iter()
-        .filter_map(|item| item.as_str().map(str::to_owned))
-        .collect();
-    let new: HashSet<String> = set
-        .axioms
-        .iter()
-        .filter_map(|axiom| axiom["id"].as_str().map(str::to_owned))
-        .collect();
-    (
-        old.difference(&new).cloned().collect(),
-        new.difference(&old).cloned().collect(),
-    )
+/// Axiom ids removed and added since the stored state.
+struct IdDelta {
+    deleted: HashSet<String>,
+    added: HashSet<String>,
+    /// The stored state carried axiom ids to compare against.
+    known: bool,
+}
+
+impl IdDelta {
+    fn same(&self) -> bool {
+        self.known && self.deleted.is_empty() && self.added.is_empty()
+    }
+}
+
+fn axiom_id_sets(prov: Option<&Prov>, set: &AxiomSet) -> IdDelta {
+    let old: HashSet<&str> = prov
+        .map(|saved| {
+            saved
+                .asserted
+                .items
+                .iter()
+                .map(|item| item.id.as_str())
+                .filter(|id| !id.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+    if old.is_empty() {
+        return IdDelta {
+            deleted: HashSet::new(),
+            added: HashSet::new(),
+            known: false,
+        };
+    }
+    let new: HashSet<&str> = set.ids_in_order.iter().map(String::as_str).collect();
+    IdDelta {
+        deleted: old.difference(&new).map(|id| (*id).to_owned()).collect(),
+        added: new.difference(&old).map(|id| (*id).to_owned()).collect(),
+        known: true,
+    }
 }
 
 fn shacl_delta(
@@ -2071,6 +2110,8 @@ struct LoadedOntology {
     triples: Vec<Triple>,
     tagged: Vec<(String, Triple)>,
     parsed_files: usize,
+    /// Files whose bytes match the stored sha; their stored triples were reused as is.
+    unchanged: HashSet<String>,
 }
 
 fn load_ontology_files(
@@ -2079,41 +2120,50 @@ fn load_ontology_files(
     bytes_same: bool,
     blanks: &mut u32,
 ) -> Result<LoadedOntology, Refusal> {
-    if bytes_same {
-        if let Some(tagged) = restore_tagged(prov.and_then(|saved| saved.value.get("asserted"))) {
-            let triples = tagged
+    let stored = prov.map(|saved| &saved.asserted);
+    if bytes_same && let Some(asserted) = stored {
+        let tagged: Vec<(String, Triple)> = asserted
+            .items
+            .iter()
+            .map(|item| (item.file.clone(), item.triple.clone()))
+            .collect();
+        let triples = tagged.iter().map(|(_, triple)| triple.clone()).collect();
+        return Ok(LoadedOntology {
+            triples,
+            tagged,
+            parsed_files: 0,
+            unchanged: project
+                .ontology_files
                 .iter()
-                .map(|(_, triple)| triple.clone())
-                .collect::<Vec<_>>();
-            return Ok(LoadedOntology {
-                triples,
-                tagged,
-                parsed_files: 0,
-            });
-        }
+                .map(|file| file.name.clone())
+                .collect(),
+        });
     }
-    let mut by_file: HashMap<String, Vec<Triple>> = HashMap::new();
-    if let Some(tagged) = restore_tagged(prov.and_then(|saved| saved.value.get("asserted"))) {
-        for (file, triple) in tagged {
-            by_file.entry(file).or_default().push(triple);
+    let mut by_file: HashMap<&str, Vec<&Triple>> = HashMap::new();
+    if let Some(asserted) = stored {
+        for item in &asserted.items {
+            by_file
+                .entry(item.file.as_str())
+                .or_default()
+                .push(&item.triple);
         }
     }
     let shas = prov.and_then(|saved| saved.value.get("fileShas").and_then(Value::as_object));
     let mut tagged = Vec::new();
     let mut parsed_files = 0;
+    let mut unchanged = HashSet::new();
     for file in &project.ontology_files {
         let sha = sha256_hex(&file.bytes);
-        let unchanged = shas
+        let same_bytes = shas
             .and_then(|map| map.get(&file.name))
             .and_then(Value::as_str)
             == Some(sha.as_str());
-        if unchanged {
-            if let Some(stored) = by_file.get(&file.name) {
-                for triple in stored {
-                    tagged.push((file.name.clone(), triple.clone()));
-                }
-                continue;
+        if same_bytes && let Some(stored) = by_file.get(file.name.as_str()) {
+            for triple in stored {
+                tagged.push((file.name.clone(), (*triple).clone()));
             }
+            unchanged.insert(file.name.clone());
+            continue;
         }
         parsed_files += 1;
         let text = utf8(&file.bytes, &file.name)?;
@@ -2138,6 +2188,7 @@ fn load_ontology_files(
         triples,
         tagged,
         parsed_files,
+        unchanged,
     })
 }
 
@@ -2160,16 +2211,6 @@ fn ontology_format(name: &str) -> (&'static str, &'static str) {
     } else {
         ("text/turtle", "n3@2.1.1")
     }
-}
-
-fn restore_tagged(value: Option<&Value>) -> Option<Vec<(String, Triple)>> {
-    let items = value?.as_array()?;
-    let mut tagged = Vec::with_capacity(items.len());
-    for item in items {
-        let file = item["file"].as_str()?.to_owned();
-        tagged.push((file, triple_from_spo(&item["triple"])?));
-    }
-    Some(tagged)
 }
 
 fn restore_triples(value: Option<&Value>, nested: bool) -> Option<Vec<Triple>> {
@@ -2432,7 +2473,9 @@ fn semantic(triple: &Triple, kinds: &HashMap<String, String>) -> Result<Value, R
     )))
 }
 
-fn property_kinds(triples: &[Triple]) -> Result<HashMap<String, String>, Refusal> {
+fn property_kinds<'a>(
+    triples: impl Iterator<Item = &'a Triple>,
+) -> Result<HashMap<String, String>, Refusal> {
     let mut kinds: HashMap<String, String> = HashMap::new();
     for triple in triples {
         if triple.predicate != RDF_TYPE {
@@ -3474,7 +3517,8 @@ pub fn proto_bench(dir: &Path) -> Result<Output, Refusal> {
     let project = load(dir)?;
     let mut blanks = 0;
     let loaded = load_ontology_files(&project, None, false, &mut blanks)?;
-    let set = axiom_set(&project, &loaded.triples, None, None, None)?;
+    let kinds = property_kinds(loaded.triples.iter())?;
+    let set = axiom_set(&project, &loaded.triples, &kinds, None, None, None)?;
     let value = Value::Array(set.axioms);
     let json_text = canonical(&value);
     let rounds = 21;
@@ -3652,6 +3696,68 @@ mod tests {
         assert!(trace(&prov, FAIL_IRI).contains("fallback=no-provenance"));
         assert_output_eq(&repaired, &cold_check(&fail, &scratch, "corrupt"));
 
+        let _ = fs::remove_dir_all(&scratch);
+    }
+
+    /// A non-ASCII literal survives the stored sidecar, and the state an incremental edit writes is
+    /// the state a cold run on the same inputs writes. A drifted state would only show on a later
+    /// edit, so each step compares the persisted files, not just the report.
+    #[test]
+    fn non_ascii_edits_keep_state_equal_to_a_cold_run() {
+        let root = repo_root().expect("qualified engines");
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let scratch = std::env::temp_dir().join(format!("erden-gate-utf8-{stamp}"));
+        let pass = scratch.join("pass");
+        let prov = scratch.join("prov");
+        copy_fixture(&root.join("bench/latency/fixtures/pass"), &pass);
+        check_in(&pass, &prov).expect("cold pass");
+
+        for (step, (from, to)) in [("\"login\"", "\"café\""), ("\"café\"", "\"cafés ☕\"")]
+            .into_iter()
+            .enumerate()
+        {
+            replace_once(&pass.join("ontology.ttl"), from, to);
+            let edited = check_in(&pass, &prov).expect("non-ASCII edit");
+            let edit_trace = trace(&prov, PASS_IRI);
+            assert!(edit_trace.contains("tier=3"), "{edit_trace}");
+            assert!(edit_trace.contains("reasoner=closure"), "{edit_trace}");
+            let label = format!("utf8-{step}");
+            assert_output_eq(&edited, &cold_check(&pass, &scratch, &label));
+            let cold = scratch.join(format!("cold-{label}"));
+            for extension in ["nt", "request", "index"] {
+                let name = format!("{}.{extension}", sha256_hex(PASS_IRI.as_bytes()));
+                assert_eq!(
+                    fs::read_to_string(prov.join(&name)).unwrap(),
+                    fs::read_to_string(cold.join(&name)).unwrap(),
+                    "{extension} after step {step}"
+                );
+            }
+            let state = |dir: &Path| -> serde_json::Value {
+                let name = format!("{}.prov", sha256_hex(PASS_IRI.as_bytes()));
+                let text = fs::read_to_string(dir.join(name)).unwrap();
+                serde_json::from_str(text.split_once('\n').unwrap().1).unwrap()
+            };
+            let (incremental, full) = (state(&prov), state(&cold));
+            for key in [
+                "ontologySha",
+                "shapesSha",
+                "fileShas",
+                "shapesTriples",
+                "hierarchyFp",
+                "closureAuthoritative",
+                "inferences",
+                "shapes",
+            ] {
+                assert_eq!(incremental[key], full[key], "{key} after step {step}");
+            }
+            assert_eq!(
+                incremental["answer"]["result"]["inferred"], full["answer"]["result"]["inferred"],
+                "inferred after step {step}"
+            );
+        }
         let _ = fs::remove_dir_all(&scratch);
     }
 

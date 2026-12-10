@@ -95,35 +95,85 @@ pub fn load_request(dir: &Path, iri: &str) -> Option<String> {
     read_hashed(&path(dir, iri, "request"))
 }
 
-pub fn save_asserted(dir: &Path, iri: &str, tagged: &[(String, Triple)], ids: &[String]) {
+/// One stored asserted triple: its source file, its axiom id, and the triple.
+pub struct StoredTriple {
+    pub file: String,
+    pub id: String,
+    pub triple: Triple,
+}
+
+/// The asserted graph as last written, in file order, plus each file's stored text so an
+/// unchanged file is written back without rendering its triples again.
+pub struct Asserted {
+    pub items: Vec<StoredTriple>,
+    pub groups: std::collections::HashMap<String, String>,
+}
+
+/// Write the asserted sidecar. A file in `unchanged` whose text is in `previous` is copied as
+/// stored; every other file is rendered from `tagged`.
+pub fn save_asserted(
+    dir: &Path,
+    iri: &str,
+    tagged: &[(String, Triple)],
+    ids: &[String],
+    previous: Option<&Asserted>,
+    unchanged: &std::collections::HashSet<String>,
+) {
     let mut body = String::new();
-    let mut current = "";
-    for (index, (file, triple)) in tagged.iter().enumerate() {
-        if file != current {
-            body.push_str("FILE ");
-            body.push_str(file);
-            body.push('\n');
-            current = file;
+    let mut index = 0;
+    while index < tagged.len() {
+        let file = &tagged[index].0;
+        let mut end = index;
+        while end < tagged.len() && &tagged[end].0 == file {
+            end += 1;
         }
-        if let Some(id) = ids.get(index) {
-            body.push_str("ID ");
-            body.push_str(id);
-            body.push('\n');
+        body.push_str("FILE ");
+        body.push_str(file);
+        body.push('\n');
+        let stored = previous
+            .filter(|_| unchanged.contains(file))
+            .and_then(|asserted| asserted.groups.get(file));
+        if let Some(text) = stored {
+            body.push_str(text);
+        } else {
+            for (position, (_, triple)) in tagged.iter().enumerate().take(end).skip(index) {
+                if let Some(id) = ids.get(position) {
+                    body.push_str("ID ");
+                    body.push_str(id);
+                    body.push('\n');
+                }
+                let (text, _) = ntriples(std::slice::from_ref(triple), "b");
+                body.push_str(&text);
+            }
         }
-        let (text, _) = ntriples(std::slice::from_ref(triple), "b");
-        body.push_str(&text);
+        index = end;
     }
     write_hashed(&path(dir, iri, "nt"), &body);
 }
 
-pub fn load_asserted(dir: &Path, iri: &str) -> Option<Vec<Value>> {
+/// The asserted sidecar, typed. `None` when it is missing, fails its digest, or a line does not
+/// parse: the caller then recomputes from scratch.
+pub fn load_asserted(dir: &Path, iri: &str) -> Option<Asserted> {
     let text = read_hashed(&path(dir, iri, "nt"))?;
-    let mut file = String::new();
-    let mut pending_id = String::new();
     let mut items = Vec::new();
-    for line in text.lines() {
+    let mut groups = std::collections::HashMap::new();
+    let mut file = String::new();
+    let mut group_start = 0usize;
+    let mut pending_id = String::new();
+    let mut offset = 0usize;
+    for line in text.split_inclusive('\n') {
+        let line_start = offset;
+        offset += line.len();
+        let line = line.strip_suffix('\n').unwrap_or(line);
         if let Some(name) = line.strip_prefix("FILE ") {
+            if !file.is_empty() {
+                groups.insert(
+                    std::mem::take(&mut file),
+                    text[group_start..line_start].to_owned(),
+                );
+            }
             file = name.to_owned();
+            group_start = offset;
             continue;
         }
         if let Some(id) = line.strip_prefix("ID ") {
@@ -133,35 +183,19 @@ pub fn load_asserted(dir: &Path, iri: &str) -> Option<Vec<Value>> {
         if line.is_empty() {
             continue;
         }
-        let triple = parse_line(line)?;
-        let id = std::mem::take(&mut pending_id);
-        items.push(json!({
-            "file": file,
-            "id": id,
-            "triple": {
-                "s": term_spo(&triple.subject),
-                "p": triple.predicate,
-                "o": term_spo(&triple.object),
-            },
-        }));
+        if file.is_empty() {
+            return None;
+        }
+        items.push(StoredTriple {
+            file: file.clone(),
+            id: std::mem::take(&mut pending_id),
+            triple: parse_line(line)?,
+        });
     }
-    Some(items)
-}
-
-fn term_spo(term: &Object) -> Value {
-    match term {
-        Object::Iri(value) => json!({"I": value}),
-        Object::Blank(value) => json!({"B": value}),
-        Object::Literal {
-            lexical,
-            datatype,
-            language,
-        } => json!({
-            "L": lexical,
-            "D": datatype,
-            "G": language.clone().unwrap_or_default(),
-        }),
+    if !file.is_empty() {
+        groups.insert(file, text[group_start..].to_owned());
     }
+    Some(Asserted { items, groups })
 }
 
 fn marks(files: &[FileMark]) -> Vec<Value> {
@@ -232,31 +266,24 @@ fn parse_term(text: &str) -> Option<Object> {
 }
 
 fn quoted(text: &str) -> Option<(String, &str)> {
-    if !text.starts_with('"') {
-        return None;
-    }
-    let bytes = text.as_bytes();
-    let mut index = 1;
+    let rest = text.strip_prefix('"')?;
     let mut lexical = String::new();
-    while index < bytes.len() {
-        match bytes[index] {
-            b'\\' => {
-                let next = *bytes.get(index + 1)?;
+    let mut chars = rest.char_indices();
+    while let Some((at, character)) = chars.next() {
+        match character {
+            '\\' => {
+                let (_, next) = chars.next()?;
                 lexical.push(match next {
-                    b'"' => '"',
-                    b'\\' => '\\',
-                    b'n' => '\n',
-                    b'r' => '\r',
-                    b't' => '\t',
+                    '"' => '"',
+                    '\\' => '\\',
+                    'n' => '\n',
+                    'r' => '\r',
+                    't' => '\t',
                     _ => return None,
                 });
-                index += 2;
             }
-            b'"' => return Some((lexical, &text[index + 1..])),
-            byte => {
-                lexical.push(byte as char);
-                index += 1;
-            }
+            '"' => return Some((lexical, &rest[at + 1..])),
+            other => lexical.push(other),
         }
     }
     None
@@ -326,4 +353,65 @@ fn read_hashed(path: &Path) -> Option<String> {
         return None;
     }
     Some(body.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use super::{load_asserted, save_asserted};
+    use crate::turtle::{Object, Triple};
+
+    /// Every stored triple reads back as the triple that was written, including non-ASCII
+    /// literals, escapes, and language tags. The tier-3 delta compares these triples directly.
+    #[test]
+    fn asserted_sidecar_round_trips_non_ascii_literals() {
+        let dir = std::env::temp_dir().join(format!(
+            "erden-gate-slice-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        ));
+        let literal = |lexical: &str, language: Option<&str>| Triple {
+            subject: Object::Iri("https://example.invalid/s".to_owned()),
+            predicate: "https://example.invalid/p".to_owned(),
+            object: Object::Literal {
+                lexical: lexical.to_owned(),
+                datatype: if language.is_some() {
+                    "http://www.w3.org/1999/02/22-rdf-syntax-ns#langString".to_owned()
+                } else {
+                    "http://www.w3.org/2001/XMLSchema#string".to_owned()
+                },
+                language: language.map(str::to_owned),
+            },
+        };
+        let tagged = vec![
+            ("a.ttl".to_owned(), literal("café ☕ 𝄞", None)),
+            (
+                "a.ttl".to_owned(),
+                literal("quote \" slash \\ tab \t line \n", None),
+            ),
+            ("b.ttl".to_owned(), literal("Grüße", Some("de"))),
+        ];
+        let ids = vec![
+            "axiom:1".to_owned(),
+            "axiom:2".to_owned(),
+            "axiom:3".to_owned(),
+        ];
+        save_asserted(&dir, "iri", &tagged, &ids, None, &HashSet::new());
+        let loaded = load_asserted(&dir, "iri").expect("sidecar reads back");
+        let read: Vec<(String, String, Triple)> = loaded
+            .items
+            .into_iter()
+            .map(|item| (item.file, item.id, item.triple))
+            .collect();
+        let written: Vec<(String, String, Triple)> = tagged
+            .into_iter()
+            .zip(ids)
+            .map(|((file, triple), id)| (file, id, triple))
+            .collect();
+        assert_eq!(read, written);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
