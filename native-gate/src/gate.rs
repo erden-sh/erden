@@ -315,6 +315,7 @@ pub fn check_in(dir: &Path, prov_dir: &Path) -> Result<Output, Refusal> {
         return Ok(output);
     }
     let report = build_report(&project, loaded.as_ref(), prov_dir)?;
+    discard(loaded);
     let failed = report["outcome"] == "failed";
     let stdout = format!("{}\n", canonical(&report)).into_bytes();
     let stderr = if failed {
@@ -328,6 +329,7 @@ pub fn check_in(dir: &Path, prov_dir: &Path) -> Result<Output, Refusal> {
         code: if failed { 1 } else { 0 },
     };
     remember(dir, prov_dir, &project, &output);
+    discard((report, project));
     Ok(output)
 }
 
@@ -865,38 +867,63 @@ fn build_report(project: &Project, prov: Option<&Prov>, prov_dir: &Path) -> Resu
     for file in &project.ontology_files {
         file_shas.insert(file.name.clone(), json!(sha256_hex(&file.bytes)));
     }
-    prov::save(
-        prov_dir,
-        &project.canonical_iri,
-        &json!({
-            "v": 1,
-            "reasonerPin": REASONER_PIN,
-            "shaclPin": SHACL_PIN,
-            "canonicalIri": project.canonical_iri,
-            "owned": project.owned,
-            "ontologySha": ontology_sha,
-            "shapesSha": shapes_sha,
-            "questionSha": question_sha,
-            "manifestSha": manifest_sha,
-            "lockSha": lock_sha,
-            "shapesTriples": shapes.iter().map(spo_of_triple).collect::<Vec<_>>(),
-            "assertedFrom": "nt",
-            "fileShas": file_shas,
-            "axiomIds": set.axioms.iter().filter_map(|axiom| axiom["id"].as_str().map(str::to_owned)).collect::<Vec<_>>(),
-            "hierarchyFp": answer["hierarchyFp"],
-            "closureAuthoritative": answer["closureAuthoritative"],
-            "fixedIds": set
-                .axioms
-                .iter()
-                .filter(|axiom| axiom["kind"] != "SubClassOf")
-                .filter_map(|axiom| axiom["id"].as_str())
-                .collect::<Vec<_>>(),
-            "answer": answer,
-            "inferences": inferences,
-            "shapes": shape_state,
-        }),
-    );
+    let state = json!({
+        "v": 1,
+        "reasonerPin": REASONER_PIN,
+        "shaclPin": SHACL_PIN,
+        "canonicalIri": project.canonical_iri,
+        "owned": project.owned,
+        "ontologySha": ontology_sha,
+        "shapesSha": shapes_sha,
+        "questionSha": question_sha,
+        "manifestSha": manifest_sha,
+        "lockSha": lock_sha,
+        "shapesTriples": shapes.iter().map(spo_of_triple).collect::<Vec<_>>(),
+        "assertedFrom": "nt",
+        "fileShas": file_shas,
+        "axiomIds": set.axioms.iter().filter_map(|axiom| axiom["id"].as_str().map(str::to_owned)).collect::<Vec<_>>(),
+        "hierarchyFp": answer["hierarchyFp"],
+        "closureAuthoritative": answer["closureAuthoritative"],
+        "fixedIds": set
+            .axioms
+            .iter()
+            .filter(|axiom| axiom["kind"] != "SubClassOf")
+            .filter_map(|axiom| axiom["id"].as_str())
+            .collect::<Vec<_>>(),
+        "answer": answer,
+        "inferences": inferences,
+        "shapes": shape_state,
+    });
+    prov::save(prov_dir, &project.canonical_iri, &state);
+    discard((
+        state,
+        set,
+        data,
+        ontology,
+        shapes,
+        ontology_tagged,
+        inferred_triples,
+        reuse,
+        shacl,
+        delta,
+    ));
     Ok(report)
+}
+
+/// Set by the CLI entry point: the process exits right after writing its output.
+static ONE_SHOT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The process exits after this call; skip freeing the whole-graph values on the way out.
+pub fn one_shot() {
+    ONE_SHOT.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Free `value`, unless the process is about to exit: then the OS reclaims it for free.
+/// Tests and any long-lived caller drop normally.
+fn discard<T>(value: T) {
+    if ONE_SHOT.load(std::sync::atomic::Ordering::Relaxed) {
+        std::mem::forget(value);
+    }
 }
 
 struct Section {

@@ -20,7 +20,10 @@ fn main() {
             Ok(output) => output,
             Err(error) => refuse(error),
         },
-        Ok(Args::Check(dir)) => match run_check(&dir) {
+        Ok(Args::Check(dir)) => match {
+            gate::one_shot();
+            run_check(&dir)
+        } {
             Ok(output) => output,
             Err(error) => refuse(error),
         },
