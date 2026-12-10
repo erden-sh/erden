@@ -14,7 +14,7 @@ import { normalizeReport } from './normalize-report.mjs';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '../..');
 const GATE = join(REPO, 'native-gate/target/release/erden-gate');
-const WARM_N = 3;
+const WARM_N = 10;
 
 function ensureTimer() {
     const source = join(HERE, 'time-cmd.c');

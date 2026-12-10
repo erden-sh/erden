@@ -285,6 +285,33 @@ fn try_slice_reuse(dir: &Path, prov_dir: &Path, project: &Project) -> Option<Out
     Some(output)
 }
 
+thread_local! {
+    static PHASES: std::cell::RefCell<(Option<std::time::Instant>, Vec<(&'static str, u128)>)> =
+        const { std::cell::RefCell::new((None, Vec::new())) };
+}
+
+/// Close the phase that ended here. `ERDEN_GATE_PHASES` prints each phase's microseconds to
+/// stderr; without it nothing is printed. Measurement only.
+fn ph(label: &'static str) {
+    PHASES.with(|cell| {
+        let mut cell = cell.borrow_mut();
+        let now = std::time::Instant::now();
+        let elapsed = cell.0.map_or(0, |at| now.duration_since(at).as_micros());
+        cell.0 = Some(now);
+        cell.1.push((label, elapsed));
+    });
+}
+
+fn ph_dump() {
+    if std::env::var_os("ERDEN_GATE_PHASES").is_some() {
+        PHASES.with(|cell| {
+            for (label, us) in &cell.borrow().1 {
+                eprintln!("phase {label} {us}");
+            }
+        });
+    }
+}
+
 pub fn check(dir: &Path) -> Result<Output, Refusal> {
     check_in(dir, &default_prov_dir())
 }
@@ -296,6 +323,7 @@ pub fn check(dir: &Path) -> Result<Output, Refusal> {
 /// the normalized graph is unchanged. Tier 3 runs the dependency cone only for a non-empty
 /// graph delta. Missing or unusable dependency info recomputes from scratch.
 pub fn check_in(dir: &Path, prov_dir: &Path) -> Result<Output, Refusal> {
+    ph("start");
     if let Some(cached) = crate::tier::tier1_meta(dir, prov_dir, REASONER_PIN, SHACL_PIN) {
         prov::write_trace(prov_dir, &cached_iri(prov_dir, dir), "tier=1 signal=meta");
         return Ok(Output {
@@ -305,10 +333,13 @@ pub fn check_in(dir: &Path, prov_dir: &Path) -> Result<Output, Refusal> {
         });
     }
     let project = load(dir)?;
+    ph("load");
     if let Some(output) = try_slice_reuse(dir, prov_dir, &project) {
         return Ok(output);
     }
+    ph("slice_try");
     let loaded = prov::load(prov_dir, &project.canonical_iri, REASONER_PIN, SHACL_PIN);
+    ph("prov_load");
     if let Some(output) = tier1_bytes(dir, prov_dir, &project, loaded.as_ref()) {
         remember(dir, prov_dir, &project, &output);
         prov::write_trace(prov_dir, &project.canonical_iri, "tier=1 signal=bytes");
@@ -316,6 +347,7 @@ pub fn check_in(dir: &Path, prov_dir: &Path) -> Result<Output, Refusal> {
     }
     let report = build_report(&project, loaded.as_ref(), prov_dir)?;
     discard(loaded);
+    ph("build_report_total");
     let failed = report["outcome"] == "failed";
     let stdout = format!("{}\n", canonical(&report)).into_bytes();
     let stderr = if failed {
@@ -328,8 +360,11 @@ pub fn check_in(dir: &Path, prov_dir: &Path) -> Result<Output, Refusal> {
         stderr,
         code: if failed { 1 } else { 0 },
     };
+    ph("canonical_out");
     remember(dir, prov_dir, &project, &output);
+    ph("remember");
     discard((report, project));
+    ph_dump();
     Ok(output)
 }
 
@@ -670,6 +705,7 @@ fn build_report(project: &Project, prov: Option<&Prov>, prov_dir: &Path) -> Resu
         3
     };
     let graph = graph_hash(&ontology).map_err(|error| Refusal::closed(error.message))?;
+    ph("br_parse_graph");
     let parse_us = clock.elapsed().as_micros();
     let stored_ids = prov.and_then(stored_id_map);
     let previous_request = crate::slice::load_request(prov_dir, &project.canonical_iri);
@@ -682,8 +718,10 @@ fn build_report(project: &Project, prov: Option<&Prov>, prov_dir: &Path) -> Resu
         previous_request.as_deref(),
         previous_source.as_deref(),
     )?;
+    ph("br_axiom_set");
     let reason_at = std::time::Instant::now();
     let (answer, reasoner_mode, closure_us, classify_us) = resolve_reasoner(project, prov, &set)?;
+    ph("br_reasoner");
     let reason_us = reason_at.elapsed().as_micros();
     let _ = reason_us;
     let (deleted, added, had_asserted) = asserted_delta(prov, &ontology);
@@ -693,9 +731,11 @@ fn build_report(project: &Project, prov: Option<&Prov>, prov_dir: &Path) -> Resu
     } else {
         (0, 0, 0, 0)
     };
+    ph("br_delta_cone");
     let inferred_triples = inferred_triples(&answer)?;
     let mut data = ontology.clone();
     data.extend(inferred_triples.iter().cloned());
+    ph("br_data");
     let delta = shacl_delta(prov, &deleted, &added, &answer);
     let reuse = reusable_shapes(
         project,
@@ -713,14 +753,19 @@ fn build_report(project: &Project, prov: Option<&Prov>, prov_dir: &Path) -> Resu
         .count();
     let shapes_fresh = reported_count.saturating_sub(shapes_reused);
     let focuses_recheck: usize = reuse.values().map(|saved| saved.recheck.len()).sum();
+    ph("br_reuse");
     let shacl_at = std::time::Instant::now();
     let shacl = validate_shacl(project, &shapes, &data, &ontology, &reuse)?;
     let shacl_us = shacl_at.elapsed().as_micros();
+    ph("br_shacl");
     let questions = competency(project, &ontology)?;
+    ph("br_competency");
     let (borrowed, domain) = core(&data, &project.owned);
+    ph("br_core");
     let source_id = "root:ontology:0000";
     let content = sha256_prefixed(&project.ontology);
     let inferred_values = inferred_values(&answer, &set.axioms, source_id, project)?;
+    ph("br_inferred_values");
     let input_axiom_count = set.axioms.len() as u64;
     let materialized = inferred_triples
         .iter()
@@ -828,8 +873,10 @@ fn build_report(project: &Project, prov: Option<&Prov>, prov_dir: &Path) -> Resu
         eprintln!("erden-gate {trace}");
     }
     prov::write_trace(prov_dir, &project.canonical_iri, &trace);
+    ph("br_report_json");
     let inferences = inference_records(&answer, &set.spo_by_id);
     let shape_state = shape_records(&shacl, &shapes, &ontology, &data);
+    ph("br_records");
     crate::slice::save_asserted(
         prov_dir,
         &project.canonical_iri,
@@ -837,6 +884,7 @@ fn build_report(project: &Project, prov: Option<&Prov>, prov_dir: &Path) -> Resu
         &set.ids_in_order,
     );
     crate::slice::save_request(prov_dir, &project.canonical_iri, &set.digest_document);
+    ph("br_save_slice");
     crate::slice::save_index(
         prov_dir,
         &crate::slice::Index {
@@ -895,6 +943,7 @@ fn build_report(project: &Project, prov: Option<&Prov>, prov_dir: &Path) -> Resu
         "shapes": shape_state,
     });
     prov::save(prov_dir, &project.canonical_iri, &state);
+    ph("br_prov_save");
     discard((
         state,
         set,
