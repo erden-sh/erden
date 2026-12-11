@@ -1,0 +1,7 @@
+# @ask     Which modules does this code graph declare?
+# @expect  rows == 1
+# @from    ontology.ttl asserts one module.
+# @regime  asserted
+SELECT ?module WHERE {
+  ?module a <https://example.invalid/erden/latency-gate/fail#Module>
+}
