@@ -76,6 +76,17 @@ fn number_text(number: &Number) -> String {
 pub fn push_string(out: &mut String, text: &str) {
     out.reserve(text.len() + 2);
     out.push('"');
+    // Most strings (IRIs, ids, digests) need no escape: check that with a branch-free scan the
+    // compiler can vectorize, then copy the whole string.
+    if !text
+        .as_bytes()
+        .iter()
+        .fold(false, |any, &byte| any | (byte < 0x20) | (byte == b'"') | (byte == b'\\'))
+    {
+        out.push_str(text);
+        out.push('"');
+        return;
+    }
     // Copy runs of bytes that need no escape in one go. Every escaped character is ASCII, so a
     // run boundary is always a char boundary.
     let bytes = text.as_bytes();

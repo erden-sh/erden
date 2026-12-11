@@ -373,7 +373,7 @@ pub fn check(dir: &Path) -> Result<Output, Refusal> {
 pub fn check_in(dir: &Path, prov_dir: &Path) -> Result<Output, Refusal> {
     ph("start");
     if let Some(cached) = crate::tier::tier1_meta(dir, prov_dir, REASONER_PIN, SHACL_PIN) {
-        prov::write_trace(prov_dir, &cached_iri(prov_dir, dir), "tier=1 signal=meta");
+        prov::write_trace(prov_dir, &cached.iri, "tier=1 signal=meta");
         return Ok(Output {
             stdout: cached.stdout,
             stderr: cached.stderr,
@@ -415,23 +415,6 @@ pub fn check_in(dir: &Path, prov_dir: &Path) -> Result<Output, Refusal> {
     discard((report, project));
     ph_dump();
     Ok(output)
-}
-
-fn cached_iri(prov_dir: &Path, dir: &Path) -> String {
-    if crate::binstate::enabled() {
-        return crate::binstate::stamp_iri(dir, prov_dir);
-    }
-    let key = sha256_hex(dir.to_string_lossy().as_bytes());
-    let Ok(text) = fs::read_to_string(prov_dir.join(format!("{key}.stamp"))) else {
-        return String::new();
-    };
-    let Some((_, body)) = text.split_once('\n') else {
-        return String::new();
-    };
-    serde_json::from_str::<Value>(body)
-        .ok()
-        .and_then(|value| value["iri"].as_str().map(str::to_owned))
-        .unwrap_or_default()
 }
 
 fn tier1_bytes(
@@ -927,7 +910,7 @@ fn build_report(
             "profile": {"id": PROFILE_ID, "digest": PROFILE_DIGEST},
             "tool": tool,
             "diagnostics": [],
-            "inferred": inferred_values,
+            "inferred": Value::Null,
             "unsatisfiableClasses": [],
             "completeness": COMPLETENESS,
             "inferredStatementCount": inferred_count,
@@ -974,6 +957,9 @@ fn build_report(
         "warnings": [],
         "outcome": if passed { "passed" } else { "failed" },
     });
+    // Moved in rather than serialized from a reference by `json!` (a copy of every item).
+    let mut report = report;
+    report["reasoning"]["inferred"] = inferred_values;
     let _ = (owner, content);
     let fallback = reasoner_fallback(reasoner_mode, prov.is_some(), &deleted, &added);
     let trace = format!(
@@ -1046,7 +1032,11 @@ fn build_report(
     for file in &project.ontology_files {
         file_shas.insert(file.name.clone(), json!(file.sha.clone()));
     }
-    let state = json!({
+    // `json!` serializes each value from a reference, which deep-copies the inference document
+    // and the shape records. Move them in after the small fields instead.
+    let hierarchy_fp = answer["hierarchyFp"].clone();
+    let closure_authoritative = answer["closureAuthoritative"].clone();
+    let mut state = json!({
         "v": 1,
         "reasonerPin": REASONER_PIN,
         "shaclPin": SHACL_PIN,
@@ -1060,11 +1050,13 @@ fn build_report(
         "shapesTriples": shapes.iter().map(spo_of_triple).collect::<Vec<_>>(),
         "assertedFrom": "nt",
         "fileShas": file_shas,
-        "hierarchyFp": answer["hierarchyFp"],
-        "closureAuthoritative": answer["closureAuthoritative"],
-        "answer": answer,
-        "shapes": shape_state,
     });
+    if let Some(object) = state.as_object_mut() {
+        object.insert("hierarchyFp".into(), hierarchy_fp);
+        object.insert("closureAuthoritative".into(), closure_authoritative);
+        object.insert("answer".into(), answer);
+        object.insert("shapes".into(), Value::Array(shape_state));
+    }
     prov::save(prov_dir, &project.canonical_iri, &state);
     ph("br_prov_save");
     discard((
@@ -1949,6 +1941,7 @@ fn reusable_shapes(
     let Some(saved_shapes) = prov.value["shapes"].as_array() else {
         return HashMap::new();
     };
+    let cone = delta_cone(delta, ontology);
     let mut reusable = HashMap::new();
     for shape in reported_shapes(shapes) {
         let Some(saved) = saved_shapes.iter().find(|item| item["shape"] == shape) else {
@@ -1983,7 +1976,7 @@ fn reusable_shapes(
         let findings = saved["findings"].as_array().cloned().unwrap_or_default();
         let fired = saved["fired"].as_bool().unwrap_or(false);
         let reason = saved["reason"].clone();
-        match affected_focuses(&paths, &focuses, delta, &class, ontology, data) {
+        match affected_focuses(&paths, &focuses, delta, &class, cone.as_ref(), data) {
             ShapeDelta::None => {
                 reusable.insert(
                     shape,
@@ -2013,6 +2006,24 @@ fn reusable_shapes(
                         recheck,
                     },
                 );
+            }
+            ShapeDelta::Every(recheck) => {
+                let explained = findings.iter().all(|finding| {
+                    finding["focus"]
+                        .as_str()
+                        .is_some_and(|focus| recheck.contains(focus))
+                });
+                if explained {
+                    reusable.insert(
+                        shape,
+                        SavedShape {
+                            findings: Vec::new(),
+                            fired,
+                            reason,
+                            recheck,
+                        },
+                    );
+                }
             }
             ShapeDelta::All => {}
         }
@@ -2116,6 +2127,8 @@ fn reuse_modeled(shapes: &[Triple], shape: &str) -> bool {
 enum ShapeDelta {
     None,
     Focuses(HashSet<String>),
+    /// Every focus the shape had or has. A stored finding outside this set is unexplained.
+    Every(HashSet<String>),
     All,
 }
 
@@ -2124,15 +2137,12 @@ fn affected_focuses(
     focuses: &HashSet<String>,
     delta: &[Value],
     target: &str,
-    ontology: &[Triple],
+    cone: Option<&HashSet<String>>,
     data: &[Triple],
 ) -> ShapeDelta {
     let subclass = RDFS_SUBCLASS_OF;
     let mut hit = HashSet::new();
     let mut retyped = Vec::new();
-    let mut children = HashSet::new();
-    let mut parents = HashSet::new();
-    let mut structural = false;
     for triple in delta {
         let predicate = triple["p"].as_str().unwrap_or("");
         if predicate == RDF_TYPE {
@@ -2151,13 +2161,6 @@ fn affected_focuses(
             continue;
         }
         if predicate == subclass {
-            structural = true;
-            if let Some(subject) = triple["s"]["I"].as_str() {
-                children.insert(subject.to_owned());
-            }
-            if let Some(object) = triple["o"]["I"].as_str() {
-                parents.insert(object.to_owned());
-            }
             continue;
         }
         let Some(subject) = triple["s"]["I"].as_str() else {
@@ -2185,14 +2188,46 @@ fn affected_focuses(
             }
         }
     }
-    if structural && subclass_cone(&children, &parents, ontology).contains(target) {
-        return ShapeDelta::All;
+    if cone.is_some_and(|cone| cone.contains(target)) {
+        // The target's membership may have changed, so no stored finding of this shape stands.
+        // Every stored and live focus is validated again, over its own statements instead of
+        // the whole data graph. `FocusIndex` and `focus_data` see IRI subjects only, so a
+        // graph with any other subject is validated in full.
+        if data
+            .iter()
+            .any(|triple| term_iri(&triple.subject).is_none())
+        {
+            return ShapeDelta::All;
+        }
+        hit.extend(focuses.iter().cloned());
+        return ShapeDelta::Every(hit);
     }
     if hit.is_empty() {
         ShapeDelta::None
     } else {
         ShapeDelta::Focuses(hit)
     }
+}
+
+/// The subclass cone of the subclass axioms in `delta`, or `None` when it holds none. It does not
+/// depend on the shape, so it is built once per check.
+fn delta_cone(delta: &[Value], ontology: &[Triple]) -> Option<HashSet<String>> {
+    let mut children = HashSet::new();
+    let mut parents = HashSet::new();
+    let mut structural = false;
+    for triple in delta {
+        if triple["p"].as_str() != Some(RDFS_SUBCLASS_OF) {
+            continue;
+        }
+        structural = true;
+        if let Some(subject) = triple["s"]["I"].as_str() {
+            children.insert(subject.to_owned());
+        }
+        if let Some(object) = triple["o"]["I"].as_str() {
+            parents.insert(object.to_owned());
+        }
+    }
+    structural.then(|| subclass_cone(&children, &parents, ontology))
 }
 
 /// The moved classes, their new and old parents, and the descendants of the moved classes.
@@ -2624,31 +2659,39 @@ fn inferred_triples(answer: &Value) -> Result<Vec<Triple>, Refusal> {
 fn inferred_values(answer: &Value, source_id: &str, project: &Project) -> Result<Value, Refusal> {
     let items = answer["result"]["inferred"]
         .as_array()
-        .cloned()
+        .map(Vec::as_slice)
         .unwrap_or_default();
-    let mut values = Vec::new();
+    // Read each stored item in place and copy only the fields the report shows. `json!` would
+    // serialize every field from a reference, a second copy of the whole document.
+    let sources = Value::Array(vec![Value::String(source_id.to_owned())]);
+    let owners = Value::Array(vec![owner_value(project)]);
+    let text = |value: &Value| Value::String(value.as_str().unwrap_or("").to_owned());
+    let mut values = Vec::with_capacity(items.len());
     for item in items {
-        let id = item["id"].as_str().unwrap_or("").to_owned();
-        let premises: Vec<String> = item["provenance"]["premiseIds"]
+        let provenance = &item["provenance"];
+        let premises: Vec<Value> = provenance["premiseIds"]
             .as_array()
             .map(|list| {
                 list.iter()
-                    .filter_map(|entry| entry.as_str().map(str::to_owned))
+                    .filter(|entry| entry.is_string())
+                    .cloned()
                     .collect()
             })
             .unwrap_or_default();
-        let object = item["object"].as_str().unwrap_or("").to_owned();
-        values.push(json!({
-            "id": id,
-            "rule": item["provenance"]["rule"],
-            "subject": item["subject"],
-            "predicate": item["predicate"],
-            "object": object,
-            "premiseIds": premises,
-            "contributingSourceIds": [source_id],
-            "contributingOwners": [owner_value(project)],
-            "justificationDigest": item["provenance"]["justificationDigest"],
-        }));
+        let mut value = serde_json::Map::new();
+        value.insert("id".into(), text(&item["id"]));
+        value.insert("rule".into(), provenance["rule"].clone());
+        value.insert("subject".into(), item["subject"].clone());
+        value.insert("predicate".into(), item["predicate"].clone());
+        value.insert("object".into(), text(&item["object"]));
+        value.insert("premiseIds".into(), Value::Array(premises));
+        value.insert("contributingSourceIds".into(), sources.clone());
+        value.insert("contributingOwners".into(), owners.clone());
+        value.insert(
+            "justificationDigest".into(),
+            provenance["justificationDigest"].clone(),
+        );
+        values.push(Value::Object(value));
     }
     values.sort_by(|left, right| {
         cmp_utf16(
@@ -4105,6 +4148,124 @@ mod tests {
         let _ = fs::remove_dir_all(&scratch);
     }
 
+    /// A class moves under another parent, so an individual leaves one shape's target and enters
+    /// another's. Both shapes are validated again over their own focuses, not the whole data
+    /// graph, and the report and the stored shape records are those of a cold run.
+    #[test]
+    fn a_moved_class_rechecks_lost_and_gained_focuses() {
+        let root = repo_root().expect("qualified engines");
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let scratch = std::env::temp_dir().join(format!("erden-gate-moved-{stamp}"));
+        let fail = scratch.join("fail");
+        let prov = scratch.join("prov");
+        copy_fixture(&root.join("bench/latency/fixtures/fail"), &fail);
+        let ontology = fail.join("ontology.ttl");
+        let mut text = fs::read_to_string(&ontology).unwrap();
+        text.push_str(
+            "gate:Helper a owl:Class ;\n    rdfs:subClassOf gate:Module .\ngate:util a gate:Helper .\n",
+        );
+        fs::write(&ontology, text).unwrap();
+        check_in(&fail, &prov).expect("cold");
+        let moves = [
+            ("subClassOf gate:Module .", "subClassOf gate:Function ."),
+            (
+                "gate:Helper a owl:Class ;\n    rdfs:subClassOf gate:Function .",
+                "gate:Helper a owl:Class ;\n    rdfs:subClassOf gate:Module .",
+            ),
+        ];
+        for (step, (from, to)) in moves.into_iter().enumerate() {
+            replace_once(&ontology, from, to);
+            let moved = check_in(&fail, &prov).expect("moved class");
+            let moved_trace = trace(&prov, FAIL_IRI);
+            assert!(moved_trace.contains("tier=3"), "{moved_trace}");
+            assert!(moved_trace.contains("shapes_fresh=2"), "{moved_trace}");
+            assert!(!moved_trace.contains("focuses_recheck=0 "), "{moved_trace}");
+            let cold = scratch.join(format!("cold-moved-{step}"));
+            assert_output_eq(&moved, &check_in(&fail, &cold).expect("cold moved"));
+            let state = |dir: &Path| -> serde_json::Value {
+                let name = format!("{}.prov", sha256_hex(FAIL_IRI.as_bytes()));
+                let text = fs::read_to_string(dir.join(name)).unwrap();
+                serde_json::from_str(text.split_once('\n').unwrap().1).unwrap()
+            };
+            assert_eq!(
+                state(&prov)["shapes"],
+                state(&cold)["shapes"],
+                "step {step}"
+            );
+        }
+        let _ = fs::remove_dir_all(&scratch);
+    }
+
+    /// A shape whose target is outside the moved cone reads the moved class through `sh:class`
+    /// on a value. The value leaves and re-enters that class, so the shape's finding for the
+    /// focus that points at it appears and goes, as in a cold run.
+    #[test]
+    fn a_moved_value_class_rechecks_the_shape_that_reads_it() {
+        let root = repo_root().expect("qualified engines");
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let scratch = std::env::temp_dir().join(format!("erden-gate-value-{stamp}"));
+        let fail = scratch.join("fail");
+        let prov = scratch.join("prov");
+        copy_fixture(&root.join("bench/latency/fixtures/fail"), &fail);
+        let ontology = fail.join("ontology.ttl");
+        let mut text = fs::read_to_string(&ontology).unwrap();
+        text.push_str(
+            "gate:Other a owl:Class .\ngate:uses a owl:ObjectProperty .\n\
+             gate:Helper a owl:Class ;\n    rdfs:subClassOf gate:Function .\n\
+             gate:util a gate:Helper .\n\
+             gate:auth gate:uses gate:util .\n",
+        );
+        fs::write(&ontology, text).unwrap();
+        replace_once(
+            &fail.join("shapes.ttl"),
+            "gate:FunctionShape a sh:NodeShape",
+            "gate:ModuleShape sh:property [\n        sh:path gate:uses ;\n        sh:class gate:Function ;\n        sh:message \"a module uses functions\"\n    ] .\n\ngate:FunctionShape a sh:NodeShape",
+        );
+        let first = check_in(&fail, &prov).expect("cold");
+        let moves = [
+            (
+                "gate:Helper a owl:Class ;\n    rdfs:subClassOf gate:Function .",
+                "gate:Helper a owl:Class ;\n    rdfs:subClassOf gate:Other .",
+            ),
+            (
+                "gate:Helper a owl:Class ;\n    rdfs:subClassOf gate:Other .",
+                "gate:Helper a owl:Class ;\n    rdfs:subClassOf gate:Function .",
+            ),
+        ];
+        let mut outputs = Vec::new();
+        for (step, (from, to)) in moves.into_iter().enumerate() {
+            replace_once(&ontology, from, to);
+            let moved = check_in(&fail, &prov).expect("moved class");
+            let moved_trace = trace(&prov, FAIL_IRI);
+            assert!(moved_trace.contains("tier=3"), "{moved_trace}");
+            let cold = scratch.join(format!("cold-value-{step}"));
+            assert_output_eq(&moved, &check_in(&fail, &cold).expect("cold moved"));
+            let state = |dir: &Path| -> serde_json::Value {
+                let name = format!("{}.prov", sha256_hex(FAIL_IRI.as_bytes()));
+                let text = fs::read_to_string(dir.join(name)).unwrap();
+                serde_json::from_str(text.split_once('\n').unwrap().1).unwrap()
+            };
+            assert_eq!(
+                state(&prov)["shapes"],
+                state(&cold)["shapes"],
+                "step {step}"
+            );
+            outputs.push(moved);
+        }
+        // The move changed the report (the module's value stopped being a function), and the
+        // move back restored it.
+        assert_ne!(outputs[0].stdout, first.stdout);
+        assert!(String::from_utf8_lossy(&outputs[0].stdout).contains("a module uses functions"));
+        assert!(!String::from_utf8_lossy(&outputs[1].stdout).contains("a module uses functions"));
+        let _ = fs::remove_dir_all(&scratch);
+    }
+
     /// The closure maintains entailments but does not decide consistency or the reasoner's
     /// refusals. An edit that could make either differ must go to the reasoner, so the
     /// incremental result, refusal included, is the cold result.
@@ -4459,6 +4620,56 @@ mod tests {
     #[test]
     fn differential_sampled_edits() {
         differential(7);
+    }
+
+    /// Tier 1 decides a miss from the stamp header alone. A corrupt header is a miss that
+    /// recomputes the same report; a header that still matches over a tampered body is refused
+    /// by the digest check and recomputes too. Neither returns stored bytes.
+    #[test]
+    fn a_damaged_stamp_recomputes_the_same_report() {
+        let root = repo_root().expect("qualified engines");
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let scratch = std::env::temp_dir().join(format!("erden-gate-stamp-{stamp}"));
+        let pass = scratch.join("pass");
+        let prov = scratch.join("prov");
+        copy_fixture(&root.join("bench/latency/fixtures/pass"), &pass);
+        let first = check_in(&pass, &prov).expect("cold pass");
+        let again = check_in(&pass, &prov).expect("tier 1");
+        assert_eq!(again.stdout, first.stdout);
+        assert!(trace(&prov, PASS_IRI).contains("tier=1 signal=meta"));
+        let stamp_file = prov.join(format!(
+            "{}.stamp",
+            sha256_hex(pass.to_string_lossy().as_bytes())
+        ));
+        let damage: [(&str, fn(&str) -> String); 3] = [
+            ("corrupt header", |text| {
+                let (digest, body) = text.split_once('\n').unwrap();
+                let (_, rest) = body.split_once('\n').unwrap();
+                format!("{digest}\n{{\"v\":2,broken\n{rest}")
+            }),
+            ("tampered report under a matching header", |text| {
+                text.replacen("\"outcome\":\"passed\"", "\"outcome\":\"failed\"", 1)
+            }),
+            ("tampered code under a matching header", |text| {
+                text.replacen("\"code\":0", "\"code\":1", 1)
+            }),
+        ];
+        for (label, damage) in damage {
+            check_in(&pass, &prov).expect("restamp");
+            let text = fs::read_to_string(&stamp_file).unwrap();
+            let damaged = damage(&text);
+            assert_ne!(damaged, text, "{label}: damage applied");
+            fs::write(&stamp_file, damaged).unwrap();
+            let output = check_in(&pass, &prov).expect(label);
+            assert_eq!(output.stdout, first.stdout, "{label}");
+            assert_eq!(output.code, first.code, "{label}");
+            let line = trace(&prov, PASS_IRI);
+            assert!(!line.contains("signal=meta"), "{label}: {line}");
+        }
+        let _ = fs::remove_dir_all(&scratch);
     }
 
     fn cold_check(project: &Path, scratch: &Path, label: &str) -> Output {

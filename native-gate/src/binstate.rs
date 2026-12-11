@@ -115,12 +115,6 @@ pub fn load_stamp(dir: &Path, prov_dir: &Path) -> Option<Value> {
     Some(meta)
 }
 
-pub fn stamp_iri(dir: &Path, prov_dir: &Path) -> String {
-    load_stamp(dir, prov_dir)
-        .and_then(|value| value["iri"].as_str().map(str::to_owned))
-        .unwrap_or_default()
-}
-
 fn write_document(path: &Path, kind: u8, payload: &[u8]) {
     let Some(dir) = path.parent() else {
         return;
