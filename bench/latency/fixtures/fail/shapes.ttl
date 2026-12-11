@@ -1,0 +1,31 @@
+@prefix gate: <https://example.invalid/erden/latency-gate/fail#> .
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+gate:ModuleShape a sh:NodeShape ;
+    sh:targetClass gate:Module ;
+    sh:property [
+        sh:path gate:moduleName ;
+        sh:datatype xsd:string ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:pattern "^src/[A-Za-z0-9./_-]+$" ;
+        sh:message "a module needs a source path"
+    ] ;
+    sh:property [
+        sh:path gate:declares ;
+        sh:class gate:Function ;
+        sh:minCount 1 ;
+        sh:message "a module declares at least one function"
+    ] .
+
+gate:FunctionShape a sh:NodeShape ;
+    sh:targetClass gate:Function ;
+    sh:property [
+        sh:path gate:functionName ;
+        sh:datatype xsd:string ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:pattern "^[A-Za-z_][A-Za-z0-9_]*$" ;
+        sh:message "a function needs a name"
+    ] .

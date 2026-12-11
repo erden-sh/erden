@@ -1,7 +1,8 @@
 import { Result, Schema } from 'effect';
-import { valid, validRange } from 'semver';
+import { valid } from 'semver';
 
 import { isCanonicalOntologyIri, isScopedAlias } from '@erden/contracts';
+import { isSupportedRange } from '@erden/package-format';
 
 import { InstallProjectReportSchema, decodeInstallProjectReport } from '../install/index.js';
 
@@ -96,9 +97,8 @@ export function decodeProjectDependenciesReport(input: unknown): ProjectDependen
         !isScopedAlias(report.project.alias) ||
         (!isCanonicalOntologyIri(report.dependency.identifier) && !isScopedAlias(report.dependency.identifier)) ||
         !isCanonicalOntologyIri(report.dependency.canonicalIri) ||
-        (report.dependency.previousRange !== null &&
-            validRange(report.dependency.previousRange, { loose: false }) === null) ||
-        (report.dependency.nextRange !== null && validRange(report.dependency.nextRange, { loose: false }) === null) ||
+        (report.dependency.previousRange !== null && !isSupportedRange(report.dependency.previousRange)) ||
+        (report.dependency.nextRange !== null && !isSupportedRange(report.dependency.nextRange)) ||
         report.installation.project.canonicalIri !== report.project.canonicalIri ||
         report.installation.project.alias !== report.project.alias ||
         report.installation.lock.sha256 !== report.state.lockSha256 ||

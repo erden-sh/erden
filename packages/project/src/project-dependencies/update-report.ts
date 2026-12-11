@@ -1,7 +1,8 @@
 import { Result, Schema } from 'effect';
-import { rcompare, valid } from 'semver';
+import { valid } from 'semver';
 
 import { isCanonicalOntologyIri, isScopedAlias } from '@erden/contracts';
+import { compareVersions } from '@erden/package-format';
 
 import { InstallProjectReportSchema, decodeInstallProjectReport } from '../install/index.js';
 
@@ -51,8 +52,7 @@ function deepFreeze<Value>(value: Value): Value {
 }
 
 function isNewerExactVersion(after: string, before: string): boolean {
-    const precedence = rcompare(after, before, { loose: false });
-    return precedence < 0 || (precedence === 0 && compare(after, before) > 0);
+    return compareVersions(after, before) > 0;
 }
 
 export function decodeProjectDependencyUpdateReport(input: unknown): ProjectDependencyUpdateReport {

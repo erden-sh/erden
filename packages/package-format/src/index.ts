@@ -6,3 +6,4 @@ export * from './ignore.js';
 export * from './location.js';
 export * from './reference-fixture.js';
 export * from './service.js';
+export * from './version-order.js';

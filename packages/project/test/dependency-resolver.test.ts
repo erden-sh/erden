@@ -424,6 +424,26 @@ describe('DependencyResolver', () => {
         expect(prerelease.lock.packages[0]?.version).toBe('2.0.0-beta.2');
     });
 
+    it('treats +erden.N revisions as distinct releases that satisfy the upstream version and its ranges', async () => {
+        const iri = 'https://example.test/a';
+        const releases = [
+            published(iri, '3.0.1'),
+            published(iri, '3.0.1+erden.1'),
+            published(iri, '3.0.1+erden.2'),
+            published(iri, '3.0.1+erden.10'),
+            published(iri, '3.0.2'),
+        ];
+        async function pick(range: string): Promise<string | undefined> {
+            return (await resolve(manifest({ [iri]: range }), catalog({}, { [iri]: releases }))).lock.packages[0]
+                ?.version;
+        }
+        expect(await pick('3.0.1')).toBe('3.0.1+erden.10');
+        expect(await pick('~3.0.1 <3.0.2')).toBe('3.0.1+erden.10');
+        expect(await pick('^3.0.1')).toBe('3.0.2');
+        expect(await pick('3.0.1+erden.2')).toBe('3.0.1+erden.2');
+        expect(await pick('3.0.1+erden.1')).toBe('3.0.1+erden.1');
+    });
+
     it('produces identical lock bytes from legacy full manifests and visible compact index pages', async () => {
         const iri = 'https://example.test/a';
         const records = Array.from({ length: 33 }, (_, index) =>

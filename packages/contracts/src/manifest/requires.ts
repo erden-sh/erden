@@ -11,6 +11,8 @@ export const MANIFEST_REQUIRES_SINCE = '0.3.0';
  * as the manifest format. A change that adds a manifest field adds its line here, with the release that ships it.
  */
 export const MANIFEST_FIELD_SINCE: Readonly<Record<string, string>> = Object.freeze({
+    lint: '0.3.0',
+    provides: '0.3.0',
     requires: MANIFEST_REQUIRES_SINCE,
 });
 

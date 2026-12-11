@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 
 import { Context, Effect } from 'effect';
-import { validRange } from 'semver';
 
 import {
     decodeLockfileValue,
@@ -18,6 +17,7 @@ import {
     type ManifestV1,
 } from '@erden/contracts';
 import type { RegistryReleaseIndexReaderShape } from '@erden/contracts';
+import { isSupportedRange } from '@erden/package-format';
 
 import {
     isDependencyRegistryUnavailableError,
@@ -95,7 +95,7 @@ export function parseAddDependencySpec(input: string): Readonly<{
             (isScopedAlias(identifier) || isCanonicalOntologyIri(identifier)) &&
             range.length > 0 &&
             range.trim() === range &&
-            validRange(range, { loose: false }) !== null
+            isSupportedRange(range)
         ) {
             return Object.freeze({ identifier, range });
         }
@@ -162,9 +162,7 @@ function exactOptions(
             typeof identifier !== 'string' ||
             (!isScopedAlias(identifier) && !isCanonicalOntologyIri(identifier)) ||
             (operation === 'add' &&
-                (typeof range !== 'string' ||
-                    range.trim() !== range ||
-                    validRange(range, { loose: false }) === null)) ||
+                (typeof range !== 'string' || range.trim() !== range || !isSupportedRange(range))) ||
             (from !== undefined && (typeof from !== 'string' || from.length === 0 || from.includes('\0'))) ||
             (manifestPath !== undefined &&
                 (typeof manifestPath !== 'string' || manifestPath.length === 0 || manifestPath.includes('\0'))) ||

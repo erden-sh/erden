@@ -1,0 +1,13 @@
+{
+    "schemaVersion": 1,
+    "canonicalIri": "https://example.invalid/erden/latency-gate/pass",
+    "alias": "@example/latency-gate-pass",
+    "ownedIriPrefixes": ["https://example.invalid/erden/latency-gate/pass#"],
+    "title": "Latency gate, conforming code graph",
+    "description": "A module, two functions, and one call. Both shapes conform, and the competency question expects one module.",
+    "sources": {
+        "ontology": ["ontology.ttl"],
+        "shapes": ["shapes.ttl"],
+        "competencyQuestions": ["question.rq"]
+    }
+}

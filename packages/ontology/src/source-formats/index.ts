@@ -4,3 +4,4 @@ export * from './jsonld-guard.js';
 export * from './parse.js';
 export * from './rdfxml-guard.js';
 export * from './positions.js';
+export * from './prefixes.js';

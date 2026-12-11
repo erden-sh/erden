@@ -14,6 +14,7 @@ import {
     ManifestAmbiguityError,
     ManifestNotFoundError,
     ManifestParseError,
+    normalizeManifestV1,
     normalizePublicationManifestV1,
     parseManifestText,
     PublicationManifestPathError,
@@ -1163,6 +1164,172 @@ ontology = ["same.ttl", "same.ttl"]
             'same.ttl',
             'same.ttl',
         ]);
+    });
+});
+
+describe('lint settings', () => {
+    const base = {
+        schemaVersion: 1,
+        canonicalIri: 'https://example.com/ontology/lint',
+        alias: '@example/lint',
+        ownedIriPrefixes: ['https://example.com/ontology/lint#'],
+        sources: { ontology: ['ontology.ttl'] },
+    };
+
+    it('keeps sorted per-rule severities, and leaves lint absent when no rule is overridden', () => {
+        const manifest = normalizeManifestV1({
+            ...base,
+            lint: { rules: { 'erden/unused-prefix': 'off', 'erden/missing-license': 'error' } },
+        });
+        expect(manifest.lint).toEqual({ rules: { 'erden/missing-license': 'error', 'erden/unused-prefix': 'off' } });
+        expect(Object.keys(manifest.lint?.rules ?? {})).toEqual(['erden/missing-license', 'erden/unused-prefix']);
+        expect(Object.isFrozen(manifest.lint?.rules)).toBe(true);
+        expect('lint' in normalizeManifestV1(base)).toBe(false);
+        expect('lint' in normalizeManifestV1({ ...base, lint: {} })).toBe(false);
+        expect('lint' in normalizeManifestV1({ ...base, lint: { rules: {} } })).toBe(false);
+    });
+
+    it('round-trips through every serialization, after dependencies', () => {
+        const manifest = normalizeManifestV1({
+            ...base,
+            dependencies: { '@example/core': '^1.0.0' },
+            lint: { rules: { 'erden/unused-prefix': 'off', 'erden/import-without-dependency': 'warn' } },
+        });
+        for (const format of ['json', 'jsonc', 'yml', 'yaml', 'toml'] as const) {
+            const text = serializeManifestV1(manifest, format);
+            expect(parseManifestText({ filePath: `/project/erden.config.${format}`, text }).manifest, format).toEqual(
+                manifest,
+            );
+        }
+        expect(serializeManifestV1(manifest, 'yaml')).toContain(
+            'dependencies:\n  "@example/core": "^1.0.0"\nlint:\n  rules:\n    "erden/import-without-dependency": "warn"\n    "erden/unused-prefix": "off"\n',
+        );
+        expect(serializeManifestV1(manifest, 'toml')).toContain(
+            '\n[lint.rules]\n"erden/import-without-dependency" = "warn"\n"erden/unused-prefix" = "off"\n',
+        );
+        expect(serializeManifestV1(manifest, 'json')).toContain(
+            '  "lint": {\n    "rules": {\n      "erden/import-without-dependency": "warn",\n      "erden/unused-prefix": "off"\n    }\n  }\n}\n',
+        );
+    });
+
+    it('keeps provides and allowed imports sorted, and round-trips them through every serialization', () => {
+        const manifest = normalizeManifestV1({
+            ...base,
+            provides: ['https://raw.githubusercontent.com/example/o/main/lint.ttl', 'https://example.com/ontology/old'],
+            lint: {
+                allowedImports: {
+                    'https://raw.githubusercontent.com/example/o/main/codes.ttl':
+                        'Upstream imports the code lists by file URL.',
+                    'http://www.w3.org/ns/shacl#': 'No registry package publishes SHACL.',
+                },
+            },
+        });
+        expect(manifest.provides).toEqual([
+            'https://example.com/ontology/old',
+            'https://raw.githubusercontent.com/example/o/main/lint.ttl',
+        ]);
+        expect(manifest.lint).toEqual({
+            rules: {},
+            allowedImports: {
+                'http://www.w3.org/ns/shacl#': 'No registry package publishes SHACL.',
+                'https://raw.githubusercontent.com/example/o/main/codes.ttl':
+                    'Upstream imports the code lists by file URL.',
+            },
+        });
+        for (const format of ['json', 'jsonc', 'yml', 'yaml', 'toml'] as const) {
+            const text = serializeManifestV1(manifest, format);
+            expect(parseManifestText({ filePath: `/project/erden.config.${format}`, text }).manifest, format).toEqual(
+                manifest,
+            );
+        }
+        expect(serializeManifestV1(manifest, 'toml')).toContain(
+            'provides = ["https://example.com/ontology/old", "https://raw.githubusercontent.com/example/o/main/lint.ttl"]\n\n[sources]',
+        );
+        expect(serializeManifestV1(manifest, 'toml')).toContain(
+            '\n[lint.allowedImports]\n"http://www.w3.org/ns/shacl#" = "No registry package publishes SHACL."\n',
+        );
+        expect(serializeManifestV1(manifest, 'yaml')).toContain(
+            'lint:\n  allowedImports:\n    "http://www.w3.org/ns/shacl#": "No registry package publishes SHACL."\n',
+        );
+        expect('provides' in normalizeManifestV1({ ...base, provides: [] })).toBe(false);
+    });
+
+    it('refuses an allowed import without a reason or with a relative key, and a repeated provided IRI', () => {
+        function refused(extra: Readonly<Record<string, unknown>>) {
+            try {
+                normalizeManifestV1({ ...base, ...extra });
+            } catch (error) {
+                return (error as ManifestParseError).diagnostics.map((item) => [item.path.join('|'), item.message]);
+            }
+            throw new Error('expected the manifest to be refused');
+        }
+        expect(refused({ lint: { allowedImports: { 'https://example.com/x': '' } } })).toEqual([
+            ['lint|allowedImports|https://example.com/x', 'An allowed import needs its reason as a non-empty string'],
+        ]);
+        expect(refused({ lint: { allowedImports: { 'https://example.com/x': true } } })).toEqual([
+            ['lint|allowedImports|https://example.com/x', 'An allowed import needs its reason as a non-empty string'],
+        ]);
+        expect(refused({ lint: { allowedImports: { 'codes.ttl': 'reason' } } })).toEqual([
+            ['lint|allowedImports|codes.ttl', 'An allowed import is keyed by the absolute IRI the owl:imports names'],
+        ]);
+        expect(refused({ provides: ['https://example.com/x', 'https://example.com/x'] })[0]?.[0]).toBe('provides');
+        expect(refused({ provides: ['relative'] })[0]?.[0]).toMatch(/^provides/u);
+    });
+
+    it('accepts a rule name it does not know, so a newer manifest still parses as a dependency', () => {
+        expect(
+            normalizeManifestV1({ ...base, lint: { rules: { 'erden/rule-of-a-later-release': 'warn' } } }).lint,
+        ).toEqual({
+            rules: { 'erden/rule-of-a-later-release': 'warn' },
+        });
+    });
+
+    it('refuses a malformed rule name, an unknown severity and an unknown lint field, at their location', () => {
+        function diagnostics(lint: unknown) {
+            try {
+                parseManifestText({
+                    filePath: '/project/erden.config.json',
+                    text: JSON.stringify({ ...base, lint }, null, 2),
+                });
+            } catch (error) {
+                return (error as ManifestParseError).diagnostics.map((item) => [
+                    item.code,
+                    item.path.join('.'),
+                    item.message,
+                    item.location.line,
+                ]);
+            }
+            throw new Error('expected the manifest to be refused');
+        }
+        expect(diagnostics({ rules: { 'Unused Prefix': 'off' } })).toEqual([
+            ['validation', 'lint.rules.Unused Prefix', 'Lint rule names look like erden/import-without-dependency', 15],
+        ]);
+        expect(diagnostics({ rules: { 'erden/unused-prefix': 'loud' } })).toEqual([
+            ['validation', 'lint.rules.erden/unused-prefix', 'A lint rule severity is "off", "warn" or "error"', 15],
+        ]);
+        expect(diagnostics({ rule: {} })).toEqual([
+            ['unknown-field', 'lint.rule', 'Unknown manifest field "rule"', 14],
+        ]);
+        expect(diagnostics({ rules: ['erden/unused-prefix'] })[0]?.slice(0, 2)).toEqual(['validation', 'lint.rules']);
+    });
+
+    it('publishes the lint settings in the JSON Schema as a closed map of rule names to severities', () => {
+        const schema = generateManifestJsonSchema() as {
+            readonly properties: {
+                readonly lint: {
+                    readonly additionalProperties: boolean;
+                    readonly properties: { readonly rules: Record<string, unknown> };
+                };
+            };
+        };
+        expect(schema.properties.lint.additionalProperties).toBe(false);
+        expect(schema.properties.lint.properties.rules).toMatchObject({
+            type: 'object',
+            additionalProperties: false,
+            patternProperties: {
+                '^erden\\/[a-z][a-z0-9]*(?:-[a-z0-9]+)*$': { type: 'string', enum: ['off', 'warn', 'error'] },
+            },
+        });
     });
 });
 

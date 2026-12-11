@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 
-import { valid, validRange } from 'semver';
+import { valid } from 'semver';
 
-import { PACKAGE_CODEC_LIMITS, type ReferenceResolvedDependency } from '@erden/package-format';
+import { isSupportedRange, PACKAGE_CODEC_LIMITS, type ReferenceResolvedDependency } from '@erden/package-format';
 
 import { decodeCheckProjectReport, type CheckProjectReport } from '../check/report.js';
 import { decodeLockToolchain, LOCKFILE_LIMITS, type LockToolchain } from '../lock/index.js';
@@ -34,6 +34,55 @@ export interface PublicationCandidateValidationResult {
         }>
     >;
     readonly report: CheckProjectReport;
+    /**
+     * What the packaging lint found in the candidate. Absent when the registry's publication lint is `off`, when a
+     * source of the candidate did not parse, and in every record written before the registry linted candidates.
+     */
+    readonly lint?: PublicationLintRecord;
+}
+
+/**
+ * What the registry does with the packaging lint of a candidate: `off` does not run it, `report` runs it and records
+ * what it found without refusing anything, `error` also refuses a candidate that has a lint error.
+ */
+export const PUBLICATION_LINT_MODES = Object.freeze(['off', 'report', 'error'] as const);
+export type PublicationLintMode = (typeof PUBLICATION_LINT_MODES)[number];
+export const DEFAULT_PUBLICATION_LINT_MODE: PublicationLintMode = 'report';
+
+export function isPublicationLintMode(input: unknown): input is PublicationLintMode {
+    return typeof input === 'string' && (PUBLICATION_LINT_MODES as ReadonlyArray<string>).includes(input);
+}
+
+export const PUBLICATION_LINT_RECORD_VERSION = 'erden.publication-lint/v1' as const;
+
+export const PUBLICATION_LINT_LIMITS = Object.freeze({
+    /** How many findings a record lists; `errors` and `warnings` still count them all. */
+    maxFindings: 200,
+    /** The longest rule name, message, hint or file path of a recorded finding, in UTF-8 bytes. */
+    maxTextBytes: 4_096,
+});
+
+export interface PublicationLintFinding {
+    readonly rule: string;
+    readonly severity: 'error' | 'warn';
+    readonly message: string;
+    /** The portable path of the file, relative to the project root; null for a finding about the project as a whole. */
+    readonly file: string | null;
+    readonly line: number | null;
+    readonly column: number | null;
+    readonly hint: string;
+}
+
+export interface PublicationLintRecord {
+    readonly schema: typeof PUBLICATION_LINT_RECORD_VERSION;
+    /** The mode the registry ran the lint in. It is never `off`: that mode leaves no record. */
+    readonly mode: Exclude<PublicationLintMode, 'off'>;
+    /** `failed` when the lint has at least one error. Under `report` a failed lint does not fail the publication. */
+    readonly outcome: 'failed' | 'passed';
+    readonly errors: number;
+    readonly warnings: number;
+    /** Errors first, then warnings, each in the lint report's order; at most `PUBLICATION_LINT_LIMITS.maxFindings`. */
+    readonly findings: ReadonlyArray<PublicationLintFinding>;
 }
 
 const SHA256 = /^[0-9a-f]{64}$/u;
@@ -461,6 +510,67 @@ function boundedScalar(input: unknown): string {
     return input;
 }
 
+function lintText(input: unknown): string {
+    if (
+        typeof input !== 'string' ||
+        input.length === 0 ||
+        !input.isWellFormed() ||
+        textEncoder.encode(input).byteLength > PUBLICATION_LINT_LIMITS.maxTextBytes
+    ) {
+        throw publicationInputInvalid();
+    }
+    return input;
+}
+
+function lintPosition(input: unknown): number | null {
+    return input === null ? null : positiveBounded(input, Number.MAX_SAFE_INTEGER);
+}
+
+function decodeLintFinding(input: unknown): PublicationLintFinding {
+    const value = record(input, ['column', 'file', 'hint', 'line', 'message', 'rule', 'severity']);
+    if (value['severity'] !== 'error' && value['severity'] !== 'warn') {
+        throw publicationInputInvalid();
+    }
+    return Object.freeze({
+        rule: lintText(value['rule']),
+        severity: value['severity'],
+        message: lintText(value['message']),
+        file: value['file'] === null ? null : lintText(value['file']),
+        line: lintPosition(value['line']),
+        column: lintPosition(value['column']),
+        hint: lintText(value['hint']),
+    });
+}
+
+function decodeLintRecord(input: unknown): PublicationLintRecord {
+    const value = record(input, ['errors', 'findings', 'mode', 'outcome', 'schema', 'warnings']);
+    const errors = nonnegative(value['errors']);
+    const warnings = nonnegative(value['warnings']);
+    const findings = dense(value['findings'], PUBLICATION_LINT_LIMITS.maxFindings).map(decodeLintFinding);
+    const listedErrors = findings.filter((finding) => finding.severity === 'error').length;
+    if (
+        value['schema'] !== PUBLICATION_LINT_RECORD_VERSION ||
+        (value['mode'] !== 'error' && value['mode'] !== 'report') ||
+        (value['outcome'] !== 'failed' && value['outcome'] !== 'passed') ||
+        (value['outcome'] === 'failed') !== errors > 0 ||
+        listedErrors > errors ||
+        findings.length - listedErrors > warnings ||
+        // A record lists every finding unless there are more than it may hold.
+        findings.length !== Math.min(errors + warnings, PUBLICATION_LINT_LIMITS.maxFindings) ||
+        findings.some((finding, index) => finding.severity === 'error' && index >= listedErrors)
+    ) {
+        throw publicationInputInvalid();
+    }
+    return Object.freeze({
+        schema: PUBLICATION_LINT_RECORD_VERSION,
+        mode: value['mode'],
+        outcome: value['outcome'],
+        errors,
+        warnings,
+        findings: Object.freeze(findings),
+    });
+}
+
 function exactVersion(input: unknown): string {
     const value = boundedScalar(input);
     if (!EXACT_SEMVER.test(value) || valid(value, { loose: false }) === null) {
@@ -473,7 +583,7 @@ function decodeEdge(input: unknown): ReferenceResolvedDependency {
     const value = record(input, ['archiveSha256', 'canonicalIri', 'requested', 'version']);
     const canonicalIri = boundedScalar(value['canonicalIri']);
     const requested = boundedScalar(value['requested']);
-    if (!isCanonicalOntologyIri(canonicalIri) || validRange(requested, { loose: false }) === null) {
+    if (!isCanonicalOntologyIri(canonicalIri) || !isSupportedRange(requested)) {
         throw publicationInputInvalid();
     }
     return Object.freeze({
@@ -746,10 +856,13 @@ export function decodePublicationClaim(input: unknown): PublicationClaim {
 
 export function decodePublicationValidationResult(input: unknown): PublicationCandidateValidationResult {
     try {
+        const hasLint =
+            input !== null && typeof input === 'object' && Object.getOwnPropertyNames(input).includes('lint');
         const value = record(input, [
             'archive',
             'dependencies',
             'directDependencies',
+            ...(hasLint ? ['lint'] : []),
             'project',
             'report',
             'status',
@@ -795,6 +908,7 @@ export function decodePublicationValidationResult(input: unknown): PublicationCa
             ),
             dependencies: canonicalArray(value['dependencies'], PUBLICATION_LIMITS.maxClosure, decodeDependencyRelease),
             report,
+            ...(hasLint ? { lint: decodeLintRecord(value['lint']) } : {}),
         });
     } catch {
         throw publicationInputInvalid();
