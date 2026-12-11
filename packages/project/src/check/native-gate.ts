@@ -11,9 +11,8 @@
 // - the gate refuses because an engine is missing, altered or not the pinned identity (`NATIVE_GATE_INTEGRITY`), or it
 //   fails in any way it did not classify: the failure surfaces and nothing else runs.
 import { spawn } from 'node:child_process';
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { Effect } from 'effect';
 
@@ -112,7 +111,7 @@ export type NativeGateLookup =
 
 export interface NativeGateLocateOptions {
     readonly environment: Readonly<Record<string, string | undefined>>;
-    /** Where the search for a source checkout starts; this module's own directory by default. */
+    /** Where the search for a source checkout starts; the running script's directory by default. */
     readonly from?: string;
     /** This runtime's engine key; `qualifiedEngineRuntimeKey()` by default. */
     readonly runtimeKey?: string | undefined;
@@ -128,9 +127,17 @@ function isFile(path: string): boolean {
     }
 }
 
-function moduleDirectory(): string | undefined {
+/**
+ * The directory of the script this process runs: `apps/cli/dist` in a source checkout. A single executable has no
+ * script there, so the search finds nothing and the bundled lookup decides.
+ */
+function scriptDirectory(): string | undefined {
+    const script = process.argv[1];
+    if (script === undefined || script === '' || !isAbsolute(script)) {
+        return undefined;
+    }
     try {
-        return dirname(fileURLToPath(import.meta.url));
+        return dirname(realpathSync(script));
     } catch {
         return undefined;
     }
@@ -181,7 +188,7 @@ export function locateNativeGate(options: NativeGateLocateOptions): NativeGateLo
             ? { kind: 'found', path: configured, source: 'environment' }
             : { kind: 'absent', reason: `${NATIVE_GATE_ENVIRONMENT} names no file` };
     }
-    const checkout = checkoutNativeGate(options.from ?? moduleDirectory());
+    const checkout = checkoutNativeGate(options.from ?? scriptDirectory());
     if (checkout !== undefined) {
         return { kind: 'found', path: checkout, source: 'checkout' };
     }
