@@ -131,6 +131,21 @@ erden completions fish | source                                 # ~/.config/fish
 erden completions powershell | Out-String | Invoke-Expression   # $PROFILE
 ```
 
+### VS Code icons
+
+An optional extra: [Erden Icons for vscode-icons](https://marketplace.visualstudio.com/items?itemName=cbnsndwch.erden-vscode-icons)
+gives Erden's files their own icons in Visual Studio Code's Explorer: the `.erden` folder, `erden.config.*`,
+`erden.lock`, `.erdenignore` and `.erdenpkg` packages. It adds them to the
+[vscode-icons](https://marketplace.visualstudio.com/items?itemName=vscode-icons-team.vscode-icons) theme, so that
+extension must be installed and chosen as the file icon theme. Install it from the Extensions view, or with:
+
+```bash
+code --install-extension cbnsndwch.erden-vscode-icons
+```
+
+The CLI works the same without it. Its source is in its own repository,
+[cbnsndwch/erden-vscode-icons](https://github.com/cbnsndwch/erden-vscode-icons); report problems with the icons there.
+
 ### Uninstalling
 
 ```bash
