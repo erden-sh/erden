@@ -1004,9 +1004,10 @@ describe('PackProject', () => {
                     Effect.tryPromise({
                         try: async () => {
                             const ontology = join(root, 'ontology.ttl');
-                            const bytes = await fs.readFile(ontology);
-                            await fs.rm(ontology);
-                            await fs.writeFile(ontology, bytes);
+                            // Write the replacement before the original goes away, so ext4 cannot hand the freed inode
+                            // straight back within one timestamp tick and leave nothing to detect.
+                            await fs.writeFile(`${ontology}.substitute`, await fs.readFile(ontology));
+                            await fs.rename(`${ontology}.substitute`, ontology);
                             return await Effect.runPromise(packageCodec.encode(input));
                         },
                         catch: (cause) => cause,
