@@ -4622,6 +4622,56 @@ mod tests {
         differential(7);
     }
 
+    /// Tier 1 decides a miss from the stamp header alone. A corrupt header is a miss that
+    /// recomputes the same report; a header that still matches over a tampered body is refused
+    /// by the digest check and recomputes too. Neither returns stored bytes.
+    #[test]
+    fn a_damaged_stamp_recomputes_the_same_report() {
+        let root = repo_root().expect("qualified engines");
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let scratch = std::env::temp_dir().join(format!("erden-gate-stamp-{stamp}"));
+        let pass = scratch.join("pass");
+        let prov = scratch.join("prov");
+        copy_fixture(&root.join("bench/latency/fixtures/pass"), &pass);
+        let first = check_in(&pass, &prov).expect("cold pass");
+        let again = check_in(&pass, &prov).expect("tier 1");
+        assert_eq!(again.stdout, first.stdout);
+        assert!(trace(&prov, PASS_IRI).contains("tier=1 signal=meta"));
+        let stamp_file = prov.join(format!(
+            "{}.stamp",
+            sha256_hex(pass.to_string_lossy().as_bytes())
+        ));
+        let damage: [(&str, fn(&str) -> String); 3] = [
+            ("corrupt header", |text| {
+                let (digest, body) = text.split_once('\n').unwrap();
+                let (_, rest) = body.split_once('\n').unwrap();
+                format!("{digest}\n{{\"v\":2,broken\n{rest}")
+            }),
+            ("tampered report under a matching header", |text| {
+                text.replacen("\"outcome\":\"passed\"", "\"outcome\":\"failed\"", 1)
+            }),
+            ("tampered code under a matching header", |text| {
+                text.replacen("\"code\":0", "\"code\":1", 1)
+            }),
+        ];
+        for (label, damage) in damage {
+            check_in(&pass, &prov).expect("restamp");
+            let text = fs::read_to_string(&stamp_file).unwrap();
+            let damaged = damage(&text);
+            assert_ne!(damaged, text, "{label}: damage applied");
+            fs::write(&stamp_file, damaged).unwrap();
+            let output = check_in(&pass, &prov).expect(label);
+            assert_eq!(output.stdout, first.stdout, "{label}");
+            assert_eq!(output.code, first.code, "{label}");
+            let line = trace(&prov, PASS_IRI);
+            assert!(!line.contains("signal=meta"), "{label}: {line}");
+        }
+        let _ = fs::remove_dir_all(&scratch);
+    }
+
     fn cold_check(project: &Path, scratch: &Path, label: &str) -> Output {
         check_in(project, &scratch.join(format!("cold-{label}"))).expect(label)
     }

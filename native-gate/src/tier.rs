@@ -28,29 +28,76 @@ pub fn tier1_meta(
     reasoner_pin: &str,
     shacl_pin: &str,
 ) -> Option<CachedOutput> {
-    let stamp = load_stamp(dir, prov_dir)?;
-    if stamp["reasonerPin"] != reasoner_pin || stamp["shaclPin"] != shacl_pin {
+    // Most calls miss, because a file changed. Decide the miss from the header line alone, so
+    // a miss does not read and hash the stored report. An unverified header can only cause a
+    // miss (a full check) or lead to the verified load below, which decides again on verified
+    // bytes before any output is used.
+    if crate::binstate::enabled() {
+        let stamp = load_stamp(dir, prov_dir)?;
+        return metadata_current(dir, prov_dir, &stamp, reasoner_pin, shacl_pin)
+            .then(|| output_of(&stamp))
+            .flatten();
+    }
+    let (checked, header) = stamp_header(dir, prov_dir)?;
+    if !metadata_current(dir, prov_dir, &header, reasoner_pin, shacl_pin) {
         return None;
     }
-    let files = stamp["files"].as_array()?;
-    if files.is_empty() || !meta_matches(prov_dir, &stamp) {
+    // The verified file must carry the very header that was checked, byte for byte.
+    let (verified, stamp) = load_stamp_json(dir, prov_dir)?;
+    if verified != checked {
         return None;
-    }
-    for file in files {
-        let name = file["name"].as_str()?;
-        let meta = fs::metadata(dir.join(name)).ok()?;
-        if meta.len() != file["len"].as_u64()?
-            || meta.mtime() != file["mtime"].as_i64()?
-            || meta.mtime_nsec() != file["mtimeNsec"].as_i64()?
-            || meta.ctime() != file["ctime"].as_i64()?
-            || meta.ctime_nsec() != file["ctimeNsec"].as_i64()?
-            || meta.ino() != file["ino"].as_u64()?
-            || meta.dev() != file["dev"].as_u64()?
-        {
-            return None;
-        }
     }
     output_of(&stamp)
+}
+
+/// Every watched file and the provenance file still have the metadata the stamp recorded, under
+/// the same engine pins.
+fn metadata_current(
+    dir: &Path,
+    prov_dir: &Path,
+    stamp: &Value,
+    reasoner_pin: &str,
+    shacl_pin: &str,
+) -> bool {
+    if stamp["reasonerPin"] != reasoner_pin || stamp["shaclPin"] != shacl_pin {
+        return false;
+    }
+    let Some(files) = stamp["files"].as_array() else {
+        return false;
+    };
+    if files.is_empty() || !meta_matches(prov_dir, stamp) {
+        return false;
+    }
+    files.iter().all(|file| {
+        let Some(meta) = file["name"]
+            .as_str()
+            .and_then(|name| fs::metadata(dir.join(name)).ok())
+        else {
+            return false;
+        };
+        Some(meta.len()) == file["len"].as_u64()
+            && Some(meta.mtime()) == file["mtime"].as_i64()
+            && Some(meta.mtime_nsec()) == file["mtimeNsec"].as_i64()
+            && Some(meta.ctime()) == file["ctime"].as_i64()
+            && Some(meta.ctime_nsec()) == file["ctimeNsec"].as_i64()
+            && Some(meta.ino()) == file["ino"].as_u64()
+            && Some(meta.dev()) == file["dev"].as_u64()
+    })
+}
+
+/// The stamp's header line and its value, NOT verified against the digest: only for deciding
+/// a miss. Any read or parse error is a miss.
+fn stamp_header(dir: &Path, prov_dir: &Path) -> Option<(String, Value)> {
+    use std::io::BufRead as _;
+    let file = fs::File::open(stamp_path(dir, prov_dir)).ok()?;
+    let mut reader = std::io::BufReader::with_capacity(16 * 1024, file);
+    let mut line = String::new();
+    reader.read_line(&mut line).ok()?;
+    line.clear();
+    reader.read_line(&mut line).ok()?;
+    let header = line.strip_suffix('\n')?;
+    let value: Value = serde_json::from_str(header).ok()?;
+    (value["v"] == STAMP_VERSION).then(|| (header.to_owned(), value))
 }
 
 /// The stored report, ignoring metadata. Used when bytes match but mtime moved.
@@ -154,6 +201,12 @@ fn load_stamp(dir: &Path, prov_dir: &Path) -> Option<Value> {
     if crate::binstate::enabled() {
         return crate::binstate::load_stamp(dir, prov_dir);
     }
+    load_stamp_json(dir, prov_dir).map(|(_, value)| value)
+}
+
+/// The JSON stamp, read once and verified against its digest: its header line and its value
+/// with the outputs.
+fn load_stamp_json(dir: &Path, prov_dir: &Path) -> Option<(String, Value)> {
     let text = fs::read_to_string(stamp_path(dir, prov_dir)).ok()?;
     let (digest, body) = text.split_once('\n')?;
     if sha256_hex(body.as_bytes()) != digest {
@@ -164,6 +217,7 @@ fn load_stamp(dir: &Path, prov_dir: &Path) -> Option<Value> {
     if value["v"] != STAMP_VERSION {
         return None;
     }
+    let header = header.to_owned();
     let stdout_len = usize::try_from(value["stdoutLen"].as_u64()?).ok()?;
     let stderr_len = usize::try_from(value["stderrLen"].as_u64()?).ok()?;
     if stdout_len.checked_add(stderr_len)? != outputs.len() {
@@ -174,7 +228,7 @@ fn load_stamp(dir: &Path, prov_dir: &Path) -> Option<Value> {
     let object = value.as_object_mut()?;
     object.insert("stdout".to_owned(), Value::String(stdout));
     object.insert("stderr".to_owned(), Value::String(stderr));
-    Some(value)
+    Some((header, value))
 }
 
 /// Version 2 stores the report bytes after the header line instead of as JSON strings.
