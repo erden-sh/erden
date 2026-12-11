@@ -5,6 +5,7 @@ Lean 4 proofs that reusing stored check results after an edit gives the same rep
 - **Toolchain.** Lean 4.36.0 (`lean-toolchain`), the elan `stable` release on 2026-12-11.
 - **Dependencies.** None. The proofs use only the Lean core library, with no Mathlib.
 - **Build.** `lake build` in this directory. There is no `sorry` and no added axiom; each theorem depends at most on `propext` and `Quot.sound`, which `scripts/axioms.lean` prints.
+- **Check.** `bash proofs/scripts/check.sh` builds the proofs and fails when a theorem rests on `sorry` or on any other axiom. The `proofs` workflow (`.github/workflows/proofs.yml`) runs it on every pull request.
 
 ## The model
 
