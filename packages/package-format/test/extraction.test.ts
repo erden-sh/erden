@@ -559,9 +559,10 @@ describe('transactional package extraction', () => {
                     const staging = (await fs.readdir(parent)).find((entry) => entry.includes('.erden-extract-'));
                     if (staging !== undefined) {
                         foreignPath = join(parent, staging, 'data.ttl');
-                        const bytes = await fs.readFile(foreignPath);
-                        await fs.rm(foreignPath);
-                        await fs.writeFile(foreignPath, bytes);
+                        // Write the replacement before the original goes away, so ext4 cannot hand the freed inode
+                        // straight back within one timestamp tick and leave nothing to detect.
+                        await fs.writeFile(`${foreignPath}.substitute`, await fs.readFile(foreignPath));
+                        await fs.rename(`${foreignPath}.substitute`, foreignPath);
                     }
                 }
                 return result;
