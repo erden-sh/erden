@@ -115,7 +115,17 @@ const CASES: Record<string, readonly [(response: Json) => string, string]> = {
         'refused UNTRUSTED_RESPONSE Reasoner response envelope failed closed: request-id',
     ],
     'dropped inference, digests rebound': [
-        (r) => canonical(rebind({ ...r, result: { ...r.result, inferred: r.result.inferred.slice(1) } })),
+        // Drops an inference another one cites: one nothing cites can be left out unseen, which is what the reasoner
+        // release qualification, not this check, rules out. Which inference is cited depends on the proof the engine
+        // found, so it is looked up rather than taken by position.
+        (r) => {
+            const cited = new Set(r.result.inferred.flatMap((statement: Json) => statement.provenance.premiseIds));
+            const inferred = r.result.inferred.filter((statement: Json) => !cited.has(statement.id));
+            if (inferred.length === r.result.inferred.length) {
+                throw new TypeError('Expected an inference another one cites');
+            }
+            return canonical(rebind({ ...r, result: { ...r.result, inferred } }));
+        },
         'refused UNTRUSTED_RESPONSE Reasoner response failed closed: missing-premise, missing-proof-premise, not-entailed',
     ],
     'premise id swapped to another axiom': [

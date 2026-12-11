@@ -112,6 +112,19 @@ function capture(cwd: string, environment: Readonly<Record<string, string>>, gat
     return { runtime, stdout, stderr, gateRuns };
 }
 
+/**
+ * Renumbers the n3 parser's blank-node labels (`n3-N`) in order of first appearance. The parser's counter is per
+ * process, so a second check in one process gives the same nodes higher labels.
+ */
+function blankLabels(text: string): string {
+    const labels = new Map<string, string>();
+    return text.replace(/\bn3-\d+\b/gu, (label) => {
+        const known = labels.get(label) ?? `n3-blank-${String(labels.size)}`;
+        labels.set(label, known);
+        return known;
+    });
+}
+
 const ABSENT = '/nonexistent/erden-gate';
 
 describe('erden check and the nativeGate future flag', () => {
@@ -224,9 +237,11 @@ describe('erden check and the nativeGate future flag', () => {
                 expect(legacy.gateRuns).toEqual([]);
                 for (const run of [native, direct]) {
                     // Both paths use one id scheme (content-addressed axiom and inference ids), so the reports are
-                    // equal as bytes, ids, digests and order included, with nothing masked.
+                    // equal as bytes, ids, digests and order included, with no field masked. Only blank-node labels
+                    // are renumbered: the legacy parser numbers them per process, and this test runs both checks in
+                    // one (in separate processes they are equal too: the bench and the golden files show it).
                     expect(run.stdout).toHaveLength(1);
-                    expect(run.stdout).toEqual(legacy.stdout);
+                    expect(run.stdout.map(blankLabels)).toEqual(legacy.stdout.map(blankLabels));
                     // The same standard error as the legacy check: nothing on a pass, the CHECK_FAILED line otherwise.
                     // Only `command` is masked: it names the subcommand that ran.
                     expect(
@@ -243,7 +258,7 @@ describe('erden check and the nativeGate future flag', () => {
             expect(await runCli(['check', 'project'], legacy.runtime)).toBe(CLI_EXIT.semanticFailure);
             expect(await runCli(['check-native', 'project'], direct.runtime)).toBe(CLI_EXIT.semanticFailure);
             expect(direct.stdout.join('')).toContain('FAILED');
-            expect(direct.stdout).toEqual(legacy.stdout);
+            expect(direct.stdout.map(blankLabels)).toEqual(legacy.stdout.map(blankLabels));
         });
     });
 });

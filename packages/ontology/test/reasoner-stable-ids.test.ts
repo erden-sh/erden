@@ -1,3 +1,5 @@
+import { describe, expect, it } from 'vitest';
+
 import {
     computeInferredJustificationDigest,
     computeLemmaJustificationDigest,
@@ -5,7 +7,6 @@ import {
     sha256CanonicalJson,
     type DecidedResult,
 } from '@erden/reasoner-protocol';
-import { describe, expect, it } from 'vitest';
 
 import { withStableInferenceIds } from '../src/index.js';
 
@@ -44,7 +45,10 @@ function answer(numbers: { readonly c: string; readonly b: string; readonly lemm
         consistency: 'consistent',
         asserted: [],
         // Listed by object, not in proof order: x:C comes first and cites x:B, listed after it.
-        inferred: [statement(numbers.c, `${EX}C`, [numbers.b, numbers.lemma]), statement(numbers.b, `${EX}B`, [AXIOM_A])],
+        inferred: [
+            statement(numbers.c, `${EX}C`, [numbers.b, numbers.lemma]),
+            statement(numbers.b, `${EX}B`, [AXIOM_A]),
+        ],
         lemmas: [lemma],
         unsatisfiableClasses: [{ classIri: `${EX}D`, premiseIds: [numbers.c, AXIOM_B], justificationDigest: ZERO }],
         diagnostics: [{ severity: 'warning', code: 'example', message: 'cites', axiomIds: [numbers.c, AXIOM_A] }],
@@ -118,10 +122,44 @@ describe('withStableInferenceIds', () => {
         expect(result.inferred.every((item) => /^inferred:[0-9a-f]{64}$/u.test(item.id))).toBe(true);
     });
 
+    it('writes the id text by hand exactly as the canonical writer would, literals and escapes included', () => {
+        const literal = {
+            kind: 'Literal',
+            lexicalForm: 'quote " backslash \\ tab \t é \u{1F600}',
+            datatype: 'http://www.w3.org/2001/XMLSchema#string',
+            language: null,
+        };
+        const tagged = { ...literal, datatype: 'http://www.w3.org/1999/02/22-rdf-syntax-ns#langString', language: 'en' };
+        for (const object of [literal, tagged, `${EX}é`]) {
+            const given = {
+                ...answer({ c: 'inferred:1', b: 'inferred:2', lemma: 'lemma:1' }),
+                inferred: [{ ...statement('inferred:1', `${EX}C`, [AXIOM_A]), object }],
+                lemmas: undefined,
+                unsatisfiableClasses: [],
+                diagnostics: [],
+            } as unknown as DecidedResult;
+            const [item] = withStableInferenceIds(given).inferred;
+            const id = `inferred:${sha256CanonicalJson({
+                object,
+                predicate: TYPE,
+                premiseIds: [AXIOM_A],
+                rule: 'subclass-type',
+                subject: `${EX}x`,
+            }).slice('sha256:'.length)}`;
+            expect(item?.id).toBe(id);
+            expect(item?.provenance.justificationDigest).toBe(
+                computeInferredJustificationDigest(item as DecidedResult['inferred'][number]),
+            );
+        }
+    });
+
     it('refuses a proof that cites itself', () => {
         const cyclic = {
             ...answer({ c: 'inferred:1', b: 'inferred:2', lemma: 'lemma:1' }),
-            inferred: [statement('inferred:1', `${EX}C`, ['inferred:2']), statement('inferred:2', `${EX}B`, ['inferred:1'])],
+            inferred: [
+                statement('inferred:1', `${EX}C`, ['inferred:2']),
+                statement('inferred:2', `${EX}B`, ['inferred:1']),
+            ],
         } as unknown as DecidedResult;
         expect(() => withStableInferenceIds(cyclic)).toThrow(/cites itself/u);
     });

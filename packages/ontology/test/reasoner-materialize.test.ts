@@ -80,7 +80,10 @@ ex:alice a ex:Child, ex:Parent .
         const provenance = reasoned.provenance.find((item) => item.key === quadKey(quad));
         expect(provenance?.asserted).toHaveLength(1);
         expect(provenance?.inferred).toHaveLength(1);
-        expect(provenance?.inferred[0]?.provenance.statementId).toBe('inferred:explicit-conclusion');
+        // Reported under its content id, as every report names an inference, not the engine's.
+        const statementId = provenance?.inferred[0]?.provenance.statementId;
+        expect(statementId).toMatch(/^inferred:[0-9a-f]{64}$/u);
+        expect(reasoned.reasoning.inferredStatements[0]?.id).toBe(statementId);
     });
 
     it('deduplicates project owners by role and canonical IRI while merging sorted unique prefixes', async () => {
