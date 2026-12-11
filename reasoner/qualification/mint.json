@@ -1,0 +1,304 @@
+{
+  "schemaVersion": 1,
+  "tool": {
+    "name": "erden-reasoner",
+    "version": "0.3.0+purrdf.0.12.0.dfb1df7",
+    "adapterDigest": "sha256:b923a50baa9b12d132a5d3088d7cc5ee54b6a3b8ade1a2126027720ace476001",
+    "calculusDigest": "sha256:fc444990f8c8c180df359a6beca8811fa3f4f2382f590fcb2f2a56957c19529c"
+  },
+  "workflow": ".github/workflows/reasoner-build.yml",
+  "workflowRunId": 48734853791,
+  "sourceCommit": "1bbe0162ccf86c69faed5b0de7bde8693c79e6bd",
+  "adapterCrateSourceTree": "fc0b2acda46f50e88c2da187532dc5eb4b50bdc2",
+  "cargoLockDigest": "sha256:1974a65f312a8f746f367c3c57cf14dbee0c6f93d78e8faa7e8ec2ef85219055",
+  "toolchain": {
+    "rustc": "1.96.0",
+    "commit": "ac68faa20c58cbccd01ee7208bf3b6e93a7d7f96",
+    "llvm": "22.1.2"
+  },
+  "linuxBuilderImage": "rust@sha256:5e2214abe154fe26e39f64488952e5c991eeed1d6d6da7cc8381ae83927f0cfc",
+  "linuxMuslBuilderImage": "rust@sha256:8c6ab6493f2e93ee7c21781bc599a7e07278aceb15fefb968144d7e4cf8c9a04",
+  "targets": {
+    "x86_64-unknown-linux-gnu": {
+      "schemaVersion": 1,
+      "qualificationSourceCommit": "1bbe0162ccf86c69faed5b0de7bde8693c79e6bd",
+      "qualificationReasonerCommitTree": "f662524babae80be33c7a2eb9249fa7d268be272",
+      "adapterCrateSourceTree": "fc0b2acda46f50e88c2da187532dc5eb4b50bdc2",
+      "cargoLockDigest": "sha256:1974a65f312a8f746f367c3c57cf14dbee0c6f93d78e8faa7e8ec2ef85219055",
+      "sourceDateEpoch": 1785703783,
+      "toolchain": {
+        "rustc": "1.96.0",
+        "commit": "ac68faa20c58cbccd01ee7208bf3b6e93a7d7f96",
+        "llvm": "22.1.2"
+      },
+      "host": {
+        "platform": "linux",
+        "arch": "x64"
+      },
+      "target": "x86_64-unknown-linux-gnu",
+      "builderImage": "rust@sha256:5e2214abe154fe26e39f64488952e5c991eeed1d6d6da7cc8381ae83927f0cfc",
+      "builderPlatform": "linux/amd64",
+      "rustflags": "-C link-arg=-Wl,--build-id=none --remap-path-prefix=/work=/erden-reasoner --remap-path-prefix=/usr/local/cargo=/cargo",
+      "runs": [
+        {
+          "label": "clean-target-a",
+          "sourcePath": "git-archive-a",
+          "bytes": 2070624,
+          "sha256": "sha256:56f645ac0ae61e286bcd5f204c28ed75728b90e54ce25ad9bcc75318605677cb"
+        },
+        {
+          "label": "clean-target-b",
+          "sourcePath": "git-archive-b",
+          "bytes": 2070624,
+          "sha256": "sha256:56f645ac0ae61e286bcd5f204c28ed75728b90e54ce25ad9bcc75318605677cb"
+        }
+      ],
+      "knownAnswer": {
+        "fixture": "subclass-type",
+        "responseBytes": 2299,
+        "responseSha256": "sha256:c94841029cc795b0a44698474fa5c9b8060912e8b0fc5dac44227c19967328ee"
+      },
+      "result": "byte-identical",
+      "runner": "ubuntu-24.04",
+      "workflowRunId": 48734853791
+    },
+    "aarch64-unknown-linux-gnu": {
+      "schemaVersion": 1,
+      "qualificationSourceCommit": "1bbe0162ccf86c69faed5b0de7bde8693c79e6bd",
+      "qualificationReasonerCommitTree": "f662524babae80be33c7a2eb9249fa7d268be272",
+      "adapterCrateSourceTree": "fc0b2acda46f50e88c2da187532dc5eb4b50bdc2",
+      "cargoLockDigest": "sha256:1974a65f312a8f746f367c3c57cf14dbee0c6f93d78e8faa7e8ec2ef85219055",
+      "sourceDateEpoch": 1785703783,
+      "toolchain": {
+        "rustc": "1.96.0",
+        "commit": "ac68faa20c58cbccd01ee7208bf3b6e93a7d7f96",
+        "llvm": "22.1.2"
+      },
+      "host": {
+        "platform": "linux",
+        "arch": "arm64"
+      },
+      "target": "aarch64-unknown-linux-gnu",
+      "builderImage": "rust@sha256:5e2214abe154fe26e39f64488952e5c991eeed1d6d6da7cc8381ae83927f0cfc",
+      "builderPlatform": "linux/arm64",
+      "rustflags": "-C link-arg=-Wl,--build-id=none --remap-path-prefix=/work=/erden-reasoner --remap-path-prefix=/usr/local/cargo=/cargo",
+      "runs": [
+        {
+          "label": "clean-target-a",
+          "sourcePath": "git-archive-a",
+          "bytes": 1774272,
+          "sha256": "sha256:c9a45de59a401f07413322eea36e0711e86dc3c29af6e19a54a3f4d788cbe2ab"
+        },
+        {
+          "label": "clean-target-b",
+          "sourcePath": "git-archive-b",
+          "bytes": 1774272,
+          "sha256": "sha256:c9a45de59a401f07413322eea36e0711e86dc3c29af6e19a54a3f4d788cbe2ab"
+        }
+      ],
+      "knownAnswer": {
+        "fixture": "subclass-type",
+        "responseBytes": 2299,
+        "responseSha256": "sha256:c6be09ec4234cf93d9d505a77e87c7174870ed159d67487d87b9684d5c73a523"
+      },
+      "result": "byte-identical",
+      "runner": "ubuntu-24.04-arm",
+      "workflowRunId": 48734853791
+    },
+    "aarch64-apple-darwin": {
+      "schemaVersion": 1,
+      "qualificationSourceCommit": "1bbe0162ccf86c69faed5b0de7bde8693c79e6bd",
+      "qualificationReasonerCommitTree": "f662524babae80be33c7a2eb9249fa7d268be272",
+      "adapterCrateSourceTree": "fc0b2acda46f50e88c2da187532dc5eb4b50bdc2",
+      "cargoLockDigest": "sha256:1974a65f312a8f746f367c3c57cf14dbee0c6f93d78e8faa7e8ec2ef85219055",
+      "sourceDateEpoch": 1785703783,
+      "toolchain": {
+        "rustc": "1.96.0",
+        "commit": "ac68faa20c58cbccd01ee7208bf3b6e93a7d7f96",
+        "llvm": "22.1.2"
+      },
+      "host": {
+        "platform": "darwin",
+        "arch": "arm64"
+      },
+      "target": "aarch64-apple-darwin",
+      "linker": {
+        "xcode": "Xcode 16.4 (Build version 16F6)",
+        "sdk": "macosx 15.5 (24F74)",
+        "cc": "Apple clang version 17.0.0 (clang-1700.0.13.5)",
+        "ld": "@(#)PROGRAM:ld PROJECT:ld-1167.5"
+      },
+      "rustflags": "--remap-path-prefix=<reasoner>=/erden-reasoner --remap-path-prefix=<cargo-home>=/cargo",
+      "runs": [
+        {
+          "label": "clean-target-a",
+          "sourcePath": "git-archive-a",
+          "bytes": 1645152,
+          "sha256": "sha256:0297fc40671940387c8dcc0239605407f77b974bd3c5ed67fba6da252d830392"
+        },
+        {
+          "label": "clean-target-b",
+          "sourcePath": "git-archive-b",
+          "bytes": 1645152,
+          "sha256": "sha256:0297fc40671940387c8dcc0239605407f77b974bd3c5ed67fba6da252d830392"
+        }
+      ],
+      "knownAnswer": {
+        "fixture": "subclass-type",
+        "responseBytes": 2299,
+        "responseSha256": "sha256:76fcbfc8ece45f6d62a8a3c422160752d0e1c0249a0c67e4e02fbe54e0af7bb9"
+      },
+      "result": "byte-identical",
+      "runner": "macos-15",
+      "workflowRunId": 48734853791
+    },
+    "x86_64-pc-windows-msvc": {
+      "schemaVersion": 1,
+      "qualificationSourceCommit": "1bbe0162ccf86c69faed5b0de7bde8693c79e6bd",
+      "qualificationReasonerCommitTree": "f662524babae80be33c7a2eb9249fa7d268be272",
+      "adapterCrateSourceTree": "fc0b2acda46f50e88c2da187532dc5eb4b50bdc2",
+      "cargoLockDigest": "sha256:1974a65f312a8f746f367c3c57cf14dbee0c6f93d78e8faa7e8ec2ef85219055",
+      "sourceDateEpoch": 1785703783,
+      "toolchain": {
+        "rustc": "1.96.0",
+        "commit": "ac68faa20c58cbccd01ee7208bf3b6e93a7d7f96",
+        "llvm": "22.1.2"
+      },
+      "host": {
+        "platform": "win32",
+        "arch": "x64"
+      },
+      "target": "x86_64-pc-windows-msvc",
+      "linker": {
+        "visualStudio": "18.12.12412.261",
+        "msvcTools": "14.52.37025"
+      },
+      "rustflags": "-C target-feature=+crt-static -C link-arg=/Brepro --remap-path-prefix=<reasoner>=/erden-reasoner --remap-path-prefix=<cargo-home>=/cargo",
+      "runs": [
+        {
+          "label": "clean-target-a",
+          "sourcePath": "git-archive-a",
+          "bytes": 1931264,
+          "sha256": "sha256:770d23ec6439a3c21b5bae481a1b431f8c5f40b04f928fd9ad1936010155599a"
+        },
+        {
+          "label": "clean-target-b",
+          "sourcePath": "git-archive-b",
+          "bytes": 1931264,
+          "sha256": "sha256:770d23ec6439a3c21b5bae481a1b431f8c5f40b04f928fd9ad1936010155599a"
+        }
+      ],
+      "knownAnswer": {
+        "fixture": "subclass-type",
+        "responseBytes": 2299,
+        "responseSha256": "sha256:80f4a6abe68f8fa059c8869e4fb8653593343cf31457582b2f6488558ec4fef7"
+      },
+      "result": "byte-identical",
+      "runner": "windows-2025",
+      "workflowRunId": 48734853791
+    },
+    "x86_64-unknown-linux-musl": {
+      "schemaVersion": 1,
+      "qualificationSourceCommit": "1bbe0162ccf86c69faed5b0de7bde8693c79e6bd",
+      "qualificationReasonerCommitTree": "f662524babae80be33c7a2eb9249fa7d268be272",
+      "adapterCrateSourceTree": "fc0b2acda46f50e88c2da187532dc5eb4b50bdc2",
+      "cargoLockDigest": "sha256:1974a65f312a8f746f367c3c57cf14dbee0c6f93d78e8faa7e8ec2ef85219055",
+      "sourceDateEpoch": 1785703783,
+      "toolchain": {
+        "rustc": "1.96.0",
+        "commit": "ac68faa20c58cbccd01ee7208bf3b6e93a7d7f96",
+        "llvm": "22.1.2"
+      },
+      "host": {
+        "platform": "linux",
+        "arch": "x64"
+      },
+      "target": "x86_64-unknown-linux-musl",
+      "builderImage": "rust@sha256:8c6ab6493f2e93ee7c21781bc599a7e07278aceb15fefb968144d7e4cf8c9a04",
+      "builderPlatform": "linux/amd64",
+      "rustflags": "-C link-arg=-Wl,--build-id=none --remap-path-prefix=/work=/erden-reasoner --remap-path-prefix=/usr/local/cargo=/cargo",
+      "runs": [
+        {
+          "label": "clean-target-a",
+          "sourcePath": "git-archive-a",
+          "bytes": 2175632,
+          "sha256": "sha256:6f54babd996d43c3ca650952ae95ed43ba99f102e92106b48a7a44bcb2ca64d7"
+        },
+        {
+          "label": "clean-target-b",
+          "sourcePath": "git-archive-b",
+          "bytes": 2175632,
+          "sha256": "sha256:6f54babd996d43c3ca650952ae95ed43ba99f102e92106b48a7a44bcb2ca64d7"
+        }
+      ],
+      "knownAnswer": {
+        "fixture": "subclass-type",
+        "responseBytes": 2299,
+        "responseSha256": "sha256:9869438ed1f5e29985ae085c20efe22abb253867a63e6667e827b939df5420b6"
+      },
+      "result": "byte-identical",
+      "runner": "ubuntu-24.04",
+      "workflowRunId": 48734853791
+    },
+    "aarch64-unknown-linux-musl": {
+      "schemaVersion": 1,
+      "qualificationSourceCommit": "1bbe0162ccf86c69faed5b0de7bde8693c79e6bd",
+      "qualificationReasonerCommitTree": "f662524babae80be33c7a2eb9249fa7d268be272",
+      "adapterCrateSourceTree": "fc0b2acda46f50e88c2da187532dc5eb4b50bdc2",
+      "cargoLockDigest": "sha256:1974a65f312a8f746f367c3c57cf14dbee0c6f93d78e8faa7e8ec2ef85219055",
+      "sourceDateEpoch": 1785703783,
+      "toolchain": {
+        "rustc": "1.96.0",
+        "commit": "ac68faa20c58cbccd01ee7208bf3b6e93a7d7f96",
+        "llvm": "22.1.2"
+      },
+      "host": {
+        "platform": "linux",
+        "arch": "arm64"
+      },
+      "target": "aarch64-unknown-linux-musl",
+      "builderImage": "rust@sha256:8c6ab6493f2e93ee7c21781bc599a7e07278aceb15fefb968144d7e4cf8c9a04",
+      "builderPlatform": "linux/arm64",
+      "rustflags": "-C link-arg=-Wl,--build-id=none --remap-path-prefix=/work=/erden-reasoner --remap-path-prefix=/usr/local/cargo=/cargo",
+      "runs": [
+        {
+          "label": "clean-target-a",
+          "sourcePath": "git-archive-a",
+          "bytes": 1839232,
+          "sha256": "sha256:c7bb6c8f369fdf3f277f688a1ec4396d77aff34ea3877ff971eafa31a509e7a9"
+        },
+        {
+          "label": "clean-target-b",
+          "sourcePath": "git-archive-b",
+          "bytes": 1839232,
+          "sha256": "sha256:c7bb6c8f369fdf3f277f688a1ec4396d77aff34ea3877ff971eafa31a509e7a9"
+        }
+      ],
+      "knownAnswer": {
+        "fixture": "subclass-type",
+        "responseBytes": 2299,
+        "responseSha256": "sha256:ff6cbeec4c76255c67d238c0dd545b01de228e215b02e0ceadbd2c1373d55fe3"
+      },
+      "result": "byte-identical",
+      "runner": "ubuntu-24.04-arm",
+      "workflowRunId": 48734853791
+    }
+  },
+  "crossPlatformDeterminism": {
+    "result": "identical",
+    "nativeDifferences": [],
+    "requestCount": 43,
+    "requestsManifestSha256": "sha256:9bcde2b7f757aa2e228b69b9f97903e9b19de3210b8a6be669ff3c73f95d98f7",
+    "excludedFields": [
+      "tool.executableDigest"
+    ],
+    "executables": {
+      "x86_64-unknown-linux-gnu": "sha256:56f645ac0ae61e286bcd5f204c28ed75728b90e54ce25ad9bcc75318605677cb",
+      "aarch64-unknown-linux-gnu": "sha256:c9a45de59a401f07413322eea36e0711e86dc3c29af6e19a54a3f4d788cbe2ab",
+      "aarch64-apple-darwin": "sha256:0297fc40671940387c8dcc0239605407f77b974bd3c5ed67fba6da252d830392",
+      "x86_64-pc-windows-msvc": "sha256:770d23ec6439a3c21b5bae481a1b431f8c5f40b04f928fd9ad1936010155599a",
+      "x86_64-unknown-linux-musl": "sha256:6f54babd996d43c3ca650952ae95ed43ba99f102e92106b48a7a44bcb2ca64d7",
+      "aarch64-unknown-linux-musl": "sha256:c7bb6c8f369fdf3f277f688a1ec4396d77aff34ea3877ff971eafa31a509e7a9"
+    }
+  }
+}

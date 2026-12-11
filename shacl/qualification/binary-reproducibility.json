@@ -6,8 +6,8 @@
     "engineDigest": "sha256:026b0ef70f4bd68cbe0fff535b8287eb804825c057f46cc116ae1f2087b427cc"
   },
   "workflow": ".github/workflows/shacl-build.yml",
-  "workflowRunId": 48370831481,
-  "sourceCommit": "86f96bf208732c6dc539111efdcbd56d3e535739",
+  "workflowRunId": 48734853791,
+  "sourceCommit": "1bbe0162ccf86c69faed5b0de7bde8693c79e6bd",
   "sourceCommitNote": "pull request merge commit on GitHub; its shacl/ tree is the recorded one",
   "crateSourceTree": "ffd36a08ecfdc3336d904558952f3727399e1ec8",
   "cargoLockDigest": "sha256:4f85d22854b0747423c286fd019533a6caf08a9dc3d4770ddbb637d307713244",
@@ -21,8 +21,8 @@
   "targets": {
     "x86_64-unknown-linux-gnu": {
       "schemaVersion": 1,
-      "sourceCommit": "86f96bf208732c6dc539111efdcbd56d3e535739",
-      "shaclCommitTree": "742c7ce679e01d9a44698f15e331866758b5496d",
+      "sourceCommit": "1bbe0162ccf86c69faed5b0de7bde8693c79e6bd",
+      "shaclCommitTree": "89363c16c8d1902f6a4860bde3468a9c9cf8ffe4",
       "crateSourceTree": "ffd36a08ecfdc3336d904558952f3727399e1ec8",
       "cargoLockDigest": "sha256:4f85d22854b0747423c286fd019533a6caf08a9dc3d4770ddbb637d307713244",
       "sourceDateEpoch": 1785703783,
@@ -60,13 +60,13 @@
       },
       "result": "byte-identical",
       "runner": "ubuntu-24.04",
-      "workflowRunId": 48370831481,
+      "workflowRunId": 48734853791,
       "package": "shacl/linux-x64-gnu/bin/erden-shacl"
     },
     "aarch64-unknown-linux-gnu": {
       "schemaVersion": 1,
-      "sourceCommit": "86f96bf208732c6dc539111efdcbd56d3e535739",
-      "shaclCommitTree": "742c7ce679e01d9a44698f15e331866758b5496d",
+      "sourceCommit": "1bbe0162ccf86c69faed5b0de7bde8693c79e6bd",
+      "shaclCommitTree": "89363c16c8d1902f6a4860bde3468a9c9cf8ffe4",
       "crateSourceTree": "ffd36a08ecfdc3336d904558952f3727399e1ec8",
       "cargoLockDigest": "sha256:4f85d22854b0747423c286fd019533a6caf08a9dc3d4770ddbb637d307713244",
       "sourceDateEpoch": 1785703783,
@@ -104,13 +104,13 @@
       },
       "result": "byte-identical",
       "runner": "ubuntu-24.04-arm",
-      "workflowRunId": 48370831481,
+      "workflowRunId": 48734853791,
       "package": "shacl/linux-arm64-gnu/bin/erden-shacl"
     },
     "aarch64-apple-darwin": {
       "schemaVersion": 1,
-      "sourceCommit": "86f96bf208732c6dc539111efdcbd56d3e535739",
-      "shaclCommitTree": "742c7ce679e01d9a44698f15e331866758b5496d",
+      "sourceCommit": "1bbe0162ccf86c69faed5b0de7bde8693c79e6bd",
+      "shaclCommitTree": "89363c16c8d1902f6a4860bde3468a9c9cf8ffe4",
       "crateSourceTree": "ffd36a08ecfdc3336d904558952f3727399e1ec8",
       "cargoLockDigest": "sha256:4f85d22854b0747423c286fd019533a6caf08a9dc3d4770ddbb637d307713244",
       "sourceDateEpoch": 1785703783,
@@ -146,13 +146,13 @@
       },
       "result": "byte-identical",
       "runner": "macos-15",
-      "workflowRunId": 48370831481,
+      "workflowRunId": 48734853791,
       "package": "shacl/darwin-arm64/bin/erden-shacl"
     },
     "x86_64-pc-windows-msvc": {
       "schemaVersion": 1,
-      "sourceCommit": "86f96bf208732c6dc539111efdcbd56d3e535739",
-      "shaclCommitTree": "742c7ce679e01d9a44698f15e331866758b5496d",
+      "sourceCommit": "1bbe0162ccf86c69faed5b0de7bde8693c79e6bd",
+      "shaclCommitTree": "89363c16c8d1902f6a4860bde3468a9c9cf8ffe4",
       "crateSourceTree": "ffd36a08ecfdc3336d904558952f3727399e1ec8",
       "cargoLockDigest": "sha256:4f85d22854b0747423c286fd019533a6caf08a9dc3d4770ddbb637d307713244",
       "sourceDateEpoch": 1785703783,
@@ -188,13 +188,13 @@
       },
       "result": "byte-identical",
       "runner": "windows-2025",
-      "workflowRunId": 48370831481,
+      "workflowRunId": 48734853791,
       "package": "shacl/win32-x64-msvc/bin/erden-shacl.exe"
     },
     "x86_64-unknown-linux-musl": {
       "schemaVersion": 1,
-      "sourceCommit": "86f96bf208732c6dc539111efdcbd56d3e535739",
-      "shaclCommitTree": "742c7ce679e01d9a44698f15e331866758b5496d",
+      "sourceCommit": "1bbe0162ccf86c69faed5b0de7bde8693c79e6bd",
+      "shaclCommitTree": "89363c16c8d1902f6a4860bde3468a9c9cf8ffe4",
       "crateSourceTree": "ffd36a08ecfdc3336d904558952f3727399e1ec8",
       "cargoLockDigest": "sha256:4f85d22854b0747423c286fd019533a6caf08a9dc3d4770ddbb637d307713244",
       "sourceDateEpoch": 1785703783,
@@ -232,13 +232,13 @@
       },
       "result": "byte-identical",
       "runner": "ubuntu-24.04",
-      "workflowRunId": 48370831481,
+      "workflowRunId": 48734853791,
       "package": "shacl/linux-x64-musl/bin/erden-shacl"
     },
     "aarch64-unknown-linux-musl": {
       "schemaVersion": 1,
-      "sourceCommit": "86f96bf208732c6dc539111efdcbd56d3e535739",
-      "shaclCommitTree": "742c7ce679e01d9a44698f15e331866758b5496d",
+      "sourceCommit": "1bbe0162ccf86c69faed5b0de7bde8693c79e6bd",
+      "shaclCommitTree": "89363c16c8d1902f6a4860bde3468a9c9cf8ffe4",
       "crateSourceTree": "ffd36a08ecfdc3336d904558952f3727399e1ec8",
       "cargoLockDigest": "sha256:4f85d22854b0747423c286fd019533a6caf08a9dc3d4770ddbb637d307713244",
       "sourceDateEpoch": 1785703783,
@@ -276,7 +276,7 @@
       },
       "result": "byte-identical",
       "runner": "ubuntu-24.04-arm",
-      "workflowRunId": 48370831481,
+      "workflowRunId": 48734853791,
       "package": "shacl/linux-arm64-musl/bin/erden-shacl"
     }
   },
