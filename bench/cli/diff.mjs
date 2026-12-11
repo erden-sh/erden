@@ -1,0 +1,653 @@
+#!/usr/bin/env node
+// The differential of the native CLI front (native-cli/) against the Node.js CLI: every case runs both, each in its own
+// fresh scratch root at the same path (home, cache, config, tmp and the project), and compares standard output,
+// standard error, the exit code, the project files (names, modes, bytes) and the entries written to the home, cache
+// and config directories. Every case must be identical.
+//
+//   node bench/cli/diff.mjs [--front native-cli/target/release/erden] [--gate native-gate/target/release/erden-gate]
+//                           [--only <name,...>]
+//
+// The Node.js CLI is `node apps/cli/dist/bin.js` (build it first); the front runs it for what it does not answer, with
+// ERDEN_NODE_CLI naming the same bin.js. The Node.js CLI gets ERDEN_NATIVE_GATE (--gate), so that with the nativeGate
+// flag on it runs the gate as a subprocess where the front runs it in process. A preload (NODE_OPTIONS) marks every run
+// in which Node.js started, so each case also states whether the front answered it itself (`native`) or ran the
+// Node.js CLI (`node`), and the expectation is checked.
+//
+// The session cases run the front from a release layout (`<root>/bin/erden`, with a stub `<root>/lib/erden-node` that
+// records how it was started, and the engine packages under `lib/node_modules`) against bench/cli/session-reference.mjs,
+// the Node.js CLI with the session of a release install. Their telemetry.json, queue, update check and background job
+// arguments are compared with the install ID, durations and times masked. No case sends anything over the network.
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import {
+    appendFileSync,
+    chmodSync,
+    copyFileSync,
+    cpSync,
+    existsSync,
+    lstatSync,
+    mkdirSync,
+    readFileSync,
+    readdirSync,
+    rmSync,
+    symlinkSync,
+    writeFileSync,
+} from 'node:fs';
+import { join, relative, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+
+const REPO = resolve(import.meta.dirname, '../..');
+const BIN = join(REPO, 'apps/cli/dist/bin.js');
+const FIXTURES = join(REPO, 'bench/latency/fixtures');
+
+const { values } = parseArgs({
+    options: {
+        front: { type: 'string', default: join(REPO, 'native-cli/target/release/erden') },
+        gate: { type: 'string', default: join(REPO, 'native-gate/target/release/erden-gate') },
+        only: { type: 'string' },
+        scratch: { type: 'string', default: join(process.env.TMPDIR ?? '/tmp', 'erden-front-diff') },
+    },
+});
+for (const path of [values.front, values.gate, BIN]) {
+    if (!existsSync(path)) {
+        throw new Error(`${path} does not exist; build it first`);
+    }
+}
+const SCRATCH = resolve(values.scratch);
+rmSync(SCRATCH, { recursive: true, force: true });
+mkdirSync(SCRATCH, { recursive: true });
+const MARKER = join(SCRATCH, 'node-ran.cjs');
+writeFileSync(
+    MARKER,
+    "require('node:fs').appendFileSync(process.env.ERDEN_DIFF_MARK, process.argv.slice(1).join(' ') + '\\n');\n",
+);
+
+function sha256(text) {
+    return createHash('sha256').update(text).digest('hex');
+}
+
+/** A lock for `manifest` as install writes it, from the pass fixture's lock: the identity lines and their digest. */
+function lockFor(canonicalIri, alias) {
+    const template = readFileSync(join(FIXTURES, 'pass/erden.lock'), 'utf8');
+    const projection = `${JSON.stringify({ canonicalIri, alias, registryOrigin: null, dependencies: [] })}\n`;
+    return template
+        .replace(/manifestDependencySha256: ".*"/u, `manifestDependencySha256: "${sha256(projection)}"`)
+        .replace(/ {2}canonicalIri: ".*"/u, `  canonicalIri: ${JSON.stringify(canonicalIri)}`)
+        .replace(/ {2}alias: ".*"/u, `  alias: ${JSON.stringify(alias)}`);
+}
+
+function editManifest(project, edit) {
+    const path = join(project, 'erden.config.json');
+    const manifest = JSON.parse(readFileSync(path, 'utf8'));
+    edit(manifest);
+    writeFileSync(path, `${JSON.stringify(manifest, null, 4)}\n`);
+    writeFileSync(join(project, 'erden.lock'), lockFor(manifest.canonicalIri, manifest.alias));
+    chmodSync(path, 0o644);
+    chmodSync(join(project, 'erden.lock'), 0o644);
+}
+
+/** A fresh scratch root at `path` with a copy of a fixture as `project` at canonical modes. */
+function makeRoot(path, fixture) {
+    rmSync(path, { recursive: true, force: true });
+    for (const name of ['home', 'cache', 'config', 'tmp']) {
+        mkdirSync(join(path, name), { recursive: true });
+    }
+    const project = join(path, 'project');
+    if (fixture === null) {
+        mkdirSync(project);
+    } else {
+        cpSync(join(FIXTURES, fixture), project, { recursive: true });
+        for (const name of readdirSync(project)) {
+            chmodSync(join(project, name), 0o644);
+        }
+    }
+    chmodSync(project, 0o755);
+    return project;
+}
+
+function environment(root, extra) {
+    return {
+        PATH: process.env.PATH ?? '/usr/bin:/bin',
+        HOME: join(root, 'home'),
+        XDG_CACHE_HOME: join(root, 'cache'),
+        XDG_CONFIG_HOME: join(root, 'config'),
+        TMPDIR: join(root, 'tmp'),
+        DO_NOT_TRACK: '1',
+        ERDEN_TELEMETRY_DISABLED: '1',
+        ERDEN_NO_UPDATE_NOTIFIER: '1',
+        LANG: 'C.UTF-8',
+        LC_ALL: 'C.UTF-8',
+        ERDEN_NATIVE_GATE: values.gate,
+        ERDEN_NODE_CLI: BIN,
+        NODE_OPTIONS: `--require=${MARKER}`,
+        ERDEN_DIFF_MARK: join(root, 'node-ran'),
+        ...extra,
+    };
+}
+
+/** Every entry below `directory`, with its mode and, for files, its digest. */
+function tree(directory, skip = () => false) {
+    const out = [];
+    function walk(current) {
+        if (!existsSync(current)) {
+            return;
+        }
+        for (const name of readdirSync(current).sort()) {
+            const path = join(current, name);
+            const rel = relative(directory, path);
+            if (skip(rel)) {
+                continue;
+            }
+            const stat = lstatSync(path);
+            const mode = (stat.mode & 0o7777).toString(8);
+            if (stat.isDirectory()) {
+                out.push(`${rel}/ ${mode}`);
+                walk(path);
+            } else if (stat.isSymbolicLink()) {
+                out.push(`${rel} -> link`);
+            } else {
+                out.push(`${rel} ${mode} ${sha256(readFileSync(path))}`);
+            }
+        }
+    }
+    walk(directory);
+    return out;
+}
+
+/**
+ * Names only below the state directories: the gate's state differs in content by design (stamps hold timings). The
+ * gate's engine pin cache (`pins/`) is left out: the erden-gate executable records there that it hashed an engine, so
+ * that its next run can skip the hash, while the front hashes both engines on every run and keeps no such cache.
+ */
+function stateNames(root) {
+    return ['home', 'cache', 'config'].flatMap((name) =>
+        tree(join(root, name), (rel) => /(^|\/)erden-native-gate\/v1\/pins$/u.test(rel)).map(
+            (line) => `${name}/${line.split(' ')[0]}`,
+        ),
+    );
+}
+
+function run(argv, args, { env, cwd }) {
+    const child = spawnSync(argv[0], [...argv.slice(1), ...args], { env, cwd, encoding: 'buffer' });
+    return { status: child.status, signal: child.signal, stdout: child.stdout, stderr: child.stderr };
+}
+
+const NODE = [process.execPath, BIN];
+const FRONT = [resolve(values.front)];
+const FLAG = { ERDEN_FUTURE_FLAGS: 'nativeGate' };
+
+/**
+ * The cases. `fixture` is copied as the project (null: an empty project directory); `prepare` edits it; `cwd` is
+ * relative to the scratch root (default `project`); `repeat` runs the command that many times in the same root and
+ * compares every run; `prewarm` first runs the command once with the other implementation; `expect` is whether the
+ * front answers it itself.
+ */
+const CASES = [
+    { name: 'version', args: ['--version'], expect: 'native' },
+    { name: 'version -V', args: ['-V'], expect: 'native' },
+    { name: 'version word', args: ['version'], expect: 'native' },
+    { name: 'version extra', args: ['version', 'extra', '--json'], expect: 'native' },
+    { name: 'help none', args: [], expect: 'native' },
+    { name: 'help', args: ['help'], expect: 'native' },
+    { name: 'help -h', args: ['-h'], expect: 'native' },
+    { name: 'help --help', args: ['--help'], expect: 'native' },
+    { name: 'help extra', args: ['help', 'check'], expect: 'node' },
+    { name: 'help --json', args: ['--help', '--json'], expect: 'node' },
+    { name: 'check pass', args: ['check', '--json'], env: FLAG, expect: 'native' },
+    { name: 'check pass offline', args: ['check', '--offline', '--json'], env: FLAG, expect: 'native' },
+    { name: 'check pass warm x3', args: ['check', '--offline', '--json'], env: FLAG, repeat: 3, expect: 'native' },
+    { name: 'check fail', fixture: 'fail', args: ['check', '--json'], env: FLAG, expect: 'native' },
+    { name: 'check fail warm x2', fixture: 'fail', args: ['check', '--json'], env: FLAG, repeat: 2, expect: 'native' },
+    {
+        name: 'check fail, two failure codes',
+        fixture: 'fail',
+        prepare: (project) => {
+            const path = join(project, 'question.rq');
+            writeFileSync(path, readFileSync(path, 'utf8').replace('rows == 1', 'rows == 2'));
+        },
+        args: ['check', '--json'],
+        env: FLAG,
+        expect: 'native',
+    },
+    {
+        name: 'check pass, cross-warm',
+        args: ['check', '--offline', '--json'],
+        env: FLAG,
+        prewarm: true,
+        expect: 'native',
+    },
+    {
+        name: 'check fail, cross-warm',
+        fixture: 'fail',
+        args: ['check', '--offline', '--json'],
+        env: FLAG,
+        prewarm: true,
+        expect: 'native',
+    },
+    {
+        name: 'check from a subdirectory',
+        prepare: (project) => mkdirSync(join(project, 'sub')),
+        cwd: 'project/sub',
+        args: ['check', '--json'],
+        env: FLAG,
+        expect: 'native',
+    },
+    { name: 'check project dir', cwd: '.', args: ['check', 'project', '--json'], env: FLAG, expect: 'native' },
+    {
+        name: 'check --config',
+        cwd: '.',
+        args: ['check', '--config', 'project/erden.config.json', '--json'],
+        env: FLAG,
+        expect: 'native',
+    },
+    { name: 'check-native pass', args: ['check-native', '--json'], expect: 'native' },
+    { name: 'check-native fail', fixture: 'fail', args: ['check-native', '--offline', '--json'], expect: 'native' },
+    {
+        name: 'check sorted owned prefixes',
+        prepare: (project) =>
+            editManifest(project, (manifest) => {
+                manifest.ownedIriPrefixes = [...manifest.ownedIriPrefixes, 'https://example.invalid/z#'];
+            }),
+        args: ['check', '--json'],
+        env: FLAG,
+        expect: 'native',
+    },
+    {
+        name: 'check upper-case host',
+        prepare: (project) =>
+            editManifest(project, (manifest) => {
+                manifest.canonicalIri = manifest.canonicalIri.replace('example.invalid', 'Example.Invalid');
+            }),
+        args: ['check', '--json'],
+        env: FLAG,
+        expect: 'native',
+    },
+    // Everything below is the Node.js CLI's.
+    {
+        name: 'check unsorted owned prefixes',
+        prepare: (project) =>
+            editManifest(project, (manifest) => {
+                manifest.ownedIriPrefixes = ['https://example.invalid/z#', ...manifest.ownedIriPrefixes];
+            }),
+        args: ['check', '--json'],
+        env: FLAG,
+        expect: 'node',
+    },
+    { name: 'check flag off', args: ['check', '--offline', '--json'], expect: 'node' },
+    {
+        name: 'check flag false',
+        args: ['check', '--json'],
+        env: { ERDEN_FUTURE_FLAGS: 'nativeGate=false' },
+        expect: 'node',
+    },
+    {
+        name: 'check flag invalid',
+        args: ['check', '--json'],
+        env: { ERDEN_FUTURE_FLAGS: 'nativeGate=maybe' },
+        expect: 'node',
+    },
+    { name: 'check text report', args: ['check'], env: FLAG, expect: 'node' },
+    { name: 'check fail text report', fixture: 'fail', args: ['check'], env: FLAG, expect: 'node' },
+    {
+        name: 'check limit at its default',
+        args: ['check', '--json'],
+        env: { ...FLAG, ERDEN_REASONER_MAX_WALL_TIME_MS: '30000' },
+        expect: 'node',
+    },
+    {
+        name: 'check limit invalid',
+        args: ['check', '--json'],
+        env: { ...FLAG, ERDEN_REASONER_MAX_WALL_TIME_MS: 'soon' },
+        expect: 'node',
+    },
+    {
+        name: 'check manifest mode 0664',
+        prepare: (project) => chmodSync(join(project, 'erden.config.json'), 0o664),
+        args: ['check', '--json'],
+        env: FLAG,
+        expect: 'node',
+    },
+    {
+        name: 'check lock mode 0600',
+        prepare: (project) => chmodSync(join(project, 'erden.lock'), 0o600),
+        args: ['check', '--json'],
+        env: FLAG,
+        expect: 'node',
+    },
+    {
+        name: 'check residue',
+        prepare: (project) => writeFileSync(join(project, '.erden.dependencies.transaction.json'), '{}\n'),
+        args: ['check', '--json'],
+        env: FLAG,
+        expect: 'node',
+    },
+    {
+        name: 'check stale lock',
+        prepare: (project) => {
+            const path = join(project, 'erden.lock');
+            writeFileSync(path, readFileSync(path, 'utf8').replace('version: "1.0.0"', 'version: "1.0.1"'));
+        },
+        args: ['check', '--json'],
+        env: FLAG,
+        expect: 'node',
+    },
+    {
+        name: 'check missing lock',
+        prepare: (project) => rmSync(join(project, 'erden.lock')),
+        args: ['check', '--json'],
+        env: FLAG,
+        expect: 'node',
+    },
+    { name: 'check missing manifest', fixture: null, args: ['check', '--json'], env: FLAG, expect: 'node' },
+    {
+        name: 'check through a symlinked ancestor',
+        prepare: (project) => symlinkSync(project, join(project, '..', 'link')),
+        cwd: '.',
+        args: ['check', 'link', '--json'],
+        env: FLAG,
+        expect: 'node',
+    },
+    {
+        name: 'check manifest with registry',
+        prepare: (project) =>
+            editManifest(project, (manifest) => {
+                manifest.registry = 'https://registry.erden.sh';
+            }),
+        args: ['check', '--json'],
+        env: FLAG,
+        expect: 'node',
+    },
+    {
+        name: 'check manifest with a byte order mark',
+        prepare: (project) => {
+            const path = join(project, 'erden.config.json');
+            writeFileSync(path, `\uFEFF${readFileSync(path, 'utf8')}`);
+        },
+        args: ['check', '--json'],
+        env: FLAG,
+        expect: 'node',
+    },
+    {
+        name: 'check manifest without title',
+        prepare: (project) =>
+            editManifest(project, (manifest) => {
+                delete manifest.title;
+            }),
+        args: ['check', '--json'],
+        env: FLAG,
+        expect: 'node',
+    },
+    {
+        name: 'check --config other name',
+        prepare: (project) => copyFileSync(join(project, 'erden.config.json'), join(project, 'other.json')),
+        args: ['check', '--config', 'other.json', '--json'],
+        env: FLAG,
+        expect: 'node',
+    },
+    { name: 'check unknown flag', args: ['check', '--fast', '--json'], env: FLAG, expect: 'node' },
+    { name: 'check --config without value', args: ['check', '--config', '--json'], env: FLAG, expect: 'node' },
+    { name: 'check two directories', args: ['check', 'a', 'b', '--json'], env: FLAG, expect: 'node' },
+    { name: 'check --json twice', args: ['check', '--json', '--json'], env: FLAG, expect: 'node' },
+    {
+        name: 'check-native --config other name',
+        args: ['check-native', '--config', 'other.json', '--json'],
+        expect: 'node',
+    },
+    { name: 'store status', args: ['store', 'status'], expect: 'node' },
+    { name: 'completions bash', args: ['completions', 'bash'], expect: 'node' },
+    { name: 'lint', args: ['lint'], expect: 'node' },
+    { name: 'unknown command', args: ['nope', '--json'], expect: 'node' },
+];
+
+function compare(label, left, right, failures) {
+    for (const key of ['status', 'signal']) {
+        if (left[key] !== right[key]) {
+            failures.push(`${label}: ${key} ${String(left[key])} != ${String(right[key])}`);
+        }
+    }
+    for (const key of ['stdout', 'stderr']) {
+        if (!left[key].equals(right[key])) {
+            failures.push(
+                `${label}: ${key} differs\n  node : ${left[key].toString('utf8').slice(0, 400)}\n  front: ${right[key].toString('utf8').slice(0, 400)}`,
+            );
+        }
+    }
+}
+
+/** One implementation's runs of a case in a fresh root: the outputs, the files, and whether Node.js started. */
+function side(testCase, argv, other, root) {
+    const project = makeRoot(root, testCase.fixture === undefined ? 'pass' : testCase.fixture);
+    testCase.prepare?.(project);
+    const env = environment(root, testCase.env ?? {});
+    const cwd = join(root, testCase.cwd ?? 'project');
+    if (testCase.prewarm) {
+        run(other, testCase.args, { env, cwd });
+        rmSync(env.ERDEN_DIFF_MARK, { force: true });
+    }
+    const runs = [];
+    for (let index = 0; index < (testCase.repeat ?? 1); index += 1) {
+        runs.push(run(argv, testCase.args, { env, cwd }));
+    }
+    return {
+        runs,
+        files: tree(project),
+        state: stateNames(root),
+        nodeRan: existsSync(env.ERDEN_DIFF_MARK),
+    };
+}
+
+const selected =
+    values.only === undefined ? CASES : CASES.filter((testCase) => values.only.split(',').includes(testCase.name));
+const failures = [];
+const lines = [];
+for (const testCase of selected) {
+    const root = join(SCRATCH, 'case');
+    const node = side(testCase, NODE, FRONT, root);
+    const front = side(testCase, FRONT, NODE, root);
+    const caseFailures = [];
+    node.runs.forEach((run, index) =>
+        compare(`${testCase.name} #${String(index + 1)}`, run, front.runs[index], caseFailures),
+    );
+    if (node.files.join('\n') !== front.files.join('\n')) {
+        caseFailures.push(
+            `${testCase.name}: project files differ\n  node : ${node.files.join(', ')}\n  front: ${front.files.join(', ')}`,
+        );
+    }
+    if (node.state.join('\n') !== front.state.join('\n')) {
+        caseFailures.push(
+            `${testCase.name}: state entries differ\n  node : ${node.state.join(', ')}\n  front: ${front.state.join(', ')}`,
+        );
+    }
+    const answered = front.nodeRan ? 'node' : 'native';
+    if (answered !== testCase.expect) {
+        caseFailures.push(`${testCase.name}: the front answered as ${answered}, expected ${testCase.expect}`);
+    }
+    failures.push(...caseFailures);
+    lines.push(
+        `${caseFailures.length === 0 ? 'same' : 'DIFF'}\t${answered}\texit ${String(node.runs[0].status)}\t${testCase.name}`,
+    );
+}
+
+// Session cases: a release layout for the front, the reference session for Node.js.
+const SESSION_ROOT = join(SCRATCH, 'release');
+function releaseTree() {
+    const root = join(SESSION_ROOT, 'erden-0.3.0');
+    rmSync(SESSION_ROOT, { recursive: true, force: true });
+    mkdirSync(join(root, 'bin'), { recursive: true });
+    mkdirSync(join(root, 'lib/node_modules/@erden'), { recursive: true });
+    copyFileSync(values.front, join(root, 'bin/erden'));
+    chmodSync(join(root, 'bin/erden'), 0o755);
+    writeFileSync(join(root, 'lib/erden-node'), '#!/bin/sh\nprintf \'%s\\n\' "$@" >> "$ERDEN_JOB_RECORD"\n');
+    chmodSync(join(root, 'lib/erden-node'), 0o755);
+    symlinkSync(join(REPO, 'reasoner/linux-x64-gnu'), join(root, 'lib/node_modules/@erden/reasoner-linux-x64-gnu'));
+    symlinkSync(join(REPO, 'shacl/linux-x64-gnu'), join(root, 'lib/node_modules/@erden/shacl-linux-x64-gnu'));
+    return root;
+}
+
+const INSTALL_ID = /[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/gu;
+function masked(text) {
+    return text
+        .replace(INSTALL_ID, '<install-id>')
+        .replace(/"durationMs":\d+/gu, '"durationMs":<ms>')
+        .replace(/"checkedAt": \d+/gu, '"checkedAt": <ms>')
+        .replace(/^\d{13}$/u, '<ms>');
+}
+
+/** The background job arguments, with the job decoded and masked. */
+function jobs(record) {
+    if (!existsSync(record)) {
+        return '';
+    }
+    return readFileSync(record, 'utf8')
+        .split('\n')
+        .map((line) =>
+            /^[A-Za-z0-9_-]{20,}$/u.test(line) ? masked(Buffer.from(line, 'base64url').toString('utf8')) : line,
+        )
+        .join('\n');
+}
+
+function shellQuote(text) {
+    return `'${text.replaceAll("'", "'\\''")}'`;
+}
+
+function waitFor(path, milliseconds) {
+    const until = Date.now() + milliseconds;
+    while (!existsSync(path) && Date.now() < until) {
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    }
+}
+
+const SESSION_CASES = [
+    { name: 'session first run (notice)', runs: [['--version']] },
+    { name: 'session second run (event, job)', runs: [['--version'], ['help']] },
+    { name: 'session check (event, job)', runs: [['--version'], ['check-native', '--json']] },
+    { name: 'session DO_NOT_TRACK', runs: [['--version'], ['--version']], env: { DO_NOT_TRACK: '1' } },
+    { name: 'session ERDEN_TELEMETRY_DISABLED', runs: [['help']], env: { ERDEN_TELEMETRY_DISABLED: 'yes' } },
+    { name: 'session opt-out set to 0', runs: [['--version'], ['--version']], env: { DO_NOT_TRACK: '0' } },
+    { name: 'session CI', runs: [['--version'], ['--version']], env: { CI: 'true' } },
+    { name: 'session debug', runs: [['--version'], ['--version']], env: { ERDEN_TELEMETRY_DEBUG: '1' } },
+    {
+        name: 'session stored disable',
+        runs: [['--version']],
+        state: '{\n    "schema": "erden.telemetry/v1",\n    "enabled": false,\n    "installId": "0b0e8c3e-5d0f-4c3e-9a8b-1234567890ab",\n    "noticeShown": true\n}\n',
+    },
+    {
+        name: 'session update notice on a terminal',
+        runs: [['--version'], ['--version'], ['help']],
+        tty: true,
+        update: '{\n    "schema": "erden.update-check/v1",\n    "checkedAt": 1,\n    "channel": "stable",\n    "latest": "0.9.0"\n}\n',
+    },
+    {
+        name: 'session update checked today on a terminal',
+        runs: [['--version'], ['--version']],
+        tty: true,
+        update: `{\n    "schema": "erden.update-check/v1",\n    "checkedAt": ${String(Date.now())},\n    "channel": "stable",\n    "latest": "0.9.0"\n}\n`,
+    },
+    {
+        name: 'session update notice off on a terminal',
+        runs: [['--version'], ['--version']],
+        tty: true,
+        env: { ERDEN_NO_UPDATE_NOTIFIER: '1' },
+        update: '{\n    "schema": "erden.update-check/v1",\n    "checkedAt": 1,\n    "channel": "stable",\n    "latest": "0.9.0"\n}\n',
+    },
+    {
+        name: 'session full queue',
+        runs: [['--version'], ['--version']],
+        queue: `${'x'.repeat(65 * 1024)}\n`,
+    },
+];
+
+const RECORD_WAIT_MS = 3000;
+for (const testCase of SESSION_CASES) {
+    const outcomes = {};
+    for (const [label, makeArgv] of [
+        ['node', () => [process.execPath, join(REPO, 'bench/cli/session-reference.mjs')]],
+        ['front', (root) => [join(root, 'bin/erden')]],
+    ]) {
+        const root = releaseTree();
+        const scratchRoot = join(SESSION_ROOT, 'scratch');
+        const project = makeRoot(scratchRoot, 'pass');
+        const record = join(scratchRoot, 'jobs');
+        const env = {
+            ...environment(scratchRoot, {}),
+            ERDEN_REFERENCE_ROOT: root,
+            ERDEN_JOB_RECORD: record,
+            ERDEN_TELEMETRY_ORIGIN: 'http://127.0.0.1:9',
+            ERDEN_RELEASES_ORIGIN: 'http://127.0.0.1:9',
+            ...testCase.env,
+        };
+        delete env.DO_NOT_TRACK;
+        delete env.ERDEN_TELEMETRY_DISABLED;
+        delete env.ERDEN_NODE_CLI;
+        Object.assign(env, testCase.env ?? {});
+        const state = join(scratchRoot, 'config/erden');
+        if (testCase.state !== undefined) {
+            mkdirSync(state, { recursive: true });
+            writeFileSync(join(state, 'telemetry.json'), testCase.state);
+        }
+        if (testCase.update !== undefined) {
+            mkdirSync(state, { recursive: true });
+            writeFileSync(join(state, 'update-check.json'), testCase.update);
+        }
+        if (testCase.queue !== undefined) {
+            mkdirSync(state, { recursive: true });
+            writeFileSync(
+                join(state, 'telemetry.json'),
+                '{\n    "schema": "erden.telemetry/v1",\n    "enabled": true,\n    "installId": "0b0e8c3e-5d0f-4c3e-9a8b-1234567890ab",\n    "noticeShown": true\n}\n',
+            );
+            appendFileSync(join(state, 'telemetry-queue.jsonl'), testCase.queue);
+        }
+        const argv = makeArgv(root);
+        const results = testCase.runs.map((args) => {
+            // On a terminal: script(1) gives the command a pseudo-terminal for both streams, so they arrive merged.
+            const result = testCase.tty
+                ? run(['script', '-qec', [...argv, ...args].map(shellQuote).join(' '), '/dev/null'], [], {
+                      env,
+                      cwd: project,
+                  })
+                : run(argv, args, { env, cwd: project });
+            return {
+                ...result,
+                stdout: Buffer.from(masked(result.stdout.toString('utf8'))),
+                stderr: Buffer.from(masked(result.stderr.toString('utf8'))),
+            };
+        });
+        const expectsJob =
+            existsSync(join(state, 'telemetry-queue.jsonl')) || existsSync(join(state, 'update-check.json'));
+        if (expectsJob) {
+            waitFor(record, RECORD_WAIT_MS);
+        }
+        const files = {};
+        for (const name of existsSync(state) ? readdirSync(state).sort() : []) {
+            const path = join(state, name);
+            const stat = lstatSync(path);
+            files[name] = `${(stat.mode & 0o777).toString(8)} ${masked(readFileSync(path, 'utf8').slice(0, 2000))}`;
+        }
+        outcomes[label] = { results, files, jobs: jobs(record) };
+    }
+    const caseFailures = [];
+    outcomes.node.results.forEach((result, index) =>
+        compare(`${testCase.name} #${String(index + 1)}`, result, outcomes.front.results[index], caseFailures),
+    );
+    for (const key of ['files', 'jobs']) {
+        const left = JSON.stringify(outcomes.node[key], null, 1);
+        const right = JSON.stringify(outcomes.front[key], null, 1);
+        if (left !== right) {
+            caseFailures.push(`${testCase.name}: ${key} differ\n  node : ${left}\n  front: ${right}`);
+        }
+    }
+    failures.push(...caseFailures);
+    const jobCount = outcomes.front.jobs.split('\n').filter((line) => line.startsWith('{')).length;
+    lines.push(
+        `${caseFailures.length === 0 ? 'same' : 'DIFF'}\tsession, ${String(jobCount)} job(s)\texit ${String(outcomes.node.results.at(-1).status)}\t${testCase.name}`,
+    );
+}
+
+console.log(lines.join('\n'));
+const same = lines.filter((line) => line.startsWith('same')).length;
+console.log(`\n${String(same)} of ${String(lines.length)} cases identical`);
+if (failures.length > 0) {
+    console.log(`\n${failures.join('\n\n')}`);
+    process.exitCode = 1;
+}
+rmSync(SCRATCH, { recursive: true, force: true });
