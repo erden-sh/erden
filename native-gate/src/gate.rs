@@ -910,7 +910,7 @@ fn build_report(
             "profile": {"id": PROFILE_ID, "digest": PROFILE_DIGEST},
             "tool": tool,
             "diagnostics": [],
-            "inferred": inferred_values,
+            "inferred": Value::Null,
             "unsatisfiableClasses": [],
             "completeness": COMPLETENESS,
             "inferredStatementCount": inferred_count,
@@ -957,6 +957,9 @@ fn build_report(
         "warnings": [],
         "outcome": if passed { "passed" } else { "failed" },
     });
+    // Moved in rather than serialized from a reference by `json!` (a copy of every item).
+    let mut report = report;
+    report["reasoning"]["inferred"] = inferred_values;
     let _ = (owner, content);
     let fallback = reasoner_fallback(reasoner_mode, prov.is_some(), &deleted, &added);
     let trace = format!(
@@ -2656,31 +2659,39 @@ fn inferred_triples(answer: &Value) -> Result<Vec<Triple>, Refusal> {
 fn inferred_values(answer: &Value, source_id: &str, project: &Project) -> Result<Value, Refusal> {
     let items = answer["result"]["inferred"]
         .as_array()
-        .cloned()
+        .map(Vec::as_slice)
         .unwrap_or_default();
-    let mut values = Vec::new();
+    // Read each stored item in place and copy only the fields the report shows. `json!` would
+    // serialize every field from a reference, a second copy of the whole document.
+    let sources = Value::Array(vec![Value::String(source_id.to_owned())]);
+    let owners = Value::Array(vec![owner_value(project)]);
+    let text = |value: &Value| Value::String(value.as_str().unwrap_or("").to_owned());
+    let mut values = Vec::with_capacity(items.len());
     for item in items {
-        let id = item["id"].as_str().unwrap_or("").to_owned();
-        let premises: Vec<String> = item["provenance"]["premiseIds"]
+        let provenance = &item["provenance"];
+        let premises: Vec<Value> = provenance["premiseIds"]
             .as_array()
             .map(|list| {
                 list.iter()
-                    .filter_map(|entry| entry.as_str().map(str::to_owned))
+                    .filter(|entry| entry.is_string())
+                    .cloned()
                     .collect()
             })
             .unwrap_or_default();
-        let object = item["object"].as_str().unwrap_or("").to_owned();
-        values.push(json!({
-            "id": id,
-            "rule": item["provenance"]["rule"],
-            "subject": item["subject"],
-            "predicate": item["predicate"],
-            "object": object,
-            "premiseIds": premises,
-            "contributingSourceIds": [source_id],
-            "contributingOwners": [owner_value(project)],
-            "justificationDigest": item["provenance"]["justificationDigest"],
-        }));
+        let mut value = serde_json::Map::new();
+        value.insert("id".into(), text(&item["id"]));
+        value.insert("rule".into(), provenance["rule"].clone());
+        value.insert("subject".into(), item["subject"].clone());
+        value.insert("predicate".into(), item["predicate"].clone());
+        value.insert("object".into(), text(&item["object"]));
+        value.insert("premiseIds".into(), Value::Array(premises));
+        value.insert("contributingSourceIds".into(), sources.clone());
+        value.insert("contributingOwners".into(), owners.clone());
+        value.insert(
+            "justificationDigest".into(),
+            provenance["justificationDigest"].clone(),
+        );
+        values.push(Value::Object(value));
     }
     values.sort_by(|left, right| {
         cmp_utf16(
