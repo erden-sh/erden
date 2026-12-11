@@ -592,7 +592,10 @@ describe('ProjectLockService', () => {
                                 mutated = true;
                                 const handle = await fs.open(path, 'r+');
                                 try {
+                                    const original = await handle.stat();
                                     await handle.write(new TextEncoder().encode('#'), 0, 1, 0);
+                                    // Make the same-size update observable even within one filesystem clock tick.
+                                    await handle.utimes(original.atime, new Date(original.mtimeMs - 60_000));
                                 } finally {
                                     await handle.close();
                                 }
