@@ -787,13 +787,22 @@ const REASONER_SIZE_REFUSALS: Readonly<Record<string, string>> = Object.freeze({
         "The ontology is too large to reason on this registry: the reasoner's answer is over the registry's size limit, ERDEN_REASONER_MAX_REQUEST_BYTES. Only the registry's operator can raise it, and `erden check` here may pass under a higher limit.",
 });
 
+/**
+ * A candidate the validator refused before it could write a report. The code names no finding, and both causes can be
+ * reproduced locally: statements outside the profile (`erden check`) and packaging lint errors (`erden lint`).
+ */
+const CANDIDATE_VALIDATION_REFUSAL =
+    'The registry refused the package before reasoning. Run `erden check` and `erden lint --release-version <version>` on the project: one of them lists what the registry found, with the fix.';
+
 function renderAttempt(attempt: PublicationAttemptView): string {
     const refusal =
         attempt.failure === null
             ? undefined
-            : (Object.getOwnPropertyDescriptor(REASONER_SIZE_REFUSALS, attempt.failure.code)?.value as
-                  | string
-                  | undefined);
+            : attempt.failure.code === 'PUBLICATION_CANDIDATE_VALIDATION_FAILED'
+              ? CANDIDATE_VALIDATION_REFUSAL
+              : (Object.getOwnPropertyDescriptor(REASONER_SIZE_REFUSALS, attempt.failure.code)?.value as
+                    | string
+                    | undefined);
     const failure =
         attempt.failure === null
             ? ''

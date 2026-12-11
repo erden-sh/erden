@@ -32,11 +32,14 @@ import {
     requiresNewerTools,
 } from './requires.js';
 import {
+    isAbsoluteIri,
     isCanonicalOntologyIri,
     isCitationRootName,
+    isLintRuleName,
     isScopedAlias,
     normalizeRegistryOrigin,
     RawManifestV1,
+    type LintSeverityV1,
     type ManifestV1,
     type RawManifestV1 as RawManifestV1Type,
 } from './schema.js';
@@ -75,7 +78,9 @@ const ROOT_FIELDS = [
     'citationRoots',
     'dependencies',
     'description',
+    'lint',
     'outsideProfile',
+    'provides',
     'registry',
     'requires',
     'schemaVersion',
@@ -84,6 +89,8 @@ const ROOT_FIELDS = [
     'ownedIriPrefixes',
 ] as const;
 const SOURCE_FIELDS = ['competencyQuestions', 'ontology', 'shapes'] as const;
+const LINT_FIELDS = ['allowedImports', 'rules'] as const;
+const LINT_SEVERITIES = ['error', 'off', 'warn'] as const;
 const REQUIRES_FIELDS = ['cli'] as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -482,6 +489,9 @@ function unknownFieldDiagnostics(
     if (isRecord(value.sources)) {
         check(value.sources, ['sources'], SOURCE_FIELDS);
     }
+    if (isRecord(value.lint)) {
+        check(value.lint, ['lint'], LINT_FIELDS);
+    }
     if (isRecord(value.requires)) {
         check(value.requires, ['requires'], REQUIRES_FIELDS);
     }
@@ -674,6 +684,57 @@ function citationRootNameDiagnostics(
     return diagnostics;
 }
 
+function lintRuleDiagnostics(
+    value: unknown,
+    locations: ReadonlyMap<string, SourceLocation>,
+    fallback: SourceLocation,
+): ReadonlyArray<ManifestDiagnostic> {
+    if (!isRecord(value) || !isRecord(value.lint)) {
+        return [];
+    }
+    const diagnostics: ManifestDiagnostic[] = [];
+    const allowed = isRecord(value.lint.allowedImports) ? value.lint.allowedImports : {};
+    for (const iri of Object.keys(allowed).sort(compareCodePoints)) {
+        const path = ['lint', 'allowedImports', iri];
+        const reason = allowed[iri];
+        if (!isAbsoluteIri(iri)) {
+            diagnostics.push({
+                code: 'validation',
+                message: 'An allowed import is keyed by the absolute IRI the owl:imports names',
+                path,
+                location: locationForPath(locations, path, fallback),
+            });
+        } else if (typeof reason !== 'string' || reason.trim() === '') {
+            diagnostics.push({
+                code: 'validation',
+                message: 'An allowed import needs its reason as a non-empty string',
+                path,
+                location: locationForPath(locations, path, fallback),
+            });
+        }
+    }
+    const rules = isRecord(value.lint.rules) ? value.lint.rules : {};
+    for (const rule of Object.keys(rules).sort(compareCodePoints)) {
+        const path = ['lint', 'rules', rule];
+        if (!isLintRuleName(rule)) {
+            diagnostics.push({
+                code: 'validation',
+                message: 'Lint rule names look like erden/import-without-dependency',
+                path,
+                location: locationForPath(locations, path, fallback),
+            });
+        } else if (!(LINT_SEVERITIES as ReadonlyArray<unknown>).includes(rules[rule])) {
+            diagnostics.push({
+                code: 'validation',
+                message: 'A lint rule severity is "off", "warn" or "error"',
+                path,
+                location: locationForPath(locations, path, fallback),
+            });
+        }
+    }
+    return diagnostics;
+}
+
 interface FlatSchemaIssue {
     readonly path: ReadonlyArray<string | number>;
     readonly message: string;
@@ -753,6 +814,9 @@ function normalizeManifest(raw: RawManifestV1Type): ManifestV1 {
         ...(raw.description === undefined ? {} : { description: raw.description }),
         ...(raw.registry === undefined ? {} : { registry: normalizeRegistryOrigin(raw.registry) }),
         ...(raw.outsideProfile === undefined ? {} : { outsideProfile: raw.outsideProfile }),
+        ...(raw.provides === undefined || raw.provides.length === 0
+            ? {}
+            : { provides: Object.freeze([...raw.provides].sort(compareCodePoints)) }),
         ...(raw.requires === undefined ? {} : { requires: Object.freeze({ cli: raw.requires.cli }) }),
         sources: Object.freeze({
             ontology: Object.freeze([...raw.sources.ontology]),
@@ -761,6 +825,16 @@ function normalizeManifest(raw: RawManifestV1Type): ManifestV1 {
         }),
         citationRoots: sortedRecord(raw.citationRoots),
         dependencies: sortedRecord(raw.dependencies),
+        ...(Object.keys(raw.lint?.rules ?? {}).length === 0 && Object.keys(raw.lint?.allowedImports ?? {}).length === 0
+            ? {}
+            : {
+                  lint: Object.freeze({
+                      rules: sortedRecord(raw.lint?.rules) as Readonly<Record<string, LintSeverityV1>>,
+                      ...(Object.keys(raw.lint?.allowedImports ?? {}).length === 0
+                          ? {}
+                          : { allowedImports: sortedRecord(raw.lint?.allowedImports) }),
+                  }),
+              }),
     };
     return Object.freeze(manifest);
 }
@@ -781,6 +855,7 @@ function validateAndNormalizeManifest(
         ...schemaVersionDiagnostics(value, locations, fallback),
         ...dependencyIdentifierDiagnostics(value, locations, fallback),
         ...citationRootNameDiagnostics(value, locations, fallback),
+        ...lintRuleDiagnostics(value, locations, fallback),
     ];
     if (preliminary.length > 0) {
         throw new ManifestParseError(preliminary);

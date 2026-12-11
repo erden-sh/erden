@@ -80,8 +80,8 @@ describe('manifest requires.cli', () => {
             parseJson({
                 ...BASE,
                 requires: { cli: '0.4.0' },
-                lint: { rules: {} },
-                provides: ['https://example.test/x'],
+                futureField: { rules: {} },
+                otherFutureField: ['https://example.test/x'],
             }),
         );
         expect(diagnostics).toHaveLength(1);
@@ -90,7 +90,7 @@ describe('manifest requires.cli', () => {
             minimumCliVersion: '0.4.0',
             path: ['requires', 'cli'],
             message:
-                'This manifest needs Erden CLI 0.4.0 or newer; this is Erden CLI 0.3.0. It uses fields this release does not know: "lint", "provides"',
+                'This manifest needs Erden CLI 0.4.0 or newer; this is Erden CLI 0.3.0. It uses fields this release does not know: "futureField", "otherFutureField"',
         });
         expect(diagnostics[0]?.location.line).toBeGreaterThan(1);
     });
@@ -105,19 +105,19 @@ describe('manifest requires.cli', () => {
     it('keeps the unknown-field text of released CLIs when no newer release is declared', () => {
         declareErdenToolsVersion('0.3.0');
         for (const manifest of [
-            { ...BASE, lint: {} },
-            { ...BASE, lint: {}, requires: { cli: '0.3.0' } },
+            { ...BASE, futureField: {} },
+            { ...BASE, futureField: {}, requires: { cli: '0.3.0' } },
         ]) {
             const diagnostics = diagnosticsOf(() => parseJson(manifest));
             expect(diagnostics.map((item) => [item.code, item.message])).toEqual([
-                ['unknown-field', 'Unknown manifest field "lint"'],
+                ['unknown-field', 'Unknown manifest field "futureField"'],
             ]);
         }
     });
 
     it('compares nothing in a process that declared no release, such as the registry', () => {
         expect(declaredErdenToolsVersion()).toBeUndefined();
-        const diagnostics = diagnosticsOf(() => parseJson({ ...BASE, requires: { cli: '99.0.0' }, lint: {} }));
+        const diagnostics = diagnosticsOf(() => parseJson({ ...BASE, requires: { cli: '99.0.0' }, futureField: {} }));
         expect(diagnostics.map((item) => item.code)).toEqual(['unknown-field']);
         expect(normalizeManifestV1({ ...BASE, requires: { cli: '99.0.0' } }).requires?.cli).toBe('99.0.0');
         expect(() => {
@@ -130,7 +130,11 @@ describe('fields newer than requires must declare their release', () => {
     const since = { ...MANIFEST_FIELD_SINCE, registry: '0.5.0', title: '0.4.0' };
 
     it('has no such field yet', () => {
-        expect(MANIFEST_FIELD_SINCE).toEqual({ requires: MANIFEST_REQUIRES_SINCE });
+        expect(MANIFEST_FIELD_SINCE).toEqual({
+            lint: '0.3.0',
+            provides: '0.3.0',
+            requires: MANIFEST_REQUIRES_SINCE,
+        });
         expect(minimumToolsVersionForFields(['requires', 'registry', 'title'])).toBeUndefined();
         expect(
             manifestRequiresDiagnostics({ ...BASE, registry: 'https://registry.example' }, MANIFEST_FIELD_SINCE),
