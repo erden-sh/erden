@@ -36,6 +36,25 @@ Changes to the `erden` CLI that a user or a script can see. Each release's notes
   that it holds at least those rows. `erden check` reads them too.
 - **One named graph per source.** Questions and local queries can read `urn:erden:source:<source-id>`, which holds what
   one source file asserts.
+- **`erden lint [project-dir]` checks how a project is packaged.** Thirteen named rules, each with a default severity:
+  every `owl:imports` must name the project or a dependency the manifest declares
+  (`erden/import-without-dependency`), the manifest's `canonicalIri` must be an `owl:Ontology` in the sources, and
+  warnings cover transitive and unused dependencies, version IRIs that disagree with the release, terms outside the
+  owned prefixes, and undeclared, mismatched or unused prefixes. Each finding has a file, a line and a fix. Output is
+  human-readable or `erden.lint-report/v1` (`--json`), and lint exits 1 when a rule at severity `error` has a finding.
+  `--release-version <version>` checks the version statements against the version you are about to publish. Rules
+  that need the installed dependencies are skipped, and listed with the reason, until `erden install` has run. The
+  registry runs the same rules on every publication; for now it records their findings and refuses nothing.
+- **Two new optional manifest fields, `lint` and `provides`.** `lint.rules` sets a rule's severity (`off`, `warn` or
+  `error`), and `lint.allowedImports` accepts an import that no declared dependency provides, with the reason. Lint
+  reports every such exception. `provides` lists other IRIs under which the package's ontology may be imported, such
+  as the file URL an upstream imports it by. CLI 0.2.x and earlier refuse a manifest with either field, for the
+  project and for a dependency, with the `unknown-field` advisory.
+- **Erden revisions of mirrored versions: `<upstream>+erden.N`.** A version with `+erden.N` build metadata, such as
+  `3.0.1+erden.1`, is a release of its own, ordered after `3.0.1` and before `3.0.2`, so a mirror can keep the upstream
+  version and still publish fixes. A range such as `3.0.1` or `^3.0.1` accepts `3.0.1+erden.2`, and the newest
+  revision wins; an exact version with build metadata pins that one revision. A new release with any other build
+  metadata is refused.
 
 ### Changed
 

@@ -29,6 +29,7 @@ import {
 } from '@erden/contracts';
 import {
     DoctorOperationalError,
+    LintProjectError,
     InitProjectError,
     InstallProjectError,
     ProjectDependenciesError,
@@ -39,6 +40,7 @@ import {
     isStoreMaintenanceError,
     StorePathError,
     encodeDoctorReport,
+    encodeLintReport,
     encodeInitProjectReport,
     encodeInstallProjectReport,
     encodeProjectDependenciesReport,
@@ -54,6 +56,7 @@ import {
     runLocalQueries,
     type QueryProjectServiceShape,
     nodeDoctorService,
+    nodeLintProjectService,
     nodeInitProjectService,
     makeNodeInstallProjectServiceFromReleaseIndex,
     makeNodeProjectDependenciesServiceFromReleaseIndex,
@@ -65,6 +68,8 @@ import {
     renderCheckProjectReport,
     renderDoctorError,
     renderDoctorReport,
+    renderLintError,
+    renderLintReport,
     renderInitProjectError,
     renderInitProjectReport,
     renderInstallProjectError,
@@ -86,6 +91,7 @@ import {
     renderStorePathReport,
     type CheckProjectServiceShape,
     type DoctorServiceShape,
+    type LintProjectServiceShape,
     type InitProjectServiceShape,
     type InstallProjectServiceShape,
     type ProjectDependenciesServiceShape,
@@ -166,6 +172,7 @@ export const CLI_HELP = `Erden CLI: check, package, and publish ontologies (also
 Usage:
   erden init <dir> [--format <json|jsonc|yml|yaml|toml>] [--canonical-iri <iri>] [--alias <@scope/name>] [--owned-prefix <iri>]... [--json]
   erden check [project-dir] [--config <file>] [--offline] [--json]
+  erden lint [project-dir] [--config <file>] [--release-version <version>] [--json]
   erden install [project-dir] [--config <file>] [--offline] [--frozen-lockfile] [--json]
   erden add <identifier>@<range> [--config <file>] [--json]
   erden remove <identifier> [--config <file>] [--json]
@@ -210,6 +217,14 @@ Registry transport:
   Add, install, login, logout, publish, publication status, and query use one origin-scoped credential when present.
   Query text is read only from a file or standard input, never from the command line.
 
+Packaging lint (lint):
+  Named rules about the package rather than the ontology's logic: imports without a declared dependency, unused
+  dependencies, the ontology IRI, owned prefixes, prefixes, LICENSE and NOTICE. It needs no reasoner and no network.
+  A registry runs the same rules at publication and refuses a package with errors. Set a rule to "off", "warn" or
+  "error" under lint.rules in the manifest. A package lists other IRIs it is imported by under provides; a project
+  allows one import no dependency can satisfy, with its reason, under lint.allowedImports. Exit code 1 means at
+  least one error.
+
 Reasoner limits (check):
   ERDEN_REASONER_MAX_WALL_TIME_MS, ERDEN_REASONER_MAX_INPUT_AXIOMS, ERDEN_REASONER_MAX_INFERENCES, and
   ERDEN_REASONER_MAX_REQUEST_BYTES (the request and its answer) set the reasoner budget. Set the same values as a
@@ -227,6 +242,8 @@ export interface CliServices {
     readonly check: CheckProjectServiceShape;
     readonly init: InitProjectServiceShape;
     readonly doctor: DoctorServiceShape;
+    /** Absent, the command uses the Node service. */
+    readonly lint?: LintProjectServiceShape;
     readonly install: InstallProjectServiceShape;
     readonly dependencies: ProjectDependenciesServiceShape;
     readonly path: ProjectPathServiceShape;
@@ -325,6 +342,7 @@ export const nodeCliRuntime: CliRuntime = Object.freeze({
         check: nodeCheckProjectService,
         init: nodeInitProjectService,
         doctor: nodeDoctorService,
+        lint: nodeLintProjectService,
         install: makeNodeInstallProjectServiceFromReleaseIndex(
             nodeCliDependencyRegistry.releaseIndex,
             nodeCliDependencyRegistry.archives,
@@ -823,6 +841,63 @@ async function checkCommand(arguments_: ReadonlyArray<string>, runtime: CliRunti
             })),
             cause: error,
         });
+    }
+}
+
+const RELEASE_VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/u;
+
+async function lintCommand(arguments_: ReadonlyArray<string>, runtime: CliRuntime): Promise<number> {
+    let json = false;
+    let config: string | undefined;
+    let releaseVersion: string | undefined;
+    const positional: string[] = [];
+    const seen = new Set<string>();
+    for (let index = 0; index < arguments_.length; index += 1) {
+        const argument = arguments_[index] as string;
+        if (argument === '--json') {
+            markOnce(seen, argument);
+            json = true;
+        } else if (argument === '--config') {
+            markOnce(seen, argument);
+            config = requireValue(arguments_, index, argument);
+            index += 1;
+        } else if (argument === '--release-version') {
+            markOnce(seen, argument);
+            releaseVersion = requireValue(arguments_, index, argument);
+            index += 1;
+            if (!RELEASE_VERSION.test(releaseVersion)) {
+                throw new CliUsageError('--release-version requires an exact version such as 1.2.3');
+            }
+        } else if (argument.startsWith('-')) {
+            throw new CliUsageError(`unknown lint flag: ${argument}`);
+        } else {
+            positional.push(argument);
+        }
+    }
+    if (positional.length > 1) {
+        throw new CliUsageError('lint accepts at most one project directory');
+    }
+    if (config !== undefined && positional.length !== 0) {
+        throw new CliUsageError('lint cannot combine a project directory with --config');
+    }
+    try {
+        const cwd = runtime.cwd();
+        const report = await Effect.runPromise(
+            (runtime.services.lint ?? nodeLintProjectService).lint({
+                from: positional[0] === undefined ? cwd : resolve(cwd, positional[0]),
+                ...(config === undefined ? {} : { manifestPath: resolve(cwd, config) }),
+                ...(releaseVersion === undefined ? {} : { releaseVersion }),
+            }),
+        );
+        runtime.stdout.write(json ? encodeLintReport(report) : renderLintReport(report));
+        return report.outcome === 'passed' ? CLI_EXIT.success : CLI_EXIT.semanticFailure;
+    } catch (cause) {
+        const error =
+            cause instanceof LintProjectError
+                ? cause
+                : new LintProjectError('LINT_OPERATION_FAILED', 'The project lint could not complete');
+        runtime.stderr.write(renderLintError(error));
+        return CLI_EXIT.operational;
     }
 }
 
@@ -1470,6 +1545,9 @@ export async function runCli(arguments_: ReadonlyArray<string>, runtime: CliRunt
     try {
         if (command === 'check') {
             return await checkCommand(arguments_.slice(1), runtime);
+        }
+        if (command === 'lint') {
+            return await lintCommand(arguments_.slice(1), runtime);
         }
         if (command === 'init') {
             return await initCommand(arguments_.slice(1), runtime);

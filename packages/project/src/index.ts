@@ -3,6 +3,7 @@ export * from './check/index.js';
 export * from './query/index.js';
 export * from './init/index.js';
 export * from './doctor/index.js';
+export * from './lint/index.js';
 export * from './dependencies/index.js';
 export * from './store/index.js';
 export * from './project-lock/index.js';

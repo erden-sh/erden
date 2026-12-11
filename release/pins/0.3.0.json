@@ -1,0 +1,87 @@
+{
+    "schema": "erden.release-pins/v1",
+    "version": "0.3.0",
+    "sourceCommit": "b363c60863cc10a9b8ee39cf1724506d652ea820",
+    "sourceDateEpoch": 1796990266,
+    "node": "26.13.1",
+    "complete": true,
+    "layout": "single-executable",
+    "mintRunId": 48777909143,
+    "archives": {
+        "darwin-arm64": {
+            "file": "erden-0.3.0-darwin-arm64.tar.gz",
+            "bytes": 54532083,
+            "sha256": "sha256:b67ca7c888596c1fa8df389211e39c3bcbce36f753f1a3fa326f5e81fa063ae5"
+        },
+        "linux-arm64": {
+            "file": "erden-0.3.0-linux-arm64.tar.gz",
+            "bytes": 51256770,
+            "sha256": "sha256:70f3e502368af0070e2dab82ba146a8ebb8f3b04f85479e7e9509cb1c69dced3"
+        },
+        "linux-arm64-musl": {
+            "file": "erden-0.3.0-linux-arm64-musl.tar.gz",
+            "bytes": 58793382,
+            "sha256": "sha256:f0863380341bbe9ffeb739ff70f6fd6132cc23cdbd332ddd370a48b533e5a4e9"
+        },
+        "linux-x64": {
+            "file": "erden-0.3.0-linux-x64.tar.gz",
+            "bytes": 51911759,
+            "sha256": "sha256:51c6ad42303093f4fa3d4467905f128235d1a99a86632315f78e786c558acc67"
+        },
+        "linux-x64-musl": {
+            "file": "erden-0.3.0-linux-x64-musl.tar.gz",
+            "bytes": 58659872,
+            "sha256": "sha256:cf64a715e468d62a8c9d07d077abd5b271d6bcc8390836e188f83703339654c1"
+        },
+        "win32-x64": {
+            "file": "erden-0.3.0-win32-x64.zip",
+            "bytes": 49470053,
+            "sha256": "sha256:a77074d79cf41d91a6fcc85a5c9244c3566c298b71a44bc5c58ecf3ec4a5b43e"
+        }
+    },
+    "xzArchives": {
+        "darwin-arm64": {
+            "file": "erden-0.3.0-darwin-arm64.tar.xz",
+            "bytes": 33518348,
+            "sha256": "sha256:d48b8654320cdc9d20999584291c001a77e568dd045a7b83286cc08d9ecce96e"
+        },
+        "linux-arm64": {
+            "file": "erden-0.3.0-linux-arm64.tar.xz",
+            "bytes": 31386544,
+            "sha256": "sha256:dd8322a40e71434497ee143e6193623b6dcb45a4fabf90ad66aabf156b2fb387"
+        },
+        "linux-arm64-musl": {
+            "file": "erden-0.3.0-linux-arm64-musl.tar.xz",
+            "bytes": 35783764,
+            "sha256": "sha256:01c9992484f79ad67b6894bacfe61d963097aeb754a4307cd69232d0b9476c3d"
+        },
+        "linux-x64": {
+            "file": "erden-0.3.0-linux-x64.tar.xz",
+            "bytes": 33188620,
+            "sha256": "sha256:69d8f5ac0688f18e05f3c3dd4005db713d6c0a9ce436050a538166f2f61b32b3"
+        },
+        "linux-x64-musl": {
+            "file": "erden-0.3.0-linux-x64-musl.tar.xz",
+            "bytes": 37803236,
+            "sha256": "sha256:f62a3d7a781a5ee446382ed47d8ab7883c633b730b82919daff375528417086f"
+        }
+    },
+    "engines": {
+        "reasoner": {
+            "darwin-arm64": "sha256:0297fc40671940387c8dcc0239605407f77b974bd3c5ed67fba6da252d830392",
+            "linux-arm64": "sha256:c9a45de59a401f07413322eea36e0711e86dc3c29af6e19a54a3f4d788cbe2ab",
+            "linux-arm64-musl": "sha256:c7bb6c8f369fdf3f277f688a1ec4396d77aff34ea3877ff971eafa31a509e7a9",
+            "linux-x64": "sha256:56f645ac0ae61e286bcd5f204c28ed75728b90e54ce25ad9bcc75318605677cb",
+            "linux-x64-musl": "sha256:6f54babd996d43c3ca650952ae95ed43ba99f102e92106b48a7a44bcb2ca64d7",
+            "win32-x64": "sha256:770d23ec6439a3c21b5bae481a1b431f8c5f40b04f928fd9ad1936010155599a"
+        },
+        "shacl": {
+            "darwin-arm64": "sha256:9fee0ac3954afe1732a515a1d047024c62924fc7951efb66c9b7c7239c5bfd27",
+            "linux-arm64": "sha256:2e39dedbf173f4cf45235fd0d93313a70c48421211d0e1284fd709ba98554ad0",
+            "linux-arm64-musl": "sha256:592dc6a3d8c5b08000159d773a1fccfe7e4756b96250115f1d5e3c05df792d6e",
+            "linux-x64": "sha256:844b8a8035c4ee280e41dd430a3a20c27f9cced6963a59831bef1ecbbe4db33b",
+            "linux-x64-musl": "sha256:36ea6981e84ce2f83dd356723884988278ebf45e1cb9ec53dbd935663453a300",
+            "win32-x64": "sha256:87dd61d2a68697ee4d04c94edfb12b65fbec77c1b61d0d717a4161b90599eb7a"
+        }
+    }
+}

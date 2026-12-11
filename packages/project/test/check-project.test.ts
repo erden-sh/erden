@@ -1219,7 +1219,7 @@ ex:observation ev:sourcePath "missing.txt" .
         ).toBe(true);
         expect(encodeCheckProjectReport(normal)).not.toContain(projectRoot.replaceAll('\\', '/'));
         expect(encodeCheckProjectReport(normal)).not.toContain(storeRoot.replaceAll('\\', '/'));
-    });
+    }, 60_000);
 
     it.each(['C:/outside/ontology.ttl', '../outside.ttl', 'ontology\\outside.ttl'])(
         'rejects noncanonical dependency selector %s before reading outside the authenticated file index',

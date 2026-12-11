@@ -1,4 +1,6 @@
-import { rcompare, valid, validRange } from 'semver';
+import { valid, validRange } from 'semver';
+
+import { rcompareVersions } from '@erden/package-format';
 
 import { LOCKFILE_LIMITS, type LockToolchain } from '../lock/index.js';
 import { compareCodePoints } from '../manifest/constants.js';
@@ -356,6 +358,7 @@ function decodeToolchain(input: unknown): LockToolchain {
 function decodeDependency(input: unknown): RegistryIndexDependency {
     const value = exactKeys(input, ['archiveSha256', 'canonicalIri', 'requested', 'version']);
     const requested = boundedString(data(value, 'requested'));
+    // Published releases keep the ranges they were accepted with; the stricter +erden.N rule applies to new manifests.
     if (validRange(requested, { loose: false }) === null) {
         throw registryIndexInputInvalid();
     }
@@ -571,8 +574,7 @@ export function decodeRegistryReleaseIndexEntry(input: unknown): RegistryRelease
 }
 
 export function compareRegistryVersions(left: string, right: string): number {
-    const precedence = rcompare(left, right, { loose: false });
-    return precedence !== 0 ? precedence : compareCodePoints(right, left);
+    return rcompareVersions(left, right);
 }
 
 export interface RegistryReleaseIndexReaderShape {
