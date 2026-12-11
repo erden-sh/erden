@@ -1,5 +1,5 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 import { Effect } from 'effect';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -152,7 +152,7 @@ describe('erden lint', () => {
             },
         });
         expect(await runCli(['lint', 'project', '--release-version', '2.0.0'], run.value)).toBe(CLI_EXIT.operational);
-        expect(seen).toEqual([{ from: join('/work', 'project'), releaseVersion: '2.0.0' }]);
+        expect(seen).toEqual([{ from: resolve('/work', 'project'), releaseVersion: '2.0.0' }]);
         expect(run.stderr).toEqual(['Erden lint could not complete [LINT_OPERATION_FAILED]: boom\n']);
         expect(nodeCliRuntime.services.lint).toBe(nodeLintProjectService);
     });
