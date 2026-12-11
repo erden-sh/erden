@@ -318,8 +318,8 @@
               ]
             }
           },
-          "additionalProperties": false,
-          "description": "owl:imports IRIs that erden/import-without-dependency accepts although no declared dependency provides them, each with the reason. The lint report lists every one."
+          "description": "owl:imports IRIs that erden/import-without-dependency accepts although no declared dependency provides them, each with the reason. The lint report lists every one.",
+          "additionalProperties": false
         }
       },
       "additionalProperties": false,
