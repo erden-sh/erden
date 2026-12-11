@@ -186,7 +186,7 @@ function entail(
         function unavailable(cause: string, keep: boolean): Entailment {
             if (keep) {
                 cache.write(
-                    Object.freeze({ schema: 'erden.entailment-cache/v1', key, outcome: 'unavailable', limits, cause }),
+                    Object.freeze({ schema: 'erden.entailment-cache/v2', key, outcome: 'unavailable', limits, cause }),
                 );
             }
             return { kind: 'unavailable', cause };

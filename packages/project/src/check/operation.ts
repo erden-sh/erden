@@ -62,6 +62,7 @@ import {
     locateProfileFindings,
     locateStatements,
     partitionForBundledReasoner,
+    withStableInferenceIds,
     type ProfilePartition,
     type ProfilePartitionFinding,
     type StatementLocation,
@@ -2343,7 +2344,7 @@ export function runCheckProjectSemanticKernel(
         function keepUnavailable(cause: string): void {
             entailmentCache.write(
                 Object.freeze({
-                    schema: 'erden.entailment-cache/v1',
+                    schema: 'erden.entailment-cache/v2',
                     key: entailmentCacheKey(toolchain.reasoner, graph),
                     outcome: 'unavailable',
                     limits,
@@ -2387,6 +2388,8 @@ export function runCheckProjectSemanticKernel(
             );
         }
         const decision = reasoned.decision;
+        // A diagnostic may cite inferences and lemmas: by their content ids, as every report names them.
+        const diagnostics = () => withStableInferenceIds(decision.response.result).diagnostics;
         if (decision.response.result.consistency === 'inconsistent') {
             keepUnavailable('global-inconsistency');
             const advisory = yield* advisoryQuestions('global-inconsistency');
@@ -2406,7 +2409,7 @@ export function runCheckProjectSemanticKernel(
                         inputDigest: decision.response.inputDigest,
                         profile: decision.response.profile,
                         tool: decision.response.tool,
-                        diagnostics: decision.response.result.diagnostics,
+                        diagnostics: diagnostics(),
                         failureCode: 'global-inconsistency',
                         inputAxiomCount: decision.normalization.request.ontology.axioms.length,
                         axiomRoots: decision.normalization.axiomRoots,
@@ -2435,7 +2438,7 @@ export function runCheckProjectSemanticKernel(
                         inputDigest: decision.response.inputDigest,
                         profile: decision.response.profile,
                         tool: decision.response.tool,
-                        diagnostics: decision.response.result.diagnostics,
+                        diagnostics: diagnostics(),
                         failureCode: 'reasoner-error-diagnostic',
                         inputAxiomCount: decision.normalization.request.ontology.axioms.length,
                         axiomRoots: decision.normalization.axiomRoots,

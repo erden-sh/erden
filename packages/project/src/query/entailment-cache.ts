@@ -22,7 +22,11 @@ import {
  * reasoner refuses does not try again each time. Failures of the machine (a crash, a timeout) are never kept.
  */
 
-export const ENTAILMENT_CACHE_SCHEMA = 'erden.entailment-cache/v1' as const;
+/**
+ * v2: entries hold the content-addressed axiom ids' request digest. A v1 entry, written under the engine's numbered
+ * ids, is a miss and is overwritten.
+ */
+export const ENTAILMENT_CACHE_SCHEMA = 'erden.entailment-cache/v2' as const;
 /** The most entries kept; the oldest beyond it are removed after each write. */
 export const ENTAILMENT_CACHE_ENTRIES = 32;
 
@@ -266,7 +270,7 @@ export function entailedCacheEntry(
     const ntriples = localQueryNTriples(inferredDeltaQuads(reasoned));
     const reasoning = reasoned.reasoning;
     return Object.freeze({
-        schema: 'erden.entailment-cache/v1',
+        schema: 'erden.entailment-cache/v2',
         key,
         outcome: 'entailed',
         reasoner: Object.freeze({

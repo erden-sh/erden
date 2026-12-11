@@ -1,4 +1,4 @@
-import { chmodSync, cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -26,9 +26,6 @@ import { CLI_EXIT, runCli, type CliNativeGateRuntime, type CliRuntime } from '..
 
 import { errorDocument } from './own-lines.js';
 
-// The latency harness's normalizer (blank labels, array order, key order); imported by URL so the harness stays as it is.
-const NORMALIZER = new URL('../../../bench/latency/normalize-report.mjs', import.meta.url).href;
-const { normalizeReport } = (await import(NORMALIZER)) as { readonly normalizeReport: (text: string) => string };
 const FIXTURES = fileURLToPath(new URL('../../../bench/latency/fixtures/', import.meta.url));
 const BUILT_GATE = fileURLToPath(new URL('../../../native-gate/target/release/erden-gate', import.meta.url));
 /** The gate's compiled-in pins cover this runtime only. */
@@ -113,35 +110,6 @@ function capture(cwd: string, environment: Readonly<Record<string, string>>, gat
         },
     };
     return { runtime, stdout, stderr, gateRuns };
-}
-
-/**
- * Fields the two paths name differently. `executableDigest` names the executing tool. The rest are the reasoning
- * id scheme: the native gate gives an axiom the id of its semantic content and source, and an inference the digest of
- * its rule, premises and conclusion, where the legacy check numbers inferences (`inferred:N`) and binds axiom ids to
- * the whole-file digest; the request digest and each justification digest follow from those ids. KNOWN DIVERGENCE,
- * not a tool-identity difference: the reports are equal as graphs only with these masked.
- */
-const MASKED = new Set(['executableDigest', 'inputDigest', 'requestId', 'justificationDigest', 'premiseIds']);
-
-/** The report as a normalized graph, without the fields that differ by path. */
-function comparable(text: string): string {
-    const value: unknown = JSON.parse(text);
-    function mask(item: unknown, parent: string): unknown {
-        if (Array.isArray(item)) {
-            return item.map((child) => mask(child, parent));
-        }
-        if (item !== null && typeof item === 'object') {
-            return Object.fromEntries(
-                Object.entries(item).map(([key, child]) => [
-                    key,
-                    MASKED.has(key) || (key === 'id' && parent === 'inferred') ? '<masked>' : mask(child, key),
-                ]),
-            );
-        }
-        return item;
-    }
-    return normalizeReport(JSON.stringify(mask(value, '')));
 }
 
 const ABSENT = '/nonexistent/erden-gate';
@@ -241,7 +209,7 @@ describe('erden check and the nativeGate future flag', () => {
 
     describe.skipIf(!GATE_RUNTIME || !existsSync(BUILT_GATE))('with the built native gate', () => {
         for (const name of ['pass', 'fail'] as const) {
-            it(`writes the legacy report for the ${name} fixture, but for the reasoning id scheme`, async () => {
+            it(`writes the legacy report for the ${name} fixture, byte for byte`, async () => {
                 const root = project(name);
                 const legacy = capture(root, {});
                 const native = capture(root, { ERDEN_FUTURE_FLAGS: 'nativeGate', ERDEN_NATIVE_GATE: BUILT_GATE });
@@ -255,9 +223,12 @@ describe('erden check and the nativeGate future flag', () => {
                 expect(direct.gateRuns).toEqual([BUILT_GATE]);
                 expect(legacy.gateRuns).toEqual([]);
                 for (const run of [native, direct]) {
+                    // Both paths use one id scheme (content-addressed axiom and inference ids), so the reports are
+                    // equal as bytes, ids, digests and order included, with nothing masked.
                     expect(run.stdout).toHaveLength(1);
-                    expect(comparable(run.stdout[0] as string)).toBe(comparable(legacy.stdout[0] as string));
+                    expect(run.stdout).toEqual(legacy.stdout);
                     // The same standard error as the legacy check: nothing on a pass, the CHECK_FAILED line otherwise.
+                    // Only `command` is masked: it names the subcommand that ran.
                     expect(
                         run.stderr.map((text) => text.replace('"command":"check-native"', '"command":"check"')),
                     ).toEqual(legacy.stderr);
@@ -272,8 +243,69 @@ describe('erden check and the nativeGate future flag', () => {
             expect(await runCli(['check', 'project'], legacy.runtime)).toBe(CLI_EXIT.semanticFailure);
             expect(await runCli(['check-native', 'project'], direct.runtime)).toBe(CLI_EXIT.semanticFailure);
             expect(direct.stdout.join('')).toContain('FAILED');
-            expect(direct.stdout.join('').split('\n')[0]).toBe(legacy.stdout.join('').split('\n')[0]);
+            expect(direct.stdout).toEqual(legacy.stdout);
         });
+    });
+});
+
+interface ReportInference {
+    readonly id: string;
+    readonly premiseIds: ReadonlyArray<string>;
+    readonly justificationDigest: string;
+}
+
+/** The legacy check's JSON report of `<root>/project`, with the ontology changed by `edit` first. */
+async function legacyReport(
+    root: string,
+    edit: (text: string) => string,
+): Promise<{ readonly inputDigest: string; readonly inferred: ReadonlyArray<ReportInference> }> {
+    const file = join(root, 'project', 'ontology.ttl');
+    writeFileSync(file, edit(readFileSync(file, 'utf8')));
+    const captured = capture(root, {});
+    expect(await runCli(['check', 'project', '--offline', '--json'], captured.runtime)).toBe(CLI_EXIT.success);
+    const report = JSON.parse(captured.stdout.join('')) as {
+        readonly reasoning: { readonly inputDigest: string; readonly inferred: ReadonlyArray<ReportInference> };
+    };
+    return report.reasoning;
+}
+
+describe('the legacy check ids', () => {
+    // The native gate's ids name content, not position or file bytes. The legacy check now uses the same scheme, so an
+    // unrelated edit, here an inference that sorts first and a comment, leaves every existing id and digest in place.
+    it('keeps every axiom and inference id across an unrelated edit', async () => {
+        const root = project('pass');
+        const before = await legacyReport(root, (text) => text);
+        const after = await legacyReport(root, (text) =>
+            text.replace(
+                '\ngate:Module a owl:Class .\n',
+                [
+                    '',
+                    '# An unrelated edit.',
+                    'gate:Aaa a owl:Class ;',
+                    '    rdfs:subClassOf gate:Abb .',
+                    'gate:Abb a owl:Class .',
+                    'gate:aaa a gate:Aaa .',
+                    'gate:Module a owl:Class .',
+                    '',
+                ].join('\n'),
+            ),
+        );
+        expect(after.inputDigest).not.toBe(before.inputDigest);
+        expect(after.inferred.length).toBeGreaterThan(before.inferred.length);
+        // Every inference keeps its id, its premise ids (axiom ids among them) and its justification digest.
+        expect(after.inferred).toEqual(expect.arrayContaining([...before.inferred]));
+        for (const item of [...before.inferred, ...after.inferred]) {
+            expect(item.id).toMatch(/^inferred:[0-9a-f]{64}$/u);
+        }
+    });
+
+    it('keeps every id across an edit to comments and layout only', async () => {
+        const root = project('pass');
+        const before = await legacyReport(root, (text) => text);
+        const after = await legacyReport(root, (text) => `# A comment.\n${text}\n\n# Another.\n`);
+        // The bytes changed, so the request digest did: each axiom's provenance keeps its source's digest.
+        expect(after.inputDigest).not.toBe(before.inputDigest);
+        expect(after.inferred).toEqual(before.inferred);
     });
 });
 

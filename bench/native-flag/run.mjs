@@ -11,10 +11,10 @@
 // - edit: the functionName literal replaced before every call (the latency harness's tier-3 edit).
 // Cold: --cold fresh scratch directories, one call each (no page-cache drop).
 //
-// Every timed run must exit 0 with empty stderr and a passed report, and its report must show which path ran (the
-// native gate names inferences by content digest, the legacy check numbers them), so a silent fallback is a failure
-// and not a fast "on" number. The warm reports of both sides are compared as normalized graphs with executableDigest
-// masked. The timer is bench/latency/time-cmd.c, compiled into the temp directory; this script does not change the
+// Every timed run must exit 0 with empty stderr (a fallback prints a note there) and a passed report, and must have
+// left the trace of its own path in the series' scratch cache and none of the other's: the legacy check writes the
+// entailment cache (erden/entailments), the native gate its state (erden-native-gate). So a silent fallback is a
+// failure and not a fast "on" number. The warm reports of both sides must be equal byte for byte. The timer is bench/latency/time-cmd.c, compiled into the temp directory; this script does not change the
 // latency harness.
 import { spawnSync } from 'node:child_process';
 import {
@@ -32,8 +32,6 @@ import {
 import { loadavg, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-
-import { normalizeReport } from '../latency/normalize-report.mjs';
 
 const HERE = import.meta.dirname;
 const REPO = resolve(HERE, '../..');
@@ -138,11 +136,12 @@ function check(dirs, on) {
         throw new Error(`flag ${on ? 'on' : 'off'}: exit ${String(status)}, stderr ${JSON.stringify(stderr)}`);
     }
     const report = JSON.parse(stdout);
-    // Which path ran: the native gate names an inference by its content digest, the legacy check numbers it.
-    const id = String(report.reasoning?.inferred?.[0]?.id);
-    const path = /^inferred:[0-9a-f]{64}$/u.test(id) ? 'native' : /^inferred:\d+$/u.test(id) ? 'legacy' : 'unknown';
+    // Which path ran: each leaves its own cache, and the scratch cache belongs to one side's series only.
+    const legacyRan = existsSync(join(dirs.root, 'cache', 'erden', 'entailments'));
+    const nativeRan = existsSync(join(dirs.root, 'cache', 'erden-native-gate'));
+    const path = legacyRan === nativeRan ? 'unknown' : nativeRan ? 'native' : 'legacy';
     if (report.outcome !== 'passed' || path !== (on ? 'native' : 'legacy')) {
-        throw new Error(`flag ${on ? 'on' : 'off'}: outcome ${report.outcome}, ran the ${path} path (${id})`);
+        throw new Error(`flag ${on ? 'on' : 'off'}: outcome ${report.outcome}, ran the ${path} path`);
     }
     const treeCpu = treeUser >= 0 && treeSys >= 0 ? treeUser + treeSys : -1;
     return {
@@ -151,26 +150,6 @@ function check(dirs, on) {
         rssMb: Math.max(maxrssKb * 1024, treePeak) / MIB,
         stdout,
     };
-}
-
-/** Masks the executing tool and the reasoning id scheme, which the two paths name differently (see the CLI test). */
-function comparable(text) {
-    const masked = new Set(['executableDigest', 'inputDigest', 'requestId', 'justificationDigest', 'premiseIds']);
-    function mask(item, parent) {
-        if (Array.isArray(item)) {
-            return item.map((child) => mask(child, parent));
-        }
-        if (item !== null && typeof item === 'object') {
-            return Object.fromEntries(
-                Object.entries(item).map(([key, child]) => [
-                    key,
-                    masked.has(key) || (key === 'id' && parent === 'inferred') ? '<masked>' : mask(child, key),
-                ]),
-            );
-        }
-        return item;
-    }
-    return normalizeReport(JSON.stringify(mask(JSON.parse(text), '')));
 }
 
 function series(on, edit) {
@@ -238,8 +217,8 @@ for (const on of [false, true]) {
 }
 const loadAfter = load();
 
-if (comparable(results.off.warm[0].stdout) !== comparable(results.on.warm[0].stdout)) {
-    throw new Error('the native and legacy reports differ beyond the executing tool');
+if (results.off.warm[0].stdout !== results.on.warm[0].stdout) {
+    throw new Error('the native and legacy reports differ');
 }
 
 const rows = [];
@@ -270,8 +249,8 @@ for (const side of ['off', 'on']) {
                 `(ERDEN_FUTURE_FLAGS), latency pass fixture, N=${String(N)} each. warm p50 ${fmt(w.p50)} p95 ${fmt(w.p95)} ` +
                 `cpu ${fmt(cpu.p50)} rss ${fmt(rss.p50)}; edit (functionName literal) p50 ${fmt(e.p50)} p95 ${fmt(e.p95)} ` +
                 `cpu ${fmt(ecpu.p50)} rss ${fmt(erss.p50)}; cold n=${String(COLD)} p50 ${fmt(c.p50)} (no page-cache drop). ` +
-                `Load ${loadBefore} -> ${loadAfter}. Every run exit 0, empty stderr, path checked per run from the inference id scheme; ` +
-                `on/off reports equal as normalized graphs with executableDigest and the reasoning id scheme masked. Measurement of the CLI path, ` +
+                `Load ${loadBefore} -> ${loadAfter}. Every run exit 0, empty stderr, path checked per run from the cache each path writes; ` +
+                `on/off reports byte-identical. Measurement of the CLI path, ` +
                 `not a harness keep candidate (different artifact and command), so status discard.`,
         ].join('\t'),
     );

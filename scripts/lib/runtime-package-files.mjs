@@ -193,6 +193,7 @@ export const RUNTIME_DIST_FILES = new Map([
                 'process',
                 'service',
                 'snapshot',
+                'stable-ids',
                 'validate',
             ].flatMap((name) => emittedPair(`reasoner/${name}`)),
         ],
