@@ -1,3 +1,5 @@
+import { Worker } from 'node:worker_threads';
+
 import { Effect } from 'effect';
 import { describe, expect, it } from 'vitest';
 
@@ -10,6 +12,7 @@ import {
     scanSparqlQuery,
     type LocalQueryEngineInput,
 } from '../src/index.js';
+import { LOCAL_QUERY_WORKER_SCHEMA } from '../src/local-query/worker.js';
 
 import { memoryResourcePort, sourceDescriptor, type SourceFixture } from './reasoner-helpers.js';
 
@@ -153,5 +156,26 @@ describe('runLocalQuery', () => {
             }),
         );
         expect(answer.outcome).toBe('time-limit');
+    });
+});
+
+describe('the local query worker module', () => {
+    it('reports why it could not start instead of exiting silently', async () => {
+        // Worker data with the worker's schema but no seed: the worker fails before it loads the engine.
+        const worker = new Worker(new URL('../src/local-query/worker.ts', import.meta.url), {
+            execArgv: [],
+            env: {},
+            workerData: { schema: LOCAL_QUERY_WORKER_SCHEMA, directory: '/nonexistent', nquads: '', queries: [] },
+        });
+        const message = await new Promise<unknown>((resolve, reject) => {
+            worker.once('message', resolve);
+            worker.once('error', reject);
+            worker.once('exit', () => {
+                resolve(null);
+            });
+        });
+        await worker.terminate();
+        expect(message).toMatchObject({ outcome: 'unavailable', stage: 'start' });
+        expect((message as { readonly message: string }).message).toMatch(/^TypeError: /u);
     });
 });

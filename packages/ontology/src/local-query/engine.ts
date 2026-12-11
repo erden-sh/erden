@@ -3,7 +3,7 @@ import { Worker } from 'node:worker_threads';
 
 import { verifyReleaseQueryEngineDirectory } from '../release-query/engine.js';
 
-import { localQueryWorker } from './worker.js';
+import { LOCAL_QUERY_WORKER_SCHEMA } from './worker.js';
 
 /** The result serializations a local query asks Oxigraph for: W3C SPARQL 1.1 results, or N-Triples for graphs. */
 export type LocalQueryEngineFormat = 'json' | 'csv' | 'tsv' | 'ntriples';
@@ -43,7 +43,11 @@ export type LocalQueryEngineResult =
     /** The pinned engine is missing, altered, or failed (a WebAssembly trap or a failed load of the dataset). */
     | Readonly<{ outcome: 'unavailable'; message: string }>;
 
-const WORKER_SOURCE = `(${localQueryWorker.toString()})(specifier => import(specifier)).catch(() => process.exit(1));`;
+/**
+ * The worker module beside this one: worker.js in the build (and in the single executable's `lib/` sidecar, where the
+ * bundle points `import.meta.url`), worker.ts when the engine runs from source.
+ */
+const WORKER_URL = new URL(import.meta.url.endsWith('.ts') ? './worker.ts' : './worker.js', import.meta.url);
 
 /** Runs one SPARQL query over one dataset; see `runLocalQueries`. */
 export async function runLocalQuery(
@@ -112,13 +116,13 @@ async function runWorker(
 ): Promise<ReadonlyArray<LocalQueryEngineResult>> {
     let worker: Worker;
     try {
-        worker = new Worker(WORKER_SOURCE, {
-            eval: true,
+        worker = new Worker(WORKER_URL, {
             execArgv: [],
             env: {},
             stdout: true,
             stderr: true,
             workerData: {
+                schema: LOCAL_QUERY_WORKER_SCHEMA,
                 directory,
                 seed,
                 nquads,
@@ -180,7 +184,7 @@ async function runWorker(
             }
             const result = decodeWorkerMessage(message);
             if (result.outcome === 'unavailable' && answers.length === 0 && isLoadFailure(message)) {
-                // The dataset did not load: no query of this batch can run.
+                // The worker did not start or the dataset did not load: no query of this batch can run.
                 settled = true;
                 clearTimeout(timer);
                 signal?.removeEventListener('abort', abort);
@@ -201,7 +205,8 @@ async function runWorker(
 }
 
 function isLoadFailure(message: unknown): boolean {
-    return (message as Readonly<Record<string, unknown>> | null)?.stage === 'load';
+    const stage = (message as Readonly<Record<string, unknown>> | null)?.stage;
+    return stage === 'load' || stage === 'start';
 }
 
 function decodeWorkerMessage(message: unknown): LocalQueryEngineResult {

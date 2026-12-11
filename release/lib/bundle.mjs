@@ -6,8 +6,9 @@
 // modules find files relative to themselves through `import.meta.url`: the engine resolvers their fixtures and
 // platform packages, the CLI its package.json, and the ontology package oxigraph, n3 and rdf-canonize, which it loads
 // with createRequire (oxigraph's WebAssembly is hashed from disk; n3 and rdf-canonize are imported by path inside a
-// Worker). Each such `import.meta.url` becomes the URL of the same file under `<root>/lib/`, where `<root>` is the
-// directory above the executable's `bin/`. The modules that do this are listed (SIDECAR_URL_MODULES), so a new one
+// Worker), and the local query engine its Worker's module, which runs as a file of its own. Each such
+// `import.meta.url` becomes the URL of the same file under `<root>/lib/`, where `<root>` is the directory above the
+// executable's `bin/`. The modules that do this are listed (SIDECAR_URL_MODULES), so a new one
 // fails the build until it is reviewed. The sidecar tree (sidecarFiles) holds exactly what those modules read.
 import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -20,6 +21,8 @@ export const SIDECAR_URL_MODULES = Object.freeze([
     // background.js, which only Node.js running the CLI from source starts by path (sea.ts runs it in a single executable).
     'dist/session.js',
     'node_modules/@erden/ontology/dist/comparison-rdf/normalize.js',
+    // The local query Worker's module (worker.js beside it), which a Worker loads from disk.
+    'node_modules/@erden/ontology/dist/local-query/engine.js',
     'node_modules/@erden/ontology/dist/oxigraph-runtime.js',
     'node_modules/@erden/ontology/dist/release-query/engine.js',
     'node_modules/@erden/ontology/dist/source-formats/graph-hash.js',
@@ -183,7 +186,13 @@ function filesUnder(base, directory) {
  */
 export function sidecarFiles(lib, enginePackages) {
     const modules = join(lib, 'node_modules');
-    const files = ['package.json', ...oxigraphFiles(modules)];
+    const files = [
+        'package.json',
+        ...oxigraphFiles(modules),
+        // The local query Worker's module, and the manifest that makes it an ES module; it imports only Node.js.
+        'node_modules/@erden/ontology/package.json',
+        'node_modules/@erden/ontology/dist/local-query/worker.js',
+    ];
     for (const name of sidecarPackages(lib, enginePackages)) {
         files.push(...filesUnder(lib, join('node_modules', ...name.split('/'))));
     }
