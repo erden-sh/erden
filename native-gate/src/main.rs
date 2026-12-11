@@ -12,7 +12,7 @@ mod turtle;
 
 use std::io::{self, Write};
 
-use gate::{Args, Output, Refusal, parse_args, pins_ok, repo_root};
+use gate::{Args, Engines, Output, Refusal, engines_beside_exe, parse_args, pins_ok};
 
 fn main() {
     gate::ph("main");
@@ -23,10 +23,10 @@ fn main() {
             Ok(output) => output,
             Err(error) => refuse(error),
         },
-        Ok(Args::Check(dir)) => {
+        Ok(Args::Check(dir, engines)) => {
             gate::one_shot();
             heap::prefer_huge_pages();
-            match run_check(&dir) {
+            match run_check(&dir, engines) {
                 Ok(output) => output,
                 Err(error) => refuse(error),
             }
@@ -45,13 +45,17 @@ fn main() {
 fn refuse(error: Refusal) -> Output {
     Output {
         stdout: Vec::new(),
-        stderr: format!("{}\n", error.message).into_bytes(),
+        // The tag says whether a caller with another checker may use it (unsupported) or must not (integrity).
+        stderr: format!("{} [{}]\n", error.message, error.kind.tag()).into_bytes(),
         code: error.code,
     }
 }
 
-fn run_check(dir: &std::path::Path) -> Result<Output, Refusal> {
-    let root = repo_root()?;
-    pins_ok(&root)?;
+fn run_check(dir: &std::path::Path, engines: Option<Engines>) -> Result<Output, Refusal> {
+    let engines = match engines {
+        Some(engines) => engines,
+        None => engines_beside_exe()?,
+    };
+    pins_ok(&engines)?;
     gate::check(dir)
 }

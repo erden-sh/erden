@@ -7,6 +7,15 @@ Changes to the `erden` CLI that a user or a script can see. Each release's notes
 
 ### Added
 
+- **`erden check-native` and the `nativeGate` future flag (experimental).** `erden check-native` takes the arguments of
+  `erden check` and writes the same report, from the native gate (`erden-gate`) instead of the legacy check. Set
+  `ERDEN_FUTURE_FLAGS=nativeGate` to make `erden check` use it too. The gate covers one `erden.config.json` project
+  with Turtle shapes, asserted competency questions, no dependencies and the default limits. With the flag on,
+  `erden check` runs the legacy check, after one note on standard error, when the gate is not available on this
+  machine or does not cover the project; a refusal about the engines' integrity fails the check
+  (`CHECK_NATIVE_GATE_REFUSED`). `ERDEN_NATIVE_GATE` names the gate binary; a source checkout's release build is
+  found by itself. Reports name inferences and axioms by the gate's own id scheme, so their ids differ from the
+  legacy check's.
 - **Errors you can recover from.** Every failure of every command prints, under its unchanged first line, the cause in
   one line, the fix as numbered steps with the exact command, and the address of its advisory page
   (`https://erden.sh/docs/errors/<code>`). With `--json`, a failure is one `erden.error/v1` line on standard error;

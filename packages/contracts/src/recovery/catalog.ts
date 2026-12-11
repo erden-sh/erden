@@ -211,6 +211,31 @@ export const ERROR_RECOVERY_CATALOG: Readonly<Record<string, ErrorRecoveryEntry>
             { description: 'If there is no project yet, create one', command: 'erden init <dir>' },
         ],
     },
+    CHECK_NATIVE_GATE_REFUSED: {
+        family: 'check',
+        cause: 'The native gate (erden-gate) refused the check because a qualified engine is missing, altered or not the pinned identity, or it failed in a way it did not classify; nothing else ran.',
+        fix: [
+            { description: 'See whether the reasoner and validator are intact', command: 'erden doctor' },
+            {
+                description:
+                    'Rebuild or reinstall the native gate and the engines, or turn the nativeGate future flag off',
+            },
+            { description: 'Run the check again', command: 'erden check' },
+        ],
+    },
+    CHECK_NATIVE_GATE_UNAVAILABLE: {
+        family: 'check',
+        cause: 'erden check-native found no native gate for this machine: ERDEN_NATIVE_GATE is unset or names no file, there is no source build, or the runtime is not linux x64 (glibc).',
+        fix: [
+            { description: 'Point ERDEN_NATIVE_GATE at the absolute path of an erden-gate build' },
+            { description: 'Or run the full check instead', command: 'erden check' },
+        ],
+    },
+    CHECK_NATIVE_GATE_UNSUPPORTED: {
+        family: 'check',
+        cause: 'The native gate checks a subset of projects (one erden.config.json, Turtle shapes, asserted competency questions, no dependencies, default limits), and this project or setting is outside it.',
+        fix: [{ description: 'Run the full check, which checks every project', command: 'erden check' }],
+    },
     CHECK_ONTOLOGY_OPERATION_FAILED: {
         family: 'check',
         cause: 'A source, reasoning or validation step failed with an error that carries no code of its own.',

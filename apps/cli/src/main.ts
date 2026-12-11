@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { resolve } from 'node:path';
+import { basename, resolve } from 'node:path';
 
 import { Effect } from 'effect';
 
@@ -21,6 +21,7 @@ import {
     declareErdenToolsVersion,
     DEVICE_LOGIN_LIMITS,
     encodeCheckProjectReport,
+    type CheckProjectReport,
     type ManifestSerializationFormat,
     isCanonicalOntologyIri,
     isScopedAlias,
@@ -106,6 +107,15 @@ import {
     parseReasonerLimits,
     ReasonerLimitSettingError,
     type ReasonerLimits,
+    FutureFlagSettingError,
+    locateNativeGate,
+    NATIVE_GATE_MANIFEST,
+    nativeGateProject,
+    nativeGateUnsupportedSettings,
+    readFutureFlag,
+    runNativeGate,
+    type NativeGateLookup,
+    type NativeGateOutcome,
 } from '@erden/project';
 
 import { COMPLETION_SHELLS, completionScript } from './completions.js';
@@ -172,6 +182,7 @@ export const CLI_HELP = `Erden CLI: check, package, and publish ontologies (also
 Usage:
   erden init <dir> [--format <json|jsonc|yml|yaml|toml>] [--canonical-iri <iri>] [--alias <@scope/name>] [--owned-prefix <iri>]... [--json]
   erden check [project-dir] [--config <file>] [--offline] [--json]
+  erden check-native [project-dir] [--config <erden.config.json>] [--offline] [--json]
   erden lint [project-dir] [--config <file>] [--release-version <version>] [--json]
   erden install [project-dir] [--config <file>] [--offline] [--frozen-lockfile] [--json]
   erden add <identifier>@<range> [--config <file>] [--json]
@@ -225,6 +236,11 @@ Packaging lint (lint):
   allows one import no dependency can satisfy, with its reason, under lint.allowedImports. Exit code 1 means at
   least one error.
 
+Native gate (experimental):
+  erden check-native checks with the native gate (erden-gate); ERDEN_NATIVE_GATE names it, else a source checkout's
+  release build is used. ERDEN_FUTURE_FLAGS=nativeGate makes erden check use it where it can, and run the full check
+  (with one note on standard error) where it cannot. An engine integrity refusal is never retried.
+
 Reasoner limits (check):
   ERDEN_REASONER_MAX_WALL_TIME_MS, ERDEN_REASONER_MAX_INPUT_AXIOMS, ERDEN_REASONER_MAX_INFERENCES, and
   ERDEN_REASONER_MAX_REQUEST_BYTES (the request and its answer) set the reasoner budget. Set the same values as a
@@ -269,6 +285,8 @@ export interface CliRuntime {
     readonly environment?: () => Readonly<Record<string, string | undefined>>;
     readonly telemetry?: CliTelemetryRuntime;
     readonly upgrade?: CliUpgradeRuntime;
+    /** Finds and runs the native gate (`check-native`, and `check` with the nativeGate future flag). */
+    readonly nativeGate?: CliNativeGateRuntime;
 }
 
 /** Where `erden telemetry` keeps its setting, and what decides it besides the setting. */
@@ -761,7 +779,16 @@ function reasonerLimits(runtime: CliRuntime): ReasonerLimits {
     }
 }
 
-async function checkCommand(arguments_: ReadonlyArray<string>, runtime: CliRuntime): Promise<number> {
+/**
+ * `erden check` and `erden check-native`. Both take the same arguments and write the same report; they differ only in
+ * where the report comes from. `check-native` always runs the native gate. `check` runs it when the `nativeGate` future
+ * flag is on and falls back to the legacy check as `native-gate.ts` in @erden/project describes.
+ */
+async function checkCommand(
+    arguments_: ReadonlyArray<string>,
+    runtime: CliRuntime,
+    command: 'check' | 'check-native' = 'check',
+): Promise<number> {
     let offline = false;
     let json = false;
     let config: string | undefined;
@@ -780,24 +807,59 @@ async function checkCommand(arguments_: ReadonlyArray<string>, runtime: CliRunti
             config = requireValue(arguments_, index, argument);
             index += 1;
         } else if (argument.startsWith('-')) {
-            throw new CliUsageError(`unknown check flag: ${argument}`);
+            throw new CliUsageError(`unknown ${command} flag: ${argument}`);
         } else {
             positional.push(argument);
         }
     }
     if (positional.length > 1) {
-        throw new CliUsageError('check accepts at most one project directory');
+        throw new CliUsageError(`${command} accepts at most one project directory`);
     }
     if (config !== undefined && positional.length !== 0) {
-        throw new CliUsageError('check cannot combine a project directory with --config');
+        throw new CliUsageError(`${command} cannot combine a project directory with --config`);
+    }
+    if (command === 'check-native' && config !== undefined && basename(config) !== NATIVE_GATE_MANIFEST) {
+        throw new CliUsageError(
+            `check-native reads ${NATIVE_GATE_MANIFEST} manifests only; run erden check for ${basename(config)}`,
+        );
     }
     const limits = reasonerLimits(runtime);
+    const environment = runtime.environment?.() ?? {};
+    let native: boolean;
+    try {
+        native = command === 'check-native' || readFutureFlag('nativeGate', { environment });
+    } catch (cause) {
+        throw new CliUsageError(
+            cause instanceof FutureFlagSettingError ? cause.message : 'a future flag setting is invalid',
+        );
+    }
     try {
         const cwd = runtime.cwd();
-        const report = await Effect.runPromise(
+        const from = positional[0] === undefined ? cwd : resolve(cwd, positional[0]);
+        const manifestPath = config === undefined ? undefined : resolve(cwd, config);
+        let report: CheckProjectReport | undefined;
+        if (native) {
+            const outcome = await nativeCheckReport(runtime, environment, limits, from, manifestPath);
+            if (outcome.kind === 'report') {
+                report = outcome.report;
+            } else if (command === 'check-native' || outcome.kind === 'refused') {
+                const code = NATIVE_GATE_FAILURE_CODES[outcome.kind];
+                const message = `${NATIVE_GATE_FAILURE_MESSAGES[outcome.kind]}: ${outcome.reason}`;
+                return fail(runtime, {
+                    command,
+                    json,
+                    code,
+                    message,
+                    rendered: `${terminalText(message)} [${code}]\n`,
+                });
+            } else {
+                runtime.stderr.write(`erden: ${terminalText(outcome.reason)}; running the full check\n`);
+            }
+        }
+        report ??= await Effect.runPromise(
             runtime.services.check.check({
-                from: positional[0] === undefined ? cwd : resolve(cwd, positional[0]),
-                ...(config === undefined ? {} : { manifestPath: resolve(cwd, config) }),
+                from,
+                ...(manifestPath === undefined ? {} : { manifestPath }),
                 offline,
                 reasonerLimits: limits,
             }),
@@ -808,7 +870,7 @@ async function checkCommand(arguments_: ReadonlyArray<string>, runtime: CliRunti
         }
         // The report is the result and stays as it is; what to do about each failure code goes to standard error.
         return fail(runtime, {
-            command: 'check',
+            command,
             json,
             code: 'CHECK_FAILED',
             message: 'The check ran and the project did not pass it',
@@ -826,7 +888,7 @@ async function checkCommand(arguments_: ReadonlyArray<string>, runtime: CliRunti
                       'The project check could not complete',
                   );
         return fail(runtime, {
-            command: 'check',
+            command,
             json,
             code: error.code,
             stage: error.stage,
@@ -841,6 +903,65 @@ async function checkCommand(arguments_: ReadonlyArray<string>, runtime: CliRunti
             })),
             cause: error,
         });
+    }
+}
+
+/** What the native gate's failures are called; an `unavailable` gate is a failure only for `check-native`. */
+const NATIVE_GATE_FAILURE_CODES = Object.freeze({
+    unavailable: 'CHECK_NATIVE_GATE_UNAVAILABLE',
+    unsupported: 'CHECK_NATIVE_GATE_UNSUPPORTED',
+    refused: 'CHECK_NATIVE_GATE_REFUSED',
+});
+const NATIVE_GATE_FAILURE_MESSAGES = Object.freeze({
+    unavailable: 'The native gate is not available',
+    unsupported: 'The native gate does not check this project',
+    refused: 'The native gate refused the check',
+});
+
+/** Where the CLI finds and runs the native gate; tests replace it. */
+export interface CliNativeGateRuntime {
+    readonly locate: (environment: Readonly<Record<string, string | undefined>>) => NativeGateLookup;
+    readonly run: (input: {
+        readonly gate: string;
+        readonly root: string;
+        readonly environment: Readonly<Record<string, string | undefined>>;
+    }) => Promise<NativeGateOutcome>;
+}
+
+const nodeNativeGateRuntime: CliNativeGateRuntime = Object.freeze({
+    locate: (environment: Readonly<Record<string, string | undefined>>) => locateNativeGate({ environment }),
+    run: async (input: Parameters<CliNativeGateRuntime['run']>[0]) => await runNativeGate(input),
+});
+
+type NativeCheck = NativeGateOutcome | { readonly kind: 'unavailable'; readonly reason: string };
+
+async function nativeCheckReport(
+    runtime: CliRuntime,
+    environment: Readonly<Record<string, string | undefined>>,
+    limits: ReasonerLimits,
+    from: string,
+    manifestPath: string | undefined,
+): Promise<NativeCheck> {
+    const gate = runtime.nativeGate ?? nodeNativeGateRuntime;
+    const located = gate.locate(environment);
+    if (located.kind === 'absent') {
+        return { kind: 'unavailable', reason: `the native gate is not available (${located.reason})` };
+    }
+    const settings = nativeGateUnsupportedSettings(environment, limits);
+    if (settings !== undefined) {
+        return { kind: 'unsupported', reason: settings };
+    }
+    const project = await nativeGateProject(from, manifestPath);
+    if (project.kind === 'unsupported') {
+        return { kind: 'unsupported', reason: project.reason };
+    }
+    try {
+        return await gate.run({ gate: located.path, root: project.root, environment });
+    } catch (cause) {
+        // The engines this CLI checks with are missing or altered. That is an integrity failure, so it surfaces.
+        const code =
+            cause instanceof Error && 'code' in cause && typeof cause.code === 'string' ? cause.code : 'UNKNOWN';
+        return { kind: 'refused', reason: `the qualified engines failed to resolve or verify (${code})` };
     }
 }
 
@@ -1543,8 +1664,8 @@ export async function runCli(arguments_: ReadonlyArray<string>, runtime: CliRunt
         return CLI_EXIT.success;
     }
     try {
-        if (command === 'check') {
-            return await checkCommand(arguments_.slice(1), runtime);
+        if (command === 'check' || command === 'check-native') {
+            return await checkCommand(arguments_.slice(1), runtime, command);
         }
         if (command === 'lint') {
             return await lintCommand(arguments_.slice(1), runtime);

@@ -1,0 +1,203 @@
+import { chmodSync, cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { DEFAULT_REASONER_LIMITS } from '@erden/ontology';
+
+import { cleanupTestTempRoot, makeTestTempRoot } from '../../../scripts/lib/test-temp-root.mjs';
+import {
+    FutureFlagSettingError,
+    locateNativeGate,
+    NATIVE_GATE_RUNTIME,
+    nativeGateProject,
+    nativeGateUnsupportedSettings,
+    readFutureFlag,
+} from '../src/index.js';
+
+const roots: string[] = [];
+afterEach(() => {
+    for (const root of roots.splice(0)) {
+        cleanupTestTempRoot(root);
+    }
+});
+
+function scratch(): string {
+    const root = makeTestTempRoot('erden-native-gate-');
+    roots.push(root);
+    return root;
+}
+
+describe('readFutureFlag', () => {
+    it('is off unless the environment or the manifest turns it on', () => {
+        expect(readFutureFlag('nativeGate', { environment: {} })).toBe(false);
+        expect(readFutureFlag('nativeGate', { environment: { ERDEN_FUTURE_FLAGS: '' } })).toBe(false);
+        expect(readFutureFlag('nativeGate', { environment: { ERDEN_FUTURE_FLAGS: 'nativeGate' } })).toBe(true);
+        expect(readFutureFlag('nativeGate', { environment: { ERDEN_FUTURE_FLAGS: ' other , nativeGate=true' } })).toBe(
+            true,
+        );
+        expect(readFutureFlag('nativeGate', { environment: { ERDEN_FUTURE_FLAGS: 'other' } })).toBe(false);
+        expect(readFutureFlag('nativeGate', { environment: {}, manifest: { futureFlags: { nativeGate: true } } })).toBe(
+            true,
+        );
+        expect(readFutureFlag('nativeGate', { environment: {}, manifest: { futureFlags: { other: true } } })).toBe(
+            false,
+        );
+    });
+
+    it('lets the environment override the manifest, either way', () => {
+        const on = { futureFlags: { nativeGate: true } };
+        const off = { futureFlags: { nativeGate: false } };
+        expect(
+            readFutureFlag('nativeGate', { environment: { ERDEN_FUTURE_FLAGS: 'nativeGate=false' }, manifest: on }),
+        ).toBe(false);
+        expect(readFutureFlag('nativeGate', { environment: { ERDEN_FUTURE_FLAGS: 'nativeGate' }, manifest: off })).toBe(
+            true,
+        );
+        expect(readFutureFlag('nativeGate', { environment: { ERDEN_FUTURE_FLAGS: 'unrelated' }, manifest: on })).toBe(
+            true,
+        );
+    });
+
+    it('refuses a value that is not true or false, for any flag name', () => {
+        for (const text of ['nativeGate=1', 'nativeGate=yes', 'unknownFlag=on', 'nativeGate=']) {
+            expect(() => readFutureFlag('nativeGate', { environment: { ERDEN_FUTURE_FLAGS: text } }), text).toThrow(
+                FutureFlagSettingError,
+            );
+        }
+    });
+});
+
+describe('locateNativeGate', () => {
+    function executable(directory: string): string {
+        const path = join(directory, 'erden-gate');
+        writeFileSync(path, '#!/bin/sh\n');
+        chmodSync(path, 0o755);
+        return path;
+    }
+
+    it('prefers ERDEN_NATIVE_GATE, then a source build, and refuses a relative or missing override', () => {
+        const root = scratch();
+        const named = executable(root);
+        const checkout = join(root, 'checkout');
+        mkdirSync(join(checkout, 'native-gate', 'target', 'release'), { recursive: true });
+        writeFileSync(join(checkout, 'native-gate', 'Cargo.toml'), '');
+        const built = executable(join(checkout, 'native-gate', 'target', 'release'));
+        const from = join(checkout, 'apps', 'cli', 'dist');
+        const runtimeKey = NATIVE_GATE_RUNTIME;
+        expect(locateNativeGate({ environment: { ERDEN_NATIVE_GATE: named }, from, runtimeKey })).toEqual({
+            kind: 'found',
+            path: named,
+            source: 'environment',
+        });
+        expect(locateNativeGate({ environment: {}, from, runtimeKey })).toEqual({
+            kind: 'found',
+            path: built,
+            source: 'checkout',
+        });
+        expect(locateNativeGate({ environment: { ERDEN_NATIVE_GATE: 'erden-gate' }, from, runtimeKey })).toMatchObject({
+            kind: 'absent',
+        });
+        expect(
+            locateNativeGate({ environment: { ERDEN_NATIVE_GATE: join(root, 'absent') }, from, runtimeKey }),
+        ).toMatchObject({ kind: 'absent' });
+    });
+
+    it('uses the bundled gate outside a checkout, and is absent on another runtime', () => {
+        const root = scratch();
+        const bundled = executable(root);
+        expect(
+            locateNativeGate({ environment: {}, from: root, runtimeKey: NATIVE_GATE_RUNTIME, bundled: () => bundled }),
+        ).toEqual({ kind: 'found', path: bundled, source: 'package' });
+        expect(locateNativeGate({ environment: {}, from: root, runtimeKey: NATIVE_GATE_RUNTIME })).toMatchObject({
+            kind: 'absent',
+        });
+        const other = locateNativeGate({
+            environment: { ERDEN_NATIVE_GATE: bundled },
+            from: root,
+            runtimeKey: 'darwin-arm64',
+        });
+        expect(other.kind).toBe('absent');
+        expect(other.kind === 'absent' ? other.reason : '').toContain('darwin-arm64');
+    });
+});
+
+describe('what the native gate takes', () => {
+    it('runs with the default limits only', () => {
+        expect(nativeGateUnsupportedSettings({}, DEFAULT_REASONER_LIMITS)).toBeUndefined();
+        expect(nativeGateUnsupportedSettings({}, { ...DEFAULT_REASONER_LIMITS, maxInferences: 10 })).toContain(
+            'default limits',
+        );
+        expect(
+            nativeGateUnsupportedSettings({ ERDEN_SHACL_MAX_WALL_TIME_MS: '5000' }, DEFAULT_REASONER_LIMITS),
+        ).toContain('default limits');
+        expect(
+            nativeGateUnsupportedSettings({ ERDEN_REASONER_MAX_MEMORY_BYTES: '16777216' }, DEFAULT_REASONER_LIMITS),
+        ).toContain('default limits');
+    });
+
+    it('takes only a project the legacy check would start on', async () => {
+        const fixture = new URL('../../../bench/latency/fixtures/pass/', import.meta.url);
+        const root = scratch();
+        cpSync(fixture, root, { recursive: true });
+        for (const name of ['erden.config.json', 'erden.lock']) {
+            chmodSync(join(root, name), 0o644);
+        }
+        mkdirSync(join(root, 'nested'));
+        expect(await nativeGateProject(join(root, 'nested'), undefined)).toMatchObject({ kind: 'project', root });
+        // A manifest mode the legacy check refuses is not the gate's to pass.
+        chmodSync(join(root, 'erden.config.json'), 0o664);
+        expect(await nativeGateProject(root, undefined)).toMatchObject({ kind: 'unsupported' });
+        chmodSync(join(root, 'erden.config.json'), 0o644);
+        // Neither is a lock that is not the exact canonical serialization.
+        writeFileSync(join(root, 'erden.lock'), `${readFileSync(join(root, 'erden.lock'), 'utf8')}\n`);
+        expect(await nativeGateProject(root, undefined)).toMatchObject({ kind: 'unsupported' });
+        expect(await nativeGateProject(scratch(), undefined)).toMatchObject({ kind: 'unsupported' });
+    });
+});
+
+interface Pin {
+    readonly bytes: number | null;
+    readonly sha256: string | null;
+}
+
+/** A distribution package's pins and version, by URL: this package does not depend on the distribution packages. */
+async function distribution(
+    engine: 'reasoner' | 'shacl',
+): Promise<{ readonly pins: Readonly<Record<string, Pin>>; readonly version: string }> {
+    const module = (await import(new URL(`../../../${engine}/distribution/src/index.js`, import.meta.url).href)) as {
+        readonly PACKAGE_VERSION: string;
+        readonly QUALIFIED_REASONER_ARTIFACTS?: Readonly<Record<string, Pin>>;
+        readonly QUALIFIED_SHACL_ARTIFACTS?: Readonly<Record<string, Pin>>;
+    };
+    return {
+        pins: module.QUALIFIED_REASONER_ARTIFACTS ?? module.QUALIFIED_SHACL_ARTIFACTS ?? {},
+        version: module.PACKAGE_VERSION,
+    };
+}
+
+describe('the native gate holds the same engine pins as the CLI', () => {
+    const gate = readFileSync(new URL('../../../native-gate/src/gate.rs', import.meta.url), 'utf8');
+
+    function constant(name: string): string {
+        const match = new RegExp(`const ${name}: [^=]+=\\s*([^;]+);`, 'u').exec(gate);
+        expect(match, name).not.toBeNull();
+        return (match?.[1] ?? '').trim().replaceAll('"', '').replaceAll('_', '');
+    }
+
+    it('pins the linux-x64-gnu reasoner and erden-shacl the distribution packages pin', async () => {
+        const reasonerPackage = await distribution('reasoner');
+        const shaclPackage = await distribution('shacl');
+        // The distribution packages key the runtime the gate's pins cover (linux-x64-gnu) as linux:x64:glibc.
+        const reasoner = reasonerPackage.pins['linux:x64:glibc'];
+        const shacl = shaclPackage.pins['linux:x64:glibc'];
+        expect(reasoner?.sha256).toMatch(/^sha256:[0-9a-f]{64}$/u);
+        expect(shacl?.sha256).toMatch(/^sha256:[0-9a-f]{64}$/u);
+        expect(constant('REASONER_PIN')).toBe(reasoner?.sha256);
+        expect(constant('SHACL_PIN')).toBe(shacl?.sha256);
+        expect(Number(constant('REASONER_BYTES'))).toBe(reasoner?.bytes);
+        expect(Number(constant('SHACL_BYTES'))).toBe(shacl?.bytes);
+        expect(constant('REASONER_VERSION')).toBe(reasonerPackage.version);
+        expect(constant('SHACL_VERSION')).toBe(shaclPackage.version);
+    });
+});

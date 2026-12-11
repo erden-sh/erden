@@ -70,7 +70,9 @@ export const RUNTIME_DIST_FILES = new Map([
         [
             ...emittedPair('index'),
             ...emittedPair('operation'),
-            ...['index', 'operation', 'phase-timing', 'render'].flatMap((name) => emittedPair(`check/${name}`)),
+            ...['index', 'native-gate', 'operation', 'phase-timing', 'render'].flatMap((name) =>
+                emittedPair(`check/${name}`),
+            ),
             ...['catalog', 'errors', 'index', 'registry', 'resolver'].flatMap((name) =>
                 emittedPair(`dependencies/${name}`),
             ),
@@ -163,6 +165,7 @@ export const RUNTIME_DIST_FILES = new Map([
                 'citations',
                 'core-validation',
                 'discovery',
+                'engines',
                 'errors',
                 'index',
                 'model',

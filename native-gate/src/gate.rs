@@ -18,6 +18,10 @@ const CLI_VERSION: &str = "0.2.2";
 const REASONER_PIN: &str =
     "sha256:56f645ac0ae61e286bcd5f204c28ed75728b90e54ce25ad9bcc75318605677cb";
 const SHACL_PIN: &str = "sha256:844b8a8035c4ee280e41dd430a3a20c27f9cced6963a59831bef1ecbbe4db33b";
+/// Byte sizes of the pinned linux-x64-gnu binaries. These pins and sizes must equal the CLI's own
+/// (`reasoner/distribution/src/artifacts.js`, `shacl/distribution/src/artifacts.js`); a CLI test reads both.
+const REASONER_BYTES: u64 = 2_070_624;
+const SHACL_BYTES: u64 = 11_754_488;
 const VALIDATOR_SHA: &str = "6b7bf9de052e8bef68025cc0c6102bb5b4bc04dad929d4278aa1d96ee2584519";
 const CALCULUS_SHA: &str = "fc444990f8c8c180df359a6beca8811fa3f4f2382f590fcb2f2a56957c19529c";
 const PROFILE_ID: &str = "erden-required-constructs-v2";
@@ -58,6 +62,30 @@ pub struct Output {
 pub struct Refusal {
     pub message: String,
     pub code: i32,
+    pub kind: RefusalKind,
+}
+
+/// Why the gate refused. A caller that has another way to check the project (the Erden CLI) may run it for an
+/// `Unsupported` refusal; an `Integrity` refusal is about the engines themselves and must surface.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RefusalKind {
+    /// The command line was wrong (exit 2).
+    Usage,
+    /// The project is outside what this gate checks, or it could not finish it (exit 3).
+    Unsupported,
+    /// A qualified engine is missing, altered, or not the pinned identity (exit 3).
+    Integrity,
+}
+
+impl RefusalKind {
+    /// The stable tag the gate prints after a refusal's message on standard error.
+    pub fn tag(self) -> &'static str {
+        match self {
+            RefusalKind::Usage => "NATIVE_GATE_USAGE",
+            RefusalKind::Unsupported => "NATIVE_GATE_UNSUPPORTED",
+            RefusalKind::Integrity => "NATIVE_GATE_INTEGRITY",
+        }
+    }
 }
 
 impl Refusal {
@@ -65,14 +93,29 @@ impl Refusal {
         Self {
             message: message.into(),
             code: 3,
+            kind: RefusalKind::Unsupported,
+        }
+    }
+    fn integrity(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            code: 3,
+            kind: RefusalKind::Integrity,
         }
     }
     fn usage(message: impl Into<String>) -> Self {
         Self {
             message: message.into(),
             code: 2,
+            kind: RefusalKind::Usage,
         }
     }
+}
+
+/// The qualified engine binaries whose pins the gate checks before it runs.
+pub struct Engines {
+    pub reasoner: PathBuf,
+    pub shacl: PathBuf,
 }
 
 pub fn version() -> Output {
@@ -83,23 +126,15 @@ pub fn version() -> Output {
     }
 }
 
-pub fn pins_ok(root: &Path) -> Result<(), Refusal> {
-    verify_pin(
-        &root.join("reasoner/linux-x64-gnu/bin/erden-reasoner"),
-        REASONER_PIN,
-        2_070_624,
-    )?;
-    verify_pin(
-        &root.join("shacl/linux-x64-gnu/bin/erden-shacl"),
-        SHACL_PIN,
-        11_754_488,
-    )?;
+pub fn pins_ok(engines: &Engines) -> Result<(), Refusal> {
+    verify_pin(&engines.reasoner, REASONER_PIN, REASONER_BYTES)?;
+    verify_pin(&engines.shacl, SHACL_PIN, SHACL_BYTES)?;
     let adapter = sha256_prefixed(ADAPTER_CONTRACT.as_bytes());
     let calculus = sha256_prefixed(CALCULUS_CONTRACT.as_bytes());
     if adapter != *"sha256:b923a50baa9b12d132a5d3088d7cc5ee54b6a3b8ade1a2126027720ace476001"
         || calculus != format!("sha256:{CALCULUS_SHA}")
     {
-        return Err(Refusal::closed(
+        return Err(Refusal::integrity(
             "the linked reasoner identity does not match the qualified pins",
         ));
     }
@@ -108,17 +143,17 @@ pub fn pins_ok(root: &Path) -> Result<(), Refusal> {
 
 fn verify_pin(path: &Path, pin: &str, bytes: u64) -> Result<(), Refusal> {
     let meta = fs::metadata(path).map_err(|_| {
-        Refusal::closed(format!("qualified engine is missing at {}", path.display()))
+        Refusal::integrity(format!("qualified engine is missing at {}", path.display()))
     })?;
-    if meta.len() != bytes {
-        return Err(Refusal::closed(
+    if !meta.is_file() || meta.len() != bytes {
+        return Err(Refusal::integrity(
             "a qualified engine binary does not match its pin",
         ));
     }
     let digest = cached_pin_digest(path, &meta)
-        .ok_or_else(|| Refusal::closed("a qualified engine binary could not be read"))?;
+        .ok_or_else(|| Refusal::integrity("a qualified engine binary could not be read"))?;
     if digest != pin {
-        return Err(Refusal::closed(
+        return Err(Refusal::integrity(
             "a qualified engine binary does not match its pin",
         ));
     }
@@ -882,7 +917,7 @@ fn build_report(
         || answer["tool"]["calculusDigest"] != format!("sha256:{CALCULUS_SHA}")
         || answer["tool"]["version"] != REASONER_VERSION
     {
-        return Err(Refusal::closed(
+        return Err(Refusal::integrity(
             "the in-process reasoner is not the qualified calculus",
         ));
     }
@@ -1520,7 +1555,7 @@ fn classify(set: &AxiomSet) -> Result<Value, Refusal> {
         )));
     }
     if !answer_usable(&answer, set) {
-        return Err(Refusal::closed(
+        return Err(Refusal::integrity(
             "the in-process reasoner is not the qualified calculus",
         ));
     }
@@ -3604,6 +3639,15 @@ pub fn repo_root() -> Result<PathBuf, Refusal> {
     ))
 }
 
+/// The engines of a source checkout: found by walking up from this binary (the bench layout).
+pub fn engines_beside_exe() -> Result<Engines, Refusal> {
+    let root = repo_root()?;
+    Ok(Engines {
+        reasoner: root.join("reasoner/linux-x64-gnu/bin/erden-reasoner"),
+        shacl: root.join("shacl/linux-x64-gnu/bin/erden-shacl"),
+    })
+}
+
 pub fn parse_args(args: &[String]) -> Result<Args, Refusal> {
     if args.len() == 1 && args[0] == "--version" {
         return Ok(Args::Version);
@@ -3619,16 +3663,36 @@ pub fn parse_args(args: &[String]) -> Result<Args, Refusal> {
     }
     if args.first().map(String::as_str) != Some("check") {
         return Err(Refusal::usage(
-            "usage: erden-gate --version | erden-gate check <project> --offline --json",
+            "usage: erden-gate --version | erden-gate check <project> --offline --json [--reasoner <path> --shacl <path>]",
         ));
     }
     let mut dir = None;
     let mut json = false;
     let mut offline = false;
-    for arg in args.iter().skip(1) {
+    let mut reasoner = None;
+    let mut shacl = None;
+    let mut rest = args.iter().skip(1);
+    while let Some(arg) = rest.next() {
         match arg.as_str() {
             "--json" => json = true,
             "--offline" => offline = true,
+            "--reasoner" | "--shacl" => {
+                let Some(value) = rest.next() else {
+                    return Err(Refusal::usage(format!("{arg} needs an absolute path")));
+                };
+                let path = PathBuf::from(value);
+                if !path.is_absolute() {
+                    return Err(Refusal::usage(format!("{arg} needs an absolute path")));
+                }
+                let slot = if arg == "--reasoner" {
+                    &mut reasoner
+                } else {
+                    &mut shacl
+                };
+                if slot.replace(path).is_some() {
+                    return Err(Refusal::usage(format!("{arg} may be given once")));
+                }
+            }
             other if other.starts_with('-') => {
                 return Err(Refusal::usage(format!("unknown check flag: {other}")));
             }
@@ -3647,13 +3711,23 @@ pub fn parse_args(args: &[String]) -> Result<Args, Refusal> {
         return Err(Refusal::usage("check needs a project directory"));
     };
     let _ = offline;
-    Ok(Args::Check(PathBuf::from(dir)))
+    let engines = match (reasoner, shacl) {
+        (Some(reasoner), Some(shacl)) => Some(Engines { reasoner, shacl }),
+        (None, None) => None,
+        _ => {
+            return Err(Refusal::usage(
+                "--reasoner and --shacl are given together, or neither",
+            ));
+        }
+    };
+    Ok(Args::Check(PathBuf::from(dir), engines))
 }
 
 pub enum Args {
     Version,
     Proto(PathBuf),
-    Check(PathBuf),
+    /// The project, and the engines named on the command line (None: walk up from this binary).
+    Check(PathBuf, Option<Engines>),
 }
 
 /// Time JSON against the length-prefixed encoding of the reasoner axiom payload.
@@ -4727,5 +4801,91 @@ mod tests {
                 window(&right.stdout),
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod engine_args {
+    use super::{Args, Engines, RefusalKind, engines_beside_exe, parse_args, pins_ok};
+    use std::fs;
+    use std::path::PathBuf;
+
+    fn args(items: &[&str]) -> Vec<String> {
+        items.iter().map(|item| (*item).to_owned()).collect()
+    }
+
+    #[test]
+    fn check_takes_engine_paths_together_or_not_at_all() {
+        match parse_args(&args(&["check", "p", "--offline", "--json"])) {
+            Ok(Args::Check(dir, None)) => assert_eq!(dir, PathBuf::from("p")),
+            _ => panic!("plain check"),
+        }
+        match parse_args(&args(&[
+            "check",
+            "p",
+            "--json",
+            "--reasoner",
+            "/r/erden-reasoner",
+            "--shacl",
+            "/s/erden-shacl",
+        ])) {
+            Ok(Args::Check(_, Some(engines))) => {
+                assert_eq!(engines.reasoner, PathBuf::from("/r/erden-reasoner"));
+                assert_eq!(engines.shacl, PathBuf::from("/s/erden-shacl"));
+            }
+            _ => panic!("engine paths"),
+        }
+        for bad in [
+            &["check", "p", "--json", "--reasoner", "/r"][..],
+            &[
+                "check",
+                "p",
+                "--json",
+                "--reasoner",
+                "relative",
+                "--shacl",
+                "/s",
+            ],
+            &["check", "p", "--json", "--shacl"],
+            &["check", "p", "--json", "--shacl", "/a", "--shacl", "/b"],
+        ] {
+            let error = parse_args(&args(bad)).err().expect("refused");
+            assert_eq!((error.code, error.kind), (2, RefusalKind::Usage), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn named_engines_are_held_to_the_compiled_pins() {
+        let found = engines_beside_exe().expect("qualified engines");
+        pins_ok(&found).expect("the checkout's engines match the pins");
+        let scratch = std::env::temp_dir().join(format!("erden-gate-pins-{}", std::process::id()));
+        fs::create_dir_all(&scratch).expect("scratch");
+        let missing = Engines {
+            reasoner: scratch.join("absent"),
+            shacl: found.shacl.clone(),
+        };
+        let error = pins_ok(&missing).err().expect("missing refused");
+        assert_eq!((error.code, error.kind), (3, RefusalKind::Integrity));
+        let flipped = scratch.join("erden-reasoner");
+        let mut bytes = fs::read(&found.reasoner).expect("reasoner bytes");
+        let last = bytes.len() - 1;
+        bytes[last] ^= 1;
+        fs::write(&flipped, &bytes).expect("flipped copy");
+        let error = pins_ok(&Engines {
+            reasoner: flipped,
+            shacl: found.shacl.clone(),
+        })
+        .err()
+        .expect("flipped refused");
+        assert_eq!((error.code, error.kind), (3, RefusalKind::Integrity));
+        // The engines in each other's place are refused too: each path is held to its own pin.
+        let error = pins_ok(&Engines {
+            reasoner: found.shacl.clone(),
+            shacl: found.reasoner.clone(),
+        })
+        .err()
+        .expect("swapped refused");
+        assert_eq!(error.kind, RefusalKind::Integrity);
+        let _ = fs::remove_dir_all(&scratch);
     }
 }

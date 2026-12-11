@@ -1,0 +1,343 @@
+// The native gate: `erden-gate`, the in-process Rust build of `erden check` for the projects it covers (one ontology
+// layer set, Turtle shapes, asserted competency questions, no dependencies). The CLI runs it for `erden check-native`
+// and, when the `nativeGate` future flag is on, for `erden check`. Its report is the legacy check's report except for
+// the fields that name the executing tool.
+//
+// Fallback rules (what `erden check` does with the flag on):
+// - the gate is not available here (no binary, or a runtime other than linux x64 glibc): the legacy check, and one note
+//   on standard error;
+// - the gate refuses the project as outside what it checks, or cannot finish it (`NATIVE_GATE_UNSUPPORTED`): the
+//   legacy check, which is the reference, and one note on standard error;
+// - the gate refuses because an engine is missing, altered or not the pinned identity (`NATIVE_GATE_INTEGRITY`), or it
+//   fails in any way it did not classify: the failure surfaces and nothing else runs.
+import { spawn } from 'node:child_process';
+import { existsSync, statSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { Effect } from 'effect';
+
+import {
+    decodeCheckProjectReport,
+    nodeCurrentToolchainService,
+    type CheckProjectReport,
+    type LoadedManifestV1,
+} from '@erden/contracts';
+import {
+    DEFAULT_REASONER_LIMITS,
+    qualifiedEngineRuntimeKey,
+    REASONER_LIMIT_ENVIRONMENT_NAMES,
+    resolveQualifiedEnginePaths,
+    SHACL_WALL_TIME_VARIABLE,
+    type ReasonerLimits,
+} from '@erden/ontology';
+
+import {
+    nodeProjectDependencyStateService,
+    type ProjectDependencyStateServiceShape,
+} from '../project-dependency-state/index.js';
+
+/** An absolute path to an `erden-gate` binary; it wins over every other place the CLI looks. */
+export const NATIVE_GATE_ENVIRONMENT = 'ERDEN_NATIVE_GATE' as const;
+
+/** Future flags turned on (or off) for this process: `nativeGate`, `nativeGate=true`, `nativeGate=false`, comma-separated. */
+export const FUTURE_FLAGS_ENVIRONMENT = 'ERDEN_FUTURE_FLAGS' as const;
+
+/** The future flags this CLI acts on. Any other name is accepted and ignored, so a newer project still checks. */
+export const FUTURE_FLAGS = Object.freeze(['nativeGate'] as const);
+export type FutureFlag = (typeof FUTURE_FLAGS)[number];
+
+/** The only runtime the gate's compiled-in engine pins cover. */
+export const NATIVE_GATE_RUNTIME = 'linux-x64-gnu' as const;
+
+/** The manifest file name the gate reads; other formats and names run the legacy check. */
+export const NATIVE_GATE_MANIFEST = 'erden.config.json' as const;
+
+/** The tags `erden-gate` prints after a refusal's message on standard error. */
+const UNSUPPORTED_TAG = '[NATIVE_GATE_UNSUPPORTED]';
+
+export class FutureFlagSettingError extends Error {
+    constructor(message: string) {
+        super(message);
+        this.name = 'FutureFlagSettingError';
+    }
+}
+
+/** A project's manifest as far as future flags go. `futureFlags` arrives with the manifest schema change. */
+export interface FutureFlagSource {
+    readonly futureFlags?: Readonly<Record<string, boolean>>;
+}
+
+/**
+ * Whether a future flag is on. The environment (`ERDEN_FUTURE_FLAGS`) decides when it names the flag; otherwise the
+ * project manifest's `futureFlags` does; otherwise it is off. A value other than true or false is refused.
+ */
+export function readFutureFlag(
+    flag: FutureFlag,
+    options: {
+        readonly environment: Readonly<Record<string, string | undefined>>;
+        readonly manifest?: FutureFlagSource | undefined;
+    },
+): boolean {
+    const text = options.environment[FUTURE_FLAGS_ENVIRONMENT];
+    if (text !== undefined && text.trim() !== '') {
+        let found: boolean | undefined;
+        for (const raw of text.split(',')) {
+            const item = raw.trim();
+            if (item === '') {
+                continue;
+            }
+            const separator = item.indexOf('=');
+            const name = separator === -1 ? item : item.slice(0, separator).trim();
+            const value = separator === -1 ? 'true' : item.slice(separator + 1).trim();
+            if (value !== 'true' && value !== 'false') {
+                throw new FutureFlagSettingError(
+                    `${FUTURE_FLAGS_ENVIRONMENT} sets ${JSON.stringify(name)} to ${JSON.stringify(value)}; a future flag is true or false`,
+                );
+            }
+            if (name === flag) {
+                found = value === 'true';
+            }
+        }
+        if (found !== undefined) {
+            return found;
+        }
+    }
+    return options.manifest?.futureFlags?.[flag] === true;
+}
+
+export type NativeGateLookup =
+    | { readonly kind: 'found'; readonly path: string; readonly source: 'environment' | 'checkout' | 'package' }
+    | { readonly kind: 'absent'; readonly reason: string };
+
+export interface NativeGateLocateOptions {
+    readonly environment: Readonly<Record<string, string | undefined>>;
+    /** Where the search for a source checkout starts; this module's own directory by default. */
+    readonly from?: string;
+    /** This runtime's engine key; `qualifiedEngineRuntimeKey()` by default. */
+    readonly runtimeKey?: string | undefined;
+    /** The gate an installed CLI ships, when it ships one; see `bundledNativeGate`. */
+    readonly bundled?: () => string | undefined;
+}
+
+function isFile(path: string): boolean {
+    try {
+        return statSync(path).isFile();
+    } catch {
+        return false;
+    }
+}
+
+function moduleDirectory(): string | undefined {
+    try {
+        return dirname(fileURLToPath(import.meta.url));
+    } catch {
+        return undefined;
+    }
+}
+
+/** `native-gate/target/release/erden-gate` of the Erden source checkout that holds `from`, when it was built. */
+function checkoutNativeGate(from: string | undefined): string | undefined {
+    let directory = from;
+    while (directory !== undefined) {
+        if (existsSync(join(directory, 'native-gate', 'Cargo.toml'))) {
+            const binary = join(directory, 'native-gate', 'target', 'release', 'erden-gate');
+            return isFile(binary) ? binary : undefined;
+        }
+        const parent = dirname(directory);
+        directory = parent === directory ? undefined : parent;
+    }
+    return undefined;
+}
+
+/**
+ * The gate an installed CLI ships. None does yet: shipping `erden-gate` in the release archives and platform packages
+ * is a separate change, and it fills in this lookup.
+ */
+export function bundledNativeGate(): string | undefined {
+    return undefined;
+}
+
+/** This runtime's engine key (`linux-x64-gnu`, ...); the gate runs only where it is `NATIVE_GATE_RUNTIME`. */
+export function nativeGateRuntimeKey(): string | undefined {
+    return qualifiedEngineRuntimeKey();
+}
+
+/** Where the native gate is: `ERDEN_NATIVE_GATE`, else a source checkout's release build, else the bundled one. */
+export function locateNativeGate(options: NativeGateLocateOptions): NativeGateLookup {
+    const runtimeKey = Object.hasOwn(options, 'runtimeKey') ? options.runtimeKey : qualifiedEngineRuntimeKey();
+    if (runtimeKey !== NATIVE_GATE_RUNTIME) {
+        return {
+            kind: 'absent',
+            reason: `the native gate runs on linux x64 (glibc) only, not ${runtimeKey ?? 'this runtime'}`,
+        };
+    }
+    const configured = options.environment[NATIVE_GATE_ENVIRONMENT];
+    if (configured !== undefined && configured !== '') {
+        if (!isAbsolute(configured)) {
+            return { kind: 'absent', reason: `${NATIVE_GATE_ENVIRONMENT} is not an absolute path` };
+        }
+        return isFile(configured)
+            ? { kind: 'found', path: configured, source: 'environment' }
+            : { kind: 'absent', reason: `${NATIVE_GATE_ENVIRONMENT} names no file` };
+    }
+    const checkout = checkoutNativeGate(options.from ?? moduleDirectory());
+    if (checkout !== undefined) {
+        return { kind: 'found', path: checkout, source: 'checkout' };
+    }
+    const bundled = (options.bundled ?? bundledNativeGate)();
+    if (bundled !== undefined && isFile(bundled)) {
+        return { kind: 'found', path: bundled, source: 'package' };
+    }
+    return { kind: 'absent', reason: 'no erden-gate binary was found' };
+}
+
+/** Why the native gate cannot take this check as asked, or undefined when it can. */
+export function nativeGateUnsupportedSettings(
+    environment: Readonly<Record<string, string | undefined>>,
+    limits: ReasonerLimits,
+): string | undefined {
+    const changed =
+        limits.maxWallTimeMs !== DEFAULT_REASONER_LIMITS.maxWallTimeMs ||
+        limits.maxInputAxioms !== DEFAULT_REASONER_LIMITS.maxInputAxioms ||
+        limits.maxInferences !== DEFAULT_REASONER_LIMITS.maxInferences ||
+        limits.maxRequestBytes !== DEFAULT_REASONER_LIMITS.maxRequestBytes ||
+        environment.ERDEN_REASONER_MAX_MEMORY_BYTES !== undefined ||
+        environment[SHACL_WALL_TIME_VARIABLE] !== undefined;
+    return changed
+        ? `the native gate runs with the default limits only (${[...REASONER_LIMIT_ENVIRONMENT_NAMES, SHACL_WALL_TIME_VARIABLE].join(', ')} unset)`
+        : undefined;
+}
+
+/**
+ * The project directory the gate reads, or why the gate may not check this project. The project goes through the same
+ * inspection the legacy check starts with (manifest and lock file modes, no symbolic links or residues, a canonical
+ * lock that is current for this toolchain), so the gate never passes a project the legacy check refuses before it
+ * reasons; anything refused here runs the legacy check, which reports it.
+ */
+export async function nativeGateProject(
+    from: string,
+    manifestPath: string | undefined,
+    projectState: Pick<ProjectDependencyStateServiceShape, 'inspect'> = nodeProjectDependencyStateService,
+): Promise<
+    | { readonly kind: 'project'; readonly root: string; readonly manifest: LoadedManifestV1['manifest'] }
+    | { readonly kind: 'unsupported'; readonly reason: string }
+> {
+    let state;
+    try {
+        const toolchain = await Effect.runPromise(nodeCurrentToolchainService.inspect());
+        state = await Effect.runPromise(
+            projectState.inspect({
+                from,
+                ...(manifestPath === undefined ? {} : { explicitPath: manifestPath }),
+                toolchain,
+            }),
+        );
+    } catch {
+        return { kind: 'unsupported', reason: 'the project manifest or lock is not one the check accepts as it is' };
+    }
+    if (basename(state.project.filePath) !== NATIVE_GATE_MANIFEST) {
+        return { kind: 'unsupported', reason: `the native gate reads ${NATIVE_GATE_MANIFEST} manifests only` };
+    }
+    if (state.lockInspection.status !== 'available') {
+        return { kind: 'unsupported', reason: `erden.lock is ${state.lockInspection.status}` };
+    }
+    if (Object.keys(state.project.manifest.dependencies).length > 0) {
+        return { kind: 'unsupported', reason: 'the native gate does not check dependencies' };
+    }
+    return { kind: 'project', root: state.project.projectRoot, manifest: state.project.manifest };
+}
+
+export type NativeGateOutcome =
+    /** The gate checked the project: exit 0 (passed) or 1 (did not pass), and its report. */
+    | { readonly kind: 'report'; readonly report: CheckProjectReport }
+    /** The project is outside what the gate checks, or the gate could not finish it. The legacy check may run. */
+    | { readonly kind: 'unsupported'; readonly reason: string }
+    /** The gate refused for the engines' integrity, or failed in a way it did not classify. This must surface. */
+    | { readonly kind: 'refused'; readonly reason: string };
+
+export interface NativeGateRun {
+    readonly status: number | null;
+    readonly signal: string | null;
+    readonly stdout: Buffer;
+    readonly stderr: Buffer;
+}
+
+export type NativeGateSpawn = (
+    command: string,
+    arguments_: ReadonlyArray<string>,
+    environment: Readonly<Record<string, string | undefined>>,
+) => Promise<NativeGateRun>;
+
+export async function nodeNativeGateSpawn(
+    command: string,
+    arguments_: ReadonlyArray<string>,
+    environment: Readonly<Record<string, string | undefined>>,
+): Promise<NativeGateRun> {
+    return await new Promise<NativeGateRun>((resolvePromise, reject) => {
+        const child = spawn(command, [...arguments_], {
+            env: environment,
+            stdio: ['ignore', 'pipe', 'pipe'],
+            windowsHide: true,
+        });
+        const stdout: Buffer[] = [];
+        const stderr: Buffer[] = [];
+        child.stdout.on('data', (chunk: Buffer) => stdout.push(chunk));
+        child.stderr.on('data', (chunk: Buffer) => stderr.push(chunk));
+        child.on('error', reject);
+        child.on('close', (status, signal) => {
+            resolvePromise({ status, signal, stdout: Buffer.concat(stdout), stderr: Buffer.concat(stderr) });
+        });
+    });
+}
+
+function firstLine(bytes: Buffer): string {
+    const text = bytes.toString('utf8').split('\n')[0]?.trim() ?? '';
+    return text.length > 300 ? `${text.slice(0, 300)}...` : text;
+}
+
+/**
+ * Runs `erden-gate check <root> --offline --json --reasoner <path> --shacl <path>` with the engines this CLI resolves
+ * and verifies for its own checks. The gate holds them to its compiled-in pins again; a CLI test keeps those pins
+ * equal to the distribution pins.
+ */
+export async function runNativeGate(input: {
+    readonly gate: string;
+    readonly root: string;
+    readonly environment: Readonly<Record<string, string | undefined>>;
+    readonly spawn?: NativeGateSpawn;
+    readonly engines?: () => Readonly<{ reasoner: string; shacl: string }>;
+}): Promise<NativeGateOutcome> {
+    const engines = (input.engines ?? resolveQualifiedEnginePaths)();
+    let run: NativeGateRun;
+    try {
+        run = await (input.spawn ?? nodeNativeGateSpawn)(
+            input.gate,
+            ['check', input.root, '--offline', '--json', '--reasoner', engines.reasoner, '--shacl', engines.shacl],
+            input.environment,
+        );
+    } catch (cause) {
+        return {
+            kind: 'refused',
+            reason: `the native gate could not start (${cause instanceof Error ? cause.message : String(cause)})`,
+        };
+    }
+    if (run.status === 0 || run.status === 1) {
+        let report: CheckProjectReport;
+        try {
+            report = decodeCheckProjectReport(JSON.parse(run.stdout.toString('utf8')));
+        } catch {
+            return { kind: 'refused', reason: 'the native gate wrote a report that is not a valid check report' };
+        }
+        if ((report.outcome === 'passed') !== (run.status === 0)) {
+            return { kind: 'refused', reason: "the native gate's exit code does not match its report" };
+        }
+        return { kind: 'report', report };
+    }
+    const message = firstLine(run.stderr);
+    if (run.status === 3 && message.endsWith(UNSUPPORTED_TAG)) {
+        return { kind: 'unsupported', reason: message.slice(0, -UNSUPPORTED_TAG.length).trim() };
+    }
+    const exit = run.status === null ? `signal ${run.signal ?? 'unknown'}` : `exit ${String(run.status)}`;
+    return { kind: 'refused', reason: message === '' ? `the native gate failed (${exit})` : `${message} (${exit})` };
+}
