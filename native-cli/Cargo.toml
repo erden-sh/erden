@@ -1,0 +1,31 @@
+[package]
+name = "erden-front"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "The native front of the Erden CLI: it answers the commands it has ported and runs the Node.js CLI for every other"
+
+[[bin]]
+name = "erden"
+path = "src/main.rs"
+
+[dependencies]
+serde_json = "=1.0.145"
+
+[target.'cfg(unix)'.dependencies]
+libc = "=0.2.191"
+
+# The native gate's engine pins cover linux x64 (glibc) only, and it builds on Unix only. Elsewhere the front answers
+# --version and help and runs the Node.js CLI for every other command.
+[target.'cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))'.dependencies]
+erden-gate = { path = "../native-gate" }
+serde = "=1.0.228"
+sha2 = { version = "=0.10.9", features = ["asm"] }
+
+[profile.release]
+codegen-units = 1
+lto = "fat"
+opt-level = 3
+panic = "abort"
+strip = "symbols"

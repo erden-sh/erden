@@ -100,7 +100,7 @@ export function optOutSet(value: string | undefined): boolean {
  * Variables CI services set. `CI`, `BUILD_NUMBER` and `RUN_ID` are what GitHub CLI checks (after ci-info); the rest name
  * services that set no `CI`.
  */
-const CI_VARIABLES = Object.freeze([
+export const CI_VARIABLES = Object.freeze([
     'CI',
     'CONTINUOUS_INTEGRATION',
     'BUILD_NUMBER',
