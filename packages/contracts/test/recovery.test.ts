@@ -14,6 +14,8 @@ import {
     renderErrorRecovery,
 } from '../src/index.js';
 
+// `telemetry` and `upgrade` are commands of the public CLI (erden-sh/erden). This repository's CLI does not have them, but
+// their catalog entries are authoritative here and generate the advisory pages released CLIs link to.
 const CLI_COMMANDS = new Set([
     'add',
     'check',

@@ -1,0 +1,493 @@
+//! Typed semantic axioms for the V1 slice the gate reads.
+//!
+//! An axiom is a pure function of one asserted triple and the kind of the property it uses. The
+//! JSON form the reasoner protocol carries (`to_value`) is rendered only where it is needed: the
+//! id of an axiom that was not stored, the request text of an added axiom, or a full request when
+//! the gate classifies. Unchanged axioms stay typed.
+
+use std::collections::HashMap;
+
+use serde_json::{Value, json};
+
+use crate::canonical::push_string;
+use crate::closure::ClosureAxiom;
+use crate::turtle::{Object, RDF_TYPE, Triple};
+
+const RDFS_SUBCLASS: &str = "http://www.w3.org/2000/01/rdf-schema#subClassOf";
+const RDFS_DOMAIN: &str = "http://www.w3.org/2000/01/rdf-schema#domain";
+const RDFS_RANGE: &str = "http://www.w3.org/2000/01/rdf-schema#range";
+
+pub enum Axiom {
+    Declaration {
+        entity: &'static str,
+        iri: String,
+    },
+    ClassAssertion {
+        class: String,
+        individual: String,
+    },
+    SubClassOf {
+        sub: String,
+        sup: String,
+    },
+    PropertyDomain {
+        property: String,
+        kind: String,
+        domain: String,
+    },
+    PropertyRange {
+        property: String,
+        kind: String,
+        range: String,
+    },
+    DataPropertyAssertion {
+        property: String,
+        subject: String,
+        lexical: String,
+        datatype: String,
+        language: Option<String>,
+    },
+    ObjectPropertyAssertion {
+        property: String,
+        subject: String,
+        object: String,
+    },
+}
+
+impl Axiom {
+    /// Every IRI the axiom names, in any position, except a literal's datatype.
+    pub fn iris(&self) -> Vec<&str> {
+        match self {
+            Self::Declaration { iri, .. } => vec![iri],
+            Self::ClassAssertion { class, individual } => vec![class, individual],
+            Self::SubClassOf { sub, sup } => vec![sub, sup],
+            Self::PropertyDomain {
+                property, domain, ..
+            } => vec![property, domain],
+            Self::PropertyRange {
+                property, range, ..
+            } => vec![property, range],
+            Self::DataPropertyAssertion {
+                property, subject, ..
+            } => vec![property, subject],
+            Self::ObjectPropertyAssertion {
+                property,
+                subject,
+                object,
+            } => vec![property, subject, object],
+        }
+    }
+
+    /// Append the canonical JSON of this axiom with its `id` and `provenance`: the same bytes as
+    /// `canonical` of the value `to_value` gives plus those two keys, without building a value.
+    /// Keys are written in UTF-16 order.
+    pub fn write_json(&self, out: &mut String, id: &str, source_id: &str, source_digest: &str) {
+        const GRAPH: &str = "\"graph\":{\"kind\":\"DefaultGraph\"},";
+        let head = |out: &mut String| {
+            out.push_str("\"id\":");
+            push_string(out, id);
+            out.push(',');
+        };
+        let provenance = |out: &mut String| {
+            out.push_str("\"provenance\":{\"locator\":");
+            let mut locator = String::with_capacity(16 + source_id.len() + id.len());
+            locator.push_str("erden-source:");
+            locator.push_str(source_id);
+            locator.push('#');
+            locator.push_str(id);
+            push_string(out, &locator);
+            out.push_str(",\"sourceDigest\":");
+            push_string(out, source_digest);
+            out.push_str(",\"sourceId\":");
+            push_string(out, source_id);
+            out.push_str(",\"status\":\"available\"}");
+        };
+        let field = |out: &mut String, key: &str, value: &str| {
+            out.push('"');
+            out.push_str(key);
+            out.push_str("\":");
+            push_string(out, value);
+            out.push(',');
+        };
+        let class = |out: &mut String, key: &str, iri: &str| {
+            out.push('"');
+            out.push_str(key);
+            out.push_str("\":{\"iri\":");
+            push_string(out, iri);
+            out.push_str(",\"kind\":\"NamedClass\"},");
+        };
+        out.push('{');
+        match self {
+            Self::Declaration { entity, iri } => {
+                field(out, "entityKind", entity);
+                out.push_str(GRAPH);
+                head(out);
+                field(out, "iri", iri);
+                out.push_str("\"kind\":\"Declaration\",");
+                provenance(out);
+            }
+            Self::ClassAssertion {
+                class: owner,
+                individual,
+            } => {
+                class(out, "classExpression", owner);
+                out.push_str(GRAPH);
+                head(out);
+                field(out, "individual", individual);
+                out.push_str("\"kind\":\"ClassAssertion\",");
+                provenance(out);
+            }
+            Self::SubClassOf { sub, sup } => {
+                out.push_str(GRAPH);
+                head(out);
+                out.push_str("\"kind\":\"SubClassOf\",");
+                provenance(out);
+                out.push(',');
+                class(out, "subClass", sub);
+                class(out, "superClass", sup);
+                out.pop();
+            }
+            Self::PropertyDomain {
+                property,
+                kind,
+                domain,
+            } => {
+                class(out, "domain", domain);
+                out.push_str(GRAPH);
+                head(out);
+                out.push_str("\"kind\":\"PropertyDomain\",");
+                field(out, "property", property);
+                field(out, "propertyKind", kind);
+                provenance(out);
+            }
+            Self::PropertyRange {
+                property,
+                kind,
+                range,
+            } => {
+                out.push_str(GRAPH);
+                head(out);
+                out.push_str("\"kind\":\"PropertyRange\",");
+                field(out, "property", property);
+                field(out, "propertyKind", kind);
+                provenance(out);
+                out.push(',');
+                field(out, "range", range);
+                out.pop();
+            }
+            Self::DataPropertyAssertion {
+                property,
+                subject,
+                lexical,
+                datatype,
+                language,
+            } => {
+                out.push_str(GRAPH);
+                head(out);
+                out.push_str("\"kind\":\"DataPropertyAssertion\",");
+                field(out, "property", property);
+                provenance(out);
+                out.push(',');
+                field(out, "subject", subject);
+                out.push_str("\"value\":{");
+                field(out, "datatype", datatype);
+                out.push_str("\"kind\":\"Literal\",\"language\":");
+                match language {
+                    Some(language) => push_string(out, language),
+                    None => out.push_str("null"),
+                }
+                out.push_str(",\"lexicalForm\":");
+                push_string(out, lexical);
+                out.push('}');
+            }
+            Self::ObjectPropertyAssertion {
+                property,
+                subject,
+                object,
+            } => {
+                out.push_str(GRAPH);
+                head(out);
+                out.push_str("\"kind\":\"ObjectPropertyAssertion\",");
+                field(out, "object", object);
+                field(out, "property", property);
+                provenance(out);
+                out.push(',');
+                field(out, "subject", subject);
+                out.pop();
+            }
+        }
+        out.push('}');
+    }
+}
+
+/// An axiom and its stable id.
+pub struct Ax {
+    pub id: String,
+    pub axiom: Axiom,
+}
+
+impl Axiom {
+    /// The semantic axiom of `triple`. The message is the gate's refusal text.
+    pub fn of(triple: &Triple, kinds: &HashMap<String, String>) -> Result<Self, String> {
+        let predicate = triple.predicate.as_str();
+        if predicate == RDF_TYPE {
+            let object = iri(&triple.object, "a type")?;
+            if let Some(entity) = entity_kind(&object) {
+                return Ok(Self::Declaration {
+                    entity,
+                    iri: iri(&triple.subject, "a declaration")?,
+                });
+            }
+            return Ok(Self::ClassAssertion {
+                class: object,
+                individual: iri(&triple.subject, "a class assertion")?,
+            });
+        }
+        if predicate == RDFS_SUBCLASS {
+            return Ok(Self::SubClassOf {
+                sub: iri(&triple.subject, "a subclass")?,
+                sup: iri(&triple.object, "a superclass")?,
+            });
+        }
+        if predicate == RDFS_DOMAIN {
+            let property = iri(&triple.subject, "a domain")?;
+            let kind = kinds
+                .get(&property)
+                .ok_or_else(|| format!("rdfs:domain on an untyped property {property}"))?
+                .clone();
+            return Ok(Self::PropertyDomain {
+                domain: iri(&triple.object, "a domain class")?,
+                property,
+                kind,
+            });
+        }
+        if predicate == RDFS_RANGE {
+            let property = iri(&triple.subject, "a range")?;
+            let kind = kinds
+                .get(&property)
+                .ok_or_else(|| format!("rdfs:range on an untyped property {property}"))?
+                .clone();
+            return Ok(Self::PropertyRange {
+                range: iri(&triple.object, "a range")?,
+                property,
+                kind,
+            });
+        }
+        let property_kind = kinds
+            .get(predicate)
+            .ok_or_else(|| format!("this gate does not read predicate {predicate}"))?;
+        if property_kind == "DataProperty" {
+            let Object::Literal {
+                lexical,
+                datatype,
+                language,
+            } = &triple.object
+            else {
+                return Err("a data property value must be a literal".to_owned());
+            };
+            return Ok(Self::DataPropertyAssertion {
+                property: predicate.to_owned(),
+                subject: iri(&triple.subject, "a data assertion")?,
+                lexical: lexical.clone(),
+                datatype: datatype.clone(),
+                language: language.clone(),
+            });
+        }
+        if property_kind == "ObjectProperty" {
+            return Ok(Self::ObjectPropertyAssertion {
+                property: predicate.to_owned(),
+                subject: iri(&triple.subject, "an object assertion")?,
+                object: iri(&triple.object, "an object assertion")?,
+            });
+        }
+        Err(format!(
+            "this gate does not assert {property_kind} properties"
+        ))
+    }
+
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::Declaration { .. } => "Declaration",
+            Self::ClassAssertion { .. } => "ClassAssertion",
+            Self::SubClassOf { .. } => "SubClassOf",
+            Self::PropertyDomain { .. } => "PropertyDomain",
+            Self::PropertyRange { .. } => "PropertyRange",
+            Self::DataPropertyAssertion { .. } => "DataPropertyAssertion",
+            Self::ObjectPropertyAssertion { .. } => "ObjectPropertyAssertion",
+        }
+    }
+
+    /// The semantic axiom object of the reasoner protocol, without id or provenance.
+    pub fn to_value(&self) -> Value {
+        let graph = json!({"kind": "DefaultGraph"});
+        match self {
+            Self::Declaration { entity, iri } => json!({
+                "kind": "Declaration",
+                "graph": graph,
+                "entityKind": entity,
+                "iri": iri,
+            }),
+            Self::ClassAssertion { class, individual } => json!({
+                "kind": "ClassAssertion",
+                "graph": graph,
+                "classExpression": {"kind": "NamedClass", "iri": class},
+                "individual": individual,
+            }),
+            Self::SubClassOf { sub, sup } => json!({
+                "kind": "SubClassOf",
+                "graph": graph,
+                "subClass": {"kind": "NamedClass", "iri": sub},
+                "superClass": {"kind": "NamedClass", "iri": sup},
+            }),
+            Self::PropertyDomain {
+                property,
+                kind,
+                domain,
+            } => json!({
+                "kind": "PropertyDomain",
+                "graph": graph,
+                "property": property,
+                "propertyKind": kind,
+                "domain": {"kind": "NamedClass", "iri": domain},
+            }),
+            Self::PropertyRange {
+                property,
+                kind,
+                range,
+            } => json!({
+                "kind": "PropertyRange",
+                "graph": graph,
+                "property": property,
+                "propertyKind": kind,
+                "range": range,
+            }),
+            Self::DataPropertyAssertion {
+                property, subject, ..
+            } => json!({
+                "kind": "DataPropertyAssertion",
+                "graph": graph,
+                "property": property,
+                "subject": subject,
+                "value": self.literal_value(),
+            }),
+            Self::ObjectPropertyAssertion {
+                property,
+                subject,
+                object,
+            } => json!({
+                "kind": "ObjectPropertyAssertion",
+                "graph": graph,
+                "property": property,
+                "subject": subject,
+                "object": object,
+            }),
+        }
+    }
+
+    fn literal_value(&self) -> Value {
+        let Self::DataPropertyAssertion {
+            lexical,
+            datatype,
+            language,
+            ..
+        } = self
+        else {
+            return Value::Null;
+        };
+        json!({
+            "kind": "Literal",
+            "lexicalForm": lexical,
+            "datatype": datatype,
+            "language": language.clone().map(Value::String).unwrap_or(Value::Null),
+        })
+    }
+}
+
+impl ClosureAxiom for Ax {
+    fn axiom_id(&self) -> &str {
+        &self.id
+    }
+
+    fn atomic(&self) -> Option<(String, String, Value)> {
+        match &self.axiom {
+            Axiom::SubClassOf { sub, sup } => Some((
+                sub.clone(),
+                RDFS_SUBCLASS.to_owned(),
+                Value::String(sup.clone()),
+            )),
+            Axiom::ClassAssertion { class, individual } => Some((
+                individual.clone(),
+                RDF_TYPE.to_owned(),
+                Value::String(class.clone()),
+            )),
+            Axiom::ObjectPropertyAssertion {
+                property,
+                subject,
+                object,
+            } => Some((
+                subject.clone(),
+                property.clone(),
+                Value::String(object.clone()),
+            )),
+            Axiom::DataPropertyAssertion {
+                property, subject, ..
+            } => Some((
+                subject.clone(),
+                property.clone(),
+                self.axiom.literal_value(),
+            )),
+            _ => None,
+        }
+    }
+
+    fn domain_parts(&self) -> Option<(&str, &str, Value)> {
+        match &self.axiom {
+            Axiom::PropertyDomain {
+                property,
+                kind,
+                domain,
+            } => Some((property, kind, Value::String(domain.clone()))),
+            _ => None,
+        }
+    }
+
+    fn range_parts(&self) -> Option<(&str, &str, Value)> {
+        match &self.axiom {
+            Axiom::PropertyRange {
+                property,
+                kind,
+                range,
+            } => Some((property, kind, Value::String(range.clone()))),
+            _ => None,
+        }
+    }
+
+    fn maintained(&self) -> bool {
+        match &self.axiom {
+            Axiom::PropertyRange { kind, .. } => kind == "ObjectProperty" || kind == "DataProperty",
+            _ => true,
+        }
+    }
+}
+
+fn iri(term: &Object, role: &str) -> Result<String, String> {
+    match term {
+        Object::Iri(value) => Ok(value.clone()),
+        _ => Err(format!("{role} must be an IRI in this gate")),
+    }
+}
+
+fn entity_kind(iri: &str) -> Option<&'static str> {
+    match iri {
+        "http://www.w3.org/2002/07/owl#Ontology" => Some("Ontology"),
+        "http://www.w3.org/2002/07/owl#Class" | "http://www.w3.org/2000/01/rdf-schema#Class" => {
+            Some("Class")
+        }
+        "http://www.w3.org/2002/07/owl#ObjectProperty" => Some("ObjectProperty"),
+        "http://www.w3.org/2002/07/owl#DatatypeProperty" => Some("DataProperty"),
+        "http://www.w3.org/2002/07/owl#AnnotationProperty" => Some("AnnotationProperty"),
+        "http://www.w3.org/2002/07/owl#NamedIndividual" => Some("NamedIndividual"),
+        "http://www.w3.org/2000/01/rdf-schema#Datatype" => Some("Datatype"),
+        _ => None,
+    }
+}

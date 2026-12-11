@@ -39,6 +39,9 @@
         "shacl/distribution/src/artifacts.js",
         "shacl/*-x64-*/metadata.json",
         "shacl/*-arm64*/metadata.json",
-        "shacl/qualification/**"
+        "shacl/qualification/**",
+        "bench/latency/golden/**",
+        "bench/latency/fixtures/**",
+        "bench/latency/results.tsv"
     ]
 }

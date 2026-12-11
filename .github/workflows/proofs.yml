@@ -1,0 +1,37 @@
+name: proofs
+
+# The Lean proofs under proofs/ (proofs/README.md): that reusing stored check results after an edit gives the same
+# report as a full recompute. The job builds them and fails when a theorem rests on `sorry` or on an axiom other than
+# `propext` and `Quot.sound` (proofs/scripts/check.sh).
+on:
+    push:
+        branches: [main]
+    pull_request:
+
+permissions:
+    contents: read
+
+jobs:
+    proofs:
+        # Temporary: was ubuntu-24.04
+        # A Blacksmith runner label; runner contents are not content-addressed.
+        runs-on: blacksmith-2vcpu-ubuntu-2404
+        env:
+            # elan, Lean's toolchain manager, pinned by release and by the sha256 of its Linux x64 archive.
+            ELAN_VERSION: v4.5.0
+            ELAN_SHA256: 797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4
+        steps:
+            - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+              with:
+                  persist-credentials: false
+            # No default toolchain: lake reads the version from proofs/lean-toolchain, and elan installs that one.
+            - name: Install elan
+              run: |
+                  curl --fail --silent --show-error --location --output "$RUNNER_TEMP/elan.tar.gz" \
+                      "https://github.com/leanprover/elan/releases/download/$ELAN_VERSION/elan-x86_64-unknown-linux-gnu.tar.gz"
+                  echo "$ELAN_SHA256  $RUNNER_TEMP/elan.tar.gz" | sha256sum --check --strict
+                  tar --extract --gzip --file "$RUNNER_TEMP/elan.tar.gz" --directory "$RUNNER_TEMP"
+                  "$RUNNER_TEMP/elan-init" -y --no-modify-path --default-toolchain none
+                  echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+            - name: Build the proofs and check their axioms
+              run: bash proofs/scripts/check.sh

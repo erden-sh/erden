@@ -159,6 +159,16 @@ describe('PackProject', () => {
         });
     });
 
+    it('packs an upstream version and its +erden.N revision, and refuses other build metadata', async () => {
+        const { root, service } = await fixture();
+        const plain = await Effect.runPromise(service.pack({ version: '1.2.3', from: root }));
+        const revised = await Effect.runPromise(service.pack({ version: '1.2.3+erden.1', from: root }));
+        expect(plain.version).toBe('1.2.3');
+        expect(revised.version).toBe('1.2.3+erden.1');
+        expect(revised.output.path).not.toBe(plain.output.path);
+        await expect(Effect.runPromise(service.pack({ version: '1.2.3+build.5', from: root }))).rejects.toBeDefined();
+    });
+
     it('packs the whole regular-file project deterministically with the canonical report', async () => {
         const { parent, root, service } = await fixture();
         const report = await Effect.runPromise(service.pack({ version: '1.2.3', from: root }));
@@ -1004,9 +1014,10 @@ describe('PackProject', () => {
                     Effect.tryPromise({
                         try: async () => {
                             const ontology = join(root, 'ontology.ttl');
-                            const bytes = await fs.readFile(ontology);
-                            await fs.rm(ontology);
-                            await fs.writeFile(ontology, bytes);
+                            // Write the replacement before the original goes away, so ext4 cannot hand the freed inode
+                            // straight back within one timestamp tick and leave nothing to detect.
+                            await fs.writeFile(`${ontology}.substitute`, await fs.readFile(ontology));
+                            await fs.rename(`${ontology}.substitute`, ontology);
                             return await Effect.runPromise(packageCodec.encode(input));
                         },
                         catch: (cause) => cause,

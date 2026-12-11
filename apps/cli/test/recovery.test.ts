@@ -93,13 +93,15 @@ describe('a manifest field this release does not know', () => {
         ['check', ['check', '--offline'], 'Erden check could not complete [manifest/CHECK_MANIFEST_INVALID]: '],
         ['path', ['path', '@example/other'], 'Erden path failed [PROJECT_PATH_MANIFEST_UNAVAILABLE]: '],
     ] as const)('is named by erden %s, with the cause, the fix and the advisory page', async (_, arguments_, first) => {
-        const result = await run(await project({ lint: { rules: {} } }), ...arguments_);
+        const result = await run(await project({ futureField: { rules: {} } }), ...arguments_);
         expect(result.exit).toBe(CLI_EXIT.operational);
         expect(result.stdout).toEqual([]);
         const text = result.stderr.join('');
         expect(text.startsWith(first)).toBe(true);
         // The exact text released CLIs print, so one advisory covers every release.
-        expect(text).toMatch(/\n- erden\.config\.json:\d+:\d+ \[unknown-field\] Unknown manifest field "lint"\n/u);
+        expect(text).toMatch(
+            /\n- erden\.config\.json:\d+:\d+ \[unknown-field\] Unknown manifest field "futureField"\n/u,
+        );
         expect(text).toContain(
             '\n[unknown-field]\nCause: The manifest has a field this Erden release does not define: a misspelled field, or a field that a newer Erden release added.\nFix:\n',
         );
@@ -115,7 +117,7 @@ describe('a manifest field this release does not know', () => {
     ] as const)(
         'is one erden.error/v1 line on standard error for erden %s --json',
         async (command, arguments_, code) => {
-            const result = await run(await project({ provides: ['https://example.test/other'] }), ...arguments_);
+            const result = await run(await project({ futureField: ['https://example.test/other'] }), ...arguments_);
             expect(result.exit).toBe(CLI_EXIT.operational);
             expect(result.stdout).toEqual([]);
             const document = errorDocument(result);
@@ -126,7 +128,11 @@ describe('a manifest field this release does not know', () => {
                 exitCode: 3,
                 cliVersion: cliVersion(),
                 diagnostics: [
-                    { code: 'unknown-field', message: 'Unknown manifest field "provides"', file: 'erden.config.json' },
+                    {
+                        code: 'unknown-field',
+                        message: 'Unknown manifest field "futureField"',
+                        file: 'erden.config.json',
+                    },
                 ],
                 recovery: { code, docs: `https://erden.sh/docs/errors/${code.toLowerCase().replaceAll('_', '-')}` },
             });
@@ -146,10 +152,10 @@ describe('a manifest field this release does not know', () => {
 
 describe('a manifest that needs a newer CLI', () => {
     it('says which release, which release this is, and how to upgrade', async () => {
-        const directory = await project({ requires: { cli: '99.0.0' }, lint: {} });
+        const directory = await project({ requires: { cli: '99.0.0' }, futureField: {} });
         const text = (await run(directory, 'check', '--offline')).stderr.join('');
         expect(text).toContain(
-            `[cli-too-old] This manifest needs Erden CLI 99.0.0 or newer; this is Erden CLI ${cliVersion()}. It uses a field this release does not know: "lint"\n`,
+            `[cli-too-old] This manifest needs Erden CLI 99.0.0 or newer; this is Erden CLI ${cliVersion()}. It uses a field this release does not know: "futureField"\n`,
         );
         expect(text).toContain(`\nNeeds: Erden CLI 99.0.0 or newer (this is ${cliVersion()})\n`);
         expect(text).toContain('\n     $ curl -fsSL https://erden.sh/install | sh\n');

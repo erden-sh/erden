@@ -1,0 +1,6 @@
+name = "erden-proofs"
+version = "0.1.0"
+defaultTargets = ["ErdenProofs"]
+
+[[lean_lib]]
+name = "ErdenProofs"

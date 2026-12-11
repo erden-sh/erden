@@ -1,0 +1,13 @@
+{
+    "schemaVersion": 1,
+    "canonicalIri": "https://example.invalid/erden/latency-gate/fail",
+    "alias": "@example/latency-gate-fail",
+    "ownedIriPrefixes": ["https://example.invalid/erden/latency-gate/fail#"],
+    "title": "Latency gate, violating code graph",
+    "description": "The module shape conforms. checkToken is a function with no name, so the function shape reports a violation. The competency question still expects one module. The check must exit 1.",
+    "sources": {
+        "ontology": ["ontology.ttl"],
+        "shapes": ["shapes.ttl"],
+        "competencyQuestions": ["question.rq"]
+    }
+}

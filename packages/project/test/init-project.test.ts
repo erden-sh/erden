@@ -408,9 +408,10 @@ describe('InitProject application operation', () => {
                 renames += 1;
                 await fs.rename(from, to);
                 if (renames === 1) {
-                    const bytes = await fs.readFile(to);
-                    await fs.rm(to);
-                    await fs.writeFile(to, bytes, { flag: 'wx' });
+                    // Write the replacement before the original goes away, so ext4 cannot hand the freed inode
+                    // straight back within one timestamp tick and leave nothing to detect.
+                    await fs.writeFile(`${to}.substitute`, await fs.readFile(to), { flag: 'wx' });
+                    await fs.rename(`${to}.substitute`, to);
                 }
             }) as typeof fs.rename,
         });
@@ -441,8 +442,10 @@ describe('InitProject application operation', () => {
                 if (typeof args[0] === 'string' && args[0] === targetOntology) {
                     ontologyReads += 1;
                     if (ontologyReads === 2) {
-                        await fs.rm(targetOntology);
-                        await fs.writeFile(targetOntology, bytes, { flag: 'wx' });
+                        // Write the replacement before the original goes away, so ext4 cannot hand the freed inode
+                        // straight back within one timestamp tick and leave nothing to detect.
+                        await fs.writeFile(`${targetOntology}.substitute`, bytes, { flag: 'wx' });
+                        await fs.rename(`${targetOntology}.substitute`, targetOntology);
                     }
                 }
                 return bytes;
