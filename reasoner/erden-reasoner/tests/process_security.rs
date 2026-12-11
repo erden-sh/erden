@@ -130,23 +130,6 @@ fn invoke_with(
     (output, started.elapsed())
 }
 
-/// How long a refusal or a bounded failure may take before it counts as not prompt. The limit is measured, not fixed:
-/// three times what this build and host need for one ordinary request through the public entry (calibrated once, so an
-/// unoptimized build or a loaded host stretches the limit and the work it measures together), never under 5 s and never
-/// over 20 s, since the hang and slow modes sleep 30 s and must still be told apart. The clock starts at process spawn,
-/// so compile time is never part of it.
-fn prompt_limit() -> Duration {
-    static LIMIT: std::sync::OnceLock<Duration> = std::sync::OnceLock::new();
-    *LIMIT.get_or_init(|| {
-        let (output, elapsed) = invoke(&[], None, Some(&request(5_000)));
-        assert!(
-            output.status.success(),
-            "the calibration request must be answered"
-        );
-        (elapsed * 3).clamp(Duration::from_secs(5), Duration::from_secs(20))
-    })
-}
-
 fn assert_closed(output: &Output, elapsed: Duration) {
     assert!(!output.status.success(), "direct worker probe must fail");
     assert!(
@@ -154,7 +137,7 @@ fn assert_closed(output: &Output, elapsed: Duration) {
         "direct worker probe exceeded stdout ceiling"
     );
     assert!(
-        elapsed < prompt_limit(),
+        elapsed < Duration::from_secs(5),
         "direct worker probe did not fail promptly: {elapsed:?}"
     );
 }
@@ -214,7 +197,7 @@ fn direct_untrusted_worker_has_the_same_canonical_reasoning_boundary() {
     let valid = request(5_000);
     let (output, elapsed) = invoke(&[UNTRUSTED_WORKER_ARG], None, Some(&valid));
     assert!(output.status.success());
-    assert!(elapsed < prompt_limit());
+    assert!(elapsed < Duration::from_secs(5));
     assert!(output.stderr.is_empty());
     erden_reasoner::validate_worker_output(&output.stdout).expect("canonical bounded response");
     assert!(output.stdout.len() <= erden_reasoner::MAX_WORKER_STDOUT_BYTES);
@@ -267,7 +250,7 @@ fn supervisor_generated_containment_refusals_are_canonical_and_bounded() {
     for mode in ["hang", "slow"] {
         let (output, elapsed) = invoke(&[], Some(mode), Some(&short));
         assert!(output.status.success());
-        assert!(elapsed < prompt_limit());
+        assert!(elapsed < Duration::from_secs(5));
         erden_reasoner::validate_worker_output(&output.stdout)
             .expect("timeout refusal must be canonical and bounded");
     }
@@ -275,7 +258,7 @@ fn supervisor_generated_containment_refusals_are_canonical_and_bounded() {
     for mode in ["oversized", "worker-failure"] {
         let (output, elapsed) = invoke(&[], Some(mode), Some(&bounded));
         assert!(output.status.success());
-        assert!(elapsed < prompt_limit());
+        assert!(elapsed < Duration::from_secs(5));
         erden_reasoner::validate_worker_output(&output.stdout)
             .expect("worker failure/output refusal must be canonical and bounded");
     }
@@ -317,7 +300,7 @@ fn a_worker_that_keeps_allocating_stops_at_its_memory_budget_with_a_named_refusa
         Some(&bounded),
     );
     assert!(
-        elapsed < prompt_limit(),
+        elapsed < Duration::from_secs(5),
         "the budget must stop the worker long before its wall time: {elapsed:?}"
     );
     let (code, message) = refusal(&output);
@@ -368,7 +351,7 @@ fn a_memory_budget_setting_outside_its_grammar_or_bounds_is_refused_by_name() {
     let bounded = request(5_000);
     for setting in ["", "0", "1048576", "68719476737", "2G", "04294967296", "-1"] {
         let (output, elapsed) = invoke_with(&[], None, Some(setting), Some(&bounded));
-        assert!(elapsed < prompt_limit());
+        assert!(elapsed < Duration::from_secs(5));
         let (code, message) = refusal(&output);
         assert_eq!(code, "memory-budget-setting", "{setting:?}");
         assert!(
@@ -388,7 +371,7 @@ fn a_memory_budget_setting_outside_its_grammar_or_bounds_is_refused_by_name() {
 fn a_worker_ended_by_a_signal_is_reported_as_that_not_as_a_malformed_answer() {
     let bounded = request(5_000);
     let (output, elapsed) = invoke(&[], Some("abort"), Some(&bounded));
-    assert!(elapsed < prompt_limit());
+    assert!(elapsed < Duration::from_secs(5));
     let (code, message) = refusal(&output);
     assert_eq!(code, "worker-process-failed");
     assert!(message.contains("signal 6"), "{message}");
