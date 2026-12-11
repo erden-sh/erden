@@ -119,12 +119,13 @@ fn invoke_with(
     let mut child = command.spawn().expect("spawn direct invocation probe");
     if let Some(input) = input {
         use std::io::Write;
-        child
-            .stdin
-            .take()
-            .expect("probe stdin")
-            .write_all(input)
-            .expect("write probe input");
+        // A probe that refuses its settings can exit before it reads stdin, so the write may
+        // meet a closed pipe. The refusal is still checked from the exit status and output.
+        match child.stdin.take().expect("probe stdin").write_all(input) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => {}
+            Err(error) => panic!("write probe input: {error}"),
+        }
     }
     let output = child.wait_with_output().expect("wait for direct probe");
     (output, started.elapsed())
