@@ -1,4 +1,11 @@
+import { createRequire } from 'node:module';
+import { isMainThread, parentPort, workerData } from 'node:worker_threads';
+
+/** Marks the worker data of a local query worker, so this module starts the worker only in its own thread. */
+export const LOCAL_QUERY_WORKER_SCHEMA = 'erden.local-query-worker/v1';
+
 interface WorkerInput {
+    readonly schema: typeof LOCAL_QUERY_WORKER_SCHEMA;
     readonly directory: string;
     readonly seed: string;
     readonly nquads: string;
@@ -10,21 +17,17 @@ interface WorkerInput {
     }>;
 }
 
-/**
- * The local query worker. Self-contained: it is serialized with `toString()` and evaluated in a worker thread, with
- * native `import` supplied, so it may use nothing from its module.
- */
-export async function localQueryWorker(load: (specifier: string) => Promise<unknown>): Promise<void> {
-    const { parentPort, workerData } = (await load('node:worker_threads')) as {
-        readonly parentPort: import('node:worker_threads').MessagePort | null;
-        readonly workerData: unknown;
-    };
-    const { createRequire } = (await load('node:module')) as typeof import('node:module');
-    const data = workerData as WorkerInput;
-    function post(message: Readonly<Record<string, unknown>>): void {
-        parentPort?.postMessage(message);
-    }
+function post(message: Readonly<Record<string, unknown>>): void {
+    parentPort?.postMessage(message);
+}
 
+/**
+ * The local query worker. The engine starts this module as the worker's own file (not its `toString()` evaluated in
+ * the thread: a bundler may put helpers of its own into a function's text, such as the `__name` calls of esbuild's
+ * keepNames, which the single executable's bundle has, and those do not exist in a worker), so it may import what it
+ * needs. Node.js runs the TypeScript source itself when the engine runs from source.
+ */
+function localQueryWorker(data: WorkerInput): void {
     // Deterministic engine entropy, as the registry's release query worker has: Oxigraph draws blank-node identifiers
     // from crypto.getRandomValues, so a fixed seed gives the same labels for the same dataset and query.
     const state = new Uint32Array(4);
@@ -113,6 +116,19 @@ export async function localQueryWorker(load: (specifier: string) => Promise<unkn
             text,
             loadMilliseconds: index === 0 ? loadMilliseconds : 0,
             queryMilliseconds: performance.now() - queryStarted,
+        });
+    }
+}
+
+if (!isMainThread && (workerData as { readonly schema?: unknown } | null)?.schema === LOCAL_QUERY_WORKER_SCHEMA) {
+    try {
+        localQueryWorker(workerData as WorkerInput);
+    } catch (cause) {
+        // The worker failed before it could answer: the engine reports this message for every query of the batch.
+        post({
+            outcome: 'unavailable',
+            stage: 'start',
+            message: cause instanceof Error ? `${cause.name}: ${cause.message}` : String(cause),
         });
     }
 }
