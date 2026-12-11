@@ -145,10 +145,13 @@ describe('what the native gate takes', () => {
         }
         mkdirSync(join(root, 'nested'));
         expect(await nativeGateProject(join(root, 'nested'), undefined)).toMatchObject({ kind: 'project', root });
-        // A manifest mode the legacy check refuses is not the gate's to pass.
-        chmodSync(join(root, 'erden.config.json'), 0o664);
-        expect(await nativeGateProject(root, undefined)).toMatchObject({ kind: 'unsupported' });
-        chmodSync(join(root, 'erden.config.json'), 0o644);
+        // A manifest mode the legacy check refuses is not the gate's to pass. Windows has no such modes: the legacy
+        // check does not read them there, and chmod cannot set group write.
+        if (process.platform !== 'win32') {
+            chmodSync(join(root, 'erden.config.json'), 0o664);
+            expect(await nativeGateProject(root, undefined)).toMatchObject({ kind: 'unsupported' });
+            chmodSync(join(root, 'erden.config.json'), 0o644);
+        }
         // Neither is a lock that is not the exact canonical serialization.
         writeFileSync(join(root, 'erden.lock'), `${readFileSync(join(root, 'erden.lock'), 'utf8')}\n`);
         expect(await nativeGateProject(root, undefined)).toMatchObject({ kind: 'unsupported' });
