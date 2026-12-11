@@ -261,7 +261,7 @@ for (const side of ['off', 'on']) {
             commit,
             fmt(w.p50),
             fmt(c.p50),
-            fmt(rss.p50).replace(/0$/u, ''),
+            rss.p50.toFixed(2),
             fmt(cpu.p50),
             'na',
             '0.000',
