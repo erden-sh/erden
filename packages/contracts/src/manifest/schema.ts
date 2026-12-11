@@ -1,5 +1,6 @@
 import { Schema } from 'effect';
-import { validRange } from 'semver';
+
+import { isSupportedRange } from '@erden/package-format';
 
 import { MANIFEST_JSON_SCHEMA_URL, MANIFEST_SCHEMA_VERSION } from './constants.js';
 import { isRegistryOrigin } from './registry-origin.js';
@@ -140,7 +141,7 @@ export const CitationRootName = Schema.String.check(
 export type CitationRootName = typeof CitationRootName.Type;
 
 export const SemverRange = NonEmptyTrimmedString.check(
-    Schema.makeFilter((value) => validRange(value, { loose: false }) !== null, {
+    Schema.makeFilter((value) => isSupportedRange(value), {
         expected: 'a valid semantic-version range',
         toJsonSchema: () => ({ format: 'semver-range' }),
     }),
@@ -177,6 +178,71 @@ export const OutsideProfilePolicyV1 = Schema.Literals(['refuse', 'report']).anno
 });
 export type OutsideProfilePolicyV1 = typeof OutsideProfilePolicyV1.Type;
 
+const LINT_RULE_NAME_PATTERN = /^erden\/[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u;
+
+/** Whether a string has the shape of an Erden lint rule name, such as `erden/import-without-dependency`. */
+export function isLintRuleName(value: string): boolean {
+    return LINT_RULE_NAME_PATTERN.test(value);
+}
+
+export const LintRuleName = Schema.String.check(
+    Schema.makeFilter(isLintRuleName, {
+        expected: 'a lint rule name such as erden/import-without-dependency',
+        toJsonSchema: () => ({ pattern: LINT_RULE_NAME_PATTERN.source }),
+    }),
+);
+export type LintRuleName = typeof LintRuleName.Type;
+
+/** An absolute IRI as an RDF source writes it; unlike a canonical ontology IRI it is not checked against a URL serialization. */
+export function isAbsoluteIri(value: string): boolean {
+    return ABSOLUTE_IRI_PATTERN.test(value);
+}
+
+const AbsoluteIri = Schema.String.check(
+    Schema.makeFilter(isAbsoluteIri, {
+        expected: 'an absolute IRI',
+        toJsonSchema: () => ({ pattern: ABSOLUTE_IRI_PATTERN.source }),
+    }),
+);
+
+export const ProvidedIris = Schema.Array(AbsoluteIri)
+    .check(
+        Schema.makeFilter((iris) => new Set(iris).size === iris.length, {
+            expected: 'an array of unique absolute IRIs',
+            toJsonSchema: () => ({ uniqueItems: true }),
+        }),
+    )
+    .annotate({
+        description:
+            'Other IRIs this package answers to in an owl:imports besides its canonical IRI, the ontologies its sources declare and their version IRIs: the file URL an upstream publishes it at, or a former IRI. A project that declares this package as a dependency may import it by any of them.',
+    });
+export type ProvidedIris = typeof ProvidedIris.Type;
+
+export const LintSeverityV1 = Schema.Literals(['off', 'warn', 'error']).annotate({
+    description:
+        'How a packaging lint rule reports: off never reports, warn reports without failing, error fails erden lint, and a registry that enforces lint refuses the package at publication.',
+});
+export type LintSeverityV1 = typeof LintSeverityV1.Type;
+
+/**
+ * Packaging lint settings. The schema checks the shape of a rule name, not that the rule exists: the linter reports a
+ * name it does not know (`erden/unknown-rule`), so a manifest that names a rule of a newer release still parses when
+ * an older release reads it as a dependency.
+ */
+export const ManifestLintV1 = Schema.Struct({
+    rules: Schema.optionalKey(Schema.Record(LintRuleName, LintSeverityV1)),
+    allowedImports: Schema.optionalKey(
+        Schema.Record(AbsoluteIri, NonEmptyTrimmedString).annotate({
+            description:
+                'owl:imports IRIs that erden/import-without-dependency accepts although no declared dependency provides them, each with the reason. The lint report lists every one.',
+        }),
+    ),
+}).annotate({
+    description:
+        'Packaging lint settings for erden lint and publication: per-rule severity overrides, keyed by rule name.',
+});
+export type ManifestLintV1 = typeof ManifestLintV1.Type;
+
 export const ManifestRequiresV1 = Schema.Struct({
     cli: Schema.String.check(
         Schema.makeFilter(isExactToolsVersion, {
@@ -202,10 +268,12 @@ export const RawManifestV1 = Schema.Struct({
     description: Schema.optionalKey(NonEmptyTrimmedString),
     registry: Schema.optionalKey(RegistryOrigin),
     outsideProfile: Schema.optionalKey(OutsideProfilePolicyV1),
+    provides: Schema.optionalKey(ProvidedIris),
     requires: Schema.optionalKey(ManifestRequiresV1),
     sources: ManifestSourcesV1,
     citationRoots: Schema.optionalKey(Schema.Record(CitationRootName, ManifestPath)),
     dependencies: Schema.optionalKey(Schema.Record(DependencyIdentifier, SemverRange)),
+    lint: Schema.optionalKey(ManifestLintV1),
 }).annotate({
     title: 'Erden project manifest v1',
     description: 'The strict, format-neutral schema for erden.config.* project manifests.',
@@ -221,6 +289,8 @@ export interface ManifestV1 {
     readonly description?: string;
     readonly registry?: string;
     readonly outsideProfile?: OutsideProfilePolicyV1;
+    /** Present only when the manifest lists at least one; sorted. */
+    readonly provides?: ReadonlyArray<string>;
     readonly requires?: { readonly cli: string };
     readonly sources: {
         readonly ontology: ReadonlyArray<string>;
@@ -229,6 +299,14 @@ export interface ManifestV1 {
     };
     readonly citationRoots: Readonly<Record<string, string>>;
     readonly dependencies: Readonly<Record<string, string>>;
+    /**
+     * Present only when the manifest overrides a rule or allows an import. `rules` is always there, possibly empty;
+     * `allowedImports` only when it has an entry. Both are sorted by key.
+     */
+    readonly lint?: {
+        readonly rules: Readonly<Record<string, LintSeverityV1>>;
+        readonly allowedImports?: Readonly<Record<string, string>>;
+    };
 }
 
 /**
@@ -256,6 +334,12 @@ export function generateManifestJsonSchema(): object {
     const citationRoots = properties?.citationRoots;
     if (citationRoots !== undefined) {
         citationRoots.additionalProperties = false;
+    }
+    const lint = properties?.lint?.properties as Record<string, Record<string, unknown>> | undefined;
+    for (const map of [lint?.rules, lint?.allowedImports]) {
+        if (map !== undefined) {
+            map.additionalProperties = false;
+        }
     }
     return {
         $schema: 'https://json-schema.org/draft/2020-12/schema',

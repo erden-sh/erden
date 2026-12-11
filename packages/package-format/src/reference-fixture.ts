@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
 
-import { satisfies, valid, validRange } from 'semver';
+import { valid } from 'semver';
 
 import {
     ARCHIVE_ROOT,
@@ -20,6 +20,7 @@ import {
     type ReferenceExtractionLimits,
 } from './contract.js';
 import { makePackageIgnorePolicy } from './ignore.js';
+import { isSupportedRange, satisfiesRange } from './version-order.js';
 
 export type ReferenceFileKind = 'device' | 'file' | 'hardlink' | 'symlink';
 
@@ -150,10 +151,10 @@ function semanticVersionSatisfies(version: string, requested: unknown, label: st
         throw new PackageFixtureError('manifest-integrity', `${label} is not a canonical semantic-version range`);
     }
     const candidate = parseExactSemanticVersion(version, `${label} resolved version`);
-    if (validRange(range, { loose: false }) === null) {
+    if (!isSupportedRange(range)) {
         throw new PackageFixtureError('manifest-integrity', `${label} is not a valid semantic-version range`);
     }
-    if (!satisfies(candidate, range, { loose: false })) {
+    if (!satisfiesRange(candidate, range)) {
         throw new PackageFixtureError('manifest-integrity', `${label} does not contain resolved version ${version}`);
     }
 }

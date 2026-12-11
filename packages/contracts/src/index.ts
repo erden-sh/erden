@@ -8,3 +8,12 @@ export * from './artifact-files/index.js';
 export * from './release-comparison/index.js';
 export * from './release-query/index.js';
 export * from './recovery/index.js';
+export {
+    compareVersions,
+    erdenRevision,
+    isPublishableVersion,
+    isSupportedRange,
+    rcompareVersions,
+    satisfiesRange,
+    stripBuildMetadata,
+} from '@erden/package-format';

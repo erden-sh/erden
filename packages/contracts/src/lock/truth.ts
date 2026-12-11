@@ -1,4 +1,4 @@
-import { satisfies } from 'semver';
+import { satisfiesRange } from '@erden/package-format';
 
 import { compareCodePoints } from '../manifest/constants.js';
 import { isScopedAlias } from '../manifest/schema.js';
@@ -159,7 +159,7 @@ export function assertLockfileTruth(lock: LockfileV1): LockfileV1 {
             node === undefined ||
             node.version !== direct.version ||
             node.archiveSha256 !== direct.archiveSha256 ||
-            !satisfies(node.version, direct.requested, { loose: false })
+            !satisfiesRange(node.version, direct.requested)
         ) {
             throw new LockfileError(
                 'lockfile-truth',
@@ -175,7 +175,7 @@ export function assertLockfileTruth(lock: LockfileV1): LockfileV1 {
                 target === undefined ||
                 target.version !== edge.version ||
                 target.archiveSha256 !== edge.archiveSha256 ||
-                !satisfies(target.version, edge.requested, { loose: false })
+                !satisfiesRange(target.version, edge.requested)
             ) {
                 throw new LockfileError(
                     'lockfile-truth',

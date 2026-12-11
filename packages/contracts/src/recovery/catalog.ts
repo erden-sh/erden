@@ -1019,7 +1019,7 @@ export const ERROR_RECOVERY_CATALOG: Readonly<Record<string, ErrorRecoveryEntry>
     },
     PACK_PROJECT_INVALID_INPUT: {
         family: 'pack',
-        cause: 'The version is not an exact semantic version (for example 1.2.0, no leading "v", no range), or the --output path is not a .erdenpkg file outside the project in an existing folder.',
+        cause: 'The version is not an exact semantic version (for example 1.2.0, no leading "v", no range) or carries build metadata other than +erden.N (for example 3.0.1+erden.2), or the --output path is not a .erdenpkg file outside the project in an existing folder.',
         fix: [
             { description: 'Pass an exact version', command: 'erden pack 1.2.0' },
             {
@@ -3430,4 +3430,15 @@ export const ERROR_RECOVERY_CATALOG: Readonly<Record<string, ErrorRecoveryEntry>
             { description: 'If it repeats, report the project to the Erden team' },
         ],
     },
+
+
+
+
+
+
+
+
+
+
+
 });

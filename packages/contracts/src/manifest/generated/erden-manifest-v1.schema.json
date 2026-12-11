@@ -97,6 +97,16 @@
       ],
       "description": "What the check does with statements Erden does not reason over yet. refuse (the default) fails listing every one; report reasons over everything else, leaves these unreasoned and lists them in the check report."
     },
+    "provides": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z][A-Za-z0-9+.-]*:(?!.*[\\s\\u0000-\\u001f\\u007f-\\u009f\\uD800-\\uDFFF])[\\s\\S]+$",
+        "description": "an absolute IRI"
+      },
+      "uniqueItems": true,
+      "description": "Other IRIs this package answers to in an owl:imports besides its canonical IRI, the ontologies its sources declare and their version IRIs: the file URL an upstream publishes it at, or a former IRI. A project that declares this package as a dependency may import it by any of them."
+    },
     "requires": {
       "type": "object",
       "properties": {
@@ -270,6 +280,50 @@
         ]
       },
       "additionalProperties": false
+    },
+    "lint": {
+      "type": "object",
+      "properties": {
+        "rules": {
+          "type": "object",
+          "patternProperties": {
+            "^erden\\/[a-z][a-z0-9]*(?:-[a-z0-9]+)*$": {
+              "type": "string",
+              "enum": [
+                "off",
+                "warn",
+                "error"
+              ],
+              "description": "How a packaging lint rule reports: off never reports, warn reports without failing, error fails erden lint, and a registry that enforces lint refuses the package at publication."
+            }
+          },
+          "additionalProperties": false
+        },
+        "allowedImports": {
+          "type": "object",
+          "patternProperties": {
+            "^[A-Za-z][A-Za-z0-9+.-]*:(?!.*[\\s\\u0000-\\u001f\\u007f-\\u009f\\uD800-\\uDFFF])[\\s\\S]+$": {
+              "type": "string",
+              "minLength": 1,
+              "description": "a value with a length of at least 1",
+              "allOf": [
+                {
+                  "pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
+                  "description": "a string with no leading or trailing whitespace"
+                },
+                {
+                  "pattern": "^(?![\\s\\S]*[\\uD800-\\uDFFF])[\\s\\S]*$",
+                  "description": "a well-formed Unicode string without lone UTF-16 surrogates"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "description": "owl:imports IRIs that erden/import-without-dependency accepts although no declared dependency provides them, each with the reason. The lint report lists every one."
+        }
+      },
+      "additionalProperties": false,
+      "description": "Packaging lint settings for erden lint and publication: per-rule severity overrides, keyed by rule name."
     }
   },
   "required": [

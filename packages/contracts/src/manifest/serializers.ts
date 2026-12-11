@@ -21,6 +21,7 @@ function canonicalObject(manifest: ManifestV1, includeJsonSchema: boolean): obje
         ...(manifest.description === undefined ? {} : { description: manifest.description }),
         ...(manifest.registry === undefined ? {} : { registry: manifest.registry }),
         ...(manifest.outsideProfile === undefined ? {} : { outsideProfile: manifest.outsideProfile }),
+        ...(manifest.provides === undefined ? {} : { provides: [...manifest.provides] }),
         ...(manifest.requires === undefined ? {} : { requires: { cli: manifest.requires.cli } }),
         sources: {
             ontology: [...manifest.sources.ontology],
@@ -35,6 +36,18 @@ function canonicalObject(manifest: ManifestV1, includeJsonSchema: boolean): obje
         ...(Object.keys(manifest.dependencies).length === 0
             ? {}
             : { dependencies: sortedRecord(manifest.dependencies) }),
+        ...(manifest.lint === undefined
+            ? {}
+            : {
+                  lint: {
+                      ...(Object.keys(manifest.lint.rules).length === 0
+                          ? {}
+                          : { rules: sortedRecord(manifest.lint.rules) }),
+                      ...(manifest.lint.allowedImports === undefined
+                          ? {}
+                          : { allowedImports: sortedRecord(manifest.lint.allowedImports) }),
+                  },
+              }),
     };
 }
 
@@ -81,6 +94,10 @@ function serializeYaml(manifest: ManifestV1): string {
     if (manifest.outsideProfile !== undefined) {
         lines.push(`outsideProfile: ${yamlQuoted(manifest.outsideProfile)}`);
     }
+    if (manifest.provides !== undefined) {
+        lines.push('provides:');
+        yamlArray(lines, '  ', manifest.provides);
+    }
     if (manifest.requires !== undefined) {
         lines.push('requires:', `  cli: ${yamlQuoted(manifest.requires.cli)}`);
     }
@@ -106,6 +123,21 @@ function serializeYaml(manifest: ManifestV1): string {
         lines.push('dependencies:');
         for (const dependency of dependencyNames) {
             lines.push(`  ${yamlQuoted(dependency)}: ${yamlQuoted(manifest.dependencies[dependency] as string)}`);
+        }
+    }
+    if (manifest.lint !== undefined) {
+        lines.push('lint:');
+        for (const [name, map] of [
+            ['rules', manifest.lint.rules],
+            ['allowedImports', manifest.lint.allowedImports ?? {}],
+        ] as const) {
+            const keys = Object.keys(map).sort(compareCodePoints);
+            if (keys.length > 0) {
+                lines.push(`  ${name}:`);
+                for (const key of keys) {
+                    lines.push(`    ${yamlQuoted(key)}: ${yamlQuoted(map[key] as string)}`);
+                }
+            }
         }
     }
     return `${lines.join('\n')}\n`;
@@ -134,6 +166,9 @@ function serializeToml(manifest: ManifestV1): string {
     if (manifest.outsideProfile !== undefined) {
         lines.push(`outsideProfile = ${tomlQuoted(manifest.outsideProfile)}`);
     }
+    if (manifest.provides !== undefined) {
+        lines.push(`provides = ${tomlArray(manifest.provides)}`);
+    }
     lines.push('', '[sources]', `ontology = ${tomlArray(manifest.sources.ontology)}`);
     if (manifest.sources.shapes.length > 0) {
         lines.push(`shapes = ${tomlArray(manifest.sources.shapes)}`);
@@ -156,6 +191,20 @@ function serializeToml(manifest: ManifestV1): string {
         lines.push('', '[dependencies]');
         for (const dependency of dependencyNames) {
             lines.push(`${tomlQuoted(dependency)} = ${tomlQuoted(manifest.dependencies[dependency] as string)}`);
+        }
+    }
+    if (manifest.lint !== undefined) {
+        for (const [name, map] of [
+            ['rules', manifest.lint.rules],
+            ['allowedImports', manifest.lint.allowedImports ?? {}],
+        ] as const) {
+            const keys = Object.keys(map).sort(compareCodePoints);
+            if (keys.length > 0) {
+                lines.push('', `[lint.${name}]`);
+                for (const key of keys) {
+                    lines.push(`${tomlQuoted(key)} = ${tomlQuoted(map[key] as string)}`);
+                }
+            }
         }
     }
     return `${lines.join('\n')}\n`;
