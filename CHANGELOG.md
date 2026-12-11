@@ -115,3 +115,6 @@ Changes to the `erden` CLI that a user or a script can see. Each release's notes
   answer"). `erden check`, which runs competency questions in the CLI's own thread, was not affected. The query
   engine's worker now runs from its own file, and a worker that cannot start reports why. The release smoke and install
   tests run `erden query` on the demo project.
+- **The lint help says when a registry refuses.** `erden help` said a registry refuses a package with lint errors at
+  publication. A registry records the findings, and refuses only where its operator enforces them; the hosted
+  registry records them for now.

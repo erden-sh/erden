@@ -231,10 +231,10 @@ Registry transport:
 Packaging lint (lint):
   Named rules about the package rather than the ontology's logic: imports without a declared dependency, unused
   dependencies, the ontology IRI, owned prefixes, prefixes, LICENSE and NOTICE. It needs no reasoner and no network.
-  A registry runs the same rules at publication and refuses a package with errors. Set a rule to "off", "warn" or
-  "error" under lint.rules in the manifest. A package lists other IRIs it is imported by under provides; a project
-  allows one import no dependency can satisfy, with its reason, under lint.allowedImports. Exit code 1 means at
-  least one error.
+  A registry can run the same rules at publication: it records the findings, and refuses a package with errors only
+  where it enforces them. Set a rule to "off", "warn" or "error" under lint.rules in the manifest. A package lists
+  other IRIs it is imported by under provides; a project allows one import no dependency can satisfy, with its
+  reason, under lint.allowedImports. Exit code 1 means at least one error.
 
 Native gate (experimental):
   erden check-native checks with the native gate (erden-gate); ERDEN_NATIVE_GATE names it, else a source checkout's
