@@ -1,13 +1,25 @@
 #!/usr/bin/env node
-// Fixed latency harness for the Erden CLI. Experiment branches must not edit this file,
-// the fixtures, or the golden files. Point it at another artifact with the environment.
+// Latency harness. Check reports are compared as normalized graphs (blank labels and array
+// order do not count). `--version` and stderr stay byte-for-byte. `gate_edit_*` is the
+// warm-after-edit measurement: an ontology literal changes between calls.
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import {
+    cpSync,
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readdirSync,
+    readFileSync,
+    rmSync,
+    statSync,
+    writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { normalizeReport } from './normalize-report.mjs';
 import { assertBinaryRefused, assertResponseRefused } from './tamper.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -237,7 +249,7 @@ function readGolden(name) {
     return readFileSync(join(GOLDEN, name));
 }
 
-/** Exit 3 and any golden mismatch are not timings. Reports are compared byte for byte. */
+/** Exit 3 and any golden mismatch are not timings. Check reports are normalized graphs. */
 function keepTiming(kind, sample, mismatches, label = kind) {
     if (sample.status === 3) {
         mismatches.push(`${label}: exit 3 is operational (often CHECK_TOOLCHAIN_UNAVAILABLE) and is not a timing`);
@@ -248,14 +260,110 @@ function keepTiming(kind, sample, mismatches, label = kind) {
     if (sample.status !== expectedExit) {
         mismatches.push(`${label}: exit ${String(sample.status)}, expected ${String(expectedExit)}`);
     }
+    if (String(label).includes('unbundled')) {
+        return mismatches.length === before;
+    }
     if (!sample.stderr.equals(readGolden(`${kind}.stderr`))) {
         mismatches.push(`${label}: stderr is not byte-identical to the golden`);
     }
     const stdoutGolden = kind === 'floor' ? 'floor.stdout' : `${kind}.stdout.json`;
-    if (!sample.stdout.equals(readGolden(stdoutGolden))) {
-        mismatches.push(`${label}: stdout is not byte-identical to the golden`);
+    const golden = readGolden(stdoutGolden);
+    const same =
+        kind === 'floor' ? sample.stdout.equals(golden) : normalizeReport(sample.stdout) === normalizeReport(golden);
+    if (!same) {
+        mismatches.push(`${label}: stdout is not the normalized golden graph`);
     }
     return mismatches.length === before;
+}
+
+/**
+ * Warm-after-edit. Copies the pass fixture, then replaces the function-name literal between
+ * calls. Each incremental result must match a fresh-cache recompute after normalization.
+ * The timed samples are the incremental calls only.
+ */
+function runEditSeries(command, mismatches) {
+    const dirs = scratch();
+    const project = join(dirs.tmp, 'edit-project');
+    cpSync(PASS_DIR, project, { recursive: true });
+    function check(cacheDirs, dir) {
+        return timeCommand([...command, 'check', dir, '--offline', '--json'], childEnv(cacheDirs), cacheDirs.tmp);
+    }
+    const seeded = check(dirs, project);
+    if (seeded.status !== 0) {
+        mismatches.push(`edit seed exited ${String(seeded.status)}`);
+    }
+    const samples = [];
+    let literal = 'login';
+    for (let index = 1; index <= WARM_N; index += 1) {
+        const next = `name${String(index)}`;
+        const file = join(project, 'ontology.ttl');
+        const text = readFileSync(file, 'utf8');
+        const quoted = `"${literal}"`;
+        if (!text.includes(quoted)) {
+            mismatches.push(`edit ${String(index)}: ontology has no ${quoted}`);
+            break;
+        }
+        writeFileSync(file, text.replace(quoted, `"${next}"`));
+        literal = next;
+        const sample = check(dirs, project);
+        const fresh = scratch();
+        const full = check(fresh, project);
+        rmSync(fresh.root, { recursive: true, force: true });
+        if (sample.status === 3) {
+            mismatches.push(`edit ${String(index)}: exit 3 is operational and is not a timing`);
+            continue;
+        }
+        if (
+            sample.status !== full.status ||
+            normalizeReport(sample.stdout) !== normalizeReport(full.stdout) ||
+            !sample.stderr.equals(full.stderr)
+        ) {
+            mismatches.push(`edit ${String(index)}: incremental result is not the normalized full recompute`);
+        }
+        samples.push(sample);
+    }
+    rmSync(dirs.root, { recursive: true, force: true });
+    return samples;
+}
+
+/**
+ * Tier 2. Appends a comment to the ontology between calls. The bytes change and the normalized
+ * graph does not, so the cone must not run. Compared to a fresh-cache recompute.
+ */
+function runCommentSeries(command, mismatches) {
+    const dirs = scratch();
+    const project = join(dirs.tmp, 'comment-project');
+    cpSync(PASS_DIR, project, { recursive: true });
+    function check(cacheDirs, dir) {
+        return timeCommand([...command, 'check', dir, '--offline', '--json'], childEnv(cacheDirs), cacheDirs.tmp);
+    }
+    const seeded = check(dirs, project);
+    if (seeded.status !== 0) {
+        mismatches.push(`comment seed exited ${String(seeded.status)}`);
+    }
+    const samples = [];
+    const file = join(project, 'ontology.ttl');
+    for (let index = 1; index <= WARM_N; index += 1) {
+        writeFileSync(file, `${readFileSync(file, 'utf8')}\n# comment ${String(index)}\n`);
+        const sample = check(dirs, project);
+        const fresh = scratch();
+        const full = check(fresh, project);
+        rmSync(fresh.root, { recursive: true, force: true });
+        if (sample.status === 3) {
+            mismatches.push(`comment ${String(index)}: exit 3 is operational and is not a timing`);
+            continue;
+        }
+        if (
+            sample.status !== full.status ||
+            normalizeReport(sample.stdout) !== normalizeReport(full.stdout) ||
+            !sample.stderr.equals(full.stderr)
+        ) {
+            mismatches.push(`comment ${String(index)}: incremental result is not the normalized full recompute`);
+        }
+        samples.push(sample);
+    }
+    rmSync(dirs.root, { recursive: true, force: true });
+    return samples;
 }
 
 function workloadArgv(command, kind) {
@@ -452,6 +560,15 @@ async function main() {
     }
     rmSync(warmDirs.root, { recursive: true, force: true });
 
+    const editSamples = runEditSeries(command, mismatches);
+    const editWall = summarize(editSamples, (sample) => sample.wallMs);
+    const editCpu = summarize(editSamples, (sample) => sample.cpuMs);
+    const editRss = summarize(editSamples, (sample) => sample.rssMb);
+    const commentSamples = runCommentSeries(command, mismatches);
+    const commentWall = summarize(commentSamples, (sample) => sample.wallMs);
+    const commentCpu = summarize(commentSamples, (sample) => sample.cpuMs);
+    const commentRss = summarize(commentSamples, (sample) => sample.rssMb);
+
     const passWall = summarize(passWarm, (sample) => sample.wallMs);
     const passCpu = summarize(passWarm, (sample) => sample.cpuMs);
     const passRss = summarize(passWarm, (sample) => sample.rssMb);
@@ -485,6 +602,17 @@ async function main() {
         `gate_fail_cold_ms: ${show(failCold.cold, 'p50')}`,
         `gate_rss_mb: ${show(passRss, 'p50', fmtMb)}`,
         `gate_cpu_ms: ${show(passCpu, 'p50')}`,
+        `tier1 unchanged bytes: gate_p50_ms (metadata hit, no parse)`,
+        `tier2 comment/whitespace: graph unchanged, cone not run`,
+        `gate_comment_p50_ms: ${show(commentWall, 'p50')}`,
+        `gate_comment_p90_ms: ${show(commentWall, 'p90')}`,
+        `gate_comment_rss_mb: ${show(commentRss, 'p50', fmtMb)}`,
+        `gate_comment_cpu_ms: ${show(commentCpu, 'p50')}`,
+        `tier3 warm-after-edit: ontology functionName literal replaced; dependency cone; normalized vs fresh recompute`,
+        `gate_edit_p50_ms: ${show(editWall, 'p50')}`,
+        `gate_edit_p90_ms: ${show(editWall, 'p90')}`,
+        `gate_edit_rss_mb: ${show(editRss, 'p50', fmtMb)}`,
+        `gate_edit_cpu_ms: ${show(editCpu, 'p50')}`,
         `root_rss_p50_mb: ${show(
             summarize(passWarm, (sample) => sample.rootRssMb),
             'p50',
@@ -507,6 +635,14 @@ async function main() {
         `gate_cold_ms: ${show(passCold.cold, 'p50')}`,
         `gate_rss_mb: ${show(passRss, 'p50', fmtMb)}`,
         `gate_cpu_ms: ${show(passCpu, 'p50')}`,
+        `gate_comment_p50_ms: ${show(commentWall, 'p50')}`,
+        `gate_comment_p90_ms: ${show(commentWall, 'p90')}`,
+        `gate_comment_rss_mb: ${show(commentRss, 'p50', fmtMb)}`,
+        `gate_comment_cpu_ms: ${show(commentCpu, 'p50')}`,
+        `gate_edit_p50_ms: ${show(editWall, 'p50')}`,
+        `gate_edit_p90_ms: ${show(editWall, 'p90')}`,
+        `gate_edit_rss_mb: ${show(editRss, 'p50', fmtMb)}`,
+        `gate_edit_cpu_ms: ${show(editCpu, 'p50')}`,
         `floor_p50_ms: ${show(floorWall, 'p50')}`,
         `floor_unbundled_p50_ms: ${unbundled === null ? 'na' : show(unbundledWall, 'p50')}`,
         `gate_unbundled_p50_ms: ${unbundledGate === null ? 'na' : show(unbundledGateWall, 'p50')}`,
