@@ -17,6 +17,8 @@ pub struct CachedOutput {
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
     pub code: i32,
+    /// The canonical IRI the verified stamp names, for the trace file of a tier-1 hit.
+    pub iri: String,
 }
 
 /// Stored report when every watched file still has the same metadata. No file bytes are read.
@@ -121,18 +123,29 @@ pub fn save_stamp(write: &StampWrite<'_>) {
         crate::binstate::save_stamp(dir, prov_dir, &meta, stdout, stderr, *code);
         return;
     }
-    let body = json!({
-        "v": 1,
+    // The report is stored as its own bytes after a one-line header, not as a JSON string: a
+    // report is mostly quotes, so escaping it on save and unescaping it on load cost more than
+    // the rest of the stamp. The digest covers the header and both outputs.
+    let (Ok(stdout), Ok(stderr)) = (std::str::from_utf8(stdout), std::str::from_utf8(stderr))
+    else {
+        return;
+    };
+    let header = json!({
+        "v": STAMP_VERSION,
         "iri": iri,
         "reasonerPin": reasoner_pin,
         "shaclPin": shacl_pin,
         "prov": meta_json(&prov_meta),
         "files": files,
-        "stdout": String::from_utf8_lossy(stdout),
-        "stderr": String::from_utf8_lossy(stderr),
         "code": code,
+        "stdoutLen": stdout.len(),
+        "stderrLen": stderr.len(),
     });
-    let text = canonical(&body);
+    let mut text = canonical(&header);
+    text.reserve(1 + stdout.len() + stderr.len());
+    text.push('\n');
+    text.push_str(stdout);
+    text.push_str(stderr);
     let digest = sha256_hex(text.as_bytes());
     crate::slice::write_state(&stamp_path(dir, prov_dir), &digest, &text);
 }
@@ -146,21 +159,37 @@ fn load_stamp(dir: &Path, prov_dir: &Path) -> Option<Value> {
     if sha256_hex(body.as_bytes()) != digest {
         return None;
     }
-    let value: Value = serde_json::from_str(body).ok()?;
-    if value["v"] != 1 {
+    let (header, outputs) = body.split_once('\n')?;
+    let mut value: Value = serde_json::from_str(header).ok()?;
+    if value["v"] != STAMP_VERSION {
         return None;
     }
+    let stdout_len = usize::try_from(value["stdoutLen"].as_u64()?).ok()?;
+    let stderr_len = usize::try_from(value["stderrLen"].as_u64()?).ok()?;
+    if stdout_len.checked_add(stderr_len)? != outputs.len() {
+        return None;
+    }
+    let stdout = outputs.get(..stdout_len)?.to_owned();
+    let stderr = outputs.get(stdout_len..)?.to_owned();
+    let object = value.as_object_mut()?;
+    object.insert("stdout".to_owned(), Value::String(stdout));
+    object.insert("stderr".to_owned(), Value::String(stderr));
     Some(value)
 }
+
+/// Version 2 stores the report bytes after the header line instead of as JSON strings.
+const STAMP_VERSION: u64 = 2;
 
 fn output_of(stamp: &Value) -> Option<CachedOutput> {
     let stdout = stamp["stdout"].as_str()?.as_bytes().to_vec();
     let stderr = stamp["stderr"].as_str()?.as_bytes().to_vec();
     let code = i32::try_from(stamp["code"].as_i64()?).ok()?;
+    let iri = stamp["iri"].as_str().unwrap_or_default().to_owned();
     Some(CachedOutput {
         stdout,
         stderr,
         code,
+        iri,
     })
 }
 
@@ -206,4 +235,149 @@ fn stamp_path(dir: &Path, prov_dir: &Path) -> PathBuf {
     }
     let key = sha256_hex(dir.to_string_lossy().as_bytes());
     prov_dir.join(format!("{key}.stamp"))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::{Path, PathBuf};
+
+    use serde_json::{Value, json};
+
+    use super::{StampWrite, save_stamp, stamp_path, stored_output, tier1_meta};
+    use crate::canonical::{canonical, sha256_hex};
+
+    const IRI: &str = "https://example.invalid/stamp";
+
+    /// A project directory with one watched file and a provenance file to stamp against.
+    fn scratch(name: &str) -> (PathBuf, PathBuf) {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("erden-gate-stamp-{name}-{nanos}"));
+        let dir = root.join("project");
+        let prov_dir = root.join("prov");
+        fs::create_dir_all(&dir).expect("project dir");
+        fs::create_dir_all(&prov_dir).expect("prov dir");
+        fs::write(dir.join("a.ttl"), "# a\n").expect("watched file");
+        fs::write(
+            prov_dir.join(format!("{}.prov", sha256_hex(IRI.as_bytes()))),
+            "prov\n",
+        )
+        .expect("prov file");
+        (dir, prov_dir)
+    }
+
+    fn save(dir: &Path, prov_dir: &Path, stdout: &[u8], stderr: &[u8]) {
+        save_stamp(&StampWrite {
+            dir,
+            prov_dir,
+            iri: IRI,
+            names: &["a.ttl"],
+            reasoner_pin: "r",
+            shacl_pin: "s",
+            stdout,
+            stderr,
+            code: 1,
+        });
+    }
+
+    /// Rewrite the stamp header with `edit` applied and a digest that matches the new body, so
+    /// only the loader's own checks stand between the file and the output.
+    fn rewrite_header(path: &Path, edit: impl FnOnce(&mut Value)) {
+        let text = fs::read_to_string(path).expect("stamp");
+        let (_, body) = text.split_once('\n').expect("digest line");
+        let (header, outputs) = body.split_once('\n').expect("header line");
+        let mut value: Value = serde_json::from_str(header).expect("header json");
+        edit(&mut value);
+        let body = format!("{}\n{outputs}", canonical(&value));
+        fs::write(path, format!("{}\n{body}", sha256_hex(body.as_bytes()))).expect("rewrite");
+    }
+
+    #[test]
+    fn a_stamp_round_trips_the_report_bytes() {
+        let (dir, prov_dir) = scratch("round");
+        let stdout = "{\"a\":\"caf\u{e9} \\\"q\\\"\"}\n";
+        let stderr = "failed: \u{2603}\n";
+        save(&dir, &prov_dir, stdout.as_bytes(), stderr.as_bytes());
+        let cached = tier1_meta(&dir, &prov_dir, "r", "s").expect("tier 1 hit");
+        assert_eq!(cached.stdout, stdout.as_bytes());
+        assert_eq!(cached.stderr, stderr.as_bytes());
+        assert_eq!(cached.code, 1);
+        assert_eq!(cached.iri, IRI);
+        // A different pin is a miss, not a hit.
+        assert!(tier1_meta(&dir, &prov_dir, "other", "s").is_none());
+    }
+
+    /// A stamp written by an older gate (report as JSON strings, version 1) is not read: the
+    /// gate takes the cold path instead of failing.
+    #[test]
+    fn an_old_format_stamp_is_ignored() {
+        let (dir, prov_dir) = scratch("old");
+        save(&dir, &prov_dir, b"{}\n", b"");
+        let path = stamp_path(&dir, &prov_dir);
+        let text = fs::read_to_string(&path).expect("stamp");
+        let (_, body) = text.split_once('\n').expect("digest line");
+        let (header, _) = body.split_once('\n').expect("header line");
+        let mut old: Value = serde_json::from_str(header).expect("header json");
+        let object = old.as_object_mut().expect("object");
+        object.insert("v".into(), json!(1));
+        object.remove("stdoutLen");
+        object.remove("stderrLen");
+        object.insert("stdout".into(), json!("{}\n"));
+        object.insert("stderr".into(), json!(""));
+        let body = canonical(&old);
+        fs::write(&path, format!("{}\n{body}", sha256_hex(body.as_bytes()))).expect("old stamp");
+        assert!(tier1_meta(&dir, &prov_dir, "r", "s").is_none());
+        assert!(stored_output(&dir, &prov_dir, "r", "s").is_none());
+    }
+
+    #[test]
+    fn a_stamp_with_shifted_lengths_is_refused() {
+        let (dir, prov_dir) = scratch("shift");
+        // The last byte of stdout ends a two-byte character, and stderr starts with one.
+        let stdout = "{\"a\":\"\u{e9}\"}\u{e9}";
+        let stderr = "\u{e9}x";
+        let path = stamp_path(&dir, &prov_dir);
+        let shifts: [(i64, i64); 5] = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, -1)];
+        for (out_shift, err_shift) in shifts {
+            save(&dir, &prov_dir, stdout.as_bytes(), stderr.as_bytes());
+            assert!(tier1_meta(&dir, &prov_dir, "r", "s").is_some());
+            rewrite_header(&path, |value| {
+                let shift = |value: &mut Value, key: &str, by: i64| {
+                    let len = value[key].as_i64().expect("length") + by;
+                    value[key] = json!(len);
+                };
+                shift(value, "stdoutLen", out_shift);
+                shift(value, "stderrLen", err_shift);
+            });
+            assert!(
+                tier1_meta(&dir, &prov_dir, "r", "s").is_none(),
+                "{out_shift} {err_shift}"
+            );
+            assert!(stored_output(&dir, &prov_dir, "r", "s").is_none());
+        }
+        // Trailing bytes after the outputs are refused too, even under a matching digest.
+        save(&dir, &prov_dir, stdout.as_bytes(), stderr.as_bytes());
+        let text = fs::read_to_string(&path).expect("stamp");
+        let (_, body) = text.split_once('\n').expect("digest line");
+        let body = format!("{body}x");
+        fs::write(&path, format!("{}\n{body}", sha256_hex(body.as_bytes()))).expect("trailing");
+        assert!(tier1_meta(&dir, &prov_dir, "r", "s").is_none());
+        // A body that does not match its digest is refused before anything is read from it.
+        save(&dir, &prov_dir, stdout.as_bytes(), stderr.as_bytes());
+        let text = fs::read_to_string(&path).expect("stamp");
+        fs::write(&path, text.replacen("\"code\":1", "\"code\":0", 1)).expect("tamper");
+        assert!(tier1_meta(&dir, &prov_dir, "r", "s").is_none());
+    }
+
+    #[test]
+    fn a_non_utf8_output_stores_no_stamp() {
+        let (dir, prov_dir) = scratch("utf8");
+        save(&dir, &prov_dir, b"{\"a\":\"\xff\"}\n", b"");
+        assert!(!stamp_path(&dir, &prov_dir).exists());
+        save(&dir, &prov_dir, b"{}\n", b"\xc3");
+        assert!(!stamp_path(&dir, &prov_dir).exists());
+    }
 }

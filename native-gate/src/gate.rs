@@ -373,7 +373,7 @@ pub fn check(dir: &Path) -> Result<Output, Refusal> {
 pub fn check_in(dir: &Path, prov_dir: &Path) -> Result<Output, Refusal> {
     ph("start");
     if let Some(cached) = crate::tier::tier1_meta(dir, prov_dir, REASONER_PIN, SHACL_PIN) {
-        prov::write_trace(prov_dir, &cached_iri(prov_dir, dir), "tier=1 signal=meta");
+        prov::write_trace(prov_dir, &cached.iri, "tier=1 signal=meta");
         return Ok(Output {
             stdout: cached.stdout,
             stderr: cached.stderr,
@@ -415,23 +415,6 @@ pub fn check_in(dir: &Path, prov_dir: &Path) -> Result<Output, Refusal> {
     discard((report, project));
     ph_dump();
     Ok(output)
-}
-
-fn cached_iri(prov_dir: &Path, dir: &Path) -> String {
-    if crate::binstate::enabled() {
-        return crate::binstate::stamp_iri(dir, prov_dir);
-    }
-    let key = sha256_hex(dir.to_string_lossy().as_bytes());
-    let Ok(text) = fs::read_to_string(prov_dir.join(format!("{key}.stamp"))) else {
-        return String::new();
-    };
-    let Some((_, body)) = text.split_once('\n') else {
-        return String::new();
-    };
-    serde_json::from_str::<Value>(body)
-        .ok()
-        .and_then(|value| value["iri"].as_str().map(str::to_owned))
-        .unwrap_or_default()
 }
 
 fn tier1_bytes(
