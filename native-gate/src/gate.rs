@@ -1029,7 +1029,11 @@ fn build_report(
     for file in &project.ontology_files {
         file_shas.insert(file.name.clone(), json!(file.sha.clone()));
     }
-    let state = json!({
+    // `json!` serializes each value from a reference, which deep-copies the inference document
+    // and the shape records. Move them in after the small fields instead.
+    let hierarchy_fp = answer["hierarchyFp"].clone();
+    let closure_authoritative = answer["closureAuthoritative"].clone();
+    let mut state = json!({
         "v": 1,
         "reasonerPin": REASONER_PIN,
         "shaclPin": SHACL_PIN,
@@ -1043,11 +1047,13 @@ fn build_report(
         "shapesTriples": shapes.iter().map(spo_of_triple).collect::<Vec<_>>(),
         "assertedFrom": "nt",
         "fileShas": file_shas,
-        "hierarchyFp": answer["hierarchyFp"],
-        "closureAuthoritative": answer["closureAuthoritative"],
-        "answer": answer,
-        "shapes": shape_state,
     });
+    if let Some(object) = state.as_object_mut() {
+        object.insert("hierarchyFp".into(), hierarchy_fp);
+        object.insert("closureAuthoritative".into(), closure_authoritative);
+        object.insert("answer".into(), answer);
+        object.insert("shapes".into(), Value::Array(shape_state));
+    }
     prov::save(prov_dir, &project.canonical_iri, &state);
     ph("br_prov_save");
     discard((
