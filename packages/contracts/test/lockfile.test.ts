@@ -79,6 +79,51 @@ function nonemptyValue(): LockfileV1 {
 }
 
 describe('erden.lock v1 codec', () => {
+    it('locks a +erden.N revision under the upstream pin or caret, and a pin on one revision only to that revision', () => {
+        function revised(requested: string, version: string): LockfileV1 {
+            const iri = 'https://example.test/a';
+            return decodeLockfileValue({
+                lockfileVersion: 1,
+                registryOrigin: 'https://registry.example',
+                manifestDependencySha256: manifestDependencyProjectionSha256({
+                    canonicalIri: 'https://example.test/root',
+                    alias: '@example/root',
+                    registryOrigin: 'https://registry.example',
+                    dependencies: { [iri]: requested },
+                }),
+                root: { canonicalIri: 'https://example.test/root', alias: '@example/root' },
+                directDependencies: [
+                    { identifier: iri, requested, canonicalIri: iri, version, archiveSha256: digest('c') },
+                ],
+                aliasMappings: [],
+                packages: [{ canonicalIri: iri, version, archiveSha256: digest('c'), dependencies: [] }],
+                toolchain: TOOLCHAIN,
+                counts: { directDependencies: 1, aliasMappings: 0, packages: 1, edges: 0 },
+            });
+        }
+        for (const requested of ['3.0.1', '^3.0.1', '3.0.1+erden.2']) {
+            const lock = revised(requested, '3.0.1+erden.2');
+            expect(parseLockfile(serializeLockfile(lock))).toEqual(lock);
+            expect(lock.packages[0]?.version).toBe('3.0.1+erden.2');
+        }
+        expect(() => revised('3.0.1+erden.1', '3.0.1+erden.2')).toThrow(
+            expect.objectContaining({ code: 'lockfile-truth' }),
+        );
+        expect(() => revised('>=3.0.1+erden.1', '3.0.1+erden.2')).toThrow();
+    });
+
+    it('round-trips a build-metadata version through a path segment and a query string', () => {
+        const version = '3.0.1+erden.2';
+        const path = new URL(`https://registry.example/api/v1/registry/releases/${encodeURIComponent(version)}/files`);
+        expect(decodeURIComponent(path.pathname.split('/')[5] ?? '')).toBe(version);
+        const query = new URL(`https://registry.example/compare?${new URLSearchParams({ before: version })}`);
+        expect(query.searchParams.get('before')).toBe(version);
+        // A raw plus in a query string is a space, which is why every URL built here encodes it.
+        expect(new URL('https://registry.example/compare?before=3.0.1+erden.2').searchParams.get('before')).toBe(
+            '3.0.1 erden.2',
+        );
+    });
+
     it('returns a deeply frozen canonical toolchain snapshot', () => {
         const mutable = structuredClone(TOOLCHAIN) as unknown as {
             validator: { version: string; sha256: string };

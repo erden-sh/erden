@@ -216,7 +216,7 @@ function sourceId(project: CheckSourceProject, stage: string, index: number): st
         : `${project.idNamespace}:${stage}:${String(index).padStart(4, '0')}`;
 }
 
-/** Shared with the local query operation. */
+/** The source selectors of one project as the ontology service discovers them; local query and `erden lint` read the same ones. */
 export function sourceLocationsForProject(project: CheckSourceProject) {
     return {
         ontology: project.loaded.resolvedSources.ontology.map((locator, index) => ({

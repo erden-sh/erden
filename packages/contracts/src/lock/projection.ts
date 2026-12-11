@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { validRange } from 'semver';
+import { isSupportedRange } from '@erden/package-format';
 
 import { compareCodePoints } from '../manifest/constants.js';
 import {
@@ -94,7 +94,7 @@ export function decodeManifestDependencyProjectionInput(
                 typeof requested !== 'string' ||
                 !isBoundedLockfileScalar(requested) ||
                 requested.trim() !== requested ||
-                validRange(requested, { loose: false }) === null
+                !isSupportedRange(requested)
             ) {
                 throw new Error('projection dependency');
             }

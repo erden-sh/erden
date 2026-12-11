@@ -1,5 +1,5 @@
 import { Context, Effect } from 'effect';
-import { rcompare, satisfies, valid, validRange } from 'semver';
+import { valid } from 'semver';
 
 import {
     decodeLockfileValue,
@@ -30,6 +30,9 @@ import {
     encodeCanonicalPackageManifest,
     PACKAGE_CODEC_LIMITS,
     type PackageManifestV1,
+    isSupportedRange,
+    rcompareVersions,
+    satisfiesRange,
 } from '@erden/package-format';
 
 import type { ApplicationOperation } from '../index.js';
@@ -439,7 +442,7 @@ function snapshotManifest(
             typeof requested !== 'string' ||
             !isBoundedLockfileScalar(requested) ||
             requested.trim() !== requested ||
-            validRange(requested, { loose: false }) === null
+            !isSupportedRange(requested)
         ) {
             throw new DependencyResolutionError(
                 'invalid-resolver-input',
@@ -574,8 +577,7 @@ function validatePackageRecord(
 }
 
 function compareReleases(left: ResolverRelease, right: ResolverRelease): number {
-    const precedence = rcompare(left.version, right.version, { loose: false });
-    return precedence !== 0 ? precedence : compareCodePoints(right.version, left.version);
+    return rcompareVersions(left.version, right.version);
 }
 
 function sameToolchain(releaseToolchain: LockToolchain, toolchain: LockToolchain): boolean {
@@ -650,7 +652,7 @@ function sameLockedNode(left: LockPackageNode | undefined, right: LockPackageNod
 function satisfiesConstraints(record: ResolverRelease, constraints: ReadonlyArray<Constraint>): boolean {
     return constraints.every(
         (constraint) =>
-            satisfies(record.version, constraint.requested, { loose: false }) &&
+            satisfiesRange(record.version, constraint.requested) &&
             (constraint.exactVersion === undefined || constraint.exactVersion === record.version) &&
             (constraint.exactDigest === undefined || constraint.exactDigest === record.archiveSha256),
     );
@@ -850,7 +852,7 @@ function compareConflicts(left: DependencyConflictDetails, right: DependencyConf
 /** Up to five versions in ascending semver order, for a refusal message. */
 function versionList(versions: ReadonlyArray<string>): string {
     return [...versions]
-        .sort((left, right) => rcompare(right, left))
+        .sort((left, right) => rcompareVersions(right, left))
         .slice(0, 5)
         .join(', ');
 }

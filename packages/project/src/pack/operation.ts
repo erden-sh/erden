@@ -45,6 +45,7 @@ import {
     type PackageLogicalFile,
     type PackageManifestV1,
     type ReferenceResolvedDependency,
+    isPublishableVersion,
 } from '@erden/package-format';
 
 import type { ApplicationOperation } from '../index.js';
@@ -243,6 +244,7 @@ function snapshotOptions(
             typeof version !== 'string' ||
             !exactVersion.test(version) ||
             valid(version, { loose: false }) === null ||
+            !isPublishableVersion(version) ||
             (from !== undefined && (typeof from !== 'string' || from.includes('\0'))) ||
             (manifestPath !== undefined && (typeof manifestPath !== 'string' || manifestPath.includes('\0'))) ||
             (outputPath !== undefined && (typeof outputPath !== 'string' || outputPath.includes('\0'))) ||
