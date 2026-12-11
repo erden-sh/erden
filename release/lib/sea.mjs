@@ -7,7 +7,8 @@
 // 1. The bundle becomes a SEA blob, with a V8 code cache so the CLI starts without compiling its JavaScript, written
 //    under --predictable so that it is the same on every build.
 // 2. The Node.js executable is copied and prepared: its symbol tables stripped on Linux (`strip --strip-all`; the
-//    dynamic symbols stay) and on macOS (`strip -x`, after its signature is removed; the exported symbols stay); on
+//    dynamic symbols stay) and on macOS (`strip -x`, after its signature is removed; the exported symbols stay; left
+//    unstripped where Xcode's strip refuses the executable's link-edit layout, as with Node.js 26); on
 //    Windows, which has no symbols in the executable, its Authenticode signature is removed, as the injection would
 //    leave it invalid.
 // 3. postject injects the blob. On macOS the executable is then signed ad hoc (`codesign -s -`), as Apple silicon runs
@@ -70,7 +71,21 @@ function prepareExecutable(path, os) {
     }
     if (os === 'darwin') {
         run('codesign', ['--remove-signature', path]);
-        run('strip', ['-x', path]);
+        try {
+            run('strip', ['-x', path]);
+        } catch (error) {
+            // Xcode 16.4's strip refuses Node.js 26.13.1's macOS executable once its signature is removed ("link edit
+            // information does not fill the __LINKEDIT segment"; release run 48774365833) and writes nothing. Node's
+            // own single-executable steps do not strip, so the build goes on unstripped and its record says so; any
+            // other strip failure still stops it.
+            if (!String(error).includes('link edit information does not fill the __LINKEDIT segment')) {
+                throw error;
+            }
+            return {
+                strip: 'strip (Xcode)',
+                mode: 'not stripped (strip refuses the link-edit layout); signed ad hoc after injection',
+            };
+        }
         return { strip: 'strip (Xcode)', mode: '-x; signed ad hoc after injection' };
     }
     const removed = removeAuthenticodeSignature(path);
