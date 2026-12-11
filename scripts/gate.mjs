@@ -1,6 +1,7 @@
 // The factory gate's two commands: `pnpm run check:cached` and `pnpm run test:cached` (docs/gate.md). Together they run
 // everything .github/workflows/ci.yml and the engine workflows run that this host can run, as full suites, with the
-// engines from the host-shared cache (scripts/engine-cache.mjs).
+// engines from the host-shared cache (scripts/engine-cache.mjs). A change set of documentation only runs the checks that
+// read documentation instead, by the rule CI's `changes` job applies (scripts/ci-changes.mjs, one source).
 //
 //   node scripts/gate.mjs <check|test>
 //
@@ -12,6 +13,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync,
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 
+import { changedFiles, classifyChanges } from './ci-changes.mjs';
 import { cacheRoot, hostTarget } from './engine-cache.mjs';
 
 const repository = resolve(import.meta.dirname, '..');
@@ -56,7 +58,43 @@ function cargo(name) {
 
 const bootstrap = { ...pnpm('bootstrap:workspace'), fatal: true };
 
-export function checkSteps() {
+// audit.yml, on pull requests and pushes to main: the tree, then every commit's emails and message.
+const audits = [
+    pnpm('audit'),
+    node('audit history', 'scripts/audit-open-tree.mjs', '.', '--history', '--no-containers'),
+];
+
+/**
+ * ci.yml's `full` output for this checkout: HEAD against its merge base with origin/main. Uncommitted changes, no
+ * origin/main to compare with and `ERDEN_GATE_FULL=1` all run everything.
+ */
+export function suiteDecision({
+    base = 'origin/main',
+    head = 'HEAD',
+    root = repository,
+    environment = process.env,
+} = {}) {
+    if (environment.ERDEN_GATE_FULL === '1') {
+        return { full: true, reason: 'ERDEN_GATE_FULL=1' };
+    }
+    try {
+        const dirty = execFileSync('git', ['-C', root, 'status', '--porcelain'], { encoding: 'utf8' }).trim() !== '';
+        if (dirty) {
+            return { full: true, reason: 'the working tree has uncommitted changes' };
+        }
+        const files = changedFiles(base, head, root);
+        const { full } = classifyChanges(files);
+        return { full, reason: `${String(files.length)} files changed since the merge base with ${base}` };
+    } catch (error) {
+        return { full: true, reason: `no comparison with ${base} (${error.message.split('\n')[0]})` };
+    }
+}
+
+export function checkSteps({ full = true } = {}) {
+    if (!full) {
+        // ci.yml's documentation-only path, `pnpm run check:docs`, split with testSteps; then audit.yml.
+        return [bootstrap, pnpm('check:boundaries'), pnpm('format:check'), ...audits];
+    }
     return [
         bootstrap,
         engine('shacl', 'shacl'),
@@ -68,9 +106,7 @@ export function checkSteps() {
         pnpm('check:package-packs'),
         pnpm('lint'),
         pnpm('typecheck'),
-        // audit.yml, on pull requests and pushes to main: the tree, then every commit's emails and message.
-        pnpm('audit'),
-        node('audit history', 'scripts/audit-open-tree.mjs', '.', '--history', '--no-containers'),
+        ...audits,
     ];
 }
 
@@ -87,7 +123,10 @@ function muslEntry(engine, target) {
     return { binary: join(entry, 'files', target, `erden-${engine}`), record: join(entry, 'files', `${target}.json`) };
 }
 
-export function testSteps({ scratch }) {
+export function testSteps({ scratch, full = true }) {
+    if (!full) {
+        return [bootstrap, pnpm('test:guards')];
+    }
     const target = hostTarget();
     const musl = hostTarget('musl');
     const requests = join(scratch, 'determinism-requests');
@@ -277,7 +316,9 @@ function main() {
     normalizeModes();
     const environment = { ...process.env, PATH: path, TMPDIR: TEMPORARY };
     const scratch = mkdtempSync(join(TEMPORARY, 'erden-gate-'));
-    const steps = mode === 'check' ? checkSteps() : testSteps({ scratch });
+    const decision = suiteDecision();
+    process.stdout.write(`gate: ${decision.full ? 'every suite' : 'documentation checks only'} (${decision.reason})\n`);
+    const steps = mode === 'check' ? checkSteps(decision) : testSteps({ scratch, full: decision.full });
     environment.ERDEN_REASONER_BIN = join(repository, 'reasoner', 'source-build', hostTarget(), 'erden-reasoner');
     const failures = [];
     const started = Date.now();

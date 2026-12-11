@@ -15,6 +15,24 @@ The scripts do not depend on the shell: agent shells default to Node 24 and umas
 pinned Node first on `PATH`, sets `umask 022` and sets every tracked file to the mode a fresh checkout has (0644, or
 0755 for executables), since 0664 files fail the archive manifest check (`CHECK_MANIFEST_UNAVAILABLE`).
 
+## Documentation-only changes (one rule with CI)
+
+A change set of documentation only builds nothing, in CI and here. Documentation is the repository's own pages
+(`README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`, `TRADEMARKS.md`) and Markdown under `docs/`
+(`DOCUMENTATION` in `scripts/ci-changes.mjs`). Markdown elsewhere ships in packages or is checked against the code, so
+it counts as source.
+
+- CI: on a pull request, the `changes` job of `ci.yml` runs `scripts/ci-changes.mjs` over the files changed since the
+  merge base. When all of them are documentation, `check` runs `pnpm run check:docs` (`check:boundaries`,
+  `format:check`, `test:guards`) and the pin check instead of the builds and `check:workspace`, and the distribution
+  jobs are skipped. `audit.yml` runs as always. A push to `main` runs everything.
+- The gate imports the same `changedFiles` and `classifyChanges` and compares `HEAD` with its merge base with
+  `origin/main`. For documentation only, `check:cached` is the bootstrap, `check:boundaries`, `format:check` and the
+  two audits, and `test:cached` is the bootstrap and `test:guards`. It prints which it chose and why.
+
+Both run everything when they cannot tell: an empty change set, a failed comparison, no `origin/main`, or a working
+tree with uncommitted changes. `ERDEN_GATE_FULL=1 gate` runs the full gate on a documentation-only change.
+
 ## `check:cached` (static and distribution checks)
 
 `bootstrap:workspace`, the engine cache for erden-shacl, `check:shacl:engine`, `check:distribution:closure`,
