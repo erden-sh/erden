@@ -43,7 +43,7 @@ function engine(name, ...args) {
         fatal: true,
     };
 }
-/** `cargo test` of an engine. Cargo's own lock serializes concurrent gates; dependency builds are shared by worktrees. */
+/** `cargo test` of an engine, the native gate or the native CLI front. Cargo's own lock serializes concurrent gates; dependency builds are shared by worktrees. */
 function cargo(name) {
     return {
         name: `cargo test ${name}`,
@@ -119,6 +119,8 @@ export function testSteps({ scratch }) {
         pnpm('test:distribution:clean:pnpm'),
         cargo('reasoner'),
         cargo('shacl'),
+        cargo('native-gate'),
+        cargo('native-cli'),
         // reasoner-build.yml: the determinism request set, answered by each built binary (glibc and musl). The comparison is not run: it requires the answers of all six platforms.
         {
             name: 'reasoner determinism requests',

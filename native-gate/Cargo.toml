@@ -6,12 +6,23 @@ license = "Apache-2.0"
 publish = false
 description = "In-process native gate for erden check on the latency-bench slice"
 
+[lib]
+name = "erden_gate"
+path = "src/lib.rs"
+
+[[bin]]
+name = "erden-gate"
+path = "src/main.rs"
+
 [dependencies]
 erden-reasoner = { path = "../reasoner/erden-reasoner" }
 erden-shacl = { path = "../shacl/erden-shacl" }
 libc = "0.2"
 serde_json = "=1.0.145"
 sha2 = "=0.10.9"
+
+[build-dependencies]
+serde_json = "=1.0.145"
 
 [profile.release]
 codegen-units = 1
