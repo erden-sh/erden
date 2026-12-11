@@ -2389,7 +2389,9 @@ export function runCheckProjectSemanticKernel(
         }
         const decision = reasoned.decision;
         // A diagnostic may cite inferences and lemmas: by their content ids, as every report names them.
-        const diagnostics = () => withStableInferenceIds(decision.response.result).diagnostics;
+        function diagnostics() {
+            return withStableInferenceIds(decision.response.result).diagnostics;
+        }
         if (decision.response.result.consistency === 'inconsistent') {
             keepUnavailable('global-inconsistency');
             const advisory = yield* advisoryQuestions('global-inconsistency');

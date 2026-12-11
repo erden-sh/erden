@@ -211,7 +211,7 @@ export function buildReasonedOntology(
     response: DecidedResponse,
 ): ReasonedOntology {
     // Content-addressed inference and lemma ids, on a copy: the verified answer keeps the engine's own.
-    const result = withStableInferenceIds(response.result) as DecidedResponse['result'];
+    const result = withStableInferenceIds(response.result);
     if (result.consistency === 'inconsistent') {
         throw new OntologyInconsistencyError(result.diagnostics.map((item) => item.code));
     }

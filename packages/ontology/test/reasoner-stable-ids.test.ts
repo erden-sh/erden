@@ -129,7 +129,11 @@ describe('withStableInferenceIds', () => {
             datatype: 'http://www.w3.org/2001/XMLSchema#string',
             language: null,
         };
-        const tagged = { ...literal, datatype: 'http://www.w3.org/1999/02/22-rdf-syntax-ns#langString', language: 'en' };
+        const tagged = {
+            ...literal,
+            datatype: 'http://www.w3.org/1999/02/22-rdf-syntax-ns#langString',
+            language: 'en',
+        };
         for (const object of [literal, tagged, `${EX}é`]) {
             const given = {
                 ...answer({ c: 'inferred:1', b: 'inferred:2', lemma: 'lemma:1' }),

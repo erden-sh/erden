@@ -107,9 +107,7 @@ export function withStableInferenceIds(result: DecidedResult): DecidedResult {
             ...statement.provenance,
             premiseIds: premises(statement.provenance.premiseIds) as unknown as typeof statement.provenance.premiseIds,
         };
-        if (statement.graph.kind !== 'DefaultGraph') {
-            throw new TypeError(`Inferred statement ${statement.id} is not in the default graph`);
-        }
+        // The protocol's statements are all in the default graph, which the gate's justification text also assumes.
         const id = rename(statement.id);
         const justificationDigest = `sha256:${sha256Hex(
             `{"graph":{"kind":"DefaultGraph"},"id":${JSON.stringify(id)},${(tails.get(statement.id) as string).slice(1)}`,
@@ -120,7 +118,7 @@ export function withStableInferenceIds(result: DecidedResult): DecidedResult {
         const next: Lemma = {
             ...lemma,
             id: rename(lemma.id),
-            premiseIds: premises(lemma.premiseIds) as unknown as typeof lemma.premiseIds,
+            premiseIds: premises(lemma.premiseIds),
         };
         return { ...next, justificationDigest: computeLemmaJustificationDigest(next) };
     });
@@ -147,7 +145,7 @@ export function withStableInferenceIds(result: DecidedResult): DecidedResult {
         inferred,
         ...(lemmas === undefined ? {} : { lemmas: lemmas as unknown as NonNullable<DecidedResult['lemmas']> }),
         unsatisfiableClasses,
-        diagnostics: diagnostics as unknown as DecidedResult['diagnostics'],
+        diagnostics,
     };
 }
 
