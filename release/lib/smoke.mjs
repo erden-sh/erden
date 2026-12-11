@@ -1,9 +1,10 @@
 // Runs an unpacked CLI archive as a user would: `den help` must print what `erden help` does, `erden doctor` must report both engines verified against their pins
-// (installed platform packages, self-tests passed), `erden init` must create a project, and `erden check` and
-// `erden pack` must pass on a copy of examples/erden-demo. Everything runs with a temporary home, so nothing is
+// (installed platform packages, self-tests passed), `erden init` must create a project, and `erden check`,
+// `erden query` (the local SPARQL engine, whose Worker loads its module from lib/) and `erden pack` must pass on a copy
+// of examples/erden-demo. Everything runs with a temporary home, so nothing is
 // written into the archive tree or the user's directories.
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { cpSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -76,6 +77,7 @@ export function smokeTest(root, demo) {
         }
         erden(root, ['init', 'project', '--json'], home, temporary);
         erden(root, ['check', 'demo', '--json'], home, temporary);
+        const count = smokeQuery((args) => erden(root, args, home, temporary), temporary);
         erden(root, ['pack', '0.0.1', 'demo', '--json'], home, temporary);
         return {
             doctor: 'passed',
@@ -83,9 +85,31 @@ export function smokeTest(root, demo) {
             shaclEngine: { package: doctor.shaclEngine.actualPlatformPackage, digest: doctor.shaclEngine.digest },
             init: 'passed',
             check: 'passed',
+            query: { triples: count },
             pack: 'passed',
         };
     } finally {
         rmSync(temporary, { recursive: true, force: true, maxRetries: 5 });
     }
+}
+
+/** The query the smoke runs: every triple of the project, counted. */
+export const SMOKE_QUERY = 'SELECT (COUNT(*) AS ?n) WHERE { ?s ?p ?o }\n';
+
+/**
+ * The triple count of a SPARQL JSON result of SMOKE_QUERY; throws unless it is a positive integer, as for the demo.
+ */
+export function smokeQueryCount(text) {
+    const count = Number(JSON.parse(text).results?.bindings?.[0]?.n?.value);
+    if (!Number.isInteger(count) || count <= 0) {
+        throw new Error(`erden query did not count the demo's triples: ${text.slice(0, 2000)}`);
+    }
+    return count;
+}
+
+/** Runs `erden query` on `demo` under `directory` with `run(args)`, which returns stdout; returns the count. */
+function smokeQuery(run, directory) {
+    const file = join(directory, 'smoke-query.rq');
+    writeFileSync(file, SMOKE_QUERY);
+    return smokeQueryCount(run(['query', 'demo', '--file', file, '--sparql-json']));
 }

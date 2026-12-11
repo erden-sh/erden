@@ -88,3 +88,14 @@ Changes to the `erden` CLI that a user or a script can see. Each release's notes
   `erden.check-report/v1` JSON report, or under the error when no report is written. The verdict and exit code do not
   change. Reports without it keep their bytes. A question's result in the report gains an optional `regime:
 "asserted"` when it answered asserted, and the metadata diagnostic `invalid-regime` is new.
+
+### Fixed
+
+- **`erden query` works in the installed CLI.** In 0.3.0's release archives every local query (`--file`, `--stdin`,
+  `--questions`, either regime) stopped with `LOCAL_QUERY_ENGINE_UNAVAILABLE` ("the query engine stopped without an
+  answer"). `erden check`, which runs competency questions in the CLI's own thread, was not affected. The query
+  engine's worker now runs from its own file, and a worker that cannot start reports why. The release smoke and install
+  tests run `erden query` on the demo project.
+- **The lint help says when a registry refuses.** `erden help` said a registry refuses a package with lint errors at
+  publication. A registry records the findings, and refuses only where its operator enforces them; the hosted
+  registry records them for now.

@@ -1,6 +1,6 @@
 // The install test: installs a built CLI archive with the install script, offline (`--archive`), and runs it on
-// examples/erden-demo as a user would: `erden doctor` (both engines verified), `erden init`, `erden check` and
-// `erden pack`. Then it changes one byte of the installed reasoner and requires `erden check` to refuse with the
+// examples/erden-demo as a user would: `erden doctor` (both engines verified), `erden init`, `erden check`,
+// `erden query` (the local SPARQL engine) and `erden pack`. Then it changes one byte of the installed reasoner and requires `erden check` to refuse with the
 // integrity error. The install script is written for the archive's own build record, so this runs before the pins
 // are committed (in the mint) as well as after. `--archive` is any archive the record names: the .tar.gz or .zip, or
 // the .tar.xz.
@@ -20,6 +20,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { RELEASE_PLATFORMS, assertPinned } from './lib/platforms.mjs';
+import { SMOKE_QUERY, smokeQueryCount } from './lib/smoke.mjs';
 import { installScripts } from './write-install-scripts.mjs';
 
 const release = import.meta.dirname;
@@ -48,6 +49,8 @@ cd "$work"
 cmp den-help.txt erden-help.txt
 "$erden" init project --json > init.json
 "$erden" check demo --json > check.json
+printf '%s' '${SMOKE_QUERY.trim()}' > smoke-query.rq
+"$erden" query demo --file smoke-query.rq --sparql-json > query.json
 "$erden" pack 0.0.1 demo --json > pack.json
 reasoner=$(find "$HOME/.local/share/erden" -path '*/@erden/reasoner-*/bin/erden-reasoner' | head -n 1)
 [ -n "$reasoner" ] || { echo 'no installed reasoner' >&2; exit 1; }
@@ -61,7 +64,7 @@ if "$erden" check demo --json > /dev/null 2> tampered-check.txt; then
     exit 1
 fi
 "$erden" doctor --json > tampered-doctor.json || true
-for file in doctor.json init.json check.json pack.json tampered-check.txt tampered-doctor.json; do
+for file in doctor.json init.json check.json query.json pack.json tampered-check.txt tampered-doctor.json; do
     printf '%s ' "\${file%.*}"
     tr '\\n' ' ' < "$file" | head -c 4000
     echo
@@ -76,6 +79,7 @@ function windowsSteps(target, demo) {
     // The native real path expands an 8.3 short name, which `erden init` refuses as an aliased parent.
     const work = mkdtempSync(join(realpathSync.native(tmpdir()), 'erden-install-steps-'));
     cpSync(demo, join(work, 'demo'), { recursive: true });
+    writeFileSync(join(work, 'smoke-query.rq'), SMOKE_QUERY);
     function erden(args, name = 'erden') {
         return spawnSync(
             process.env.ComSpec ?? 'cmd.exe',
@@ -100,6 +104,7 @@ function windowsSteps(target, demo) {
         ['doctor', 'doctor --json'],
         ['init', 'init project --json'],
         ['check', 'check demo --json'],
+        ['query', 'query demo --file smoke-query.rq --sparql-json'],
         ['pack', 'pack 0.0.1 demo --json'],
     ]) {
         const child = erden(args);
@@ -199,7 +204,7 @@ export function checkOutputs(text) {
         text
             .trim()
             .split('\n')
-            .filter((line) => /^(?:doctor|init|check|pack|tampered-check|tampered-doctor) /u.test(line))
+            .filter((line) => /^(?:doctor|init|check|query|pack|tampered-check|tampered-doctor) /u.test(line))
             .map((line) => [line.slice(0, line.indexOf(' ')), line.slice(line.indexOf(' ') + 1)]),
     );
     const doctor = JSON.parse(outputs.doctor);
@@ -212,6 +217,7 @@ export function checkOutputs(text) {
             throw new Error(`erden doctor did not verify an engine: ${JSON.stringify(engine)}`);
         }
     }
+    const triples = smokeQueryCount(outputs.query ?? '');
     const refusal = outputs['tampered-check'] ?? '';
     if (!refusal.includes('CHECK_TOOLCHAIN_UNAVAILABLE')) {
         throw new Error(`erden check refused the changed reasoner without the integrity error: ${refusal}`);
@@ -226,6 +232,7 @@ export function checkOutputs(text) {
         doctor: doctor.outcome,
         reasoner: doctor.reasoner.actualPlatformPackage,
         shaclEngine: doctor.shaclEngine.actualPlatformPackage,
+        query: { triples },
         tamperedCheck: refusal.trim().slice(0, 200),
         tamperedDoctor: tampered.reasoner.failureCode,
     };
