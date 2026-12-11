@@ -1083,10 +1083,12 @@ function normalizeOnce(
                     { sourceId: contributor.sourceId },
                 );
             }
+            // The id names the semantic axiom and its source, not the bytes of the file (the native gate's
+            // `axiom_set`): a comment or an unrelated edit leaves it in place. The provenance below keeps the
+            // source digest, so the request digest still changes when the file's bytes do.
             const digest = sha256Bytes(
                 stringifyCanonicalJson({
                     semantic: canonicalSemantic(semantic),
-                    sourceDigest: source.sourceDigest,
                     sourceId: source.sourceId,
                 }),
             );

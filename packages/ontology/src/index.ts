@@ -2,6 +2,7 @@ export * from './assembly.js';
 export * from './citations.js';
 export * from './core-validation.js';
 export * from './discovery.js';
+export * from './engines.js';
 export * from './errors.js';
 export * from './model.js';
 export * from './order.js';

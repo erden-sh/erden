@@ -7,6 +7,14 @@ Changes to the `erden` CLI that a user or a script can see. Each release's notes
 
 ### Added
 
+- **`erden check-native` and the `nativeGate` future flag (experimental).** `erden check-native` takes the arguments of
+  `erden check` and writes the same report, from the native gate (`erden-gate`) instead of the legacy check. Set
+  `ERDEN_FUTURE_FLAGS=nativeGate` to make `erden check` use it too. The gate covers one `erden.config.json` project
+  with Turtle shapes, asserted competency questions, no dependencies and the default limits. With the flag on,
+  `erden check` runs the legacy check, after one note on standard error, when the gate is not available on this
+  machine or does not cover the project; a refusal about the engines' integrity fails the check
+  (`CHECK_NATIVE_GATE_REFUSED`). `ERDEN_NATIVE_GATE` names the gate binary; a source checkout's release build is
+  found by itself. Both paths write byte-identical reports apart from the fields that name the command that ran.
 - **Errors you can recover from.** Every failure of every command prints, under its unchanged first line, the cause in
   one line, the fix as numbered steps with the exact command, and the address of its advisory page
   (`https://erden.sh/docs/errors/<code>`). With `--json`, a failure is one `erden.error/v1` line on standard error;
@@ -57,6 +65,17 @@ Changes to the `erden` CLI that a user or a script can see. Each release's notes
   metadata is refused.
 
 ### Changed
+
+- **Check reports name axioms and inferences by their content.** An axiom id is `axiom:` and the SHA-256 of its
+  semantic content and source id, without the source file's digest, so a comment or an unrelated edit no longer
+  changes it. An inference id is `inferred:` and the SHA-256 of its rule, sorted premise ids and conclusion, where it
+  was `inferred:<n>` in the order the reasoner found it, so one new inference renumbered every later one. Each
+  inference's `premiseIds` and `justificationDigest`, and the report's `reasoning.inputDigest` and `requestId`,
+  follow from those ids; a lemma of a Horn answer is named `lemma:` and the SHA-256 of its rule, premises and
+  conclusion. The report schema stays `erden.check-report/v1`: its id fields were opaque identifiers before and are
+  now. A script that compared ids across CLI releases sees them all change once. Entries of the entailment cache
+  written by an older CLI are no longer read (`erden.entailment-cache/v2`); the next check or query writes them
+  again.
 
 - A check of IOF Core (Industrial Ontologies Foundry, release 202603), alone or beside the IOF Supply Chain ontology,
   no longer makes the reasoner hold more than 16 GB within 25 s until the operating system kills it. BFO's chain

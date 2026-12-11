@@ -1,0 +1,367 @@
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { afterEach, describe, expect, it } from 'vitest';
+
+import {
+    locateNativeGate,
+    makeNodeInstallProjectService,
+    nodeCheckProjectService,
+    nodeDoctorService,
+    nodeInitProjectService,
+    nodePackProjectService,
+    nodeProjectDependenciesService,
+    nodeProjectPathService,
+    nodeStoreMaintenanceService,
+    nodeStorePathService,
+    NATIVE_GATE_RUNTIME,
+    nativeGateRuntimeKey,
+    runNativeGate,
+    unavailableDependencyRegistry,
+} from '@erden/project';
+
+import { cleanupTestTempRoot, makeTestTempRoot } from '../../../scripts/lib/test-temp-root.mjs';
+import { CLI_EXIT, runCli, type CliNativeGateRuntime, type CliRuntime } from '../src/index.js';
+
+import { errorDocument } from './own-lines.js';
+
+const FIXTURES = fileURLToPath(new URL('../../../bench/latency/fixtures/', import.meta.url));
+const BUILT_GATE = fileURLToPath(new URL('../../../native-gate/target/release/erden-gate', import.meta.url));
+/** The gate's compiled-in pins cover this runtime only. */
+const GATE_RUNTIME = nativeGateRuntimeKey() === NATIVE_GATE_RUNTIME;
+const NOTE = /^erden: .+; running the full check\n$/u;
+
+const roots: string[] = [];
+afterEach(() => {
+    for (const root of roots.splice(0)) {
+        cleanupTestTempRoot(root);
+    }
+});
+
+function scratch(): string {
+    const root = makeTestTempRoot('erden-cli-check-native-');
+    roots.push(root);
+    return root;
+}
+
+/** A copy of a latency fixture as `<root>/project`. */
+function project(name: 'pass' | 'fail'): string {
+    const root = scratch();
+    cpSync(join(FIXTURES, name), join(root, 'project'), { recursive: true });
+    // The check accepts only canonical 0644 manifest and lock modes; a checkout's umask may differ.
+    for (const file of ['erden.config.json', 'erden.lock']) {
+        chmodSync(join(root, 'project', file), 0o644);
+    }
+    return root;
+}
+
+/** A stand-in gate: a shell script that writes `stderr` and exits with `code`. */
+function fakeGate(code: number, stderr: string): string {
+    const directory = scratch();
+    const path = join(directory, 'erden-gate');
+    writeFileSync(path, `#!/bin/sh\nprintf '%s\\n' '${stderr}' >&2\nexit ${String(code)}\n`);
+    chmodSync(path, 0o755);
+    return path;
+}
+
+interface Captured {
+    readonly runtime: CliRuntime;
+    readonly stdout: string[];
+    readonly stderr: string[];
+    readonly gateRuns: string[];
+}
+
+function capture(cwd: string, environment: Readonly<Record<string, string>>, gate?: CliNativeGateRuntime): Captured {
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+    const gateRuns: string[] = [];
+    const cache = join(scratch(), 'cache');
+    mkdirSync(cache, { recursive: true });
+    const env: Record<string, string | undefined> = {
+        PATH: process.env.PATH,
+        HOME: process.env.HOME,
+        XDG_CACHE_HOME: cache,
+        ...environment,
+    };
+    const recorded: CliNativeGateRuntime = {
+        locate: gate?.locate ?? ((environment_) => locateNativeGate({ environment: environment_ })),
+        run: async (input) => {
+            gateRuns.push(input.gate);
+            return await (gate?.run ?? runNativeGate)(input);
+        },
+    };
+    const runtime: CliRuntime = {
+        cwd: () => cwd,
+        stdout: { write: (text) => void stdout.push(text) },
+        stderr: { write: (text) => void stderr.push(text) },
+        environment: () => env,
+        nativeGate: recorded,
+        services: {
+            check: nodeCheckProjectService,
+            init: nodeInitProjectService,
+            doctor: nodeDoctorService,
+            install: makeNodeInstallProjectService(unavailableDependencyRegistry),
+            dependencies: nodeProjectDependenciesService,
+            path: nodeProjectPathService,
+            pack: nodePackProjectService,
+            storePath: nodeStorePathService,
+            storeMaintenance: nodeStoreMaintenanceService,
+        },
+    };
+    return { runtime, stdout, stderr, gateRuns };
+}
+
+/**
+ * Renumbers the n3 parser's blank-node labels (`n3-N`) in order of first appearance. The parser's counter is per
+ * process, so a second check in one process gives the same nodes higher labels.
+ */
+function blankLabels(text: string): string {
+    const labels = new Map<string, string>();
+    return text.replace(/\bn3-\d+\b/gu, (label) => {
+        const known = labels.get(label) ?? `n3-blank-${String(labels.size)}`;
+        labels.set(label, known);
+        return known;
+    });
+}
+
+const ABSENT = '/nonexistent/erden-gate';
+
+describe('erden check and the nativeGate future flag', () => {
+    it('runs the legacy check when the flag is off', async () => {
+        const root = project('pass');
+        const captured = capture(root, { ERDEN_NATIVE_GATE: ABSENT });
+        expect(await runCli(['check', 'project', '--offline', '--json'], captured.runtime)).toBe(CLI_EXIT.success);
+        expect(captured.gateRuns).toEqual([]);
+        expect(captured.stderr).toEqual([]);
+        expect(captured.stdout).toHaveLength(1);
+        expect(JSON.parse(captured.stdout[0] as string)).toMatchObject({ outcome: 'passed' });
+    });
+
+    it('runs the legacy check with one note on standard error when the gate is absent', async () => {
+        const root = project('pass');
+        const captured = capture(root, { ERDEN_FUTURE_FLAGS: 'nativeGate', ERDEN_NATIVE_GATE: ABSENT });
+        expect(await runCli(['check', 'project', '--offline', '--json'], captured.runtime)).toBe(CLI_EXIT.success);
+        expect(captured.gateRuns).toEqual([]);
+        expect(captured.stderr).toHaveLength(1);
+        expect(captured.stderr[0]).toMatch(NOTE);
+        expect(captured.stderr[0]).toContain('not available');
+        // Standard output is still the one report.
+        expect(captured.stdout).toHaveLength(1);
+        expect(JSON.parse(captured.stdout[0] as string)).toMatchObject({ outcome: 'passed' });
+    });
+
+    it('turns the flag off by name and refuses a value that is not a boolean', async () => {
+        const root = project('pass');
+        const off = capture(root, { ERDEN_FUTURE_FLAGS: 'otherFlag, nativeGate=false', ERDEN_NATIVE_GATE: ABSENT });
+        expect(await runCli(['check', 'project', '--json'], off.runtime)).toBe(CLI_EXIT.success);
+        expect(off.stderr).toEqual([]);
+        const bad = capture(root, { ERDEN_FUTURE_FLAGS: 'nativeGate=yes' });
+        expect(await runCli(['check', 'project', '--json'], bad.runtime)).toBe(CLI_EXIT.usage);
+        expect(bad.stdout).toEqual([]);
+        expect(errorDocument(bad.stderr)).toMatchObject({ code: 'CLI_USAGE' });
+    });
+
+    describe.skipIf(!GATE_RUNTIME)('with a gate on this runtime', () => {
+        it('falls back with a note when the gate refuses the project as unsupported', async () => {
+            const root = project('pass');
+            const gate = fakeGate(3, 'this gate does not check package dependencies [NATIVE_GATE_UNSUPPORTED]');
+            const captured = capture(root, { ERDEN_FUTURE_FLAGS: 'nativeGate', ERDEN_NATIVE_GATE: gate });
+            expect(await runCli(['check', 'project', '--offline', '--json'], captured.runtime)).toBe(CLI_EXIT.success);
+            expect(captured.gateRuns).toEqual([gate]);
+            expect(captured.stderr).toHaveLength(1);
+            expect(captured.stderr[0]).toMatch(NOTE);
+            expect(captured.stderr[0]).toContain('this gate does not check package dependencies');
+            expect(JSON.parse(captured.stdout[0] as string)).toMatchObject({ outcome: 'passed' });
+        });
+
+        it('surfaces an integrity refusal and does not run the legacy check', async () => {
+            const root = project('pass');
+            const gate = fakeGate(3, 'a qualified engine binary does not match its pin [NATIVE_GATE_INTEGRITY]');
+            const captured = capture(root, { ERDEN_FUTURE_FLAGS: 'nativeGate', ERDEN_NATIVE_GATE: gate });
+            expect(await runCli(['check', 'project', '--offline', '--json'], captured.runtime)).toBe(
+                CLI_EXIT.operational,
+            );
+            expect(captured.stdout).toEqual([]);
+            const document = errorDocument(captured.stderr);
+            expect(document).toMatchObject({ code: 'CHECK_NATIVE_GATE_REFUSED', exitCode: 3 });
+            expect(String(document.message)).toContain('does not match its pin');
+        });
+
+        it('surfaces a gate that fails without a classification', async () => {
+            const root = project('pass');
+            const gate = fakeGate(101, 'thread main panicked');
+            const captured = capture(root, { ERDEN_FUTURE_FLAGS: 'nativeGate', ERDEN_NATIVE_GATE: gate });
+            expect(await runCli(['check', 'project', '--json'], captured.runtime)).toBe(CLI_EXIT.operational);
+            expect(captured.stdout).toEqual([]);
+            expect(errorDocument(captured.stderr)).toMatchObject({ code: 'CHECK_NATIVE_GATE_REFUSED' });
+        });
+
+        it('runs the legacy check with a note when reasoner limits are set', async () => {
+            const root = project('pass');
+            const gate = fakeGate(0, '');
+            const captured = capture(root, {
+                ERDEN_FUTURE_FLAGS: 'nativeGate',
+                ERDEN_NATIVE_GATE: gate,
+                ERDEN_REASONER_MAX_WALL_TIME_MS: '60000',
+            });
+            expect(await runCli(['check', 'project', '--json'], captured.runtime)).toBe(CLI_EXIT.success);
+            expect(captured.gateRuns).toEqual([]);
+            expect(captured.stderr[0]).toMatch(NOTE);
+        });
+
+        it('refuses a gate whose report is not a check report', async () => {
+            const root = project('pass');
+            const gate = fakeGate(0, '');
+            const captured = capture(root, { ERDEN_NATIVE_GATE: gate });
+            expect(await runCli(['check-native', 'project', '--json'], captured.runtime)).toBe(CLI_EXIT.operational);
+            expect(captured.stdout).toEqual([]);
+            expect(errorDocument(captured.stderr)).toMatchObject({ code: 'CHECK_NATIVE_GATE_REFUSED' });
+        });
+    });
+
+    describe.skipIf(!GATE_RUNTIME || !existsSync(BUILT_GATE))('with the built native gate', () => {
+        for (const name of ['pass', 'fail'] as const) {
+            it(`writes the legacy report for the ${name} fixture, byte for byte`, async () => {
+                const root = project(name);
+                const legacy = capture(root, {});
+                const native = capture(root, { ERDEN_FUTURE_FLAGS: 'nativeGate', ERDEN_NATIVE_GATE: BUILT_GATE });
+                const direct = capture(root, { ERDEN_NATIVE_GATE: BUILT_GATE });
+                const expected = name === 'pass' ? CLI_EXIT.success : CLI_EXIT.semanticFailure;
+                const argv = ['check', 'project', '--offline', '--json'];
+                expect(await runCli(argv, legacy.runtime)).toBe(expected);
+                expect(await runCli(argv, native.runtime)).toBe(expected);
+                expect(await runCli(['check-native', ...argv.slice(1)], direct.runtime)).toBe(expected);
+                expect(native.gateRuns).toEqual([BUILT_GATE]);
+                expect(direct.gateRuns).toEqual([BUILT_GATE]);
+                expect(legacy.gateRuns).toEqual([]);
+                for (const run of [native, direct]) {
+                    // Both paths use one id scheme (content-addressed axiom and inference ids), so the reports are
+                    // equal as bytes, ids, digests and order included, with no field masked. Only blank-node labels
+                    // are renumbered: the legacy parser numbers them per process, and this test runs both checks in
+                    // one (in separate processes they are equal too: the bench and the golden files show it).
+                    expect(run.stdout).toHaveLength(1);
+                    expect(run.stdout.map(blankLabels)).toEqual(legacy.stdout.map(blankLabels));
+                    // The same standard error as the legacy check: nothing on a pass, the CHECK_FAILED line otherwise.
+                    // Only `command` is masked: it names the subcommand that ran.
+                    expect(
+                        run.stderr.map((text) => text.replace('"command":"check-native"', '"command":"check"')),
+                    ).toEqual(legacy.stderr);
+                }
+            });
+        }
+
+        it('renders the native report as text without --json', async () => {
+            const root = project('fail');
+            const legacy = capture(root, {});
+            const direct = capture(root, { ERDEN_NATIVE_GATE: BUILT_GATE });
+            expect(await runCli(['check', 'project'], legacy.runtime)).toBe(CLI_EXIT.semanticFailure);
+            expect(await runCli(['check-native', 'project'], direct.runtime)).toBe(CLI_EXIT.semanticFailure);
+            expect(direct.stdout.join('')).toContain('FAILED');
+            expect(direct.stdout.map(blankLabels)).toEqual(legacy.stdout.map(blankLabels));
+        });
+    });
+});
+
+interface ReportInference {
+    readonly id: string;
+    readonly premiseIds: ReadonlyArray<string>;
+    readonly justificationDigest: string;
+}
+
+/** The legacy check's JSON report of `<root>/project`, with the ontology changed by `edit` first. */
+async function legacyReport(
+    root: string,
+    edit: (text: string) => string,
+): Promise<{ readonly inputDigest: string; readonly inferred: ReadonlyArray<ReportInference> }> {
+    const file = join(root, 'project', 'ontology.ttl');
+    writeFileSync(file, edit(readFileSync(file, 'utf8')));
+    const captured = capture(root, {});
+    expect(await runCli(['check', 'project', '--offline', '--json'], captured.runtime)).toBe(CLI_EXIT.success);
+    const report = JSON.parse(captured.stdout.join('')) as {
+        readonly reasoning: { readonly inputDigest: string; readonly inferred: ReadonlyArray<ReportInference> };
+    };
+    return report.reasoning;
+}
+
+describe('the legacy check ids', () => {
+    // The native gate's ids name content, not position or file bytes. The legacy check now uses the same scheme, so an
+    // unrelated edit, here an inference that sorts first and a comment, leaves every existing id and digest in place.
+    it('keeps every axiom and inference id across an unrelated edit', async () => {
+        const root = project('pass');
+        const before = await legacyReport(root, (text) => text);
+        const after = await legacyReport(root, (text) =>
+            text.replace(
+                '\ngate:Module a owl:Class .\n',
+                [
+                    '',
+                    '# An unrelated edit.',
+                    'gate:Aaa a owl:Class ;',
+                    '    rdfs:subClassOf gate:Abb .',
+                    'gate:Abb a owl:Class .',
+                    'gate:aaa a gate:Aaa .',
+                    'gate:Module a owl:Class .',
+                    '',
+                ].join('\n'),
+            ),
+        );
+        expect(after.inputDigest).not.toBe(before.inputDigest);
+        expect(after.inferred.length).toBeGreaterThan(before.inferred.length);
+        // Every inference keeps its id, its premise ids (axiom ids among them) and its justification digest.
+        expect(after.inferred).toEqual(expect.arrayContaining([...before.inferred]));
+        for (const item of [...before.inferred, ...after.inferred]) {
+            expect(item.id).toMatch(/^inferred:[0-9a-f]{64}$/u);
+        }
+    });
+
+    it('keeps every id across an edit to comments and layout only', async () => {
+        const root = project('pass');
+        const before = await legacyReport(root, (text) => text);
+        const after = await legacyReport(root, (text) => `# A comment.\n${text}\n\n# Another.\n`);
+        // The bytes changed, so the request digest did: each axiom's provenance keeps its source's digest.
+        expect(after.inputDigest).not.toBe(before.inputDigest);
+        expect(after.inferred).toEqual(before.inferred);
+    });
+});
+
+describe('erden check-native', () => {
+    it('fails with a clear error and exit 3 when there is no gate', async () => {
+        const root = project('pass');
+        const captured = capture(root, { ERDEN_NATIVE_GATE: ABSENT });
+        expect(await runCli(['check-native', 'project', '--offline', '--json'], captured.runtime)).toBe(
+            CLI_EXIT.operational,
+        );
+        expect(captured.stdout).toEqual([]);
+        const document = errorDocument(captured.stderr);
+        expect(document).toMatchObject({ command: 'check-native', code: 'CHECK_NATIVE_GATE_UNAVAILABLE', exitCode: 3 });
+        expect(String(document.message)).toContain('The native gate is not available');
+    });
+
+    it('names the missing gate in text mode', async () => {
+        const root = project('pass');
+        const captured = capture(root, { ERDEN_NATIVE_GATE: ABSENT });
+        expect(await runCli(['check-native', 'project'], captured.runtime)).toBe(CLI_EXIT.operational);
+        expect(captured.stderr[0]).toMatch(
+            /^The native gate is not available: .+ \[CHECK_NATIVE_GATE_UNAVAILABLE\]\n$/u,
+        );
+    });
+
+    it('refuses a manifest the gate cannot read as a usage error', async () => {
+        const root = project('pass');
+        const captured = capture(root, { ERDEN_NATIVE_GATE: ABSENT });
+        expect(
+            await runCli(['check-native', '--config', 'project/erden.config.yaml', '--json'], captured.runtime),
+        ).toBe(CLI_EXIT.usage);
+        expect(errorDocument(captured.stderr)).toMatchObject({ code: 'CLI_USAGE' });
+        expect(captured.gateRuns).toEqual([]);
+    });
+
+    it.skipIf(!GATE_RUNTIME)('does not fall back when the gate refuses the project', async () => {
+        const root = project('pass');
+        const gate = fakeGate(3, 'this gate reads @expect rows only [NATIVE_GATE_UNSUPPORTED]');
+        const captured = capture(root, { ERDEN_NATIVE_GATE: gate });
+        expect(await runCli(['check-native', 'project', '--json'], captured.runtime)).toBe(CLI_EXIT.operational);
+        expect(captured.stdout).toEqual([]);
+        expect(errorDocument(captured.stderr)).toMatchObject({ code: 'CHECK_NATIVE_GATE_UNSUPPORTED' });
+    });
+});

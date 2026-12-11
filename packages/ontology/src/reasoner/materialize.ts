@@ -25,6 +25,7 @@ import { normalizeAssembledOntology } from './normalize.js';
 import type { NormalizedReasonerInput } from './normalize.js';
 import type { ReasonerArtifact, TrustedReasonerDecision } from './process.js';
 import { computeAssembledOntologySnapshotDigest } from './snapshot.js';
+import { withStableInferenceIds } from './stable-ids.js';
 import { assertValidExplicitAssembledOntology } from './validate.js';
 
 function cloneOwner(owner: ProjectSourceOwner): ProjectSourceOwner {
@@ -209,7 +210,8 @@ export function buildReasonedOntology(
     artifact: ReasonerArtifact,
     response: DecidedResponse,
 ): ReasonedOntology {
-    const result = response.result;
+    // Content-addressed inference and lemma ids, on a copy: the verified answer keeps the engine's own.
+    const result = withStableInferenceIds(response.result);
     if (result.consistency === 'inconsistent') {
         throw new OntologyInconsistencyError(result.diagnostics.map((item) => item.code));
     }
