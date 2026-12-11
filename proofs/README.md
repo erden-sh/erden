@@ -69,7 +69,7 @@ SHACL validates the closure of the asserted graph.
 
 ## What the theorems do not cover
 
-- **Premises about the real evaluator.** The theorems apply to an evaluator that is deterministic and reads the graph only through recorded lookups whose answers are sets. A real engine breaks this with clock or random builtins, deadlines, reads outside the graph, and code that depends on the order of the rows in an answer. A trace must record such a run as "read everything". `purrdf-read-trace.md` lists those cases for purrdf-shapes.
+- **Premises about the real evaluator.** The theorems apply to an evaluator that is deterministic and reads the graph only through recorded lookups whose answers are sets. A real engine breaks this with clock or random builtins, deadlines, reads outside the graph, and code that depends on the order of the rows in an answer. A trace must record such a run as "read everything". The purrdf-shapes fork branch <https://github.com/cbnsndwch/purrdf/tree/read-trace-3.0.1> records them that way (`crates/shapes/src/read_trace.rs`, tested in `crates/shapes/tests/read_trace.rs`).
 - **Other kinds of lookup.** A lookup that is not a triple pattern, such as "is this term in the dictionary", fits the model as a pattern that matches every fact that mentions the term.
 - **That the recorded trace is complete.** The proofs take the read set of the model evaluator. That an implementation's recorded trace contains every read it makes is a property of the implementation, and is tested there, not proven here.
 - **Domain and range axioms.** They are parameters of the V1 rule set. An edit to one changes the rules, and no theorem here covers it; recompute the closure in full.
