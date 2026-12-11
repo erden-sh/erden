@@ -3,6 +3,8 @@
 // which runs den help, doctor, init, check and pack from it, then checks what a single executable must do besides:
 // - `--version` prints the CLI's version, and Node.js's own options are the CLI's arguments, not Node's;
 // - the background job mode (sea.ts) runs and exits quietly, so telemetry and update checks work from the archive;
+// - each command runs in its session (docs/telemetry.md): a first run prints the telemetry notice on standard error and
+//   keeps the setting, sending nothing (the notice's run never does), and with DO_NOT_TRACK it leaves no trace;
 // - the bundled CLI reads nothing from outside the tree: the workspace is not on any path it reports.
 //
 // The engines are the pinned ones this workspace holds (shacl/<platform>/bin or ERDEN_TEST_SHACL_BIN, and
@@ -16,7 +18,9 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { stateDirectory } from '../apps/cli/dist/installation.js';
 import { BACKGROUND_JOB_ARGUMENT } from '../apps/cli/dist/session.js';
+import { TELEMETRY_NOTICE, inCi } from '../apps/cli/dist/telemetry.js';
 import { RELEASE_PLATFORMS, hostPlatform } from '../release/lib/platforms.mjs';
 
 import { reasonerUnpinned, stalePinsAdvice } from './lib/engine-pins.mjs';
@@ -104,6 +108,32 @@ try {
     const background = run(erden, [BACKGROUND_JOB_ARGUMENT, job.toString('base64url')], { env });
     if (background.stdout !== '' || background.stderr !== '') {
         throw new Error(`The background job mode printed output: ${background.stderr}${background.stdout}`);
+    }
+    // A fresh home with no opt-out and no CI variable: only a first run, which sends nothing, ever runs here.
+    const fresh = {
+        ...env,
+        HOME: join(work, 'fresh-home'),
+        USERPROFILE: join(work, 'fresh-home'),
+        XDG_CONFIG_HOME: join(work, 'fresh-config'),
+        LOCALAPPDATA: join(work, 'fresh-local'),
+    };
+    for (const name of ['DO_NOT_TRACK', 'ERDEN_TELEMETRY_DISABLED', ...Object.keys(fresh)]) {
+        if (name === 'DO_NOT_TRACK' || name === 'ERDEN_TELEMETRY_DISABLED' || inCi({ [name]: fresh[name] })) {
+            delete fresh[name];
+        }
+    }
+    const settings = stateDirectory(fresh, process.platform);
+    const noticed = run(erden, ['--version'], { env: fresh });
+    if (noticed.stdout.trim() !== version || noticed.stderr !== TELEMETRY_NOTICE) {
+        throw new Error(`A first run did not print the telemetry notice on standard error alone: ${noticed.stderr}`);
+    }
+    if (!existsSync(join(settings, 'telemetry.json')) || existsSync(join(settings, 'telemetry-queue.jsonl'))) {
+        throw new Error(`A first run did not keep the telemetry setting, or queued an event, in ${settings}`);
+    }
+    rmSync(settings, { recursive: true, force: true });
+    const untracked = run(erden, ['--version'], { env: { ...fresh, DO_NOT_TRACK: '1' } });
+    if (untracked.stderr !== '' || existsSync(settings)) {
+        throw new Error(`With DO_NOT_TRACK, a run printed ${untracked.stderr} or wrote ${settings}`);
     }
     const doctor = run(erden, ['doctor', '--json'], { env, cwd: work }).stdout;
     if (doctor.includes(root)) {
