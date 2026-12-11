@@ -1,8 +1,9 @@
 # CLI command bench
 
-The measurement that starts the "whole Erden CLI in Rust" speed work. Nothing here changes the CLI. It times the real
-entry points command by command, and it breaks one `erden check --offline --json` into the phases that a Rust front
-binary would remove or keep.
+The measurement that starts the "whole Erden CLI in Rust" speed work. It times the real entry points command by
+command, and it breaks one `erden check --offline --json` into the phases that a Rust front binary would remove or keep.
+The first such front, native-cli/, is measured in [The native front](#the-native-front) below, and `diff.mjs` checks
+that it answers as the Node.js CLI does.
 
 **Finding outside the speed question:** local `erden query` fails in the release single executable. This was seen with
 `query --file` in the locally built linux-x64 tree and in the published 0.3.0 linux-x64 archive, and with
@@ -161,3 +162,42 @@ For the single executable with the native gate on (297.6 ms on rog), against the
 - Not measured: cold starts (empty page cache), the musl, macOS and Windows archives, and a published single
   executable with the flag on. 0.3.0 has no native gate. The published 0.3.0 archive was used only to confirm the
   query crash.
+
+## The native front
+
+native-cli/ builds `erden`, a Rust front that answers `--version`, `help` and the native check (`check --json` with
+the `nativeGate` flag on, `check-native --json`) itself and runs the Node.js CLI for everything else. It was measured on
+rog at c1a0b2b, N = 30, in a release tree: the single executable's tree with the front as `bin/erden` and the single
+executable moved to `lib/erden-node`. That is the layout the front treats as a release install. The `source` and `sea`
+columns are measured in the same runs, and the load is in `results.tsv`, 0.3 to 1.6.
+
+| command                  | source, rog            | sea, rog              | front, rog               | front, telemetry on      |
+| ------------------------ | ---------------------- | --------------------- | ------------------------ | ------------------------ |
+| `--version`              | 508 / 518 / 630 / 126  | 170 / 181 / 207 / 85  | 1.2 / 1.5 / 1.1 / 4.3    | 1.3 / 1.5 / 1.2 / 4.2    |
+| `help`                   | 507 / 514 / 629 / 127  | 172 / 181 / 209 / 85  | 1.1 / 1.2 / 1.0 / 3.8    | 1.5 / 1.7 / 1.4 / 4.1    |
+| `check`, `nativeGate` on | 632 / 643 / 759 / 144  | 296 / 303 / 383 / 105 | 53.5 / 54.4 / 63.4 / 6.6 | 53.4 / 59.8 / 63.4 / 6.3 |
+| `check`, flag off        | 797 / 810 / 1020 / 157 | 449 / 461 / 579 / 121 | 452 / 467 / 578 / 121    | not run                  |
+
+- **The engine digests are the check's time on rog.** The front verifies both pinned engine binaries' digests once on
+  every check (the Node.js CLI hashes the reasoner twice): 13.8 MB, `erden-shacl` alone 11.7 MB. rog's i7-7700HQ has
+  no SHA extensions, so sha256 runs at about 230 MB/s. A throwaway build with the digests skipped (not committed) ran
+  the same check in 1.6 ms p50. The front hashes the two engines on two threads, beside the project inspection, and
+  uses sha2's assembly backend (5 ms faster on rog than the portable one), but one 11.7 MB stream cannot be split.
+  On the build host, whose CPU has SHA extensions, the same check has p50 29.4 ms and p95 39.7 ms (load 3.4, a
+  one-off run not recorded in `results.tsv`). The 50 ms target is met there and missed on rog by about 4 ms. Skipping
+  the digest when the binary's identity (device, inode, size, mtime, ctime) matches a recorded verification, as the
+  erden-gate executable's own pin cache does, would bring rog to about 2 ms. That changes the integrity policy, so it
+  is left to a decision.
+- **Telemetry on** (a release install with telemetry enabled, its notice already shown, the endpoints on a closed port
+  on this machine) adds about 0.1 to 0.4 ms: the state read, one queue append, and at most once a second a detached
+  start of the single executable's background job, which runs beside the timed runs.
+- **Flag off**, the front execs the single executable, at the same cost as the single executable alone.
+
+`node bench/cli/diff.mjs` compares the front with the Node.js CLI on 66 cases: version and help spellings, native
+checks (pass, fail, two failure codes, warm and cross-warm state, a subdirectory, an explicit directory or `--config`),
+everything the front must leave to the Node.js CLI (flag off or invalid, text mode, limit variables, file modes,
+residue, a stale or missing lock, a missing manifest, a symlinked path, manifests outside the front's allowlist, usage
+errors), and 13 session cases (first-run notice, queued event and background job, each opt-out, debug, stored disable,
+a full queue, and the update notice and check on a terminal). All 66 are identical. The one difference it leaves out
+on purpose: the front does not write the erden-gate executable's engine pin cache (`pins/`), since it hashes the
+engines on every run.
