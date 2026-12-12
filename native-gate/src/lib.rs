@@ -4,6 +4,7 @@
 mod axiom;
 mod binstate;
 mod canonical;
+mod citations;
 mod closure;
 pub mod gate;
 pub mod heap;

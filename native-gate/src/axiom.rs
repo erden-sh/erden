@@ -19,7 +19,6 @@ const RDFS_RANGE: &str = "http://www.w3.org/2000/01/rdf-schema#range";
 const RDFS_LABEL: &str = "http://www.w3.org/2000/01/rdf-schema#label";
 const RDFS_COMMENT: &str = "http://www.w3.org/2000/01/rdf-schema#comment";
 const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
-const EVIDENCE: &str = "https://erden.sh/o/erden/evidence#";
 
 pub enum Axiom {
     Declaration {
@@ -347,10 +346,6 @@ impl Axiom {
                 kind,
             });
         }
-        // Evidence statements are citations the check inspects, which this gate does not.
-        if predicate.starts_with(EVIDENCE) {
-            return Err(format!("this gate does not check citations ({predicate})"));
-        }
         let builtin = predicate == RDFS_LABEL || predicate == RDFS_COMMENT;
         let property_kind = if builtin {
             if kinds.get(predicate).is_some_and(|kind| kind != "AnnotationProperty") {
@@ -639,7 +634,7 @@ pub fn accepted(triple: &Triple, kinds: &HashMap<String, String>) -> bool {
     if predicate == RDFS_SEE_ALSO || predicate == OWL_VERSION_IRI {
         return true;
     }
-    !kinds.contains_key(predicate) && !reserved(predicate) && !predicate.starts_with(EVIDENCE)
+    !kinds.contains_key(predicate) && !reserved(predicate)
 }
 
 /// Whether `triple` is an undeclared predicate read as an annotation property, which the check

@@ -448,6 +448,9 @@ pub fn check_in(dir: &Path, prov_dir: &Path) -> Result<Output, Refusal> {
     discard(loaded);
     ph("build_report_total");
     let failed = report["outcome"] == "failed";
+    let has_citations = report["stages"]["citations"]["details"]["citations"]
+        .as_array()
+        .is_some_and(|items| !items.is_empty());
     let stdout = format!("{}\n", canonical(&report)).into_bytes();
     let stderr = if failed {
         crate::recovery::check_failed("check", &report).unwrap_or_default()
@@ -460,7 +463,10 @@ pub fn check_in(dir: &Path, prov_dir: &Path) -> Result<Output, Refusal> {
         code: if failed { 1 } else { 0 },
     };
     ph("canonical_out");
-    remember(dir, prov_dir, &project, &output);
+    // A citation's state depends on files and git, not only on the project's bytes.
+    if !has_citations {
+        remember(dir, prov_dir, &project, &output);
+    }
     ph("remember");
     discard((report, project));
     ph_dump();
@@ -557,6 +563,12 @@ struct Project {
     question_files: Vec<InputFile>,
     manifest: Vec<u8>,
     lock: Vec<u8>,
+    /// The project's absolute directory, as the check resolves paths against it.
+    root: String,
+    /// The manifest's citation roots by name, resolved to absolute paths.
+    citation_roots: BTreeMap<String, String>,
+    /// How many ontology files come from local layers rather than the manifest's sources.
+    layer_files: usize,
 }
 
 fn ontology_source_digest(project: &Project) -> String {
@@ -600,13 +612,36 @@ fn load(dir: &Path) -> Result<Project, Refusal> {
         .get("dependencies")
         .is_some_and(|item| item != &json!({}))
         || value.get("outsideProfile").is_some()
-        || value
-            .get("citationRoots")
-            .is_some_and(|item| item != &json!({}))
     {
         return Err(Refusal::closed(
-            "this gate does not check dependencies, citation roots, or outsideProfile",
+            "this gate does not check dependencies or outsideProfile",
         ));
+    }
+    let root = std::env::current_dir()
+        .map_err(|_| Refusal::closed("the working directory is not readable"))?
+        .join(dir);
+    let root = crate::citations::resolve("/", &root.to_string_lossy());
+    let mut citation_roots = BTreeMap::new();
+    match value.get("citationRoots") {
+        None => {}
+        Some(Value::Object(map)) => {
+            for (name, path) in map {
+                let Some(path) = path.as_str() else {
+                    return Err(Refusal::closed("a citation root is not a string"));
+                };
+                if path.is_empty()
+                    || path.contains('\\')
+                    || path.contains('\u{0}')
+                    || js_trim(path) != path
+                    || name.is_empty()
+                    || js_trim(name) != name
+                {
+                    return Err(Refusal::closed("this gate reads plain citation roots"));
+                }
+                citation_roots.insert(name.clone(), crate::citations::resolve(&root, path));
+            }
+        }
+        Some(_) => return Err(Refusal::closed("citationRoots is not an object")),
     }
     let canonical_iri = text_field(&value, "canonicalIri")?;
     let alias = text_field(&value, "alias")?;
@@ -625,6 +660,7 @@ fn load(dir: &Path) -> Result<Project, Refusal> {
     let lock_text = utf8(&lock, "erden.lock")?;
     check_lock(lock_text, &canonical_iri, &alias)?;
     let mut ontology_files = local_layer_files(dir, lock_text)?;
+    let layer_files = ontology_files.len();
     ontology_files.extend(read_inputs(dir, &ontology_names)?);
     if ontology_files.is_empty() || ontology_files.len() > 256 {
         return Err(Refusal::closed(
@@ -643,6 +679,9 @@ fn load(dir: &Path) -> Result<Project, Refusal> {
         question_files,
         manifest,
         lock,
+        root,
+        citation_roots,
+        layer_files,
     })
 }
 
@@ -783,18 +822,6 @@ fn build_report(
     ph("p_kinds");
     let (undeclared, mut warnings) =
         undeclared_section(project, &ontology, &ontology_files, &kinds)?;
-    // The report's warnings are ordered by stage, code and message.
-    warnings.sort_by(|left, right| {
-        let key = |item: &Value| {
-            format!(
-                "{}\u{0}{}\u{0}{}",
-                item["stage"].as_str().unwrap_or(""),
-                item["code"].as_str().unwrap_or(""),
-                item["message"].as_str().unwrap_or("")
-            )
-        };
-        cmp_utf16(&key(left), &key(right))
-    });
     let asserted_counts = occurrences(ontology.iter());
     let changed =
         prov.map(|saved| Changed::of(saved, &ontology, &ontology_files, &loaded_unchanged));
@@ -920,6 +947,26 @@ fn build_report(
     ph("br_competency");
     let (borrowed, domain) = core(&data, &project.owned);
     ph("br_core");
+    let source_path = "https://erden.sh/o/erden/evidence#sourcePath";
+    if project.layer_files > 0 && ontology.iter().any(|triple| triple.predicate == source_path) {
+        return Err(Refusal::closed(
+            "this gate does not check citations in a project with local layers",
+        ));
+    }
+    let citations = crate::citations::validate(ontology, &data, &project.citation_roots);
+    warnings.extend(citations.warnings.iter().cloned());
+    // The report's warnings are ordered by stage, code and message.
+    warnings.sort_by(|left, right| {
+        let key = |item: &Value| {
+            format!(
+                "{}\u{0}{}\u{0}{}",
+                item["stage"].as_str().unwrap_or(""),
+                item["code"].as_str().unwrap_or(""),
+                item["message"].as_str().unwrap_or("")
+            )
+        };
+        cmp_utf16(&key(left), &key(right))
+    });
     let source_id = "root:ontology:0000";
     let inferred_values = inferred_values(&answer, source_id, project)?;
     ph("br_inferred_values");
@@ -927,7 +974,7 @@ fn build_report(
     let shacl_failed = shacl.as_ref().is_some_and(|section| !section.conforms);
     let questions_failed = questions.as_ref().is_some_and(|section| !section.conforms);
     let core_failed = !borrowed.conforms || !domain.conforms;
-    let passed = !shacl_failed && !questions_failed && !core_failed;
+    let passed = !shacl_failed && !questions_failed && !core_failed && citations.conforms;
     let owner = owner_value(project);
     let tool = json!({
         "adapterDigest": answer["tool"]["adapterDigest"],
@@ -956,7 +1003,7 @@ fn build_report(
         "sources": {
             "selectors": selectors(project),
             "files": files(project, &graph),
-            "citationRoots": [],
+            "citationRoots": citation_roots(project),
         },
         "reasoning": {
             "protocolVersion": 1,
@@ -1007,9 +1054,9 @@ fn build_report(
                 "details": questions.map_or(Value::Null, |section| section.value),
             },
             "citations": {
-                "status": "passed",
-                "failureCodes": [],
-                "details": {"conforms": true, "warnings": 0, "citations": []},
+                "status": if citations.conforms { "passed" } else { "failed" },
+                "failureCodes": if citations.conforms { json!([]) } else { json!(["citation-conformance"]) },
+                "details": citations.details,
             },
         },
         "warnings": warnings,
@@ -1205,6 +1252,29 @@ fn selectors(project: &Project) -> Value {
         items.push(json!({"id": format!("root:shapes-selector:{index:04}"), "stage": "shapes", "kind": "file", "selector": file.name}));
     }
     Value::Array(items)
+}
+
+/// The report's `sources.citationRoots`: each root by name, with its path relative to the project,
+/// or a placeholder when it is the project itself or lies outside it.
+fn citation_roots(project: &Project) -> Value {
+    let mut names: Vec<&String> = project.citation_roots.keys().collect();
+    names.sort_by(|left, right| cmp_utf16(left, right));
+    Value::Array(
+        names
+            .into_iter()
+            .enumerate()
+            .map(|(index, name)| {
+                json!({
+                    "name": name,
+                    "selector": crate::citations::portable_relative(
+                        &project.root,
+                        &project.citation_roots[name],
+                        &format!("external/citation-root/{index:04}"),
+                    ),
+                })
+            })
+            .collect(),
+    )
 }
 
 fn files(project: &Project, graph: &str) -> Value {
