@@ -7,4 +7,5 @@
 //! fixture stores and projects.
 
 pub mod contracts;
+pub mod dependencies;
 pub mod js;
