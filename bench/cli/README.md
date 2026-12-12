@@ -167,27 +167,28 @@ For the single executable with the native gate on (297.6 ms on rog), against the
 
 native-cli/ builds `erden`, a Rust front that answers `--version`, `help` and the native check (`check --json` with
 the `nativeGate` flag on, `check-native --json`) itself and runs the Node.js CLI for everything else. It was measured on
-rog at c1a0b2b, N = 30, in a release tree: the single executable's tree with the front as `bin/erden` and the single
-executable moved to `lib/erden-node`. That is the layout the front treats as a release install. The `source` and `sea`
-columns are measured in the same runs, and the load is in `results.tsv`, 0.3 to 1.6.
+rog, N = 30, in a release tree: the single executable's tree with the front as `bin/erden` and the single executable
+moved to `lib/erden-node`. That is the layout the front treats as a release install. The `source` and `sea` columns are
+from c1a0b2b; the front columns are from 6d589b2 (the recorded engine verification). The load is in `results.tsv`, 0.3
+to 1.6.
 
-| command                  | source, rog            | sea, rog              | front, rog               | front, telemetry on      |
-| ------------------------ | ---------------------- | --------------------- | ------------------------ | ------------------------ |
-| `--version`              | 508 / 518 / 630 / 126  | 170 / 181 / 207 / 85  | 1.2 / 1.5 / 1.1 / 4.3    | 1.3 / 1.5 / 1.2 / 4.2    |
-| `help`                   | 507 / 514 / 629 / 127  | 172 / 181 / 209 / 85  | 1.1 / 1.2 / 1.0 / 3.8    | 1.5 / 1.7 / 1.4 / 4.1    |
-| `check`, `nativeGate` on | 632 / 643 / 759 / 144  | 296 / 303 / 383 / 105 | 53.5 / 54.4 / 63.4 / 6.6 | 53.4 / 59.8 / 63.4 / 6.3 |
-| `check`, flag off        | 797 / 810 / 1020 / 157 | 449 / 461 / 579 / 121 | 452 / 467 / 578 / 121    | not run                  |
+| command                  | source, rog            | sea, rog              | front, rog            | front, telemetry on   |
+| ------------------------ | ---------------------- | --------------------- | --------------------- | --------------------- |
+| `--version`              | 508 / 518 / 630 / 126  | 170 / 181 / 207 / 85  | 1.2 / 1.3 / 1.1 / 3.3 | 1.4 / 1.7 / 1.3 / 3.7 |
+| `help`                   | 507 / 514 / 629 / 127  | 172 / 181 / 209 / 85  | 1.4 / 1.5 / 1.3 / 3.1 | 1.5 / 1.9 / 1.4 / 3.7 |
+| `check`, `nativeGate` on | 632 / 643 / 759 / 144  | 296 / 303 / 383 / 105 | 1.9 / 2.1 / 2.1 / 4.4 | 2.0 / 2.2 / 2.3 / 4.6 |
+| `check`, flag off        | 797 / 810 / 1020 / 157 | 449 / 461 / 579 / 121 | 451 / 469 / 582 / 119 | not run               |
 
-- **The engine digests are the check's time on rog.** The front verifies both pinned engine binaries' digests once on
-  every check (the Node.js CLI hashes the reasoner twice): 13.8 MB, `erden-shacl` alone 11.7 MB. rog's i7-7700HQ has
-  no SHA extensions, so sha256 runs at about 230 MB/s. A throwaway build with the digests skipped (not committed) ran
-  the same check in 1.6 ms p50. The front hashes the two engines on two threads, beside the project inspection, and
-  uses sha2's assembly backend (5 ms faster on rog than the portable one), but one 11.7 MB stream cannot be split.
-  On the build host, whose CPU has SHA extensions, the same check has p50 29.4 ms and p95 39.7 ms (load 3.4, a
-  one-off run not recorded in `results.tsv`). The 50 ms target is met there and missed on rog by about 4 ms. Skipping
-  the digest when the binary's identity (device, inode, size, mtime, ctime) matches a recorded verification, as the
-  erden-gate executable's own pin cache does, would bring rog to about 2 ms. That changes the integrity policy, so it
-  is left to a decision.
+- **The engine digests were the check's time on rog, and now run once.** The front verifies both pinned engine
+  binaries (the Node.js CLI hashes the reasoner twice on every check): 13.8 MB, `erden-shacl` alone 11.7 MB. rog's
+  i7-7700HQ has no SHA extensions, so sha256 runs at about 230 MB/s, about 50 ms. The front hashes the two engines on
+  two threads, beside the project inspection, with sha2's assembly backend (5 ms faster on rog than the portable one).
+  It then records each binary's file identity (device, inode, size, mode, mtime and ctime to the nanosecond) and the
+  pin it matched in the state directory (`engines/`), and a later run with the same identity and pin skips the hash
+  (native-cli/src/engines.rs). The table's runs come after 2 warmups in the same state directory, so they are warm: no
+  hash. A cold check, with the records removed before each run, has p50 54.0 ms, p95 55.0 ms and CPU 64.0 ms (rog,
+  load 0.8, a one-off run not recorded in `results.tsv`), as before at c1a0b2b (53.5 ms, without records). On the
+  build host, whose CPU has SHA extensions, the cold check had p50 29.4 ms at c1a0b2b (load 3.4, a one-off run).
 - **Telemetry on** (a release install with telemetry enabled, its notice already shown, the endpoints on a closed port
   on this machine) adds about 0.1 to 0.4 ms: the state read, one queue append, and at most once a second a detached
   start of the single executable's background job, which runs beside the timed runs.
