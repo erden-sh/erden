@@ -8,7 +8,8 @@
 //   cargo build --example store_probe   # from native-store/
 //   node native-store/scripts/differential-fs.mjs [--probe <path>] [--filter <substring>] [--keep]
 //
-// It writes only under $TMPDIR (default /tmp); it never touches the real Erden store.
+// It writes only under $TMPDIR (default /tmp), plus one scratch directory under /dev/shm for the cross-device
+// materialize case when that tmpfs exists; it never touches the real Erden store.
 
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -1265,6 +1266,870 @@ function rustInstallCase(input) {
     };
 }
 
+// Project lock cases: inspect a project's erden.lock with ProjectLockService.inspect.
+const lockService = project.makeProjectLockService(project.makeNodeProjectLockFileSystemPort());
+const LOCK_MANIFEST = {
+    canonicalIri: 'https://example.test/root',
+    alias: '@example/root',
+    registry: 'https://registry.example',
+    dependencies: { '@example/a': '^1.0.0' },
+};
+
+async function lockProject(base, { mode = 0o644, text } = {}) {
+    const projectRoot = join(base, 'project');
+    await fs.mkdir(projectRoot, { recursive: true });
+    const lock = lockFor(encodedPackages());
+    const bytes = text ?? contracts.serializeLockfile(lock);
+    await fs.writeFile(join(projectRoot, 'erden.lock'), bytes, { mode });
+    await fs.chmod(join(projectRoot, 'erden.lock'), mode);
+    return { projectRoot, manifest: LOCK_MANIFEST, toolchain: TOOLCHAIN };
+}
+
+const projectLockCases = [
+    [
+        'missing lock',
+        async (base) => {
+            await fs.mkdir(join(base, 'project'));
+            return { projectRoot: join(base, 'project'), manifest: LOCK_MANIFEST, toolchain: TOOLCHAIN };
+        },
+    ],
+    ['available lock', async (base) => await lockProject(base)],
+    [
+        'stale lock',
+        async (base) => ({ ...(await lockProject(base)), manifest: { ...LOCK_MANIFEST, alias: '@example/renamed' } }),
+    ],
+    [
+        'stale toolchain',
+        async (base) => ({
+            ...(await lockProject(base)),
+            toolchain: { ...TOOLCHAIN, reasoner: { version: '2.0.0', sha256: digest('c') } },
+        }),
+    ],
+    ['lock mode 0600', async (base) => await lockProject(base, { mode: 0o600 })],
+    [
+        'noncanonical lock',
+        async (base) => {
+            const text = contracts.serializeLockfile(lockFor(encodedPackages()));
+            return await lockProject(base, { text: text.replace('lockfileVersion: 1', 'lockfileVersion:  1') });
+        },
+    ],
+    ['invalid YAML lock', async (base) => await lockProject(base, { text: 'lockfileVersion: [\n' })],
+    ['empty lock file', async (base) => await lockProject(base, { text: '' })],
+    [
+        'stage residue',
+        async (base) => {
+            const input = await lockProject(base);
+            await fs.writeFile(join(input.projectRoot, `.erden.lock.stage-${TOKEN}`), 'x');
+            return input;
+        },
+    ],
+    [
+        'backup residue without lock',
+        async (base) => {
+            await fs.mkdir(join(base, 'project'));
+            await fs.writeFile(join(base, 'project', `.erden.lock.backup-${TOKEN}`), 'x');
+            return { projectRoot: join(base, 'project'), manifest: LOCK_MANIFEST, toolchain: TOOLCHAIN };
+        },
+    ],
+    [
+        'noncanonical residue',
+        async (base) => {
+            const input = await lockProject(base);
+            await fs.writeFile(join(input.projectRoot, '.erden.lock.old'), 'x');
+            return input;
+        },
+    ],
+    [
+        'dependency transaction',
+        async (base) => {
+            const input = await lockProject(base);
+            await fs.mkdir(join(input.projectRoot, '.erden.dependencies.stage'));
+            return input;
+        },
+    ],
+    [
+        'portable lock collision',
+        async (base) => {
+            const input = await lockProject(base);
+            await fs.writeFile(join(input.projectRoot, 'ERDEN.lock'), 'x');
+            return input;
+        },
+    ],
+    [
+        'symlinked lock',
+        async (base) => {
+            const input = await lockProject(base);
+            await fs.rename(join(input.projectRoot, 'erden.lock'), join(base, 'real.lock'));
+            await fs.symlink(join(base, 'real.lock'), join(input.projectRoot, 'erden.lock'));
+            return input;
+        },
+    ],
+    [
+        'lock is a directory',
+        async (base) => {
+            await fs.mkdir(join(base, 'project', 'erden.lock'), { recursive: true });
+            return { projectRoot: join(base, 'project'), manifest: LOCK_MANIFEST, toolchain: TOOLCHAIN };
+        },
+    ],
+    [
+        'project behind a symlink',
+        async (base) => {
+            await lockProject(base);
+            await fs.symlink(join(base, 'project'), join(base, 'link'));
+            return { projectRoot: join(base, 'link'), manifest: LOCK_MANIFEST, toolchain: TOOLCHAIN };
+        },
+    ],
+    [
+        'project root with dot segments',
+        async (base) => ({ ...(await lockProject(base)), projectRoot: `${base}/x/../project/` }),
+    ],
+    ['relative project root', async (base) => ({ ...(await lockProject(base)), projectRoot: 'project' })],
+    [
+        'invalid manifest alias',
+        async (base) => ({ ...(await lockProject(base)), manifest: { ...LOCK_MANIFEST, alias: 'root' } }),
+    ],
+    [
+        'invalid toolchain',
+        async (base) => ({
+            ...(await lockProject(base)),
+            toolchain: { ...TOOLCHAIN, validator: { version: 'x', sha256: 'y' } },
+        }),
+    ],
+].map(([name, setup]) => ({ name, setup }));
+
+async function tsProjectLockCase(input) {
+    const result = await run(
+        lockService.inspect({
+            project: { projectRoot: input.projectRoot, manifest: input.manifest },
+            toolchain: input.toolchain,
+        }),
+    );
+    if (!result.ok) {
+        return result;
+    }
+    return {
+        ok: {
+            status: result.ok.status,
+            ...(result.ok.status === 'missing' ? { lock: null } : {}),
+            canonicalBytes:
+                result.ok.canonicalBytes === null ? null : Buffer.from(result.ok.canonicalBytes).toString('utf8'),
+            reasons: [...result.ok.reasons],
+        },
+    };
+}
+
+// Project lock write cases: each case is built twice at the same path, once per implementation, and both the result
+// and the project tree it leaves are compared.
+const OTHER_TOKEN = 'zyxwvutsrqponmlk';
+
+function writeTarget() {
+    return lockFor(encodedPackages());
+}
+
+function lockWriteService(overrides = {}) {
+    return project.makeProjectLockService(
+        project.makeNodeProjectLockFileSystemPort({ token: () => TOKEN, ...overrides }),
+    );
+}
+
+const lockWriteCases = [
+    ['write over missing', async (base) => ({ projectRoot: (await lockProjectEmpty(base)).projectRoot })],
+    ['write hit', async (base) => ({ projectRoot: (await lockProject(base)).projectRoot })],
+    [
+        'write over other lock',
+        async (base) => ({
+            projectRoot: (
+                await lockProject(base, {
+                    text: contracts.serializeLockfile(lockFor(encodedPackages(), '@example/old')),
+                })
+            ).projectRoot,
+        }),
+    ],
+    [
+        'write over noncanonical lock',
+        async (base) => ({ projectRoot: (await lockProject(base, { text: 'junk: [\n' })).projectRoot }),
+    ],
+    [
+        'write over mode 0600 lock',
+        async (base) => ({ projectRoot: (await lockProject(base, { mode: 0o600 })).projectRoot }),
+    ],
+    [
+        'write inconsistent lock',
+        async (base) => ({
+            projectRoot: (await lockProjectEmpty(base)).projectRoot,
+            lock: lockFor(encodedPackages(), '@example/other'),
+        }),
+    ],
+    [
+        'recover completed stage',
+        async (base) => {
+            const input = await lockProject(base);
+            const text = contracts.serializeLockfile(writeTarget());
+            await fs.writeFile(join(input.projectRoot, `.erden.lock.stage-${OTHER_TOKEN}`), text, { mode: 0o644 });
+            return { projectRoot: input.projectRoot };
+        },
+    ],
+    [
+        'recover backup without lock',
+        async (base) => {
+            const root = (await lockProjectEmpty(base)).projectRoot;
+            const text = contracts.serializeLockfile(lockFor(encodedPackages(), '@example/old'));
+            await fs.writeFile(join(root, `.erden.lock.backup-${OTHER_TOKEN}`), text, { mode: 0o644 });
+            await fs.chmod(join(root, `.erden.lock.backup-${OTHER_TOKEN}`), 0o644);
+            return { projectRoot: root };
+        },
+    ],
+    [
+        'recover backup beside published lock',
+        async (base) => {
+            const input = await lockProject(base);
+            const text = contracts.serializeLockfile(lockFor(encodedPackages(), '@example/old'));
+            await fs.writeFile(join(input.projectRoot, `.erden.lock.backup-${OTHER_TOKEN}`), text, { mode: 0o644 });
+            await fs.chmod(join(input.projectRoot, `.erden.lock.backup-${OTHER_TOKEN}`), 0o644);
+            return { projectRoot: input.projectRoot };
+        },
+    ],
+    [
+        'recover tampered stage',
+        async (base) => {
+            const root = (await lockProjectEmpty(base)).projectRoot;
+            await fs.writeFile(join(root, `.erden.lock.stage-${OTHER_TOKEN}`), 'tampered', { mode: 0o644 });
+            await fs.chmod(join(root, `.erden.lock.stage-${OTHER_TOKEN}`), 0o644);
+            return { projectRoot: root };
+        },
+    ],
+    [
+        'recover noncanonical backup',
+        async (base) => {
+            const root = (await lockProjectEmpty(base)).projectRoot;
+            await fs.writeFile(join(root, `.erden.lock.backup-${OTHER_TOKEN}`), 'junk', { mode: 0o644 });
+            await fs.chmod(join(root, `.erden.lock.backup-${OTHER_TOKEN}`), 0o644);
+            return { projectRoot: root };
+        },
+    ],
+    [
+        'recover mismatched tokens',
+        async (base) => {
+            const root = (await lockProjectEmpty(base)).projectRoot;
+            await fs.writeFile(join(root, `.erden.lock.stage-${OTHER_TOKEN}`), 'x');
+            await fs.writeFile(join(root, `.erden.lock.backup-${TOKEN}`), 'x');
+            return { projectRoot: root };
+        },
+    ],
+    [
+        'recover two stages',
+        async (base) => {
+            const root = (await lockProjectEmpty(base)).projectRoot;
+            await fs.writeFile(join(root, `.erden.lock.stage-${OTHER_TOKEN}`), 'x');
+            await fs.writeFile(join(root, `.erden.lock.stage-${TOKEN}`), 'x');
+            return { projectRoot: root };
+        },
+    ],
+    [
+        'recover stage beside foreign lock',
+        async (base) => {
+            const input = await lockProject(base, {
+                text: contracts.serializeLockfile(lockFor(encodedPackages(), '@example/old')),
+            });
+            await fs.writeFile(join(input.projectRoot, `.erden.lock.stage-${OTHER_TOKEN}`), 'x');
+            return { projectRoot: input.projectRoot };
+        },
+    ],
+    [
+        'symlinked lock is replaced',
+        async (base) => {
+            const input = await lockProject(base);
+            await fs.rename(join(input.projectRoot, 'erden.lock'), join(base, 'real.lock'));
+            await fs.symlink(join(base, 'real.lock'), join(input.projectRoot, 'erden.lock'));
+            return { projectRoot: input.projectRoot };
+        },
+    ],
+    ['bad token', async (base) => ({ projectRoot: (await lockProjectEmpty(base)).projectRoot, token: 'short' })],
+    [
+        'foreign stage at token',
+        async (base) => {
+            const root = (await lockProjectEmpty(base)).projectRoot;
+            await fs.mkdir(join(root, `.erden.lock.stage-${TOKEN}`));
+            return { projectRoot: root };
+        },
+    ],
+].map(([name, setup]) => ({ name, setup }));
+
+async function lockProjectEmpty(base) {
+    const projectRoot = join(base, 'project');
+    await fs.mkdir(projectRoot, { recursive: true });
+    return { projectRoot };
+}
+
+async function runLockWriteCase(item, base) {
+    const sides = [];
+    for (const side of ['ts', 'rust']) {
+        await removeTree(base);
+        await fs.mkdir(base, { recursive: true });
+        const prepared = await item.setup(base);
+        const input = {
+            projectRoot: prepared.projectRoot,
+            manifest: LOCK_MANIFEST,
+            toolchain: TOOLCHAIN,
+            lock: prepared.lock ?? writeTarget(),
+            token: prepared.token ?? TOKEN,
+        };
+        let result;
+        if (side === 'ts') {
+            const service = lockWriteService({ token: () => input.token });
+            result = await run(
+                service.write({
+                    project: { projectRoot: input.projectRoot, manifest: input.manifest },
+                    toolchain: input.toolchain,
+                    lock: input.lock,
+                }),
+            );
+        } else {
+            result = runProbe({ op: 'writeProjectLock', ...input });
+        }
+        sides.push({ result, tree: await treeOf(base) });
+    }
+    return sides;
+}
+
+// Project dependency state cases: discover and read a project manifest with its lock.
+const stateService = project.makeProjectDependencyStateService(project.makeNodeProjectDependencyStateFileSystemPort());
+
+function manifestValue(overrides = {}) {
+    return contracts.normalizeManifestV1({
+        schemaVersion: 1,
+        canonicalIri: 'https://example.test/root',
+        alias: '@example/root',
+        ownedIriPrefixes: ['https://example.test/root#'],
+        registry: 'https://registry.example',
+        sources: { ontology: ['ontology.ttl'] },
+        dependencies: { '@example/a': '^1.0.0' },
+        ...overrides,
+    });
+}
+
+async function stateProject(
+    base,
+    { file = 'erden.config.json', format = 'json', manifest = manifestValue(), lock = true, mode = 0o644, text } = {},
+) {
+    const projectRoot = join(base, 'project');
+    await fs.mkdir(join(projectRoot, 'nested', 'deeper'), { recursive: true });
+    const manifestText = text ?? contracts.serializeManifestV1(manifest, format);
+    await fs.writeFile(join(projectRoot, file), manifestText);
+    await fs.chmod(join(projectRoot, file), mode);
+    if (lock) {
+        await fs.writeFile(join(projectRoot, 'erden.lock'), contracts.serializeLockfile(lockFor(encodedPackages())));
+        await fs.chmod(join(projectRoot, 'erden.lock'), 0o644);
+    }
+    await fs.writeFile(join(projectRoot, 'ontology.ttl'), '<urn:root> <urn:p> <urn:o> .\n');
+    return projectRoot;
+}
+
+const stateCases = [
+    ['json manifest with lock', async (base) => ({ from: await stateProject(base) })],
+    ['discovery from a subdirectory', async (base) => ({ from: join(await stateProject(base), 'nested', 'deeper') })],
+    [
+        'discovery from a missing path',
+        async (base) => ({ from: join(await stateProject(base), 'nested', 'gone', 'x.ttl') }),
+    ],
+    ['discovery from a file', async (base) => ({ from: join(await stateProject(base), 'ontology.ttl') })],
+    ['relative from', async (base) => ({ cwd: await stateProject(base), from: 'nested' })],
+    ['cwd only', async (base) => ({ cwd: join(await stateProject(base), 'nested') })],
+    ['explicit path', async (base) => ({ from: await stateProject(base), explicitPath: 'erden.config.json' })],
+    [
+        'explicit custom name',
+        async (base) => ({
+            from: await stateProject(base, { file: 'custom.toml', format: 'toml' }),
+            explicitPath: 'custom.toml',
+        }),
+    ],
+    [
+        'explicit unsupported extension',
+        async (base) => ({ from: await stateProject(base), explicitPath: 'erden.config.txt' }),
+    ],
+    ['explicit missing file', async (base) => ({ from: await stateProject(base), explicitPath: 'other.json' })],
+    [
+        'yaml manifest',
+        async (base) => ({ from: await stateProject(base, { file: 'erden.config.yaml', format: 'yaml' }) }),
+    ],
+    ['yml manifest', async (base) => ({ from: await stateProject(base, { file: 'erden.config.yml', format: 'yml' }) })],
+    [
+        'toml manifest',
+        async (base) => ({ from: await stateProject(base, { file: 'erden.config.toml', format: 'toml' }) }),
+    ],
+    [
+        'jsonc manifest',
+        async (base) => ({ from: await stateProject(base, { file: 'erden.config.jsonc', format: 'jsonc' }) }),
+    ],
+    [
+        'two manifests',
+        async (base) => {
+            const root = await stateProject(base);
+            await fs.writeFile(join(root, 'erden.config.toml'), contracts.serializeManifestV1(manifestValue(), 'toml'));
+            return { from: root };
+        },
+    ],
+    [
+        'portable manifest collision',
+        async (base) => {
+            const root = await stateProject(base);
+            await fs.writeFile(join(root, 'ERDEN.config.json'), '{}');
+            return { from: root };
+        },
+    ],
+    ['manifest mode 0600', async (base) => ({ from: await stateProject(base, { mode: 0o600 }) })],
+    ['invalid manifest', async (base) => ({ from: await stateProject(base, { text: '{"schemaVersion": 1}' }) })],
+    ['manifest syntax error', async (base) => ({ from: await stateProject(base, { text: '{' }) })],
+    [
+        'manifest not UTF-8',
+        async (base) => ({ from: await stateProject(base, { text: Buffer.from([0x7b, 0xff, 0x7d]) }) }),
+    ],
+    [
+        'manifest with BOM',
+        async (base) => ({
+            from: await stateProject(base, { text: `﻿${contracts.serializeManifestV1(manifestValue(), 'json')}` }),
+        }),
+    ],
+    ['lock missing', async (base) => ({ from: await stateProject(base, { lock: false }) })],
+    [
+        'lock stale',
+        async (base) => ({
+            from: await stateProject(base, { manifest: manifestValue({ dependencies: { '@example/a': '^1.1.0' } }) }),
+        }),
+    ],
+    [
+        'lock noncanonical',
+        async (base) => {
+            const root = await stateProject(base);
+            await fs.appendFile(join(root, 'erden.lock'), '\n');
+            return { from: root };
+        },
+    ],
+    [
+        'lock mode 0600',
+        async (base) => {
+            const root = await stateProject(base);
+            await fs.chmod(join(root, 'erden.lock'), 0o600);
+            return { from: root };
+        },
+    ],
+    [
+        'active transaction marker',
+        async (base) => {
+            const root = await stateProject(base);
+            await fs.writeFile(join(root, '.erden.dependencies.transaction.json'), '{}');
+            return { from: root };
+        },
+    ],
+    [
+        'transaction residue',
+        async (base) => {
+            const root = await stateProject(base);
+            await fs.writeFile(join(root, `.erden.dependencies.lock.backup-${TOKEN}`), 'x');
+            return { from: root };
+        },
+    ],
+    [
+        'marker backup residue',
+        async (base) => {
+            const root = await stateProject(base);
+            await fs.writeFile(join(root, `.erden.dependencies.marker.backup-${TOKEN}`), 'x');
+            return { from: root };
+        },
+    ],
+    [
+        'noncanonical residue',
+        async (base) => {
+            const root = await stateProject(base);
+            await fs.writeFile(join(root, '.erden.dependencies.old'), 'x');
+            return { from: root };
+        },
+    ],
+    [
+        'symlinked project root',
+        async (base) => {
+            const root = await stateProject(base);
+            await fs.symlink(root, join(base, 'link'));
+            return { from: join(base, 'link') };
+        },
+    ],
+    [
+        'symlinked manifest',
+        async (base) => {
+            const root = await stateProject(base);
+            await fs.rename(join(root, 'erden.config.json'), join(base, 'real.json'));
+            await fs.symlink(join(base, 'real.json'), join(root, 'erden.config.json'));
+            return { from: root };
+        },
+    ],
+    [
+        'invalid toolchain',
+        async (base) => ({
+            from: await stateProject(base),
+            toolchain: { ...TOOLCHAIN, validator: { version: 'x', sha256: 'y' } },
+        }),
+    ],
+    ['empty explicit path', async (base) => ({ from: await stateProject(base), explicitPath: '' })],
+].map(([name, setup]) => ({ name, setup }));
+
+async function tsStateCase(input) {
+    const result = await run(
+        stateService.inspect({
+            ...(input.from === undefined ? {} : { from: input.from }),
+            ...(input.explicitPath === undefined ? {} : { explicitPath: input.explicitPath }),
+            toolchain: input.toolchain,
+        }),
+    );
+    if (!result.ok) {
+        return result;
+    }
+    const inspection = result.ok;
+    return {
+        ok: {
+            filePath: inspection.project.filePath,
+            projectRoot: inspection.project.projectRoot,
+            canonicalIri: inspection.project.manifest.canonicalIri,
+            alias: inspection.project.manifest.alias,
+            manifestBytes: Buffer.from(inspection.manifestBytes).toString('utf8'),
+            lockStatus: inspection.lockInspection.status,
+            reasons: [...inspection.lockInspection.reasons],
+        },
+    };
+}
+
+// Store maintenance cases: `erden store status` and `erden store prune` over a store with real registered projects.
+// Each case is built twice at the same path, once per implementation.
+async function maintenanceStore(base, { projects = 1 } = {}) {
+    const storeRoot = join(base, 'store');
+    const packages = encodedPackages();
+    const lock = lockFor(packages);
+    for (const encoded of [packages.b, packages.a]) {
+        const expected = lock.packages.find((node) => node.archiveSha256 === encoded.archiveSha256);
+        await must(service.put({ storeRoot, expected, toolchain: lock.toolchain, archive: encoded.archiveBytes }));
+    }
+    const roots = [];
+    for (let index = 0; index < projects; index += 1) {
+        const projectBase = join(base, `p${index}`);
+        const projectRoot = await stateProject(projectBase);
+        const manifestPath = join(projectRoot, 'erden.config.json');
+        await must(
+            service.refreshProjectReference({
+                storeRoot,
+                projectRoot,
+                manifestPath,
+                manifestSha256: createHash('sha256')
+                    .update(await fs.readFile(manifestPath))
+                    .digest('hex'),
+                lock,
+            }),
+        );
+        roots.push(projectRoot);
+    }
+    return { storeRoot, roots, packages, lock };
+}
+
+const maintenanceCases = [
+    ['missing store', async (base) => ({ storeRoot: join(base, 'nothing') })],
+    ['current project', async (base) => ({ storeRoot: (await maintenanceStore(base)).storeRoot })],
+    [
+        'lock deleted',
+        async (base) => {
+            const store = await maintenanceStore(base);
+            await fs.rm(join(store.roots[0], 'erden.lock'));
+            return { storeRoot: store.storeRoot };
+        },
+    ],
+    [
+        'manifest changed',
+        async (base) => {
+            const store = await maintenanceStore(base);
+            const path = join(store.roots[0], 'erden.config.json');
+            await fs.writeFile(path, contracts.serializeManifestV1(manifestValue({ title: 'Changed' }), 'json'));
+            return { storeRoot: store.storeRoot };
+        },
+    ],
+    [
+        'lock stale',
+        async (base) => {
+            const store = await maintenanceStore(base);
+            const path = join(store.roots[0], 'erden.config.json');
+            await fs.writeFile(
+                path,
+                contracts.serializeManifestV1(manifestValue({ dependencies: { '@example/a': '^1.1.0' } }), 'json'),
+            );
+            return { storeRoot: store.storeRoot };
+        },
+    ],
+    [
+        'project removed',
+        async (base) => {
+            const store = await maintenanceStore(base);
+            await fs.rm(store.roots[0], { recursive: true });
+            return { storeRoot: store.storeRoot };
+        },
+    ],
+    [
+        'manifest invalid',
+        async (base) => {
+            const store = await maintenanceStore(base);
+            await fs.writeFile(join(store.roots[0], 'erden.config.json'), '{');
+            return { storeRoot: store.storeRoot };
+        },
+    ],
+    [
+        'transaction in project',
+        async (base) => {
+            const store = await maintenanceStore(base);
+            await fs.writeFile(join(store.roots[0], '.erden.dependencies.transaction.json'), '{}');
+            return { storeRoot: store.storeRoot };
+        },
+    ],
+    [
+        'one of two projects removed',
+        async (base) => {
+            const store = await maintenanceStore(base, { projects: 2 });
+            await fs.rm(store.roots[1], { recursive: true });
+            return { storeRoot: store.storeRoot };
+        },
+    ],
+    [
+        'unreferenced object',
+        async (base) => {
+            const store = await maintenanceStore(base);
+            const extra = packageFormat.encodePackage({
+                canonicalIri: 'https://example.test/c',
+                version: '2.0.0',
+                dependencies: [],
+                validator: TOOLCHAIN.validator,
+                reasoner: TOOLCHAIN.reasoner,
+                files: [{ path: 'c.ttl', bytes: '<urn:c> <urn:p> <urn:o> .\n', executable: false }],
+            });
+            await must(
+                service.put({
+                    storeRoot: store.storeRoot,
+                    expected: {
+                        canonicalIri: 'https://example.test/c',
+                        version: '2.0.0',
+                        archiveSha256: extra.archiveSha256,
+                        dependencies: [],
+                    },
+                    toolchain: TOOLCHAIN,
+                    archive: extra.archiveBytes,
+                }),
+            );
+            return { storeRoot: store.storeRoot };
+        },
+    ],
+    [
+        'other toolchain',
+        async (base) => ({
+            storeRoot: (await maintenanceStore(base)).storeRoot,
+            toolchain: { ...TOOLCHAIN, reasoner: { version: '2.0.0', sha256: digest('c') } },
+        }),
+    ],
+    [
+        'tampered object',
+        async (base) => {
+            const store = await maintenanceStore(base);
+            const object = join(store.storeRoot, 'objects', store.packages.b.archiveSha256);
+            await overwrite(join(object, 'package', 'b.ttl'), '<urn:x> <urn:p> <urn:o> .\n');
+            return { storeRoot: store.storeRoot };
+        },
+    ],
+].map(([name, setup]) => ({ name, setup }));
+
+async function runMaintenanceCase(item, base, op, dryRun) {
+    const sides = [];
+    for (const side of ['ts', 'rust']) {
+        await removeTree(base);
+        await fs.mkdir(base, { recursive: true });
+        const prepared = await item.setup(base);
+        const toolchain = prepared.toolchain ?? TOOLCHAIN;
+        const before = await treeOf(base);
+        let result;
+        if (side === 'ts') {
+            const maintenance = project.makeStoreMaintenanceService(
+                stateService,
+                contracts.makeCurrentToolchainService(() => toolchain),
+                project.makeLocalPackageStore(project.makeNodeStoreFileSystemPort({ token: () => TOKEN })),
+                { defaultStoreRoot: () => prepared.storeRoot },
+            );
+            const outcome = await run(op === 'storeStatus' ? maintenance.status() : maintenance.prune({ dryRun }));
+            if (outcome.ok) {
+                result =
+                    op === 'storeStatus'
+                        ? {
+                              ok: {
+                                  json: project.encodeStoreStatusReport(outcome.ok),
+                                  text: project.renderStoreStatusReport(outcome.ok),
+                              },
+                          }
+                        : {
+                              ok: {
+                                  json: project.encodeStorePruneReport(outcome.ok),
+                                  text: project.renderStorePruneReport(outcome.ok),
+                              },
+                          };
+            } else {
+                result = {
+                    error: {
+                        ...outcome.error,
+                        text: project.renderStoreMaintenanceError({
+                            code: outcome.error.code,
+                            message: outcome.error.message,
+                        }),
+                    },
+                };
+            }
+        } else {
+            result = runProbe({
+                op,
+                storeRoot: prepared.storeRoot,
+                cwd: base,
+                toolchain,
+                token: TOKEN,
+                nowMs: Date.now(),
+                dryRun,
+            });
+        }
+        sides.push({ result, tree: stableTree(before, await treeOf(base)) });
+    }
+    return sides;
+}
+
+// `erden path` cases: a registered project with its closure materialized, then one change.
+async function pathProject(base, { install = true } = {}) {
+    const store = await maintenanceStore(base);
+    const projectRoot = store.roots[0];
+    if (install) {
+        await must(service.materialize({ storeRoot: store.storeRoot, projectRoot, lock: store.lock }));
+    }
+    return { ...store, projectRoot };
+}
+
+const pathCases = [
+    ['alias', async (base) => ({ from: (await pathProject(base)).projectRoot, identifier: '@example/a' })],
+    ['direct IRI', async (base) => ({ from: (await pathProject(base)).projectRoot, identifier: A })],
+    ['transitive IRI', async (base) => ({ from: (await pathProject(base)).projectRoot, identifier: B })],
+    ['unknown alias', async (base) => ({ from: (await pathProject(base)).projectRoot, identifier: '@example/zzz' })],
+    [
+        'unknown IRI',
+        async (base) => ({ from: (await pathProject(base)).projectRoot, identifier: 'https://example.test/zzz' }),
+    ],
+    [
+        'invalid identifier',
+        async (base) => ({ from: (await pathProject(base)).projectRoot, identifier: 'not an identifier' }),
+    ],
+    [
+        'from and manifest path',
+        async (base) => {
+            const store = await pathProject(base);
+            return {
+                from: store.projectRoot,
+                manifestPath: join(store.projectRoot, 'erden.config.json'),
+                identifier: A,
+            };
+        },
+    ],
+    [
+        'manifest path',
+        async (base) => ({
+            manifestPath: join((await pathProject(base)).projectRoot, 'erden.config.json'),
+            identifier: A,
+        }),
+    ],
+    ['cwd discovery', async (base) => ({ cwd: join((await pathProject(base)).projectRoot, 'nested'), identifier: A })],
+    [
+        'not installed',
+        async (base) => ({ from: (await pathProject(base, { install: false })).projectRoot, identifier: A }),
+    ],
+    [
+        'lock missing',
+        async (base) => {
+            const store = await pathProject(base);
+            await fs.rm(join(store.projectRoot, 'erden.lock'));
+            return { from: store.projectRoot, identifier: A };
+        },
+    ],
+    [
+        'lock stale',
+        async (base) => {
+            const store = await pathProject(base);
+            await fs.writeFile(
+                join(store.projectRoot, 'erden.config.json'),
+                contracts.serializeManifestV1(manifestValue({ dependencies: { '@example/a': '^1.1.0' } }), 'json'),
+            );
+            return { from: store.projectRoot, identifier: A };
+        },
+    ],
+    [
+        'manifest invalid',
+        async (base) => {
+            const store = await pathProject(base);
+            await fs.writeFile(join(store.projectRoot, 'erden.config.json'), '{');
+            return { from: store.projectRoot, identifier: A };
+        },
+    ],
+    [
+        'transaction in project',
+        async (base) => {
+            const store = await pathProject(base);
+            await fs.writeFile(join(store.projectRoot, '.erden.dependencies.transaction.json'), '{}');
+            return { from: store.projectRoot, identifier: A };
+        },
+    ],
+    [
+        'install marker removed',
+        async (base) => {
+            const store = await pathProject(base);
+            const marker = join(store.projectRoot, '.erden', 'install.json');
+            await writable(dirname(marker), async () => {
+                await fs.rm(marker, { force: true });
+            });
+            return { from: store.projectRoot, identifier: A };
+        },
+    ],
+    [
+        'install directory replaced by a file',
+        async (base) => {
+            const store = await pathProject(base);
+            await fs.chmod(join(store.projectRoot, '.erden'), 0o755);
+            await fs.rm(join(store.projectRoot, '.erden'), { recursive: true, force: true });
+            await fs.writeFile(join(store.projectRoot, '.erden'), 'x');
+            return { from: store.projectRoot, identifier: A };
+        },
+    ],
+].map(([name, setup]) => ({ name, setup }));
+
+async function tsPathCase(input) {
+    const paths = project.makeProjectPathService(
+        stateService,
+        contracts.makeCurrentToolchainService(() => input.toolchain),
+        { pathForLayer: service.pathForLayer },
+    );
+    const outcome = await run(
+        paths.path({
+            identifier: input.identifier,
+            ...(input.from === undefined ? {} : { from: input.from }),
+            ...(input.manifestPath === undefined ? {} : { manifestPath: input.manifestPath }),
+        }),
+    );
+    if (outcome.ok) {
+        return {
+            ok: {
+                json: project.encodeProjectPathReport(outcome.ok),
+                text: project.renderProjectPathReport(outcome.ok),
+            },
+        };
+    }
+    return {
+        error: {
+            ...outcome.error,
+            text: project.renderProjectPathError({ code: outcome.error.code, message: outcome.error.message }),
+        },
+    };
+}
+
 // Mutation cases (put, repair, inspectPackage, verifyLockAvailability, materialize, refreshProjectReference): like
 // prune, each fixture is built twice at the same path, the TypeScript runs on the first build and the probe on the
 // second, and both the result and the resulting tree are compared. Even the read-side operations reclaim stale object
@@ -1312,7 +2177,7 @@ function putInput(store, which, extra = {}) {
         ...extra,
     };
 }
-function past() {
+function hoursAgo() {
     return new Date(Date.now() - 6 * 60 * 60 * 1000);
 }
 async function stageResidue(objects, name, { stale = false, file = true } = {}) {
@@ -1323,9 +2188,9 @@ async function stageResidue(objects, name, { stale = false, file = true } = {}) 
     }
     if (stale) {
         if (file) {
-            await fs.utimes(join(path, 'archive.erdenpkg'), past(), past());
+            await fs.utimes(join(path, 'archive.erdenpkg'), hoursAgo(), hoursAgo());
         }
-        await fs.utimes(path, past(), past());
+        await fs.utimes(path, hoursAgo(), hoursAgo());
     }
     return path;
 }
@@ -2283,6 +3148,10 @@ function mutationSummary(result) {
     return [ok.status, ok.cleanup, ok.strategies && JSON.stringify(ok.strategies)].filter(Boolean).join(' ');
 }
 
+function outcome(result) {
+    return result.error ? result.error.code : 'ok';
+}
+
 function sortKeys(value) {
     if (Array.isArray(value)) {
         return value.map(sortKeys);
@@ -2400,9 +3269,6 @@ try {
         const left = JSON.stringify(sortKeys(expected));
         const right = JSON.stringify(sortKeys(actual));
         if (left === right) {
-            function outcome(result) {
-                return result.error ? result.error.code : 'ok';
-            }
             console.log(
                 `ok   install: ${item.name} -> ${expected.inspect.ok?.status ?? outcome(expected.inspect)}, closure ${outcome(expected.closure)}`,
             );
@@ -2417,6 +3283,124 @@ try {
                     );
                 }
             }
+        }
+    }
+    for (const item of projectLockCases) {
+        if (filter && !item.name.includes(filter)) {
+            continue;
+        }
+        total += 1;
+        const base = join(scratch, `case-${total}`);
+        await fs.mkdir(base, { recursive: true });
+        const input = await item.setup(base);
+        const expected = await tsProjectLockCase(input);
+        const actual = runProbe({ op: 'inspectProjectLock', ...input });
+        const left = JSON.stringify(sortKeys(expected));
+        const right = JSON.stringify(sortKeys(actual));
+        if (left === right) {
+            console.log(`ok   lock: ${item.name} -> ${expected.error ? expected.error.code : expected.ok.status}`);
+        } else {
+            failures += 1;
+            console.log(`FAIL lock: ${item.name}\n  ts:   ${left.slice(0, 600)}\n  rust: ${right.slice(0, 600)}`);
+        }
+    }
+    for (const item of lockWriteCases) {
+        if (filter && !item.name.includes(filter)) {
+            continue;
+        }
+        total += 1;
+        const base = join(scratch, `case-${total}`);
+        const [expected, actual] = await runLockWriteCase(item, base);
+        const left = JSON.stringify(sortKeys(expected));
+        const right = JSON.stringify(sortKeys(actual));
+        if (left === right) {
+            const summary = expected.result.error
+                ? expected.result.error.code
+                : `${expected.result.ok.status}/${expected.result.ok.cleanup}`;
+            console.log(`ok   lock write: ${item.name} -> ${summary}`);
+        } else {
+            failures += 1;
+            console.log(`FAIL lock write: ${item.name}\n  ts:   ${left.slice(0, 900)}\n  rust: ${right.slice(0, 900)}`);
+        }
+    }
+    for (const item of stateCases) {
+        if (filter && !item.name.includes(filter)) {
+            continue;
+        }
+        total += 1;
+        const base = join(scratch, `case-${total}`);
+        await fs.mkdir(base, { recursive: true });
+        const prepared = await item.setup(base);
+        const input = { cwd: prepared.cwd ?? base, toolchain: prepared.toolchain ?? TOOLCHAIN, ...prepared };
+        const previous = process.cwd();
+        process.chdir(input.cwd);
+        let expected;
+        try {
+            expected = await tsStateCase(input);
+        } finally {
+            process.chdir(previous);
+        }
+        const actual = runProbe({ op: 'inspectDependencyState', ...input });
+        const left = JSON.stringify(sortKeys(expected));
+        const right = JSON.stringify(sortKeys(actual));
+        if (left === right) {
+            console.log(`ok   state: ${item.name} -> ${expected.error ? expected.error.code : expected.ok.lockStatus}`);
+        } else {
+            failures += 1;
+            console.log(`FAIL state: ${item.name}\n  ts:   ${left.slice(0, 900)}\n  rust: ${right.slice(0, 900)}`);
+        }
+    }
+    for (const item of maintenanceCases) {
+        for (const [op, dryRun] of [
+            ['storeStatus', false],
+            ['storePrune', true],
+            ['storePrune', false],
+        ]) {
+            const name = `${item.name} (${op === 'storeStatus' ? 'status' : dryRun ? 'prune --dry-run' : 'prune'})`;
+            if (filter && !name.includes(filter)) {
+                continue;
+            }
+            total += 1;
+            const base = join(scratch, `case-${total}`);
+            const [expected, actual] = await runMaintenanceCase(item, base, op, dryRun);
+            const left = JSON.stringify(sortKeys(expected));
+            const right = JSON.stringify(sortKeys(actual));
+            if (left === right) {
+                const summary = expected.result.error
+                    ? expected.result.error.code
+                    : expected.result.ok.text.split('\n')[0];
+                console.log(`ok   store: ${name} -> ${summary}`);
+            } else {
+                failures += 1;
+                console.log(`FAIL store: ${name}\n  ts:   ${left.slice(0, 1500)}\n  rust: ${right.slice(0, 1500)}`);
+            }
+        }
+    }
+    for (const item of pathCases) {
+        if (filter && !item.name.includes(filter)) {
+            continue;
+        }
+        total += 1;
+        const base = join(scratch, `case-${total}`);
+        await fs.mkdir(base, { recursive: true });
+        const prepared = await item.setup(base);
+        const input = { cwd: prepared.cwd ?? base, toolchain: TOOLCHAIN, ...prepared };
+        const previous = process.cwd();
+        process.chdir(input.cwd);
+        let expected;
+        try {
+            expected = await tsPathCase(input);
+        } finally {
+            process.chdir(previous);
+        }
+        const actual = runProbe({ op: 'projectPath', ...input });
+        const left = JSON.stringify(sortKeys(expected));
+        const right = JSON.stringify(sortKeys(actual));
+        if (left === right) {
+            console.log(`ok   path: ${item.name} -> ${expected.error ? expected.error.code : 'resolved'}`);
+        } else {
+            failures += 1;
+            console.log(`FAIL path: ${item.name}\n  ts:   ${left.slice(0, 900)}\n  rust: ${right.slice(0, 900)}`);
         }
     }
     for (const item of [

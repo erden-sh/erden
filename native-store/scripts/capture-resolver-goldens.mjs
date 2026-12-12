@@ -74,7 +74,12 @@ const record = (entry) => ({
     manifest: entry.manifest,
 });
 
-function manifestInput({ dependencies = [], registry = ORIGIN, canonicalIri = ROOT_IRI, alias = '@example/root' } = {}) {
+function manifestInput({
+    dependencies = [],
+    registry = ORIGIN,
+    canonicalIri = ROOT_IRI,
+    alias = '@example/root',
+} = {}) {
     return { canonicalIri, alias, ...(registry === null ? {} : { registry }), dependencies };
 }
 
@@ -227,7 +232,22 @@ async function run(testCase) {
 const cases = [];
 
 /** Adds one scenario on the catalog source and, when it has no raw catalog quirks, on the fixture and index sources. */
-function scenario(label, { packages = [], aliases = {}, manifest, toolchain = TOOLCHAIN, existingLock = null, selection = null, limits = {}, sources = ['catalog', 'fixture', 'index'], listings, pages, indexAliases }) {
+function scenario(
+    label,
+    {
+        packages = [],
+        aliases = {},
+        manifest,
+        toolchain = TOOLCHAIN,
+        existingLock = null,
+        selection = null,
+        limits = {},
+        sources = ['catalog', 'fixture', 'index'],
+        listings,
+        pages,
+        indexAliases,
+    },
+) {
     const byIri = new Map();
     for (const entry of packages) {
         byIri.set(entry.canonicalIri, [...(byIri.get(entry.canonicalIri) ?? []), entry]);
@@ -249,7 +269,8 @@ function scenario(label, { packages = [], aliases = {}, manifest, toolchain = TO
                 aliases: Object.fromEntries(
                     Object.entries(aliases).map(([alias, canonicalIri]) => [alias, { alias, canonicalIri }]),
                 ),
-                listings: listings ?? Object.fromEntries([...byIri].map(([key, entries]) => [key, entries.map(record)])),
+                listings:
+                    listings ?? Object.fromEntries([...byIri].map(([key, entries]) => [key, entries.map(record)])),
             };
         } else {
             registry = {
@@ -258,7 +279,12 @@ function scenario(label, { packages = [], aliases = {}, manifest, toolchain = TO
                     Object.fromEntries(
                         Object.entries(aliases).map(([alias, canonicalIri]) => [
                             alias,
-                            { schema: 'erden.registry-alias-resolution/v1', registryOrigin: ORIGIN, alias, canonicalIri },
+                            {
+                                schema: 'erden.registry-alias-resolution/v1',
+                                registryOrigin: ORIGIN,
+                                alias,
+                                canonicalIri,
+                            },
                         ]),
                     ),
                 pages: pages ?? indexPages(byIri),
@@ -321,17 +347,57 @@ scenario('single-alias', {
 scenario('alias-and-canonical', {
     packages: all,
     aliases: { '@example/c': iri('c') },
-    manifest: manifestInput({ dependencies: [['@example/c', '>=1'], [iri('c'), '<2']] }),
+    manifest: manifestInput({
+        dependencies: [
+            ['@example/c', '>=1'],
+            [iri('c'), '<2'],
+        ],
+    }),
 });
 scenario('chain', { packages: all, manifest: manifestInput({ dependencies: [[iri('a'), '*']] }) });
-scenario('backtrack', { packages: all, manifest: manifestInput({ dependencies: [[iri('a'), '*'], [iri('c'), '^1.0.0']] }) });
-scenario('diamond', { packages: all, manifest: manifestInput({ dependencies: [[iri('b'), '^1.1.0'], [iri('d'), '*']] }) });
-scenario('diamond-conflict', { packages: all, manifest: manifestInput({ dependencies: [[iri('b'), '1.0.0'], [iri('d'), '*']] }) });
-scenario('root-conflict', { packages: all, manifest: manifestInput({ dependencies: [[iri('a'), '2.0.0'], [iri('c'), '^1.0.0']] }) });
+scenario('backtrack', {
+    packages: all,
+    manifest: manifestInput({
+        dependencies: [
+            [iri('a'), '*'],
+            [iri('c'), '^1.0.0'],
+        ],
+    }),
+});
+scenario('diamond', {
+    packages: all,
+    manifest: manifestInput({
+        dependencies: [
+            [iri('b'), '^1.1.0'],
+            [iri('d'), '*'],
+        ],
+    }),
+});
+scenario('diamond-conflict', {
+    packages: all,
+    manifest: manifestInput({
+        dependencies: [
+            [iri('b'), '1.0.0'],
+            [iri('d'), '*'],
+        ],
+    }),
+});
+scenario('root-conflict', {
+    packages: all,
+    manifest: manifestInput({
+        dependencies: [
+            [iri('a'), '2.0.0'],
+            [iri('c'), '^1.0.0'],
+        ],
+    }),
+});
 scenario('no-satisfying', { packages: all, manifest: manifestInput({ dependencies: [[iri('c'), '^3.0.0']] }) });
 scenario('missing-version', { packages: all, manifest: manifestInput({ dependencies: [[iri('zz'), '*']] }) });
 scenario('alias-not-found', { packages: all, manifest: manifestInput({ dependencies: [['@example/none', '*']] }) });
-scenario('registry-required', { packages: all, manifest: manifestInput({ registry: null, dependencies: [[iri('c'), '*']] }) });
+scenario('registry-required', {
+    packages: all,
+    manifest: manifestInput({ registry: null, dependencies: [[iri('c'), '*']] }),
+});
 scenario('self-through-alias', {
     packages: all,
     aliases: { '@example/me': ROOT_IRI },
@@ -347,12 +413,21 @@ const p4 = pkg(iri('p'), '1.0.1+erden.2');
 const p5 = pkg(iri('p'), '1.0.1+erden.10');
 const p6 = pkg(iri('p'), '1.0.1');
 const pre = [p1, p2, p3, p4, p5, p6];
-for (const [name, range] of [['caret', '^1.0.0'], ['prerelease', '>=1.0.0-rc.1 <1.0.0'], ['exact-build', '1.0.1+erden.2'], ['tilde', '~1.0.1'], ['star', '*'], ['rc-exact', '1.0.0-rc.1']]) {
+for (const [name, range] of [
+    ['caret', '^1.0.0'],
+    ['prerelease', '>=1.0.0-rc.1 <1.0.0'],
+    ['exact-build', '1.0.1+erden.2'],
+    ['tilde', '~1.0.1'],
+    ['star', '*'],
+    ['rc-exact', '1.0.0-rc.1'],
+]) {
     scenario(`versions-${name}`, { packages: pre, manifest: manifestInput({ dependencies: [[iri('p'), range]] }) });
 }
 
 // Cycles and self edges.
-const x1 = pkg(iri('x'), '1.0.0', [{ requested: '*', canonicalIri: iri('y'), version: '1.0.0', archiveSha256: digest('e') }]);
+const x1 = pkg(iri('x'), '1.0.0', [
+    { requested: '*', canonicalIri: iri('y'), version: '1.0.0', archiveSha256: digest('e') },
+]);
 const y1 = pkg(iri('y'), '1.0.0', [edge(x1)], { archiveSha256: digest('e') });
 scenario('cycle', { packages: [x1, y1], manifest: manifestInput({ dependencies: [[iri('x'), '*']] }) });
 // A package manifest cannot name itself, so a self edge reaches the resolver only through a compact release index.
@@ -361,30 +436,80 @@ const s1 = (() => {
     const selfEdge = { requested: '*', canonicalIri: iri('s'), version: '1.0.0', archiveSha256: digest('f') };
     return { ...entry, manifest: { ...entry.manifest, dependencies: [selfEdge] } };
 })();
-scenario('self-edge', { packages: [s1], manifest: manifestInput({ dependencies: [[iri('s'), '*']] }), sources: ['index'] });
-const r1 = pkg(iri('r'), '1.0.0', [{ requested: '*', canonicalIri: ROOT_IRI, version: '1.0.0', archiveSha256: digest('1') }]);
+scenario('self-edge', {
+    packages: [s1],
+    manifest: manifestInput({ dependencies: [[iri('s'), '*']] }),
+    sources: ['index'],
+});
+const r1 = pkg(iri('r'), '1.0.0', [
+    { requested: '*', canonicalIri: ROOT_IRI, version: '1.0.0', archiveSha256: digest('1') },
+]);
 scenario('depends-on-root', { packages: [r1], manifest: manifestInput({ dependencies: [[iri('r'), '*']] }) });
 const s2 = pkg(iri('s'), '0.9.0');
-scenario('self-edge-fallback', { packages: [s1, s2], manifest: manifestInput({ dependencies: [[iri('s'), '*']] }), sources: ['index'] });
+scenario('self-edge-fallback', {
+    packages: [s1, s2],
+    manifest: manifestInput({ dependencies: [[iri('s'), '*']] }),
+    sources: ['index'],
+});
 
 // Several failing candidates: the branch error picks by priority, then the deepest and smallest conflict.
 const k1 = pkg(iri('a-k'), '1.0.0', [edge(c1, '1.0.0')]);
 const k2 = pkg(iri('a-k'), '2.0.0', [edge(c11, '^1.1.0')]);
 const k3 = pkg(iri('a-k'), '3.0.0', [edge(c2, '^2.0.0')]);
-const k4 = pkg(iri('a-k'), '4.0.0', [{ requested: '*', canonicalIri: ROOT_IRI, version: '1.0.0', archiveSha256: digest('1') }]);
-scenario('multi-conflict', { packages: [k1, k2, k3, c1, c11, c2], manifest: manifestInput({ dependencies: [[iri('a-k'), '*'], [iri('c'), '^9']] }) });
-scenario('mixed-failures', { packages: [k2, k3, k4, c1, c11, c2], manifest: manifestInput({ dependencies: [[iri('a-k'), '*'], [iri('c'), '1.0.0']] }) });
-scenario('mixed-failures-fallback', { packages: [k1, k2, k3, k4, c1, c11, c2], manifest: manifestInput({ dependencies: [[iri('a-k'), '*'], [iri('c'), '1.0.0']] }) });
+const k4 = pkg(iri('a-k'), '4.0.0', [
+    { requested: '*', canonicalIri: ROOT_IRI, version: '1.0.0', archiveSha256: digest('1') },
+]);
+scenario('multi-conflict', {
+    packages: [k1, k2, k3, c1, c11, c2],
+    manifest: manifestInput({
+        dependencies: [
+            [iri('a-k'), '*'],
+            [iri('c'), '^9'],
+        ],
+    }),
+});
+scenario('mixed-failures', {
+    packages: [k2, k3, k4, c1, c11, c2],
+    manifest: manifestInput({
+        dependencies: [
+            [iri('a-k'), '*'],
+            [iri('c'), '1.0.0'],
+        ],
+    }),
+});
+scenario('mixed-failures-fallback', {
+    packages: [k1, k2, k3, k4, c1, c11, c2],
+    manifest: manifestInput({
+        dependencies: [
+            [iri('a-k'), '*'],
+            [iri('c'), '1.0.0'],
+        ],
+    }),
+});
 const j1 = pkg(iri('j'), '1.0.0', [edge(k3, '^3'), edge(b2, '^2')]);
-scenario('deep-conflict', { packages: [j1, k3, b2, c1, c2], manifest: manifestInput({ dependencies: [[iri('j'), '*'], [iri('c'), '^1']] }) });
+scenario('deep-conflict', {
+    packages: [j1, k3, b2, c1, c2],
+    manifest: manifestInput({
+        dependencies: [
+            [iri('j'), '*'],
+            [iri('c'), '^1'],
+        ],
+    }),
+});
 
 // Toolchains.
 const t1 = pkg(iri('t'), '1.0.0', [], { toolchain: OLD_TOOLCHAIN });
 const t2 = pkg(iri('t'), '2.0.0', [], { toolchain: OLD_TOOLCHAIN });
 const t3 = pkg(iri('t'), '3.0.0');
 scenario('toolchain-none', { packages: [t1, t2], manifest: manifestInput({ dependencies: [[iri('t'), '*']] }) });
-scenario('toolchain-earlier-only', { packages: [t1, t2, t3], manifest: manifestInput({ dependencies: [[iri('t'), '<3']] }) });
-scenario('toolchain-mixed-ok', { packages: [t1, t2, t3], manifest: manifestInput({ dependencies: [[iri('t'), '*']] }) });
+scenario('toolchain-earlier-only', {
+    packages: [t1, t2, t3],
+    manifest: manifestInput({ dependencies: [[iri('t'), '<3']] }),
+});
+scenario('toolchain-mixed-ok', {
+    packages: [t1, t2, t3],
+    manifest: manifestInput({ dependencies: [[iri('t'), '*']] }),
+});
 scenario('toolchain-invalid-input', {
     packages: all,
     toolchain: { validator: { version: '1.0', sha256: digest('a') }, reasoner: TOOLCHAIN.reasoner },
@@ -413,17 +538,41 @@ for (const [name, limits] of limitCases) {
         packages: all,
         aliases: { '@example/b': iri('b'), '@example/d': iri('d') },
         limits,
-        manifest: manifestInput({ dependencies: [['@example/b', '^1.1.0'], ['@example/d', '*'], [iri('c'), '*']] }),
+        manifest: manifestInput({
+            dependencies: [
+                ['@example/b', '^1.1.0'],
+                ['@example/d', '*'],
+                [iri('c'), '*'],
+            ],
+        }),
     });
 }
 
 // Manifest input validation.
-scenario('invalid-dependency-range', { packages: all, manifest: manifestInput({ dependencies: [[iri('c'), 'latest']] }) });
-scenario('invalid-dependency-untrimmed', { packages: all, manifest: manifestInput({ dependencies: [[iri('c'), ' ^1']] }) });
-scenario('invalid-dependency-identifier', { packages: all, manifest: manifestInput({ dependencies: [['example/c', '^1']] }) });
-scenario('invalid-dependency-build-range', { packages: all, manifest: manifestInput({ dependencies: [[iri('c'), '^1.0.0+erden.1']] }) });
-scenario('invalid-registry', { packages: all, manifest: manifestInput({ registry: 'https://registry.example/', dependencies: [[iri('c'), '^1']] }) });
-scenario('invalid-root', { packages: all, manifest: manifestInput({ canonicalIri: 'HTTPS://example.test/root', dependencies: [] }) });
+scenario('invalid-dependency-range', {
+    packages: all,
+    manifest: manifestInput({ dependencies: [[iri('c'), 'latest']] }),
+});
+scenario('invalid-dependency-untrimmed', {
+    packages: all,
+    manifest: manifestInput({ dependencies: [[iri('c'), ' ^1']] }),
+});
+scenario('invalid-dependency-identifier', {
+    packages: all,
+    manifest: manifestInput({ dependencies: [['example/c', '^1']] }),
+});
+scenario('invalid-dependency-build-range', {
+    packages: all,
+    manifest: manifestInput({ dependencies: [[iri('c'), '^1.0.0+erden.1']] }),
+});
+scenario('invalid-registry', {
+    packages: all,
+    manifest: manifestInput({ registry: 'https://registry.example/', dependencies: [[iri('c'), '^1']] }),
+});
+scenario('invalid-root', {
+    packages: all,
+    manifest: manifestInput({ canonicalIri: 'HTTPS://example.test/root', dependencies: [] }),
+});
 scenario('invalid-alias', { packages: all, manifest: manifestInput({ alias: '@Example/root', dependencies: [] }) });
 
 // Existing locks and update selections (locks come from earlier TypeScript resolutions).
@@ -446,7 +595,12 @@ const fa1 = pkg(iri('fa'), '1.0.0', [edge(fc1, '^1.0.0')]);
 const fa2 = pkg(iri('fa'), '2.0.0', [edge(fc2, '^2.0.0')]);
 const fb1 = pkg(iri('fb'), '1.0.0', [edge(fc1, '^1.0.0')]);
 const fb2 = pkg(iri('fb'), '2.0.0', [edge(fc2, '^2.0.0')]);
-const frozenManifest = manifestInput({ dependencies: [['@example/fa', '*'], ['@example/fb', '*']] });
+const frozenManifest = manifestInput({
+    dependencies: [
+        ['@example/fa', '*'],
+        ['@example/fb', '*'],
+    ],
+});
 const frozenAliases = { '@example/fa': iri('fa'), '@example/fb': iri('fb') };
 const frozenLock = await lockFor([fa1, fb1, fc1], frozenManifest, frozenAliases);
 const frozenAll = [fa1, fa2, fb1, fb2, fc1, fc2];
@@ -464,7 +618,12 @@ scenario('update-full-graph', {
     existingLock: frozenLock,
     selection: { kind: 'update-full-graph' },
 });
-scenario('relock-with-existing', { packages: frozenAll, aliases: frozenAliases, manifest: frozenManifest, existingLock: frozenLock });
+scenario('relock-with-existing', {
+    packages: frozenAll,
+    aliases: frozenAliases,
+    manifest: frozenManifest,
+    existingLock: frozenLock,
+});
 const fa15 = pkg(iri('fa'), '1.5.0', [edge(fc1, '^1.0.0')]);
 scenario('update-targeted-frozen-ok', {
     packages: [...frozenAll, fa15].filter((entry) => entry !== fb2),
@@ -496,7 +655,12 @@ scenario('update-without-lock', {
 scenario('update-inconsistent-lock', {
     packages: frozenAll,
     aliases: frozenAliases,
-    manifest: manifestInput({ dependencies: [['@example/fa', '^1'], ['@example/fb', '*']] }),
+    manifest: manifestInput({
+        dependencies: [
+            ['@example/fa', '^1'],
+            ['@example/fb', '*'],
+        ],
+    }),
     existingLock: frozenLock,
     selection: { kind: 'update-full-graph' },
 });
@@ -558,7 +722,10 @@ hostile('manifest-missing-files', [{ ...record(c1), manifest: { ...c1.manifest, 
 hostile('manifest-reordered', [{ ...record(c1), manifest: Object.fromEntries(Object.entries(c1.manifest).reverse()) }]);
 hostile('manifest-files-object', [{ ...record(c1), manifest: { ...c1.manifest, files: {} } }]);
 hostile('long-string', [{ ...record(c1), extra: 'x'.repeat(1100) }]);
-hostile('long-string-only', [record(c1), { ...record(c11), manifest: { ...c11.manifest, files: [{ path: 'x'.repeat(1100) }] } }]);
+hostile('long-string-only', [
+    record(c1),
+    { ...record(c11), manifest: { ...c11.manifest, files: [{ path: 'x'.repeat(1100) }] } },
+]);
 hostile('constructor-key', [{ ...record(c1), manifest: { ...c1.manifest, constructor: 1 } }]);
 hostile('duplicate-release', [record(c1), record(c1)]);
 hostile('scalar-record', [1]);
@@ -588,7 +755,11 @@ for (const [label, answer] of [
 
 // Release-index specific answers.
 const manyC = Array.from({ length: 40 }, (_, index) => pkg(iri('m'), `1.${index}.0`));
-scenario('index-multipage', { packages: manyC, manifest: manifestInput({ dependencies: [[iri('m'), '<1.35.0']] }), sources: ['index', 'catalog', 'fixture'] });
+scenario('index-multipage', {
+    packages: manyC,
+    manifest: manifestInput({ dependencies: [[iri('m'), '<1.35.0']] }),
+    sources: ['index', 'catalog', 'fixture'],
+});
 const cPages = indexPages(new Map([[iri('c'), [c1, c11, c2]]]), 1);
 const indexCase = (label, mutate, extra = {}) => {
     const pagesCopy = json(cPages);
@@ -601,28 +772,59 @@ const indexCase = (label, mutate, extra = {}) => {
     });
 };
 indexCase('paged-ok', () => {});
-indexCase('context-changed', (p) => { p[`${iri('c')} c1`].watermark = 'w_2'; });
-indexCase('count-changed', (p) => { p[`${iri('c')} c1`].releaseCount = 4; });
-indexCase('ordinal-wrong', (p) => { p[`${iri('c')} c1`].pageOrdinal = 2; });
-indexCase('cursor-repeated', (p) => { p[`${iri('c')} c1`].nextCursor = 'c1'; });
-indexCase('overlap', (p) => { p[`${iri('c')} c1`].releases = p[`${iri('c')} `].releases; });
+indexCase('context-changed', (p) => {
+    p[`${iri('c')} c1`].watermark = 'w_2';
+});
+indexCase('count-changed', (p) => {
+    p[`${iri('c')} c1`].releaseCount = 4;
+});
+indexCase('ordinal-wrong', (p) => {
+    p[`${iri('c')} c1`].pageOrdinal = 2;
+});
+indexCase('cursor-repeated', (p) => {
+    p[`${iri('c')} c1`].nextCursor = 'c1';
+});
+indexCase('overlap', (p) => {
+    p[`${iri('c')} c1`].releases = p[`${iri('c')} `].releases;
+});
 indexCase('count-mismatch', (p) => {
     for (const key of Object.keys(p)) {
         p[key].releaseCount = 4;
     }
     p[`${iri('c')} c2`].nextCursor = null;
 });
-indexCase('disappeared', (p) => { delete p[`${iri('c')} c2`]; });
-indexCase('invalid-page', (p) => { p[`${iri('c')} `].schema = 'nope'; });
-indexCase('invalid-release', (p) => { p[`${iri('c')} `].releases[0].dependencies = [{ requested: 'nope', canonicalIri: iri('x'), version: '1.0.0', archiveSha256: digest('1') }]; });
-indexCase('extra-key', (p) => { p[`${iri('c')} `].extra = 1; });
-indexCase('throws', (p) => { p[`${iri('c')} `] = { $throw: true }; });
+indexCase('disappeared', (p) => {
+    delete p[`${iri('c')} c2`];
+});
+indexCase('invalid-page', (p) => {
+    p[`${iri('c')} `].schema = 'nope';
+});
+indexCase('invalid-release', (p) => {
+    p[`${iri('c')} `].releases[0].dependencies = [
+        { requested: 'nope', canonicalIri: iri('x'), version: '1.0.0', archiveSha256: digest('1') },
+    ];
+});
+indexCase('extra-key', (p) => {
+    p[`${iri('c')} `].extra = 1;
+});
+indexCase('throws', (p) => {
+    p[`${iri('c')} `] = { $throw: true };
+});
 indexCase('history-too-long', () => {}, { limits: { maxReleasesPerPackage: 2 } });
-indexCase('wrong-origin', (p) => { p[`${iri('c')} `].registryOrigin = 'https://other.example'; });
+indexCase('wrong-origin', (p) => {
+    p[`${iri('c')} `].registryOrigin = 'https://other.example';
+});
 scenario('index-alias-mismatch', {
     manifest: manifestInput({ dependencies: [['@example/c', '*']] }),
     sources: ['index'],
-    indexAliases: { '@example/c': { schema: 'erden.registry-alias-resolution/v1', registryOrigin: 'https://other.example', alias: '@example/c', canonicalIri: iri('c') } },
+    indexAliases: {
+        '@example/c': {
+            schema: 'erden.registry-alias-resolution/v1',
+            registryOrigin: 'https://other.example',
+            alias: '@example/c',
+            canonicalIri: iri('c'),
+        },
+    },
     pages: cPages,
 });
 scenario('index-alias-invalid', {
@@ -669,7 +871,11 @@ async function answer(call) {
 }
 
 const registryCases = [];
-const fixtureBase = { registryOrigin: ORIGIN, aliases: [{ alias: '@example/c', canonicalIri: iri('c') }], packages: [c1, c11, b1] };
+const fixtureBase = {
+    registryOrigin: ORIGIN,
+    aliases: [{ alias: '@example/c', canonicalIri: iri('c') }],
+    packages: [c1, c11, b1],
+};
 const fixtureInput = (input) => ({
     registryOrigin: input.registryOrigin,
     aliases: input.aliases,
@@ -694,20 +900,44 @@ const operations = [
     { op: 'fetch-archive', origin: 'https://other.example', node: node(c1) },
     { op: 'fetch-archive', origin: ORIGIN, node: { ...node(c1), version: '1.0' } },
     { op: 'fetch-archive', origin: ORIGIN, node: { ...node(c1), archiveSha256: 'A'.repeat(64) } },
-    { op: 'fetch-archive', origin: ORIGIN, node: { ...node(b1), dependencies: [{ ...node(b1).dependencies[0], requested: 'nope' }] } },
+    {
+        op: 'fetch-archive',
+        origin: ORIGIN,
+        node: { ...node(b1), dependencies: [{ ...node(b1).dependencies[0], requested: 'nope' }] },
+    },
     { op: 'fetch-archive', origin: ORIGIN, node: { ...node(c1), canonicalIri: 'not an iri' } },
 ];
-const fixtureCase = (label, input, ops = operations) => registryCases.push({ label: `fixture/${label}`, kind: 'fixture', input: json(fixtureInput(input)), operations: json(ops) });
+const fixtureCase = (label, input, ops = operations) =>
+    registryCases.push({
+        label: `fixture/${label}`,
+        kind: 'fixture',
+        input: json(fixtureInput(input)),
+        operations: json(ops),
+    });
 fixtureCase('operations', fixtureBase);
 fixtureCase('origin-not-canonical', { ...fixtureBase, registryOrigin: 'https://REGISTRY.example' }, []);
 fixtureCase('origin-trailing-slash', { ...fixtureBase, registryOrigin: 'https://registry.example/' }, []);
 fixtureCase('origin-invalid', { ...fixtureBase, registryOrigin: 'ftp://registry.example' }, []);
 fixtureCase('origin-path', { ...fixtureBase, registryOrigin: 'https://registry.example/x' }, []);
-fixtureCase('aliases-ambiguous', { ...fixtureBase, aliases: [...fixtureBase.aliases, { alias: '@example/c', canonicalIri: iri('b') }] }, []);
-fixtureCase('aliases-sorted', { ...fixtureBase, aliases: [{ alias: '@example/z', canonicalIri: iri('b') }, ...fixtureBase.aliases] });
+fixtureCase(
+    'aliases-ambiguous',
+    { ...fixtureBase, aliases: [...fixtureBase.aliases, { alias: '@example/c', canonicalIri: iri('b') }] },
+    [],
+);
+fixtureCase('aliases-sorted', {
+    ...fixtureBase,
+    aliases: [{ alias: '@example/z', canonicalIri: iri('b') }, ...fixtureBase.aliases],
+});
 fixtureCase('packages-ambiguous', { ...fixtureBase, packages: [c1, c11, c1] }, []);
 fixtureCase('packages-same-version', { ...fixtureBase, packages: [c1, { ...c1, archiveSha256: digest('d') }] });
-fixtureCase('aliases-too-many', { ...fixtureBase, aliases: Array.from({ length: 1025 }, (_, index) => ({ alias: `@example/a${index}`, canonicalIri: iri('c') })) }, []);
+fixtureCase(
+    'aliases-too-many',
+    {
+        ...fixtureBase,
+        aliases: Array.from({ length: 1025 }, (_, index) => ({ alias: `@example/a${index}`, canonicalIri: iri('c') })),
+    },
+    [],
+);
 registryCases.push({ label: 'unavailable/operations', kind: 'unavailable', input: null, operations: json(operations) });
 
 const registryGoldens = [];
@@ -755,7 +985,10 @@ for (const testCase of cases) {
 }
 const outputs = [
     [goldenPath, `${goldens.map((item) => JSON.stringify(item)).join('\n')}\n`],
-    [join(crateRoot, 'tests/goldens/registry.jsonl'), `${registryGoldens.map((item) => JSON.stringify(item)).join('\n')}\n`],
+    [
+        join(crateRoot, 'tests/goldens/registry.jsonl'),
+        `${registryGoldens.map((item) => JSON.stringify(item)).join('\n')}\n`,
+    ],
 ];
 let stale = false;
 for (const [path, text] of outputs) {

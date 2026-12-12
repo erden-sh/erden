@@ -133,7 +133,12 @@ const baseNode = {
     version: '1.2.0',
     archiveSha256: digestOf('base'),
     dependencies: [
-        { requested: '>=1.0.0-rc.1', canonicalIri: LEAF_IRI, version: leafNode.version, archiveSha256: leafNode.archiveSha256 },
+        {
+            requested: '>=1.0.0-rc.1',
+            canonicalIri: LEAF_IRI,
+            version: leafNode.version,
+            archiveSha256: leafNode.archiveSha256,
+        },
         { requested: '^2.0.0', canonicalIri: UTIL_IRI, version: '2.0.3', archiveSha256: utilNode.archiveSha256 },
     ].sort((a, b) => (a.canonicalIri < b.canonicalIri ? -1 : 1)),
 };
@@ -141,15 +146,35 @@ const lockFull = makeLock({
     root: ROOT,
     registryOrigin: 'https://registry.example.org',
     direct: [
-        { identifier: '@acme/base', requested: '^1.0.0', canonicalIri: BASE_IRI, version: '1.2.0', archiveSha256: baseNode.archiveSha256 },
-        { identifier: UTIL_IRI, requested: '~2.0.0', canonicalIri: UTIL_IRI, version: '2.0.3', archiveSha256: utilNode.archiveSha256 },
+        {
+            identifier: '@acme/base',
+            requested: '^1.0.0',
+            canonicalIri: BASE_IRI,
+            version: '1.2.0',
+            archiveSha256: baseNode.archiveSha256,
+        },
+        {
+            identifier: UTIL_IRI,
+            requested: '~2.0.0',
+            canonicalIri: UTIL_IRI,
+            version: '2.0.3',
+            archiveSha256: utilNode.archiveSha256,
+        },
     ],
     packages: [baseNode, utilNode, leafNode],
 });
 const lockPort = makeLock({
     root: { canonicalIri: 'urn:example:onto', alias: '@a/b' },
     registryOrigin: 'http://127.0.0.1:8080',
-    direct: [{ identifier: '@z/z-9', requested: '1.x || >=3.0.0 <4.0.0-0', canonicalIri: 'urn:x:z', version: '3.1.4', archiveSha256: digestOf('z') }],
+    direct: [
+        {
+            identifier: '@z/z-9',
+            requested: '1.x || >=3.0.0 <4.0.0-0',
+            canonicalIri: 'urn:x:z',
+            version: '3.1.4',
+            archiveSha256: digestOf('z'),
+        },
+    ],
     packages: [{ canonicalIri: 'urn:x:z', version: '3.1.4', archiveSha256: digestOf('z'), dependencies: [] }],
 });
 
@@ -235,68 +260,172 @@ function valueVariants() {
         mutate(value);
         variants.push({ label, value });
     }
-    for (const [name, base] of [['empty', lockEmpty], ['full', lockFull], ['port', lockPort]]) {
+    for (const [name, base] of [
+        ['empty', lockEmpty],
+        ['full', lockFull],
+        ['port', lockPort],
+    ]) {
         add(`${name}/as-is`, base, () => {});
-        add(`${name}/version-2`, base, (v) => { v.lockfileVersion = 2; });
-        add(`${name}/version-0`, base, (v) => { v.lockfileVersion = 0; });
-        add(`${name}/count-off`, base, (v) => { v.counts.packages += 1; });
-        add(`${name}/edges-off`, base, (v) => { v.counts.edges += 1; });
-        add(`${name}/count-negative`, base, (v) => { v.counts.aliasMappings = -1; });
-        add(`${name}/count-fraction`, base, (v) => { v.counts.edges = 0.5; });
-        add(`${name}/count-huge`, base, (v) => { v.counts.edges = 9007199254740993; });
-        add(`${name}/digest-upper`, base, (v) => { v.manifestDependencySha256 = v.manifestDependencySha256.toUpperCase(); });
-        add(`${name}/digest-other`, base, (v) => { v.manifestDependencySha256 = digestOf('other'); });
-        add(`${name}/root-iri-noncanonical`, base, (v) => { v.root.canonicalIri = 'HTTPS://example.org/onto/'; });
-        add(`${name}/root-iri-host-case`, base, (v) => { v.root.canonicalIri = 'https://EXAMPLE.org/onto/'; });
-        add(`${name}/root-iri-relative`, base, (v) => { v.root.canonicalIri = 'onto/'; });
-        add(`${name}/root-iri-space`, base, (v) => { v.root.canonicalIri = 'https://example.org/a b'; });
-        add(`${name}/root-iri-default-port`, base, (v) => { v.root.canonicalIri = 'https://example.org:443/onto/'; });
-        add(`${name}/root-iri-long`, base, (v) => { v.root.canonicalIri = `https://example.org/${'a'.repeat(1010)}`; });
-        add(`${name}/root-iri-unicode`, base, (v) => { v.root.canonicalIri = 'https://example.org/ü/'; });
-        add(`${name}/root-alias-upper`, base, (v) => { v.root.alias = '@Acme/onto'; });
-        add(`${name}/root-alias-bare`, base, (v) => { v.root.alias = 'onto'; });
-        add(`${name}/validator-version-bad`, base, (v) => { v.toolchain.validator.version = '01.0.0'; });
-        add(`${name}/validator-version-v`, base, (v) => { v.toolchain.validator.version = 'v1.0.0'; });
-        add(`${name}/validator-version-short`, base, (v) => { v.toolchain.validator.version = '1.0'; });
-        add(`${name}/reasoner-version-build`, base, (v) => { v.toolchain.reasoner.version = '0.3.0+x.y-z'; });
-        add(`${name}/reasoner-sha-short`, base, (v) => { v.toolchain.reasoner.sha256 = 'c'.repeat(63); });
-        add(`${name}/toolchain-extra`, base, (v) => { v.toolchain.validator.extra = 'x'; });
+        add(`${name}/version-2`, base, (v) => {
+            v.lockfileVersion = 2;
+        });
+        add(`${name}/version-0`, base, (v) => {
+            v.lockfileVersion = 0;
+        });
+        add(`${name}/count-off`, base, (v) => {
+            v.counts.packages += 1;
+        });
+        add(`${name}/edges-off`, base, (v) => {
+            v.counts.edges += 1;
+        });
+        add(`${name}/count-negative`, base, (v) => {
+            v.counts.aliasMappings = -1;
+        });
+        add(`${name}/count-fraction`, base, (v) => {
+            v.counts.edges = 0.5;
+        });
+        add(`${name}/count-huge`, base, (v) => {
+            v.counts.edges = 9007199254740993;
+        });
+        add(`${name}/digest-upper`, base, (v) => {
+            v.manifestDependencySha256 = v.manifestDependencySha256.toUpperCase();
+        });
+        add(`${name}/digest-other`, base, (v) => {
+            v.manifestDependencySha256 = digestOf('other');
+        });
+        add(`${name}/root-iri-noncanonical`, base, (v) => {
+            v.root.canonicalIri = 'HTTPS://example.org/onto/';
+        });
+        add(`${name}/root-iri-host-case`, base, (v) => {
+            v.root.canonicalIri = 'https://EXAMPLE.org/onto/';
+        });
+        add(`${name}/root-iri-relative`, base, (v) => {
+            v.root.canonicalIri = 'onto/';
+        });
+        add(`${name}/root-iri-space`, base, (v) => {
+            v.root.canonicalIri = 'https://example.org/a b';
+        });
+        add(`${name}/root-iri-default-port`, base, (v) => {
+            v.root.canonicalIri = 'https://example.org:443/onto/';
+        });
+        add(`${name}/root-iri-long`, base, (v) => {
+            v.root.canonicalIri = `https://example.org/${'a'.repeat(1010)}`;
+        });
+        add(`${name}/root-iri-unicode`, base, (v) => {
+            v.root.canonicalIri = 'https://example.org/ü/';
+        });
+        add(`${name}/root-alias-upper`, base, (v) => {
+            v.root.alias = '@Acme/onto';
+        });
+        add(`${name}/root-alias-bare`, base, (v) => {
+            v.root.alias = 'onto';
+        });
+        add(`${name}/validator-version-bad`, base, (v) => {
+            v.toolchain.validator.version = '01.0.0';
+        });
+        add(`${name}/validator-version-v`, base, (v) => {
+            v.toolchain.validator.version = 'v1.0.0';
+        });
+        add(`${name}/validator-version-short`, base, (v) => {
+            v.toolchain.validator.version = '1.0';
+        });
+        add(`${name}/reasoner-version-build`, base, (v) => {
+            v.toolchain.reasoner.version = '0.3.0+x.y-z';
+        });
+        add(`${name}/reasoner-sha-short`, base, (v) => {
+            v.toolchain.reasoner.sha256 = 'c'.repeat(63);
+        });
+        add(`${name}/toolchain-extra`, base, (v) => {
+            v.toolchain.validator.extra = 'x';
+        });
     }
-    add('full/registry-null', lockFull, (v) => { v.registryOrigin = null; });
-    add('empty/registry-set', lockEmpty, (v) => { v.registryOrigin = 'https://registry.example.org'; });
-    add('full/registry-slash', lockFull, (v) => { v.registryOrigin = 'https://registry.example.org/'; });
-    add('full/registry-path', lockFull, (v) => { v.registryOrigin = 'https://registry.example.org/x'; });
-    add('full/registry-port', lockFull, (v) => { v.registryOrigin = 'https://registry.example.org:443'; });
-    add('full/registry-upper', lockFull, (v) => { v.registryOrigin = 'https://Registry.example.org'; });
-    add('full/registry-ftp', lockFull, (v) => { v.registryOrigin = 'ftp://registry.example.org'; });
-    add('full/registry-user', lockFull, (v) => { v.registryOrigin = 'https://u@registry.example.org'; });
-    add('full/registry-query', lockFull, (v) => { v.registryOrigin = 'https://registry.example.org?'; });
-    add('full/direct-unsorted', lockFull, (v) => { v.directDependencies.reverse(); });
-    add('full/direct-duplicate', lockFull, (v) => { v.directDependencies[1] = clone(v.directDependencies[0]); });
-    add('full/packages-unsorted', lockFull, (v) => { v.packages.reverse(); });
-    add('full/edges-unsorted', lockFull, (v) => { v.packages.find((p) => p.canonicalIri === BASE_IRI).dependencies.reverse(); });
+    add('full/registry-null', lockFull, (v) => {
+        v.registryOrigin = null;
+    });
+    add('empty/registry-set', lockEmpty, (v) => {
+        v.registryOrigin = 'https://registry.example.org';
+    });
+    add('full/registry-slash', lockFull, (v) => {
+        v.registryOrigin = 'https://registry.example.org/';
+    });
+    add('full/registry-path', lockFull, (v) => {
+        v.registryOrigin = 'https://registry.example.org/x';
+    });
+    add('full/registry-port', lockFull, (v) => {
+        v.registryOrigin = 'https://registry.example.org:443';
+    });
+    add('full/registry-upper', lockFull, (v) => {
+        v.registryOrigin = 'https://Registry.example.org';
+    });
+    add('full/registry-ftp', lockFull, (v) => {
+        v.registryOrigin = 'ftp://registry.example.org';
+    });
+    add('full/registry-user', lockFull, (v) => {
+        v.registryOrigin = 'https://u@registry.example.org';
+    });
+    add('full/registry-query', lockFull, (v) => {
+        v.registryOrigin = 'https://registry.example.org?';
+    });
+    add('full/direct-unsorted', lockFull, (v) => {
+        v.directDependencies.reverse();
+    });
+    add('full/direct-duplicate', lockFull, (v) => {
+        v.directDependencies[1] = clone(v.directDependencies[0]);
+    });
+    add('full/packages-unsorted', lockFull, (v) => {
+        v.packages.reverse();
+    });
+    add('full/edges-unsorted', lockFull, (v) => {
+        v.packages.find((p) => p.canonicalIri === BASE_IRI).dependencies.reverse();
+    });
     add('full/package-unreachable', lockFull, (v) => {
-        v.packages.push({ canonicalIri: 'https://example.org/zzz/', version: '1.0.0', archiveSha256: digestOf('zzz'), dependencies: [] });
+        v.packages.push({
+            canonicalIri: 'https://example.org/zzz/',
+            version: '1.0.0',
+            archiveSha256: digestOf('zzz'),
+            dependencies: [],
+        });
         v.counts.packages += 1;
     });
     add('full/cycle', lockFull, (v) => {
         const util = v.packages.find((p) => p.canonicalIri === UTIL_IRI);
-        util.dependencies.push({ requested: '*', canonicalIri: BASE_IRI, version: '1.2.0', archiveSha256: baseNode.archiveSha256 });
+        util.dependencies.push({
+            requested: '*',
+            canonicalIri: BASE_IRI,
+            version: '1.2.0',
+            archiveSha256: baseNode.archiveSha256,
+        });
         v.counts.edges += 1;
     });
     add('full/self-edge', lockFull, (v) => {
         const util = v.packages.find((p) => p.canonicalIri === UTIL_IRI);
-        util.dependencies.push({ requested: '*', canonicalIri: UTIL_IRI, version: '2.0.3', archiveSha256: utilNode.archiveSha256 });
+        util.dependencies.push({
+            requested: '*',
+            canonicalIri: UTIL_IRI,
+            version: '2.0.3',
+            archiveSha256: utilNode.archiveSha256,
+        });
         v.counts.edges += 1;
     });
     add('full/root-in-graph', lockFull, (v) => {
-        v.packages.push({ canonicalIri: ROOT.canonicalIri, version: '1.0.0', archiveSha256: digestOf('root'), dependencies: [] });
+        v.packages.push({
+            canonicalIri: ROOT.canonicalIri,
+            version: '1.0.0',
+            archiveSha256: digestOf('root'),
+            dependencies: [],
+        });
         v.packages.sort((a, b) => (a.canonicalIri < b.canonicalIri ? -1 : 1));
         v.counts.packages += 1;
     });
-    add('full/direct-unsatisfied', lockFull, (v) => { v.directDependencies[0].requested = '^9.0.0'; });
-    add('full/direct-version-mismatch', lockFull, (v) => { v.directDependencies[0].version = '1.2.1'; });
-    add('full/direct-retarget', lockFull, (v) => { v.directDependencies[1].canonicalIri = BASE_IRI; });
+    add('full/direct-unsatisfied', lockFull, (v) => {
+        v.directDependencies[0].requested = '^9.0.0';
+    });
+    add('full/direct-version-mismatch', lockFull, (v) => {
+        v.directDependencies[0].version = '1.2.1';
+    });
+    add('full/direct-retarget', lockFull, (v) => {
+        v.directDependencies[1].canonicalIri = BASE_IRI;
+    });
     add('full/edge-digest-mismatch', lockFull, (v) => {
         v.packages.find((p) => p.canonicalIri === BASE_IRI).dependencies[0].archiveSha256 = digestOf('nope');
     });
@@ -304,14 +433,31 @@ function valueVariants() {
         v.packages = v.packages.filter((p) => p.canonicalIri !== LEAF_IRI);
         v.counts.packages -= 1;
     });
-    add('full/alias-missing', lockFull, (v) => { v.aliasMappings = []; v.counts.aliasMappings = 0; });
-    add('full/alias-wrong', lockFull, (v) => { v.aliasMappings[0].canonicalIri = UTIL_IRI; });
-    add('full/range-untrimmed', lockFull, (v) => { v.directDependencies[0].requested = ' ^1.0.0'; });
-    add('full/range-invalid', lockFull, (v) => { v.directDependencies[0].requested = 'latest'; });
-    add('full/range-empty', lockFull, (v) => { v.directDependencies[0].requested = ''; });
-    add('full/identifier-bad', lockFull, (v) => { v.directDependencies[0].identifier = 'acme/base'; });
-    add('full/package-version-prerelease-bad', lockFull, (v) => { v.packages[0].version = '1.0.0-01'; });
-    add('port/alias-digits', lockPort, (v) => { v.root.alias = '@0/-'; });
+    add('full/alias-missing', lockFull, (v) => {
+        v.aliasMappings = [];
+        v.counts.aliasMappings = 0;
+    });
+    add('full/alias-wrong', lockFull, (v) => {
+        v.aliasMappings[0].canonicalIri = UTIL_IRI;
+    });
+    add('full/range-untrimmed', lockFull, (v) => {
+        v.directDependencies[0].requested = ' ^1.0.0';
+    });
+    add('full/range-invalid', lockFull, (v) => {
+        v.directDependencies[0].requested = 'latest';
+    });
+    add('full/range-empty', lockFull, (v) => {
+        v.directDependencies[0].requested = '';
+    });
+    add('full/identifier-bad', lockFull, (v) => {
+        v.directDependencies[0].identifier = 'acme/base';
+    });
+    add('full/package-version-prerelease-bad', lockFull, (v) => {
+        v.packages[0].version = '1.0.0-01';
+    });
+    add('port/alias-digits', lockPort, (v) => {
+        v.root.alias = '@0/-';
+    });
     return variants;
 }
 
@@ -343,12 +489,59 @@ function textMutations(label, text) {
     add('tab-in-value', text.replace('lockfileVersion: 1', 'lockfileVersion:\t1'));
     add('as-json', `${JSON.stringify(contracts.parseLockfileSafe?.(text) ?? safeParse(text))}\n`);
     add('as-json-pretty', `${JSON.stringify(safeParse(text), null, 2)}\n`);
-    add('flow-mapping-root', `{${lines.filter((line) => !line.startsWith(' ') && !line.startsWith('-')).join(', ')}}\n`);
-    for (const variant of ['0x1', '0o1', '1.0', '1e0', '+1', '01', '"1"', "'1'", '1.', 'true', 'null', '~', '', '!!int 1', '&a 1', '.inf', '.nan', '-.inf', '0b1', '1_0', '2', '-1', '1 ', ' 1']) {
+    add(
+        'flow-mapping-root',
+        `{${lines.filter((line) => !line.startsWith(' ') && !line.startsWith('-')).join(', ')}}\n`,
+    );
+    for (const variant of [
+        '0x1',
+        '0o1',
+        '1.0',
+        '1e0',
+        '+1',
+        '01',
+        '"1"',
+        "'1'",
+        '1.',
+        'true',
+        'null',
+        '~',
+        '',
+        '!!int 1',
+        '&a 1',
+        '.inf',
+        '.nan',
+        '-.inf',
+        '0b1',
+        '1_0',
+        '2',
+        '-1',
+        '1 ',
+        ' 1',
+    ]) {
         add(`version=${variant}`, text.replace('lockfileVersion: 1\n', `lockfileVersion: ${variant}\n`));
     }
-    for (const variant of ['0x0', '0o0', '0.0', '-0', '+0', '0e0', '"0"', 'null', 'false', '00', '-0.0', '.5', '1e400']) {
-        add(`count=${variant}`, text.replace('  aliasMappings: 0', `  aliasMappings: ${variant}`).replace(/  edges: (\d+)\n/u, (all) => all));
+    for (const variant of [
+        '0x0',
+        '0o0',
+        '0.0',
+        '-0',
+        '+0',
+        '0e0',
+        '"0"',
+        'null',
+        'false',
+        '00',
+        '-0.0',
+        '.5',
+        '1e400',
+    ]) {
+        add(
+            `count=${variant}`,
+            text
+                .replace('  aliasMappings: 0', `  aliasMappings: ${variant}`)
+                .replace(/  edges: (\d+)\n/u, (all) => all),
+        );
     }
     add('registry=~', text.replace('registryOrigin: null', 'registryOrigin: ~'));
     add('registry=Null', text.replace('registryOrigin: null', 'registryOrigin: Null'));
@@ -374,10 +567,22 @@ function textMutations(label, text) {
     add('null-key', `${text}~: x\n`);
     add('bool-key', `${text}true: x\n`);
     add('flow-key', `${text}[a]: x\n`);
-    add('literal-block', text.replace(/manifestDependencySha256: "([0-9a-f]+)"/u, 'manifestDependencySha256: |-\n  $1'));
+    add(
+        'literal-block',
+        text.replace(/manifestDependencySha256: "([0-9a-f]+)"/u, 'manifestDependencySha256: |-\n  $1'),
+    );
     add('folded-block', text.replace(/manifestDependencySha256: "([0-9a-f]+)"/u, 'manifestDependencySha256: >-\n  $1'));
-    add('multiline-plain', text.replace(/manifestDependencySha256: "([0-9a-f]{32})([0-9a-f]{32})"/u, 'manifestDependencySha256: $1\n  $2'));
-    add('multiline-double', text.replace(/manifestDependencySha256: "([0-9a-f]{32})([0-9a-f]{32})"/u, 'manifestDependencySha256: "$1\\\n  $2"'));
+    add(
+        'multiline-plain',
+        text.replace(/manifestDependencySha256: "([0-9a-f]{32})([0-9a-f]{32})"/u, 'manifestDependencySha256: $1\n  $2'),
+    );
+    add(
+        'multiline-double',
+        text.replace(
+            /manifestDependencySha256: "([0-9a-f]{32})([0-9a-f]{32})"/u,
+            'manifestDependencySha256: "$1\\\n  $2"',
+        ),
+    );
     add('escape-x', text.replace('"@acme/onto"', '"\\x40acme/onto"'));
     add('escape-u', text.replace('"@acme/onto"', '"\\u0040acme/onto"'));
     add('escape-U', text.replace('"@acme/onto"', '"\\U00000040acme/onto"'));
@@ -412,28 +617,59 @@ function textMutations(label, text) {
         add(`line-${index}/delete`, join(lines.filter((_, i) => i !== index)));
         add(`line-${index}/duplicate`, join([...lines.slice(0, index + 1), line, ...lines.slice(index + 1)]));
         if (index + 1 < lines.length) {
-            add(`line-${index}/swap`, join([...lines.slice(0, index), lines[index + 1], line, ...lines.slice(index + 2)]));
+            add(
+                `line-${index}/swap`,
+                join([...lines.slice(0, index), lines[index + 1], line, ...lines.slice(index + 2)]),
+            );
         }
         add(`line-${index}/indent+1`, join([...lines.slice(0, index), ` ${line}`, ...lines.slice(index + 1)]));
         if (line.startsWith(' ')) {
             add(`line-${index}/indent-1`, join([...lines.slice(0, index), line.slice(1), ...lines.slice(index + 1)]));
-            add(`line-${index}/indent-tab`, join([...lines.slice(0, index), `\t${line.trimStart()}`, ...lines.slice(index + 1)]));
+            add(
+                `line-${index}/indent-tab`,
+                join([...lines.slice(0, index), `\t${line.trimStart()}`, ...lines.slice(index + 1)]),
+            );
         }
         add(`line-${index}/trailing-space`, join([...lines.slice(0, index), `${line} `, ...lines.slice(index + 1)]));
         add(`line-${index}/blank-after`, join([...lines.slice(0, index + 1), '', ...lines.slice(index + 1)]));
-        add(`line-${index}/spaced-colon`, join([...lines.slice(0, index), line.replace(': ', '  : '), ...lines.slice(index + 1)]));
-        add(`line-${index}/no-space-colon`, join([...lines.slice(0, index), line.replace(': ', ':'), ...lines.slice(index + 1)]));
+        add(
+            `line-${index}/spaced-colon`,
+            join([...lines.slice(0, index), line.replace(': ', '  : '), ...lines.slice(index + 1)]),
+        );
+        add(
+            `line-${index}/no-space-colon`,
+            join([...lines.slice(0, index), line.replace(': ', ':'), ...lines.slice(index + 1)]),
+        );
         const quoted = /^(\s*(?:- )?[A-Za-z0-9]+: )"(.*)"$/u.exec(line);
         if (quoted !== null) {
             const inner = JSON.parse(`"${quoted[2]}"`);
-            add(`line-${index}/single`, join([...lines.slice(0, index), `${quoted[1]}'${inner.replaceAll("'", "''")}'`, ...lines.slice(index + 1)]));
-            add(`line-${index}/plain`, join([...lines.slice(0, index), `${quoted[1]}${inner}`, ...lines.slice(index + 1)]));
-            add(`line-${index}/flow-seq`, join([...lines.slice(0, index), `${quoted[1]}["${quoted[2]}"]`, ...lines.slice(index + 1)]));
+            add(
+                `line-${index}/single`,
+                join([
+                    ...lines.slice(0, index),
+                    `${quoted[1]}'${inner.replaceAll("'", "''")}'`,
+                    ...lines.slice(index + 1),
+                ]),
+            );
+            add(
+                `line-${index}/plain`,
+                join([...lines.slice(0, index), `${quoted[1]}${inner}`, ...lines.slice(index + 1)]),
+            );
+            add(
+                `line-${index}/flow-seq`,
+                join([...lines.slice(0, index), `${quoted[1]}["${quoted[2]}"]`, ...lines.slice(index + 1)]),
+            );
         }
         const keyed = /^(\s*(?:- )?)([A-Za-z0-9]+)(:.*)$/u.exec(line);
         if (keyed !== null) {
-            add(`line-${index}/quoted-key`, join([...lines.slice(0, index), `${keyed[1]}"${keyed[2]}"${keyed[3]}`, ...lines.slice(index + 1)]));
-            add(`line-${index}/single-key`, join([...lines.slice(0, index), `${keyed[1]}'${keyed[2]}'${keyed[3]}`, ...lines.slice(index + 1)]));
+            add(
+                `line-${index}/quoted-key`,
+                join([...lines.slice(0, index), `${keyed[1]}"${keyed[2]}"${keyed[3]}`, ...lines.slice(index + 1)]),
+            );
+            add(
+                `line-${index}/single-key`,
+                join([...lines.slice(0, index), `${keyed[1]}'${keyed[2]}'${keyed[3]}`, ...lines.slice(index + 1)]),
+            );
         }
     }
     return cases;
@@ -480,7 +716,11 @@ function lockCorpus() {
     for (const { label, value } of valueVariants()) {
         pushText(`value/${label}`, rawRender(value));
     }
-    for (const [name, lock] of [['empty', lockEmpty], ['full', lockFull], ['port', lockPort]]) {
+    for (const [name, lock] of [
+        ['empty', lockEmpty],
+        ['full', lockFull],
+        ['port', lockPort],
+    ]) {
         const text = rawRender(lock);
         for (const item of textMutations(name, text)) {
             pushText(`text/${item.label}`, item.text);
@@ -531,13 +771,28 @@ function serializeCorpus() {
 function projectionCorpus() {
     const inputs = [
         { canonicalIri: ROOT.canonicalIri, alias: ROOT.alias, registryOrigin: null, dependencies: {} },
-        { canonicalIri: ROOT.canonicalIri, alias: ROOT.alias, registryOrigin: 'https://registry.example.org', dependencies: { '@b/b': '^1.0.0', '@a/a': '1.x', [UTIL_IRI]: '>=2 <3' } },
-        { canonicalIri: ROOT.canonicalIri, alias: ROOT.alias, registryOrigin: 'https://registry.example.org/', dependencies: {} },
+        {
+            canonicalIri: ROOT.canonicalIri,
+            alias: ROOT.alias,
+            registryOrigin: 'https://registry.example.org',
+            dependencies: { '@b/b': '^1.0.0', '@a/a': '1.x', [UTIL_IRI]: '>=2 <3' },
+        },
+        {
+            canonicalIri: ROOT.canonicalIri,
+            alias: ROOT.alias,
+            registryOrigin: 'https://registry.example.org/',
+            dependencies: {},
+        },
         { canonicalIri: ROOT.canonicalIri, alias: ROOT.alias, registryOrigin: null, dependencies: { '@a/a': ' ^1' } },
         { canonicalIri: ROOT.canonicalIri, alias: ROOT.alias, registryOrigin: null, dependencies: { '@a/a': 'nope' } },
         { canonicalIri: ROOT.canonicalIri, alias: ROOT.alias, registryOrigin: null, dependencies: { 'a/a': '1' } },
         { canonicalIri: 'urn:x:\u00e9', alias: ROOT.alias, registryOrigin: null, dependencies: {} },
-        { canonicalIri: ROOT.canonicalIri, alias: '@x/y', registryOrigin: 'http://[::1]:80', dependencies: { 'urn:a:b': '*' } },
+        {
+            canonicalIri: ROOT.canonicalIri,
+            alias: '@x/y',
+            registryOrigin: 'http://[::1]:80',
+            dependencies: { 'urn:a:b': '*' },
+        },
     ];
     return inputs.map((input) => ({
         input,
@@ -550,6 +805,74 @@ function projectionCorpus() {
 
 // ---------------------------------------------------------------------------------------------------------------
 // Store paths
+
+function consistencyCorpus() {
+    const otherToolchain = { ...TOOLCHAIN, reasoner: { version: '0.4.0', sha256: digestOf('reasoner-next') } };
+    const fullDependencies = { '@acme/base': '^1.0.0', [UTIL_IRI]: '~2.0.0' };
+    const manifests = [
+        { label: 'empty', manifest: { ...ROOT, dependencies: {} } },
+        {
+            label: 'empty-with-registry',
+            manifest: { ...ROOT, registry: 'https://registry.example.org', dependencies: {} },
+        },
+        {
+            label: 'full',
+            manifest: { ...ROOT, registry: 'https://registry.example.org', dependencies: fullDependencies },
+        },
+        {
+            label: 'full-other-registry',
+            manifest: { ...ROOT, registry: 'https://other.example.org', dependencies: fullDependencies },
+        },
+        {
+            label: 'full-changed-range',
+            manifest: {
+                ...ROOT,
+                registry: 'https://registry.example.org',
+                dependencies: { ...fullDependencies, '@acme/base': '^1.1.0' },
+            },
+        },
+        { label: 'renamed', manifest: { canonicalIri: ROOT.canonicalIri, alias: '@acme/renamed', dependencies: {} } },
+        { label: 'other-root', manifest: { canonicalIri: 'urn:example:other', alias: ROOT.alias, dependencies: {} } },
+        { label: 'bad-alias', manifest: { canonicalIri: ROOT.canonicalIri, alias: 'acme', dependencies: {} } },
+        {
+            label: 'bad-range',
+            manifest: { ...ROOT, registry: 'https://registry.example.org', dependencies: { '@acme/base': 'nope' } },
+        },
+    ];
+    const locks = [
+        { label: 'lock-empty', lock: lockEmpty },
+        { label: 'lock-full', lock: lockFull },
+        { label: 'lock-port', lock: lockPort },
+    ];
+    const toolchains = [
+        { label: 'toolchain', toolchain: TOOLCHAIN },
+        { label: 'other-toolchain', toolchain: otherToolchain },
+        { label: 'bad-toolchain', toolchain: { ...TOOLCHAIN, validator: { version: 'x', sha256: 'y' } } },
+    ];
+    const cases = [];
+    for (const { label: manifestLabel, manifest } of manifests) {
+        for (const { label: toolchainLabel, toolchain } of toolchains) {
+            for (const { label: lockLabel, lock } of locks) {
+                cases.push({
+                    label: `${manifestLabel}/${toolchainLabel}/${lockLabel}`,
+                    kind: 'consistency',
+                    manifest,
+                    toolchain,
+                    lock,
+                    result: attempt(() => contracts.checkLockConsistency(manifest, toolchain, lock).reasons),
+                });
+            }
+            cases.push({
+                label: `${manifestLabel}/${toolchainLabel}/empty-lock`,
+                kind: 'empty',
+                manifest,
+                toolchain,
+                result: attempt(() => contracts.serializeLockfile(contracts.makeEmptyLockfile(manifest, toolchain))),
+            });
+        }
+    }
+    return cases;
+}
 
 function storePathCorpus() {
     const environments = [
@@ -625,6 +948,7 @@ const goldens = {
     'lock-parse.jsonl': lockCorpus(),
     'lock-serialize.jsonl': serializeCorpus(),
     'lock-projection.jsonl': projectionCorpus(),
+    'lock-consistency.jsonl': consistencyCorpus(),
     'store-path.jsonl': storePathCorpus(),
 };
 

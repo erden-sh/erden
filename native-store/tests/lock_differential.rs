@@ -1,13 +1,17 @@
 //! Differential test of the erden.lock codec, the dependency projection and the store path rules: replays
-//! `tests/goldens/{lock-parse,lock-serialize,lock-projection,store-path}.jsonl` (captured from the TypeScript by `scripts/capture-goldens.mjs`) and reports
+//! `tests/goldens/{lock-parse,lock-serialize,lock-projection,lock-consistency,store-path}.jsonl` (captured from the TypeScript by `scripts/capture-goldens.mjs`) and reports
 //! every mismatch at once.
 
 use std::path::Path;
 
+use erden_store::contracts::lock::consistency::{
+    ManifestLockProjection, check_lock_consistency, make_empty_lockfile,
+};
 use erden_store::contracts::lock::schema::decode_lockfile_structure;
 use erden_store::contracts::lock::{
-    LockfileError, ProjectionInput, encode_manifest_dependency_projection,
-    manifest_dependency_projection_sha256, parse_lockfile, serialize_lockfile,
+    LockToolRequirement, LockToolchain, LockfileError, ProjectionInput,
+    encode_manifest_dependency_projection, manifest_dependency_projection_sha256, parse_lockfile,
+    serialize_lockfile,
 };
 use erden_store::store::{StoreEnvironment, resolve_default_store_root};
 use erden_store::store_path::{
@@ -204,4 +208,72 @@ fn store_paths() {
         }
     }
     report(&failures, cases.len(), "store paths");
+}
+
+fn manifest_projection(value: &Value) -> ManifestLockProjection {
+    ManifestLockProjection {
+        canonical_iri: value["canonicalIri"].as_str().expect("iri").to_owned(),
+        alias: value["alias"].as_str().expect("alias").to_owned(),
+        registry: value
+            .get("registry")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        dependencies: value["dependencies"]
+            .as_object()
+            .expect("dependencies")
+            .iter()
+            .map(|(key, value)| (key.clone(), value.as_str().expect("range").to_owned()))
+            .collect(),
+    }
+}
+
+fn toolchain_of(value: &Value) -> LockToolchain {
+    let tool = |key: &str| LockToolRequirement {
+        version: value[key]["version"].as_str().expect("version").to_owned(),
+        sha256: value[key]["sha256"].as_str().expect("sha256").to_owned(),
+    };
+    LockToolchain {
+        validator: tool("validator"),
+        reasoner: tool("reasoner"),
+    }
+}
+
+#[test]
+fn lock_consistency() {
+    let cases = goldens("lock-consistency.jsonl");
+    let mut failures = Vec::new();
+    for case in &cases {
+        let manifest = manifest_projection(&case["manifest"]);
+        let toolchain = toolchain_of(&case["toolchain"]);
+        let actual = if case["kind"] == "consistency" {
+            let lock =
+                decode_lockfile_structure(&to_yaml_value(&case["lock"])).expect("golden lock");
+            match check_lock_consistency(&manifest, &toolchain, &lock) {
+                Ok(reasons) => {
+                    json!({ "ok": reasons.iter().map(|reason| reason.as_str()).collect::<Vec<_>>() })
+                }
+                Err(error) => lock_error(&error),
+            }
+        } else {
+            match make_empty_lockfile(&manifest, &toolchain)
+                .and_then(|lock| serialize_lockfile(&lock))
+            {
+                Ok(text) => json!({ "ok": text }),
+                Err(error)
+                    if error.message
+                        == "A canonical empty lock requires an empty dependency map" =>
+                {
+                    json!({ "error": { "code": "exception", "message": "TypeError" } })
+                }
+                Err(error) => lock_error(&error),
+            }
+        };
+        if actual != case["result"] {
+            failures.push(format!(
+                "{}: expected {} got {}",
+                case["label"], case["result"], actual
+            ));
+        }
+    }
+    report(&failures, cases.len(), "consistency");
 }
