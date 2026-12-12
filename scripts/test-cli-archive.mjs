@@ -3,8 +3,9 @@
 // which runs den help, doctor, init, check and pack from it, then checks what a single executable must do besides:
 // - `--version` prints the CLI's version, and Node.js's own options are the CLI's arguments, not Node's;
 // - the background job mode (sea.ts) runs and exits quietly, so telemetry and update checks work from the archive;
-// - each command runs in its session (docs/telemetry.md): a first run prints the telemetry notice on standard error and
-//   keeps the setting, sending nothing (the notice's run never does), and with DO_NOT_TRACK it leaves no trace;
+// - each command runs in its session (docs/telemetry.md): a --json run before the telemetry notice prints no notice and
+//   keeps nothing, the first run without --json prints it on standard error and keeps the setting, sending nothing (the
+//   notice's run never does), and with DO_NOT_TRACK a run leaves no trace;
 // - the bundled CLI reads nothing from outside the tree: the workspace is not on any path it reports.
 //
 // The engines are the pinned ones this workspace holds (shacl/<platform>/bin or ERDEN_TEST_SHACL_BIN, and
@@ -91,6 +92,8 @@ try {
         ...process.env,
         HOME: join(work, 'home'),
         USERPROFILE: join(work, 'home'),
+        XDG_CONFIG_HOME: join(work, 'config'),
+        LOCALAPPDATA: join(work, 'local'),
         ERDEN_TELEMETRY_DISABLED: '1',
     };
     delete env.ERDEN_REASONER_BIN;
@@ -109,7 +112,8 @@ try {
     if (background.stdout !== '' || background.stderr !== '') {
         throw new Error(`The background job mode printed output: ${background.stderr}${background.stdout}`);
     }
-    // A fresh home with no opt-out and no CI variable: only a first run, which sends nothing, ever runs here.
+    // A fresh home with no opt-out and no CI variable: only runs that send nothing (a --json run before the notice, then
+    // the notice's run) ever run here.
     const fresh = {
         ...env,
         HOME: join(work, 'fresh-home'),
@@ -123,6 +127,11 @@ try {
         }
     }
     const settings = stateDirectory(fresh, process.platform);
+    const json = run(erden, ['store', 'path', '--json'], { env: fresh });
+    JSON.parse(json.stdout);
+    if (json.stderr !== '' || existsSync(join(settings, 'telemetry.json'))) {
+        throw new Error(`A --json run before the notice printed ${json.stderr} or kept the setting in ${settings}`);
+    }
     const noticed = run(erden, ['--version'], { env: fresh });
     if (noticed.stdout.trim() !== version || noticed.stderr !== TELEMETRY_NOTICE) {
         throw new Error(`A first run did not print the telemetry notice on standard error alone: ${noticed.stderr}`);

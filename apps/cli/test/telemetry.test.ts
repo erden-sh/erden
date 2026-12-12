@@ -2,7 +2,7 @@ import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage } from 'node:http';
 import { join } from 'node:path';
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { cleanupTestTempRoot, makeTestTempRoot } from '../../../scripts/lib/test-temp-root.mjs';
 import { runBackgroundJob } from '../src/background.js';
@@ -41,10 +41,32 @@ function tempRoot(): string {
     return root;
 }
 
+// Anything that still reads this process's environment for the state directory (the CLI's own runtime, a session made
+// without one) finds a temporary home, never this user's ~/.config/erden or %LOCALAPPDATA%\Erden.
+let isolatedHome: string;
+beforeAll(() => {
+    isolatedHome = makeTestTempRoot('erden-cli-telemetry-home-');
+    for (const name of ['HOME', 'USERPROFILE']) {
+        vi.stubEnv(name, join(isolatedHome, 'home'));
+    }
+    vi.stubEnv('XDG_CONFIG_HOME', join(isolatedHome, 'config'));
+    vi.stubEnv('LOCALAPPDATA', join(isolatedHome, 'local'));
+});
+
+afterAll(() => {
+    vi.unstubAllEnvs();
+    cleanupTestTempRoot(isolatedHome);
+});
+
 afterEach(() => {
     for (const root of roots.splice(0)) {
         cleanupTestTempRoot(root);
     }
+});
+
+it("keeps every state directory of this file out of this user's home", () => {
+    const directory = stateDirectory(process.env, process.platform);
+    expect(directory?.startsWith(isolatedHome)).toBe(true);
 });
 
 const SCRIPT_INSTALL: Installation = { method: 'script', root: '/home/alice/.local/share/erden/0.1.0' };
@@ -184,6 +206,37 @@ describe('the session around a command', () => {
             },
         ]);
         expect(readFileSync(join(directory, 'telemetry-queue.jsonl'), 'utf8')).not.toContain('secret-project');
+    });
+
+    it('on --json runs before the notice, prints nothing, keeps nothing and sends or checks nothing', () => {
+        const directory = tempRoot();
+        const json = ['store', 'status', '--json'];
+        for (let run = 0; run < 2; run += 1) {
+            // On a terminal, so the update check would run if the notice's rule did not stop it.
+            expect(session(directory, {}, json)).toEqual({ stderr: '', jobs: [] });
+        }
+        expect(readdirSync(directory)).toEqual([]);
+        // A run without --json shows the notice and still sends nothing; a --json run after it is counted.
+        expect(session(directory, {}, ['store', 'status'])).toEqual({ stderr: TELEMETRY_NOTICE, jobs: [] });
+        const after = session(directory, {}, json);
+        expect(after.stderr).toBe('');
+        expect(after.jobs.map((job) => [job.events?.url, job.updateCheck?.url])).toEqual([
+            ['https://telemetry.erden.sh/v1/events', 'https://erden.sh/updates/stable/linux/x64/0.1.0'],
+        ]);
+        expect(queued(directory)).toMatchObject([{ command: 'store status' }]);
+        // The opt-outs apply to --json runs as to any other: telemetry off still checks at the uncounted address.
+        const switchedOff = tempRoot();
+        expect(
+            session(switchedOff, { environment: { ERDEN_TELEMETRY_DISABLED: '1' } }, json).jobs.map((job) => [
+                job.events,
+                job.updateCheck?.url,
+            ]),
+        ).toEqual([[undefined, 'https://erden.sh/updates/stable']]);
+        for (const environment of [{ DO_NOT_TRACK: '1' }, { CI: 'true' }]) {
+            const quiet = tempRoot();
+            expect(session(quiet, { environment }, json)).toEqual({ stderr: '', jobs: [] });
+            expect(readdirSync(quiet)).toEqual([]);
+        }
     });
 
     it('starts at most one sender a second for events, queueing the rest', () => {
@@ -550,6 +603,7 @@ describe('the command of the single executable', () => {
         const jobs: BackgroundJob[] = [];
         const entry = nodeCommandEntry({
             environment: {},
+            stateDirectory: tempRoot(),
             installation: ARCHIVE,
             stdoutIsTty: false,
             stderrIsTty: false,
@@ -597,7 +651,16 @@ describe('the command of the single executable', () => {
     it('prints the notice once on stderr and sends nothing that run, then queues an event and starts the job', async () => {
         const directory = tempRoot();
         const version = cliVersion();
-        const first = await executable(['check', '--json'], { stateDirectory: directory }, printsJson());
+        // A --json run before the notice: no notice, no file, nothing sent.
+        const quiet = await executable(['check', '--json'], { stateDirectory: directory }, printsJson());
+        expect(quiet).toEqual({
+            stdout: '{"schema":"example/v1"}\n',
+            stderr: '',
+            jobs: [],
+            exitCode: CLI_EXIT.success,
+        });
+        expect(readdirSync(directory)).toEqual([]);
+        const first = await executable(['check'], { stateDirectory: directory }, printsJson());
         expect(first).toEqual({
             stdout: '{"schema":"example/v1"}\n',
             stderr: TELEMETRY_NOTICE,
@@ -627,14 +690,15 @@ describe('the command of the single executable', () => {
         ]);
     });
 
-    it('leaves the stdout of a --json command as it is, notice or not', async () => {
-        const first = await executable(['store', 'path', '--json'], { stateDirectory: tempRoot() });
+    it('prints no notice on a --json command and leaves its output as it is', async () => {
+        const directory = tempRoot();
+        const first = await executable(['store', 'path', '--json'], { stateDirectory: directory });
         const quiet = await executable(['store', 'path', '--json'], {
             stateDirectory: tempRoot(),
             environment: { DO_NOT_TRACK: '1' },
         });
-        expect(first.exitCode).toBe(CLI_EXIT.success);
-        expect(first.stderr).toBe(TELEMETRY_NOTICE);
+        expect(first).toMatchObject({ stderr: '', jobs: [], exitCode: CLI_EXIT.success });
+        expect(readdirSync(directory)).toEqual([]);
         expect(quiet.stderr).toBe('');
         expect(first.stdout).toBe(quiet.stdout);
         expect(() => JSON.parse(first.stdout) as unknown).not.toThrow();
