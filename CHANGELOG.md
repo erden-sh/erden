@@ -15,6 +15,15 @@ Changes to the `erden` CLI that a user or a script can see. Each release's notes
   machine or does not cover the project; a refusal about the engines' integrity fails the check
   (`CHECK_NATIVE_GATE_REFUSED`). `ERDEN_NATIVE_GATE` names the gate binary; a source checkout's release build is
   found by itself. Both paths write byte-identical reports apart from the fields that name the command that ran.
+- **The `futureFlags` manifest field.** An optional map from flag name to `true` or `false` that opts a project into
+  behavior planned to become the default. The one flag this release knows is `nativeGate`:
+  `"futureFlags": { "nativeGate": true }` makes `erden check` use the native gate as `ERDEN_FUTURE_FLAGS=nativeGate`
+  does. `ERDEN_FUTURE_FLAGS` wins whenever it names the flag, so `ERDEN_FUTURE_FLAGS=nativeGate=false` turns it off
+  for one run whatever the manifest says. A name must match `^[a-z][A-Za-z0-9]*$` and a value must be a boolean;
+  anything else is a manifest error. A well-formed name this release does not know is accepted, so a manifest that
+  sets a newer release's flag still parses, and the new `erden lint` rule `erden/unknown-future-flag` warns about it.
+  The field is read from CLI 0.4.0, so a manifest that sets it declares `"requires": { "cli": "0.4.0" }`. Flags
+  change no check result and no package identity; the JSON Schema and every manifest format carry them.
 - **Errors you can recover from.** Every failure of every command prints, under its unchanged first line, the cause in
   one line, the fix as numbered steps with the exact command, and the address of its advisory page
   (`https://erden.sh/docs/errors/<code>`). With `--json`, a failure is one `erden.error/v1` line on standard error;

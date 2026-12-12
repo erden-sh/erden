@@ -10,6 +10,14 @@ function sortedRecord(input: Readonly<Record<string, string>>): Record<string, s
     );
 }
 
+function sortedFlags(input: Readonly<Record<string, boolean>>): Record<string, boolean> {
+    return Object.fromEntries(
+        Object.keys(input)
+            .sort(compareCodePoints)
+            .map((key) => [key, input[key] as boolean]),
+    );
+}
+
 function canonicalObject(manifest: ManifestV1, includeJsonSchema: boolean): object {
     return {
         ...(includeJsonSchema ? { $schema: MANIFEST_JSON_SCHEMA_URL } : {}),
@@ -48,6 +56,7 @@ function canonicalObject(manifest: ManifestV1, includeJsonSchema: boolean): obje
                           : { allowedImports: sortedRecord(manifest.lint.allowedImports) }),
                   },
               }),
+        ...(manifest.futureFlags === undefined ? {} : { futureFlags: sortedFlags(manifest.futureFlags) }),
     };
 }
 
@@ -140,6 +149,12 @@ function serializeYaml(manifest: ManifestV1): string {
             }
         }
     }
+    if (manifest.futureFlags !== undefined) {
+        lines.push('futureFlags:');
+        for (const [flag, enabled] of Object.entries(sortedFlags(manifest.futureFlags))) {
+            lines.push(`  ${yamlQuoted(flag)}: ${String(enabled)}`);
+        }
+    }
     return `${lines.join('\n')}\n`;
 }
 
@@ -205,6 +220,12 @@ function serializeToml(manifest: ManifestV1): string {
                     lines.push(`${tomlQuoted(key)} = ${tomlQuoted(map[key] as string)}`);
                 }
             }
+        }
+    }
+    if (manifest.futureFlags !== undefined) {
+        lines.push('', '[futureFlags]');
+        for (const [flag, enabled] of Object.entries(sortedFlags(manifest.futureFlags))) {
+            lines.push(`${tomlQuoted(flag)} = ${String(enabled)}`);
         }
     }
     return `${lines.join('\n')}\n`;

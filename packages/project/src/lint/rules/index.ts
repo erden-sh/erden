@@ -8,6 +8,7 @@ import { prefixNamespaceMismatch } from './prefix-namespace-mismatch.js';
 import { termOutsideOwnedPrefix } from './term-outside-owned-prefix.js';
 import { transitiveDependencyUse } from './transitive-dependency-use.js';
 import { undeclaredPrefix } from './undeclared-prefix.js';
+import { unknownFutureFlag } from './unknown-future-flag.js';
 import { unknownRule } from './unknown-rule.js';
 import { unusedDependency } from './unused-dependency.js';
 import { unusedPrefix } from './unused-prefix.js';
@@ -28,4 +29,5 @@ export const LINT_RULES: ReadonlyArray<LintRule> = Object.freeze([
     missingLicense,
     missingNotice,
     unknownRule,
+    unknownFutureFlag,
 ]);

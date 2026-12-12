@@ -90,6 +90,32 @@ describe('lint engine', () => {
         expect(report.findings[0]?.hint).toContain('erden/unused-dependency,');
     });
 
+    it('warns about a future flag it does not know instead of ignoring it, and passes a known one', () => {
+        const report = lintTestProject({
+            sources: { 'ontology.ttl': CLEAN },
+            manifest: { requires: { cli: '0.4.0' }, futureFlags: { nativeGate: true, nativeGates: false } },
+        });
+        expect(report.outcome).toBe('passed');
+        expect(report.summary).toEqual({ errors: 0, warnings: 1 });
+        expect(report.findings.map((finding) => [finding.rule, finding.severity])).toEqual([
+            ['erden/unknown-future-flag', 'warn'],
+        ]);
+        expect(findingsOf(report, 'erden/unknown-future-flag')).toEqual([
+            [
+                'erden.config.json',
+                18,
+                'futureFlags names "nativeGates", which is not a future flag of this release of Erden, so it has no effect',
+            ],
+        ]);
+        expect(report.findings[0]?.hint).toContain('The flags are: nativeGate.');
+        expect(report.findings[0]?.data).toEqual({ flag: 'nativeGates' });
+        const known = lintTestProject({
+            sources: { 'ontology.ttl': CLEAN },
+            manifest: { requires: { cli: '0.4.0' }, futureFlags: { nativeGate: false } },
+        });
+        expect(known.findings).toEqual([]);
+    });
+
     it('skips the rules that read the dependency closure when it is unavailable, and says why', () => {
         const report = lintTestProject({
             sources: {

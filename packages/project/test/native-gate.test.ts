@@ -12,6 +12,7 @@ import {
     NATIVE_GATE_RUNTIME,
     nativeGateProject,
     nativeGateUnsupportedSettings,
+    projectFutureFlags,
     readFutureFlag,
 } from '../src/index.js';
 
@@ -59,12 +60,73 @@ describe('readFutureFlag', () => {
         );
     });
 
+    it('reads a manifest given as a function only when the environment does not name the flag', () => {
+        const reads: string[] = [];
+        function manifest() {
+            reads.push('read');
+            return { futureFlags: { nativeGate: true } };
+        }
+        expect(
+            readFutureFlag('nativeGate', { environment: { ERDEN_FUTURE_FLAGS: 'nativeGate=false' }, manifest }),
+        ).toBe(false);
+        expect(reads).toEqual([]);
+        expect(readFutureFlag('nativeGate', { environment: { ERDEN_FUTURE_FLAGS: 'other' }, manifest })).toBe(true);
+        expect(readFutureFlag('nativeGate', { environment: {}, manifest: () => undefined })).toBe(false);
+        expect(reads).toEqual(['read']);
+    });
+
     it('refuses a value that is not true or false, for any flag name', () => {
         for (const text of ['nativeGate=1', 'nativeGate=yes', 'unknownFlag=on', 'nativeGate=']) {
             expect(() => readFutureFlag('nativeGate', { environment: { ERDEN_FUTURE_FLAGS: text } }), text).toThrow(
                 FutureFlagSettingError,
             );
         }
+    });
+});
+
+describe('projectFutureFlags', () => {
+    const MANIFEST = {
+        schemaVersion: 1,
+        canonicalIri: 'https://example.test/flags',
+        alias: '@example/flags',
+        ownedIriPrefixes: ['https://example.test/flags#'],
+        sources: { ontology: ['ontology.ttl'] },
+        requires: { cli: '0.4.0' },
+    };
+
+    it('reads the futureFlags of the manifest the check would read, in any format and from a subdirectory', () => {
+        const root = scratch();
+        writeFileSync(
+            join(root, 'erden.config.json'),
+            JSON.stringify({ ...MANIFEST, futureFlags: { nativeGate: true, laterFlag: false } }),
+        );
+        mkdirSync(join(root, 'nested'));
+        expect(projectFutureFlags(join(root, 'nested'), undefined)?.futureFlags).toEqual({
+            laterFlag: false,
+            nativeGate: true,
+        });
+        const yaml = scratch();
+        const path = join(yaml, 'custom.yaml');
+        writeFileSync(
+            path,
+            'schemaVersion: 1\ncanonicalIri: https://example.test/flags\nalias: "@example/flags"\n' +
+                'ownedIriPrefixes: ["https://example.test/flags#"]\nsources: { ontology: [ontology.ttl] }\n' +
+                'requires: { cli: "0.4.0" }\nfutureFlags: { nativeGate: true }\n',
+        );
+        expect(projectFutureFlags(scratch(), path)?.futureFlags).toEqual({ nativeGate: true });
+    });
+
+    it('answers undefined, not an error, when there is no manifest or it does not parse', () => {
+        const root = scratch();
+        expect(projectFutureFlags(join(root, 'missing'), join(root, 'missing', 'erden.config.json'))).toBeUndefined();
+        writeFileSync(
+            join(root, 'erden.config.json'),
+            JSON.stringify({ ...MANIFEST, futureFlags: { nativeGate: 'yes' } }),
+        );
+        expect(projectFutureFlags(root, undefined)).toBeUndefined();
+        expect(
+            readFutureFlag('nativeGate', { environment: {}, manifest: () => projectFutureFlags(root, undefined) }),
+        ).toBe(false);
     });
 });
 

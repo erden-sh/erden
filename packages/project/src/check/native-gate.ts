@@ -18,8 +18,10 @@ import { Effect } from 'effect';
 
 import {
     decodeCheckProjectReport,
+    KNOWN_FUTURE_FLAGS,
     nodeCurrentToolchainService,
     type CheckProjectReport,
+    type KnownFutureFlag,
     type LoadedManifestV1,
 } from '@erden/contracts';
 import {
@@ -31,6 +33,7 @@ import {
     type ReasonerLimits,
 } from '@erden/ontology';
 
+import { loadManifest } from '../manifest/index.js';
 import {
     nodeProjectDependencyStateService,
     type ProjectDependencyStateServiceShape,
@@ -42,9 +45,12 @@ export const NATIVE_GATE_ENVIRONMENT = 'ERDEN_NATIVE_GATE' as const;
 /** Future flags turned on (or off) for this process: `nativeGate`, `nativeGate=true`, `nativeGate=false`, comma-separated. */
 export const FUTURE_FLAGS_ENVIRONMENT = 'ERDEN_FUTURE_FLAGS' as const;
 
-/** The future flags this CLI acts on. Any other name is accepted and ignored, so a newer project still checks. */
-export const FUTURE_FLAGS = Object.freeze(['nativeGate'] as const);
-export type FutureFlag = (typeof FUTURE_FLAGS)[number];
+/**
+ * The future flags this CLI acts on: the manifest's known flags. Any other name is accepted and ignored, so a newer
+ * project still checks (`erden lint` warns about it as `erden/unknown-future-flag`).
+ */
+export const FUTURE_FLAGS = KNOWN_FUTURE_FLAGS;
+export type FutureFlag = KnownFutureFlag;
 
 /** The only runtime the gate's compiled-in engine pins cover. */
 export const NATIVE_GATE_RUNTIME = 'linux-x64-gnu' as const;
@@ -62,20 +68,35 @@ export class FutureFlagSettingError extends Error {
     }
 }
 
-/** A project's manifest as far as future flags go. `futureFlags` arrives with the manifest schema change. */
+/** A project's manifest as far as future flags go: its `futureFlags` map. */
 export interface FutureFlagSource {
     readonly futureFlags?: Readonly<Record<string, boolean>>;
 }
 
 /**
- * Whether a future flag is on. The environment (`ERDEN_FUTURE_FLAGS`) decides when it names the flag; otherwise the
- * project manifest's `futureFlags` does; otherwise it is off. A value other than true or false is refused.
+ * The manifest `erden check` would read (from `from` upward, or `manifestPath`), as far as future flags go, or
+ * undefined when there is none or it does not parse. The check itself reports a manifest that is missing or invalid;
+ * this only answers which flags it sets.
+ */
+export function projectFutureFlags(from: string, manifestPath: string | undefined): FutureFlagSource | undefined {
+    try {
+        return loadManifest({ from, ...(manifestPath === undefined ? {} : { explicitPath: manifestPath }) }).manifest;
+    } catch {
+        return undefined;
+    }
+}
+
+/**
+ * Whether a future flag is on. The environment (`ERDEN_FUTURE_FLAGS`) decides when it names the flag, either way, so
+ * an operator can force it on or off; otherwise the project manifest's `futureFlags` does; otherwise it is off. A value
+ * other than true or false in the environment is refused. `manifest` may be a function, called only when the
+ * environment does not decide, so that a forced flag costs no manifest read.
  */
 export function readFutureFlag(
     flag: FutureFlag,
     options: {
         readonly environment: Readonly<Record<string, string | undefined>>;
-        readonly manifest?: FutureFlagSource | undefined;
+        readonly manifest?: FutureFlagSource | (() => FutureFlagSource | undefined) | undefined;
     },
 ): boolean {
     const text = options.environment[FUTURE_FLAGS_ENVIRONMENT];
@@ -102,7 +123,8 @@ export function readFutureFlag(
             return found;
         }
     }
-    return options.manifest?.futureFlags?.[flag] === true;
+    const manifest = typeof options.manifest === 'function' ? options.manifest() : options.manifest;
+    return manifest?.futureFlags?.[flag] === true;
 }
 
 export type NativeGateLookup =
