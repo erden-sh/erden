@@ -1,18 +1,6 @@
-mod axiom;
-mod binstate;
-mod canonical;
-mod closure;
-mod gate;
-mod heap;
-mod prov;
-mod rdfxml;
-mod slice;
-mod tier;
-mod turtle;
-
 use std::io::{self, Write};
 
-use gate::{Args, Engines, Output, Refusal, engines_beside_exe, parse_args, pins_ok};
+use erden_gate::gate::{self, Args, Engines, Output, Refusal, engines_beside_exe, parse_args, pins_ok};
 
 fn main() {
     gate::ph("main");
@@ -25,7 +13,7 @@ fn main() {
         },
         Ok(Args::Check(dir, engines)) => {
             gate::one_shot();
-            heap::prefer_huge_pages();
+            erden_gate::heap::prefer_huge_pages();
             match run_check(&dir, engines) {
                 Ok(output) => output,
                 Err(error) => refuse(error),

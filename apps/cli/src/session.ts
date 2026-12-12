@@ -3,6 +3,9 @@
 // check, then a detached background process (background.ts) that sends the queued events and refreshes the update
 // check. The command's exit code is the same whatever happens here; every failure in this file is swallowed.
 //
+// A `--json` run never shows the notice, so it cannot reach a script that reads standard error. Until a run without
+// `--json` has shown it, a `--json` run sends and checks nothing and writes no file.
+//
 // Events go into a small queue file (telemetry-queue.jsonl in the state directory), and a sender is started at most
 // once a second (background.lock holds when the last one started), so a script running erden in a tight loop does not start a
 // process per command: an event queued while a sender runs goes with the next one.
@@ -90,7 +93,10 @@ interface SessionStart {
     readonly installId: string | undefined;
     /** Whether telemetry is on, which decides which update address is asked. */
     readonly telemetryOn: boolean;
-    /** True on the run that shows the notice: nothing at all leaves the machine on that run. */
+    /**
+     * True on the run that shows the notice, and on every `--json` run before it: nothing at all leaves the machine on
+     * those runs.
+     */
     readonly noticeRun: boolean;
 }
 
@@ -108,7 +114,8 @@ export function beginSession(arguments_: ReadonlyArray<string>, dependencies: Se
             directory !== undefined,
         );
         if (status.enabled && statePath !== undefined && (state === null || !state.noticeShown)) {
-            if (command !== 'telemetry') {
+            // A `--json` run waits for a run without it, which shows the notice; until then it keeps nothing either.
+            if (command !== 'telemetry' && !arguments_.includes('--json')) {
                 // The notice comes first and this run sends nothing, so it can be turned off before anything is sent.
                 dependencies.stderr(TELEMETRY_NOTICE);
                 writeTelemetryState(statePath, newTelemetryState(true, true, state));

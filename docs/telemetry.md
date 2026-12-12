@@ -11,9 +11,11 @@ There is no advertising and no sharing or selling of the data. Ingenio Ventures 
 
 ## Usage telemetry
 
-Telemetry is **on by default** in release builds and easy to turn off. The first time you run `erden`, it prints a
-notice on standard error that says what it collects and how to turn it off, and **that run sends nothing at all**: no
-event and no update check. Later runs each queue one event when the command finishes, and a background process sends
+Telemetry is **on by default** in release builds and easy to turn off. The first time you run `erden` without
+`--json`, it prints a notice on standard error that says what it collects and how to turn it off, and **that run sends
+nothing at all**: no event and no update check. A run with `--json` never prints the notice, so it never reaches a
+script that reads standard error. Until a run without `--json` has shown the notice, runs with `--json` send nothing
+and write nothing either. Later runs each queue one event when the command finishes, and a background process sends
 the queue.
 
 ### What one event holds
@@ -133,8 +135,8 @@ ID. The server keeps an install ID for 35 days at most, as above; to have it del
 
 Once a day at most, the CLI asks the release Worker on erden.sh for the latest release of its channel, and on a later
 run prints one line on standard error when a newer one exists. The check runs in a separate background process after
-the command has finished, so it never slows a command down, and it never runs on the first run, before the telemetry
-notice.
+the command has finished, so it never slows a command down, and it never runs before the telemetry notice has been
+shown (unless telemetry is turned off, as below).
 
 - With telemetry on, it asks `https://erden.sh/updates/<channel>/<os>/<arch>/<version>`. The release Worker counts
   that per UTC day, channel, OS, architecture, version (`other` unless a published release has it) and country, with

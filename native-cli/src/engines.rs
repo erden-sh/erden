@@ -1,0 +1,498 @@
+//! The qualified engines a check must find before it runs, as the CLI's engine resolvers find and verify them
+//! (`inspectAvailable` in reasoner/distribution/src/index.js and shacl/distribution/src/index.js): the platform
+//! package of each engine, its package.json and metadata.json, and its binary, a regular file inside the package,
+//! executable, of the pinned size and SHA-256.
+//!
+//! The gate links both engines and never executes these binaries; checking them keeps the front's answer the CLI's:
+//! where the CLI would refuse for a missing or altered engine, the front hands the command to it. The two manifests
+//! are held to their committed bytes (src/generated.rs), which implies every field the resolvers check, on every run.
+//!
+//! A binary's digest is reused while its file is unchanged. After hashing a binary to its pin, the front records the
+//! file's identity (device, inode, size, mode, mtime and ctime to the nanosecond, its canonical path) and the pin it
+//! matched, in `<state>/engines/` of the CLI's state directory (src/session.rs `state_directory`), written to a
+//! temporary file and renamed. A later run that finds the same identity and the same pin skips the hash. Any
+//! difference, a missing or unreadable record, or one naming another pin, means a hash and a new record. Without a
+//! state directory every run hashes. Rewriting a file's bytes changes its ctime, which no user can set back. ctime
+//! comes from a clock that ticks every few milliseconds, so a write within the tick of the verification could keep
+//! every field; a record is written only when the binary's ctime is earlier than the record's own creation, which
+//! the same clock stamps before the hash starts. The erden-gate executable's pin cache (`pins/`) keys on path, size
+//! and mtime only and writes in place, so it is not reused here.
+//!
+//! The reasoner resolver also runs a known-answer self-test (a spawn of the reasoner) when the CLI inspects the
+//! toolchain for the lock. For a pinned binary that answer is itself pinned byte for byte, so once size and digest
+//! match it cannot fail except where the binary cannot run at all (a noexec mount, a missing loader). The front does
+//! not spawn it.
+
+use std::fs::{self, File};
+use std::io::{Read, Write};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+
+use serde_json::json;
+use sha2::{Digest, Sha256};
+
+use crate::generated::{EnginePackage, REASONER_PACKAGE, SHACL_PACKAGE};
+use crate::hex;
+use crate::session;
+
+/// Where the engine packages are for this front: a source checkout's `reasoner/linux-x64-gnu` and
+/// `shacl/linux-x64-gnu` (the workspace packages the CLI's resolvers find through node_modules), found by walking up
+/// from the front's own executable.
+///
+/// Release seam: a release archive keeps them under `lib/node_modules/@erden/<package>` beside `bin/`
+/// (release/lib/bundle.mjs). The front does not ship in an archive yet; when it does, `release_packages` is where it
+/// looks.
+fn engine_packages() -> Option<[PathBuf; 2]> {
+    let executable = fs::canonicalize(std::env::current_exe().ok()?).ok()?;
+    let mut directory = executable.parent();
+    while let Some(current) = directory {
+        let reasoner = current.join("reasoner/linux-x64-gnu");
+        let shacl = current.join("shacl/linux-x64-gnu");
+        if reasoner.join("package.json").is_file() && shacl.join("package.json").is_file() {
+            return Some([reasoner, shacl]);
+        }
+        directory = current.parent();
+    }
+    release_packages(&executable)
+}
+
+/// `<root>/lib/node_modules/@erden/<package>` of an archive whose front is `<root>/bin/erden`.
+fn release_packages(executable: &Path) -> Option<[PathBuf; 2]> {
+    let root = executable.parent()?.parent()?;
+    let modules = root.join("lib/node_modules");
+    let reasoner = modules.join(REASONER_PACKAGE.name);
+    let shacl = modules.join(SHACL_PACKAGE.name);
+    (reasoner.join("package.json").is_file() && shacl.join("package.json").is_file())
+        .then_some([reasoner, shacl])
+}
+
+/// A regular file that is not a symbolic link (`assertPlainFile`), read whole.
+fn plain_file(path: &Path) -> Option<Vec<u8>> {
+    let meta = fs::symlink_metadata(path).ok()?;
+    if !meta.file_type().is_file() {
+        return None;
+    }
+    fs::read(path).ok()
+}
+
+/// How a binary was found to be its pin.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Verification {
+    /// Hashed in this run.
+    Hashed,
+    /// Its identity matched a record of an earlier hash to the same pin.
+    Recorded,
+}
+
+/// The record of `binary`, opened as `file` and described by `meta` (its fstat), as verified against `pin`.
+fn record_text(binary: &Path, meta: &fs::Metadata, pin: &str) -> Option<String> {
+    Some(
+        json!({
+            "schema": "erden.engine-verification/v1",
+            "path": binary.to_str()?,
+            "sha256": pin,
+            "device": meta.dev(),
+            "inode": meta.ino(),
+            "bytes": meta.len(),
+            "mode": meta.mode(),
+            "mtime": [meta.mtime(), meta.mtime_nsec()],
+            "ctime": [meta.ctime(), meta.ctime_nsec()],
+        })
+        .to_string(),
+    )
+}
+
+/// The record file's bytes, when it is a regular file of this user (not followed through a link).
+fn read_record(path: &Path) -> Option<Vec<u8>> {
+    let mut file = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(path)
+        .ok()?;
+    let meta = file.metadata().ok()?;
+    // SAFETY: geteuid has no preconditions.
+    if !meta.is_file() || meta.uid() != unsafe { libc::geteuid() } || meta.len() > 4096 {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes).ok()?;
+    Some(bytes)
+}
+
+fn same_identity(left: &fs::Metadata, right: &fs::Metadata) -> bool {
+    (left.dev(), left.ino(), left.len(), left.mode())
+        == (right.dev(), right.ino(), right.len(), right.mode())
+        && (left.mtime(), left.mtime_nsec()) == (right.mtime(), right.mtime_nsec())
+        && (left.ctime(), left.ctime_nsec()) == (right.ctime(), right.ctime_nsec())
+}
+
+/// The SHA-256 of the rest of `file`, `sha256:<hex>`, and the number of bytes read.
+fn digest(file: &mut File) -> Option<(String, u64)> {
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0u8; 1 << 20];
+    let mut total = 0u64;
+    loop {
+        let read = file.read(&mut buffer).ok()?;
+        if read == 0 {
+            break;
+        }
+        total += read as u64;
+        hasher.update(&buffer[..read]);
+    }
+    Some((format!("sha256:{}", hex(&hasher.finalize())), total))
+}
+
+/// The package is the pinned one; `records` is where verifications are recorded (None: hash, record nothing).
+fn verify_package(
+    directory: &Path,
+    package: &EnginePackage,
+    records: Option<&Path>,
+) -> Option<Verification> {
+    let root = fs::canonicalize(directory).ok()?;
+    if hex(&Sha256::digest(plain_file(&root.join("package.json"))?)) != package.package_json_sha256
+        || hex(&Sha256::digest(plain_file(&root.join("metadata.json"))?))
+            != package.metadata_json_sha256
+    {
+        return None;
+    }
+    let declared = root.join(package.binary);
+    let meta = fs::symlink_metadata(&declared).ok()?;
+    if !meta.file_type().is_file()
+        || meta.permissions().mode() & 0o111 == 0
+        || meta.len() != package.bytes
+    {
+        return None;
+    }
+    let binary = fs::canonicalize(&declared).ok()?;
+    if !binary.starts_with(&root) {
+        return None;
+    }
+    let mut file = File::open(&binary).ok()?;
+    // The identity is the open file's, so the bytes hashed below are the bytes it describes.
+    let before = file.metadata().ok()?;
+    if !before.is_file() || before.mode() & 0o111 == 0 || before.len() != package.bytes {
+        return None;
+    }
+    let text = record_text(&binary, &before, package.sha256);
+    let record = records.zip(text.as_ref()).map(|(records, text)| {
+        let key = hex(&Sha256::digest(binary.as_os_str().as_encoded_bytes()));
+        (records.join(format!("{key}.json")), text)
+    });
+    if let Some((path, text)) = &record
+        && read_record(path).is_some_and(|saved| saved == text.as_bytes())
+    {
+        return Some(Verification::Recorded);
+    }
+    // The record is staged before the hash, so its creation time is a stamp from the clock ctime uses, taken before
+    // any byte is read.
+    let stage = record.as_ref().and_then(|(path, _)| stage_record(path));
+    let (digest, total) = digest(&mut file)?;
+    if total != package.bytes || digest != package.sha256 {
+        if let Some((stage, _, _)) = stage {
+            let _ = fs::remove_file(stage);
+        }
+        return None;
+    }
+    if let (Some((stage, mut staged, created)), Some((path, text))) = (stage, record) {
+        let unchanged = file
+            .metadata()
+            .is_ok_and(|after| same_identity(&before, &after));
+        let earlier = (before.ctime(), before.ctime_nsec()) < created;
+        let written = unchanged
+            && earlier
+            && staged.write_all(text.as_bytes()).is_ok()
+            && fs::rename(&stage, &path).is_ok();
+        if !written {
+            let _ = fs::remove_file(&stage);
+        }
+    }
+    Some(Verification::Hashed)
+}
+
+/// A new private file beside `path`, with its creation time (its ctime when it was created).
+fn stage_record(path: &Path) -> Option<(PathBuf, File, (i64, i64))> {
+    session::create_private_directory(path.parent()?)?;
+    let stage = PathBuf::from(format!(
+        "{}.{}.tmp",
+        path.display(),
+        session::random_uuid()?
+    ));
+    let file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&stage)
+        .ok()?;
+    let Ok(meta) = file.metadata() else {
+        let _ = fs::remove_file(&stage);
+        return None;
+    };
+    Some((stage, file, (meta.ctime(), meta.ctime_nsec())))
+}
+
+/// Where this user's verifications are recorded: `<state>/engines`, or None without a state directory.
+fn records_directory() -> Option<PathBuf> {
+    session::state_directory().map(|state| state.join("engines"))
+}
+
+/// Both engines are where the CLI would find them and are the pinned binaries; None when either is not.
+pub fn verified() -> Option<()> {
+    let [reasoner, shacl] = engine_packages()?;
+    let records = records_directory();
+    let records = records.as_deref();
+    // One thread per engine: a digest is one sequential stream, so the two binaries are what can run at once.
+    std::thread::scope(|scope| {
+        let reasoner = scope.spawn(|| verify_package(&reasoner, &REASONER_PACKAGE, records));
+        let shacl = verify_package(&shacl, &SHACL_PACKAGE, records);
+        reasoner.join().ok().flatten().and(shacl).map(|_| ())
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs::{self, File};
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    use std::path::{Path, PathBuf};
+    use std::time::Duration;
+
+    use sha2::{Digest, Sha256};
+
+    use super::{Verification, verify_package};
+    use crate::generated::{EnginePackage, REASONER_PACKAGE, SHACL_PACKAGE};
+    use crate::hex;
+
+    fn leak(text: String) -> &'static str {
+        Box::leak(text.into_boxed_str())
+    }
+
+    /// A package like reasoner/linux-x64-gnu with a small binary, and the pins it matches.
+    fn package(root: &Path, bytes: &[u8]) -> EnginePackage {
+        fs::create_dir_all(root.join("bin")).unwrap();
+        fs::write(root.join("package.json"), b"{}\n").unwrap();
+        fs::write(root.join("metadata.json"), b"[]\n").unwrap();
+        let binary = root.join("bin/engine");
+        fs::write(&binary, bytes).unwrap();
+        fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).unwrap();
+        EnginePackage {
+            name: "@erden/test-engine",
+            binary: "bin/engine",
+            bytes: bytes.len() as u64,
+            sha256: leak(format!("sha256:{}", hex(&Sha256::digest(bytes)))),
+            package_json_sha256: leak(hex(&Sha256::digest(b"{}\n"))),
+            metadata_json_sha256: leak(hex(&Sha256::digest(b"[]\n"))),
+        }
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let path =
+            std::env::temp_dir().join(format!("erden-front-engines-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir_all(&path).unwrap();
+        path
+    }
+
+    /// Waits until a new file's ctime is past `path`'s, so a record of `path` can be written (see `verify_package`).
+    fn past_ctime(path: &Path, scratch: &Path) {
+        let ctime = |meta: &fs::Metadata| (meta.ctime(), meta.ctime_nsec());
+        let target = ctime(&fs::metadata(path).unwrap());
+        let probe = scratch.join("probe");
+        for _ in 0..1000 {
+            let _ = fs::remove_file(&probe);
+            if ctime(&File::create(&probe).unwrap().metadata().unwrap()) > target {
+                fs::remove_file(&probe).unwrap();
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        panic!("the file clock did not advance");
+    }
+
+    fn record_files(records: &Path) -> Vec<PathBuf> {
+        let mut files: Vec<PathBuf> = fs::read_dir(records)
+            .map(|entries| entries.map(|entry| entry.unwrap().path()).collect())
+            .unwrap_or_default();
+        files.sort();
+        files
+    }
+
+    /// Cold, warm, touched, altered with its mtime set back, and a pin the record does not name.
+    #[test]
+    fn a_recorded_verification_holds_while_the_identity_does() {
+        let root = scratch("identity");
+        let records = root.join("state/engines");
+        let engine = package(&root.join("package"), b"engine bytes, version one");
+        let binary = root.join("package/bin/engine");
+        past_ctime(&binary, &root);
+
+        assert_eq!(
+            verify_package(&root.join("package"), &engine, Some(&records)),
+            Some(Verification::Hashed)
+        );
+        let files = record_files(&records);
+        assert_eq!(
+            files.len(),
+            1,
+            "one record, no stage left behind: {files:?}"
+        );
+        assert_eq!(fs::metadata(&files[0]).unwrap().mode() & 0o777, 0o600);
+        assert_eq!(fs::metadata(&records).unwrap().mode() & 0o777, 0o700);
+        assert_eq!(
+            verify_package(&root.join("package"), &engine, Some(&records)),
+            Some(Verification::Recorded)
+        );
+        assert_eq!(
+            verify_package(&root.join("package"), &engine, Some(&records)),
+            Some(Verification::Recorded)
+        );
+
+        // Touched: a new mtime (and ctime) means a hash, and a new record.
+        let original = fs::metadata(&binary).unwrap().modified().unwrap();
+        File::options()
+            .write(true)
+            .open(&binary)
+            .unwrap()
+            .set_modified(original - Duration::from_secs(60))
+            .unwrap();
+        past_ctime(&binary, &root);
+        assert_eq!(
+            verify_package(&root.join("package"), &engine, Some(&records)),
+            Some(Verification::Hashed)
+        );
+        assert_eq!(
+            verify_package(&root.join("package"), &engine, Some(&records)),
+            Some(Verification::Recorded)
+        );
+
+        // Altered bytes of the same size, the mtime set back: the ctime still differs, so it is hashed and refused.
+        let recorded = fs::read(&record_files(&records)[0]).unwrap();
+        let mtime = fs::metadata(&binary).unwrap().modified().unwrap();
+        fs::write(&binary, b"engine bytes, version two").unwrap();
+        File::options()
+            .write(true)
+            .open(&binary)
+            .unwrap()
+            .set_modified(mtime)
+            .unwrap();
+        assert_eq!(fs::metadata(&binary).unwrap().modified().unwrap(), mtime);
+        assert_eq!(
+            verify_package(&root.join("package"), &engine, Some(&records)),
+            None
+        );
+        assert_eq!(
+            verify_package(&root.join("package"), &engine, Some(&records)),
+            None
+        );
+        assert_eq!(
+            record_files(&records).len(),
+            1,
+            "a refusal stages nothing it keeps"
+        );
+        assert_eq!(
+            fs::read(&record_files(&records)[0]).unwrap(),
+            recorded,
+            "a refusal writes no record"
+        );
+
+        // A record of another pin is not this pin's: an altered binary recorded under its own digest stays refused.
+        let altered = package(&root.join("package"), b"engine bytes, version two");
+        past_ctime(&binary, &root);
+        assert_eq!(
+            verify_package(&root.join("package"), &altered, Some(&records)),
+            Some(Verification::Hashed)
+        );
+        assert_eq!(
+            verify_package(&root.join("package"), &altered, Some(&records)),
+            Some(Verification::Recorded)
+        );
+        assert_eq!(
+            verify_package(&root.join("package"), &engine, Some(&records)),
+            None
+        );
+
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// A corrupt, empty or foreign record means a hash and a rewritten record.
+    #[test]
+    fn a_corrupt_record_is_hashed_again_and_rewritten() {
+        let root = scratch("corrupt");
+        let records = root.join("state/engines");
+        let engine = package(&root.join("package"), b"engine bytes");
+        past_ctime(&root.join("package/bin/engine"), &root);
+        assert_eq!(
+            verify_package(&root.join("package"), &engine, Some(&records)),
+            Some(Verification::Hashed)
+        );
+        let record = record_files(&records).remove(0);
+        let good = fs::read(&record).unwrap();
+        let text = String::from_utf8(good.clone()).unwrap();
+        for corrupt in [
+            b"{not json".to_vec(),
+            Vec::new(),
+            text.replace(engine.sha256, &format!("sha256:{}", "0".repeat(64)))
+                .into_bytes(),
+            text.replace("\"ctime\":[", "\"ctime\":[1").into_bytes(),
+        ] {
+            fs::write(&record, &corrupt).unwrap();
+            assert_eq!(
+                verify_package(&root.join("package"), &engine, Some(&records)),
+                Some(Verification::Hashed)
+            );
+            assert_eq!(fs::read(&record).unwrap(), good, "the record is rewritten");
+            assert_eq!(
+                verify_package(&root.join("package"), &engine, Some(&records)),
+                Some(Verification::Recorded)
+            );
+        }
+        // A link in place of the record is not followed.
+        fs::remove_file(&record).unwrap();
+        let elsewhere = root.join("elsewhere.json");
+        fs::write(&elsewhere, &good).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, &record).unwrap();
+        assert_eq!(
+            verify_package(&root.join("package"), &engine, Some(&records)),
+            Some(Verification::Hashed)
+        );
+        assert_eq!(fs::read(&record).unwrap(), good);
+        assert!(
+            !fs::symlink_metadata(&record)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// Without a state directory, or with one that cannot be written, every run hashes.
+    #[test]
+    fn without_a_record_store_every_run_hashes() {
+        let root = scratch("stateless");
+        let engine = package(&root.join("package"), b"engine bytes");
+        past_ctime(&root.join("package/bin/engine"), &root);
+        for _ in 0..2 {
+            assert_eq!(
+                verify_package(&root.join("package"), &engine, None),
+                Some(Verification::Hashed)
+            );
+        }
+        // A state path below a regular file cannot be created.
+        fs::write(root.join("file"), b"").unwrap();
+        let records = root.join("file/engines");
+        for _ in 0..2 {
+            assert_eq!(
+                verify_package(&root.join("package"), &engine, Some(&records)),
+                Some(Verification::Hashed)
+            );
+        }
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// The pins the front checks are the ones the gate's state is keyed by and its report names.
+    #[test]
+    fn generated_pins_are_the_gate_pins() {
+        assert_eq!(REASONER_PACKAGE.sha256, erden_gate::gate::REASONER_PIN);
+        assert_eq!(SHACL_PACKAGE.sha256, erden_gate::gate::SHACL_PIN);
+        assert_eq!(REASONER_PACKAGE.bytes, erden_gate::gate::REASONER_BYTES);
+        assert_eq!(SHACL_PACKAGE.bytes, erden_gate::gate::SHACL_BYTES);
+    }
+}

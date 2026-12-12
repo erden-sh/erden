@@ -10,7 +10,8 @@
 // - a CI service is detected;
 // - `erden telemetry disable` was run;
 // - the CLI is not a release archive (a checkout, or a package built from one);
-// - on the run that shows the first-run notice, so the notice always comes before any event.
+// - on the run that shows the first-run notice, so the notice always comes before any event;
+// - on a `--json` run before that notice was shown: such a run never shows it, and waits for a run without `--json`.
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -100,7 +101,7 @@ export function optOutSet(value: string | undefined): boolean {
  * Variables CI services set. `CI`, `BUILD_NUMBER` and `RUN_ID` are what GitHub CLI checks (after ci-info); the rest name
  * services that set no `CI`.
  */
-const CI_VARIABLES = Object.freeze([
+export const CI_VARIABLES = Object.freeze([
     'CI',
     'CONTINUOUS_INTEGRATION',
     'BUILD_NUMBER',

@@ -162,10 +162,11 @@ the release workflow, which `npm audit signatures` checks in a project that inst
 ### Telemetry
 
 Release builds send anonymous usage data: each command's name, outcome and duration, the version, channel, OS, CPU
-architecture and a random install ID, never paths, project names, IRIs, arguments or error messages. The first run says
-so and sends nothing. Turn it off with `erden telemetry disable`, `ERDEN_TELEMETRY_DISABLED=1` or `DO_NOT_TRACK=1`; it
-is always off in CI. Once a day, on a terminal, the CLI also checks for a newer release (`ERDEN_NO_UPDATE_NOTIFIER=1`
-turns that off). [docs/telemetry.md](/docs/telemetry.md) lists exactly what is sent and stored.
+architecture and a random install ID, never paths, project names, IRIs, arguments or error messages. The first run
+without `--json` says so on standard error and sends nothing, and nothing is sent before it. Turn it off with
+`erden telemetry disable`, `ERDEN_TELEMETRY_DISABLED=1` or `DO_NOT_TRACK=1`; it is always off in CI. Once a day, on a
+terminal, the CLI also checks for a newer release (`ERDEN_NO_UPDATE_NOTIFIER=1` turns that off).
+[docs/telemetry.md](/docs/telemetry.md) lists exactly what is sent and stored.
 
 ### Installing without network access
 
