@@ -11,5 +11,7 @@ pub mod js;
 pub mod jsonv;
 pub mod node_path;
 pub mod store;
+#[cfg(unix)]
+pub mod store_maintenance;
 pub mod store_path;
 pub mod yaml;

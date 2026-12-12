@@ -11,9 +11,10 @@
 // It writes only under $TMPDIR (default /tmp); it never touches the real Erden store.
 
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { promises as fs, constants } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -27,16 +28,18 @@ const { Effect, Exit } = await import(
 );
 
 const args = process.argv.slice(2);
-const option = (name) => {
+function option(name) {
     const index = args.indexOf(name);
     return index === -1 ? undefined : args[index + 1];
-};
+}
 const probe = resolve(option('--probe') ?? join(crateRoot, 'target/debug/examples/store_probe'));
 const filter = option('--filter');
 const keep = args.includes('--keep');
 
 const service = project.makeLocalPackageStore();
-const digest = (character) => character.repeat(64);
+function digest(character) {
+    return character.repeat(64);
+}
 const TOOLCHAIN = {
     validator: { version: '1.0.0', sha256: digest('a') },
     reasoner: { version: '1.0.0', sha256: digest('b') },
@@ -578,7 +581,7 @@ const inspectCases = [
     [
         'store root behind a symlink',
         async (base) => {
-            const store = await buildStore(join(base, 'real'));
+            await buildStore(join(base, 'real'));
             await fs.symlink(join(base, 'real'), join(base, 'link'));
             return join(base, 'link', 'store');
         },
@@ -605,7 +608,7 @@ const inspectCases = [
     [
         'store root with dot segments',
         async (base) => {
-            const store = await buildStore(base);
+            await buildStore(base);
             return `${base}/project-0/../store/`;
         },
     ],
@@ -618,6 +621,601 @@ const inspectCases = [
         },
     ],
 ];
+
+
+// Prune cases build their store twice at the same path (once per implementation), so inode-bound plans and
+// interrupted markers stay real. Each setup returns the prune request; `interrupt` makes the TypeScript leave an
+// interrupted prune behind first (its nth `rm` fails), which the compared run then resumes.
+const pruneToken = '0123456789abcdef-prune';
+function pruneService(overrides = {}) {
+    return project.makeLocalPackageStore(project.makeNodeStoreFileSystemPort({ token: () => pruneToken, ...overrides }));
+}
+function failingRm(failAt) {
+    let calls = 0;
+    return async (...args) => {
+        calls += 1;
+        if (calls === failAt) {
+            throw Object.assign(new Error('injected rm failure'), { code: 'EIO' });
+        }
+        return await fs.rm(...args);
+    };
+}
+function failingRename(failAt) {
+    let calls = 0;
+    return async (...args) => {
+        calls += 1;
+        if (calls === failAt) {
+            throw Object.assign(new Error('injected rename failure'), { code: 'EIO' });
+        }
+        return await fs.rename(...args);
+    };
+}
+function keyOf(project) {
+    return ({ registrationId: project.registrationId, generationSha256: project.generationSha256 });
+}
+function request(store, registrationGenerations, archiveSha256s) {
+    return ({
+        storeRoot: store.storeRoot,
+        registrationGenerations,
+        archiveSha256s,
+    });
+}
+function sortedDigests(digests) {
+    return [...digests].sort();
+}
+
+async function supersede(store) {
+    const [first] = store.projects;
+    const lock = lockFor(store.packages, '@example/renamed');
+    const refreshed = await must(
+        service.refreshProjectReference({
+            storeRoot: store.storeRoot,
+            projectRoot: first.projectRoot,
+            manifestPath: first.manifestPath,
+            manifestSha256: digest('d'),
+            lock,
+        }),
+    );
+    return refreshed;
+}
+
+async function orphanAll(base) {
+    const store = await buildStore(base);
+    await fs.rm(store.projects[0].projectRoot, { recursive: true });
+    return request(store, [keyOf(store.projects[0])], sortedDigests([store.aSha, store.bSha]));
+}
+
+const pruneCases = [
+    ['empty request on a missing store', async (base) => ({ storeRoot: join(base, 'none'), registrationGenerations: [], archiveSha256s: [] })],
+    [
+        'request on a missing store',
+        async (base) => ({ storeRoot: join(base, 'none'), registrationGenerations: [], archiveSha256s: [digest('a')] }),
+    ],
+    ['empty request on a clean store', async (base) => request(await buildStore(base), [], [])],
+    ['orphaned project with its objects', orphanAll],
+    [
+        'orphaned registration only',
+        async (base) => {
+            const store = await buildStore(base);
+            await fs.rm(store.projects[0].projectRoot, { recursive: true });
+            return request(store, [keyOf(store.projects[0])], []);
+        },
+    ],
+    [
+        'object still referenced',
+        async (base) => {
+            const store = await buildStore(base);
+            return request(store, [], [store.bSha]);
+        },
+    ],
+    [
+        'object referenced only by an orphan',
+        async (base) => {
+            const store = await buildStore(base);
+            await fs.rm(store.projects[0].projectRoot, { recursive: true });
+            return request(store, [], [store.aSha]);
+        },
+    ],
+    [
+        'superseded generation',
+        async (base) => {
+            const store = await buildStore(base);
+            await supersede(store);
+            return request(store, [keyOf(store.projects[0])], []);
+        },
+    ],
+    [
+        'current generation of a present project',
+        async (base) => {
+            const store = await buildStore(base);
+            const head = await supersede(store);
+            return request(store, [keyOf(head)], []);
+        },
+    ],
+    [
+        'unknown generation',
+        async (base) => {
+            const store = await buildStore(base);
+            return request(store, [{ registrationId: digest('1'), generationSha256: digest('2') }], []);
+        },
+    ],
+    [
+        'unsorted digests',
+        async (base) => {
+            const store = await buildStore(base);
+            await fs.rm(store.projects[0].projectRoot, { recursive: true });
+            return request(store, [], sortedDigests([store.aSha, store.bSha]).reverse());
+        },
+    ],
+    [
+        'malformed digest',
+        async (base) => {
+            const store = await buildStore(base);
+            return request(store, [], ['A'.repeat(64)]);
+        },
+    ],
+    [
+        'relative store root',
+        async () => ({ storeRoot: 'store', registrationGenerations: [], archiveSha256s: [] }),
+    ],
+    [
+        'corrupt requested object',
+        async (base) => {
+            const store = await buildStore(base);
+            await fs.rm(store.projects[0].projectRoot, { recursive: true });
+            await overwrite(join(store.b, 'package', 'b.ttl'), '<urn:c> <urn:p> <urn:o> .\n');
+            return request(store, [], [store.bSha]);
+        },
+    ],
+    [
+        'missing requested object',
+        async (base) => {
+            const store = await buildStore(base);
+            return request(store, [], [digest('e')]);
+        },
+    ],
+    [
+        'busy registration index',
+        async (base) => {
+            const store = await buildStore(base);
+            await fs.rm(store.projects[0].projectRoot, { recursive: true });
+            await fs.writeFile(join(store.registrations, `.${digest('3')}.${digest('4')}.stage-${TOKEN}.json`), 'x');
+            return request(store, [keyOf(store.projects[0])], []);
+        },
+    ],
+    [
+        'corrupt registration index',
+        async (base) => {
+            const store = await buildStore(base, { registrations: 2 });
+            await fs.chmod(await registrationFile(store), 0o644);
+            return request(store, [], []);
+        },
+    ],
+    [
+        'active registration administration',
+        async (base) => {
+            const store = await buildStore(base);
+            await fs.writeFile(join(store.storeRoot, `.erden.store-admin.stage-${TOKEN}.json`), '{}');
+            return request(store, [], []);
+        },
+    ],
+    [
+        'stale and fresh object stages',
+        async (base) => {
+            const store = await buildStore(base);
+            const stale = join(store.objects, `.${digest('7')}.stage-${TOKEN}`);
+            const fresh = join(store.objects, `.${digest('8')}.stage-${TOKEN}`);
+            await fs.mkdir(join(stale, 'package'), { recursive: true });
+            await fs.writeFile(join(stale, 'package', 'x'), 'x', { mode: 0o444 });
+            await fs.chmod(join(stale, 'package'), 0o555);
+            await fs.mkdir(fresh);
+            const past = new Date(Date.now() - 24 * 60 * 60 * 1000);
+            await fs.utimes(join(stale, 'package', 'x'), past, past);
+            await fs.utimes(join(stale, 'package'), past, past);
+            await fs.utimes(stale, past, past);
+            return request(store, [], []);
+        },
+    ],
+    [
+        'stale stage with a symlink',
+        async (base) => {
+            const store = await buildStore(base);
+            const stale = join(store.objects, `.${digest('7')}.stage-${TOKEN}`);
+            await fs.mkdir(stale);
+            await fs.symlink('/etc/hostname', join(stale, 'link'));
+            const past = new Date(Date.now() - 24 * 60 * 60 * 1000);
+            await fs.lutimes(join(stale, 'link'), past, past);
+            await fs.utimes(stale, past, past);
+            return request(store, [], []);
+        },
+    ],
+    [
+        'missing objects directory',
+        async (base) => {
+            const store = await buildStore(base);
+            await fs.rm(store.projects[0].projectRoot, { recursive: true });
+            await removeTree(store.objects);
+            return request(store, [keyOf(store.projects[0])], []);
+        },
+    ],
+    {
+        name: 'resume after the first registration delete failed',
+        interrupt: () => ({ rm: failingRm(1) }),
+        setup: orphanAll,
+    },
+    {
+        name: 'resume after the first object file delete failed',
+        interrupt: () => ({ rm: failingRm(2) }),
+        setup: orphanAll,
+    },
+    {
+        name: 'resume after a late object file delete failed',
+        interrupt: () => ({ rm: failingRm(5) }),
+        setup: orphanAll,
+    },
+    {
+        name: 'resume after the object rename failed',
+        interrupt: () => ({ rename: failingRename(2) }),
+        setup: orphanAll,
+    },
+    {
+        name: 'resume with a tampered quarantine',
+        interrupt: () => ({ rm: failingRm(2) }),
+        setup: orphanAll,
+        afterInterrupt: async (store) => {
+            const objects = join(store.storeRoot, 'objects');
+            const quarantine = (await fs.readdir(objects)).find((name) => name.includes('.prune-'));
+            await fs.chmod(join(objects, quarantine), 0o700);
+            await fs.writeFile(join(objects, quarantine, 'foreign'), 'x');
+        },
+    },
+    {
+        name: 'resume with a project that came back',
+        interrupt: () => ({ rm: failingRm(1) }),
+        setup: orphanAll,
+        afterInterrupt: async (store) => {
+            await fs.mkdir(join(dirname(store.storeRoot), 'project-0'));
+        },
+    },
+    {
+        name: 'new request while a prune is interrupted',
+        interrupt: () => ({ rm: failingRm(1) }),
+        setup: orphanAll,
+        resume: (store) => ({ ...store, registrationGenerations: [], archiveSha256s: [digest('9')] }),
+    },
+].map((item) => (Array.isArray(item) ? { name: item[0], setup: item[1] } : item));
+
+async function treeOf(root) {
+    const out = [];
+    async function walk(path, relative) {
+        let stat;
+        try {
+            stat = await fs.lstat(path);
+        } catch {
+            return;
+        }
+        const mode = (stat.mode & 0o7777).toString(8);
+        if (stat.isSymbolicLink()) {
+            out.push(`${relative} link ${await fs.readlink(path)}`);
+        } else if (stat.isDirectory()) {
+            out.push(`${relative}/ ${mode}`);
+            if ((stat.mode & 0o500) !== 0o500) {
+                out.push(`${relative}/ (unreadable)`);
+                return;
+            }
+            for (const name of (await fs.readdir(path)).sort()) {
+                await walk(join(path, name), `${relative}/${name}`);
+            }
+        } else {
+            const bytes = (stat.mode & 0o400) === 0o400 ? await fs.readFile(path) : Buffer.alloc(0);
+            out.push(`${relative} ${mode} ${stat.size} ${createHash('sha256').update(bytes).digest('hex').slice(0, 16)}`);
+        }
+    }
+    await walk(root, '');
+    return out;
+}
+
+// An administration marker records inode identities, which differ between the two builds of a case: compare whether
+// the operation left it as it was instead of its bytes.
+function stableTree(before, after) {
+    return after.map((line) => {
+        if (!line.includes('/.erden.store-admin.')) {
+            return line;
+        }
+        const name = line.split(' ')[0];
+        return `${name} ${before.includes(line) ? 'unchanged' : 'written'}`;
+    });
+}
+
+async function runPruneCase(item, base) {
+    const sides = [];
+    for (const side of ['ts', 'rust']) {
+        await removeTree(base);
+        await fs.mkdir(base, { recursive: true });
+        let input = await item.setup(base);
+        if (item.interrupt) {
+            const interrupted = await run(pruneService(item.interrupt()).pruneStore(input));
+            if (!interrupted.error || interrupted.error.code !== 'STORE_PRUNE_INTERRUPTED') {
+                throw new Error(`the injected failure did not interrupt the prune: ${JSON.stringify(interrupted)}`);
+            }
+            await item.afterInterrupt?.(input);
+            input = item.resume ? item.resume(input) : { ...input, registrationGenerations: [], archiveSha256s: [] };
+        }
+        const before = await treeOf(base);
+        const result =
+            side === 'ts'
+                ? await run(pruneService().pruneStore(input))
+                : runProbe({ op: 'pruneStore', token: pruneToken, ...input });
+        sides.push({ result, tree: stableTree(before, await treeOf(base)) });
+    }
+    return sides;
+}
+
+// Install cases: a store with both packages materialized into project-0, then one mutation of the project's
+// `.erden/` closure. Each case runs inspectInstall, pathForLayer and resolveInstalledClosure plus file reads.
+const reader = project.makeInstalledClosureReader();
+
+async function buildInstall(base) {
+    const store = await buildStore(base);
+    const projectRoot = store.projects[0].projectRoot;
+    await must(service.materialize({ storeRoot: store.storeRoot, projectRoot, lock: store.lock }));
+    const installRoot = join(projectRoot, '.erden');
+    const layers = join(installRoot, 'layers');
+    function layerOf(iri) {
+        return join(layers, createHash('sha256').update(iri).digest('hex'));
+    }
+    return { ...store, projectRoot, installRoot, layerA: layerOf(A), layerB: layerOf(B) };
+}
+
+const installCases = [
+    ['clean install', async (base) => await buildInstall(base)],
+    [
+        'missing install',
+        async (base) => {
+            const store = await buildStore(base);
+            return { ...store, projectRoot: store.projects[0].projectRoot };
+        },
+    ],
+    [
+        'busy install stage',
+        async (base) => {
+            const store = await buildStore(base);
+            const projectRoot = store.projects[0].projectRoot;
+            await fs.mkdir(join(projectRoot, `.erden.stage-${TOKEN}`));
+            return { ...store, projectRoot };
+        },
+    ],
+    [
+        'install stage that is a file',
+        async (base) => {
+            const store = await buildStore(base);
+            const projectRoot = store.projects[0].projectRoot;
+            await fs.writeFile(join(projectRoot, `.erden.stage-${TOKEN}`), 'x');
+            return { ...store, projectRoot };
+        },
+    ],
+    [
+        'tampered layer file',
+        async (base) => {
+            const install = await buildInstall(base);
+            await overwrite(join(install.layerA, 'ontology', 'a.ttl'), '<urn:x> <urn:p> <urn:o> .\n');
+            return install;
+        },
+    ],
+    [
+        'same-size tampered layer file',
+        async (base) => {
+            const install = await buildInstall(base);
+            await overwrite(join(install.layerB, 'b.ttl'), '<urn:c> <urn:p> <urn:o> .\n');
+            return install;
+        },
+    ],
+    [
+        'layer file mode 0644',
+        async (base) => {
+            const install = await buildInstall(base);
+            await fs.chmod(join(install.layerB, 'b.ttl'), 0o644);
+            return install;
+        },
+    ],
+    [
+        'executable layer file mode 0444',
+        async (base) => {
+            const install = await buildInstall(base);
+            await fs.chmod(join(install.layerA, 'bin', 'check'), 0o444);
+            return install;
+        },
+    ],
+    [
+        'extra layer file',
+        async (base) => {
+            const install = await buildInstall(base);
+            await writable(install.layerB, async () => fs.writeFile(join(install.layerB, 'extra.ttl'), 'x'));
+            return install;
+        },
+    ],
+    [
+        'extra install entry',
+        async (base) => {
+            const install = await buildInstall(base);
+            await writable(install.installRoot, async () => fs.writeFile(join(install.installRoot, 'notes'), 'x'));
+            return install;
+        },
+    ],
+    [
+        'symlinked layer file',
+        async (base) => {
+            const install = await buildInstall(base);
+            const path = join(install.layerB, 'b.ttl');
+            await fs.writeFile(join(base, 'elsewhere'), '<urn:b> <urn:p> <urn:o> .\n');
+            await writable(install.layerB, async () => {
+                await fs.rm(path);
+                await fs.symlink(join(base, 'elsewhere'), path);
+            });
+            return install;
+        },
+    ],
+    [
+        'tampered install marker',
+        async (base) => {
+            const install = await buildInstall(base);
+            const path = join(install.installRoot, 'install.json');
+            const text = await fs.readFile(path, 'utf8');
+            await overwrite(path, text.replace('"1.0.0"', '"1.0.2"'));
+            return install;
+        },
+    ],
+    [
+        'install marker mode 0644',
+        async (base) => {
+            const install = await buildInstall(base);
+            await fs.chmod(join(install.installRoot, 'install.json'), 0o644);
+            return install;
+        },
+    ],
+    [
+        'removed generated manifest',
+        async (base) => {
+            const install = await buildInstall(base);
+            await writable(join(install.layerB, '.erden'), async () =>
+                fs.rm(join(install.layerB, '.erden', 'package-manifest.json')),
+            );
+            return install;
+        },
+    ],
+    [
+        'removed layer',
+        async (base) => {
+            const install = await buildInstall(base);
+            await removeTree(install.layerB);
+            return install;
+        },
+    ],
+    [
+        'another lock',
+        async (base) => {
+            const install = await buildInstall(base);
+            return { ...install, lock: lockFor(install.packages, '@example/other') };
+        },
+    ],
+    [
+        'legacy read-only directories',
+        async (base) => {
+            const install = await buildInstall(base);
+            for (const path of [
+                join(install.layerA, 'ontology'),
+                join(install.layerA, 'bin'),
+                join(install.layerA, '.erden'),
+                install.layerA,
+                join(install.layerB, '.erden'),
+                install.layerB,
+                join(install.installRoot, 'layers'),
+                install.installRoot,
+            ]) {
+                await fs.chmod(path, 0o555);
+            }
+            return install;
+        },
+    ],
+    [
+        'layer directory mode 0700',
+        async (base) => {
+            const install = await buildInstall(base);
+            await fs.chmod(install.layerB, 0o700);
+            return install;
+        },
+    ],
+    [
+        'portable install collision',
+        async (base) => {
+            const install = await buildInstall(base);
+            await fs.mkdir(join(install.projectRoot, '.Erden'));
+            return install;
+        },
+    ],
+    [
+        'install is a symlink',
+        async (base) => {
+            const install = await buildInstall(base);
+            await fs.rename(install.installRoot, join(base, 'moved-install'));
+            await fs.symlink(join(base, 'moved-install'), install.installRoot);
+            return install;
+        },
+    ],
+    [
+        'install is a file',
+        async (base) => {
+            const store = await buildStore(base);
+            const projectRoot = store.projects[0].projectRoot;
+            await fs.writeFile(join(projectRoot, '.erden'), 'x');
+            return { ...store, projectRoot };
+        },
+    ],
+    [
+        'project root behind a symlink',
+        async (base) => {
+            const install = await buildInstall(base);
+            await fs.symlink(base, join(dirname(base), `${basename(base)}-link`));
+            return { ...install, projectRoot: join(`${base}-link`, 'project-0') };
+        },
+    ],
+    ['relative project root', async (base) => ({ ...(await buildInstall(base)), projectRoot: 'project-0' })],
+].map(([name, setup]) => ({ name, setup }));
+
+function closureReads(lock) {
+    const reads = [];
+    for (const node of lock.packages) {
+        for (const path of ['.erden/package-manifest.json', 'b.ttl', 'ontology/a.ttl', 'bin/check', 'ontology', 'x/../b.ttl']) {
+            reads.push({ canonicalIri: node.canonicalIri, path });
+        }
+    }
+    reads.push({ canonicalIri: 'https://example.test/none', path: 'b.ttl' });
+    return reads;
+}
+
+async function tsInstallCase(input) {
+    const lock = input.lock;
+    const inspect = await run(service.inspectInstall({ projectRoot: input.projectRoot, lock }));
+    const paths = [];
+    for (const identifier of ['@example/a', B, '@example/none', '']) {
+        paths.push(await run(service.pathForLayer({ projectRoot: input.projectRoot, lock, identifier })));
+    }
+    const resolved = await run(reader.resolve({ projectRoot: input.projectRoot, lock }));
+    let closure = resolved;
+    if (resolved.ok) {
+        const reads = [];
+        for (const read of closureReads(lock)) {
+            const file = await run(reader.readFile({ closure: resolved.ok, ...read }));
+            reads.push(
+                file.ok
+                    ? {
+                          ok: {
+                              path: file.ok.path,
+                              byteSize: file.ok.byteSize,
+                              sha256: file.ok.sha256,
+                              logicalMode: file.ok.logicalMode,
+                              bytesSha256: createHash('sha256').update(file.ok.bytes).digest('hex'),
+                          },
+                      }
+                    : file,
+            );
+        }
+        closure = { ok: JSON.parse(JSON.stringify(resolved.ok)), reads };
+    }
+    return { inspect, paths, closure };
+}
+
+function rustInstallCase(input) {
+    const lock = JSON.parse(JSON.stringify(input.lock));
+    const base = { projectRoot: input.projectRoot, lock };
+    return {
+        inspect: runProbe({ op: 'inspectInstall', ...base }),
+        paths: ['@example/a', B, '@example/none', ''].map((identifier) =>
+            runProbe({ op: 'pathForLayer', identifier, ...base }),
+        ),
+        closure: runProbe({ op: 'resolveInstalledClosure', reads: closureReads(input.lock), ...base }),
+    };
+}
 
 function sortKeys(value) {
     if (Array.isArray(value)) {
@@ -643,7 +1241,7 @@ function runProbe(request) {
 
 async function removeTree(path) {
     // Store trees are read-only; give the owner write and search access back before removing.
-    const walk = async (current) => {
+    async function walk(current) {
         let stat;
         try {
             stat = await fs.lstat(current);
@@ -656,7 +1254,7 @@ async function removeTree(path) {
                 await walk(join(current, name));
             }
         }
-    };
+    }
     await walk(path);
     await fs.rm(path, { recursive: true, force: true });
 }
@@ -693,6 +1291,60 @@ for (const [name, build] of inspectCases) {
     } else {
         failures += 1;
         console.log(`FAIL inspect: ${name}\n  ts:   ${left.slice(0, 600)}\n  rust: ${right.slice(0, 600)}`);
+    }
+}
+for (const item of pruneCases) {
+    if (filter && !item.name.includes(filter)) {
+        continue;
+    }
+    total += 1;
+    const base = join(scratch, `case-${total}`);
+    const [ts, rust] = await runPruneCase(item, base);
+    const left = JSON.stringify(sortKeys(ts.result));
+    const right = JSON.stringify(sortKeys(rust.result));
+    const treeLeft = ts.tree.join('\n');
+    const treeRight = rust.tree.join('\n');
+    if (left === right && treeLeft === treeRight) {
+        const summary = ts.result.error
+            ? `${ts.result.error.code}: ${ts.result.error.message}`
+            : `${ts.result.ok.status} registrations=${ts.result.ok.registrations} objects=${ts.result.ok.objects}`;
+        console.log(`ok   prune: ${item.name} -> ${summary}`);
+    } else {
+        failures += 1;
+        console.log(`FAIL prune: ${item.name}\n  ts:   ${left.slice(0, 600)}\n  rust: ${right.slice(0, 600)}`);
+        if (treeLeft !== treeRight) {
+            const onlyTs = ts.tree.filter((line) => !rust.tree.includes(line));
+            const onlyRust = rust.tree.filter((line) => !ts.tree.includes(line));
+            console.log(`  tree only after ts:   ${onlyTs.join(' | ')}\n  tree only after rust: ${onlyRust.join(' | ')}`);
+        }
+    }
+}
+for (const item of installCases) {
+    if (filter && !item.name.includes(filter)) {
+        continue;
+    }
+    total += 1;
+    const base = join(scratch, `case-${total}`);
+    await fs.mkdir(base, { recursive: true });
+    const input = await item.setup(base);
+    const expected = await tsInstallCase(input);
+    const actual = rustInstallCase(input);
+    const left = JSON.stringify(sortKeys(expected));
+    const right = JSON.stringify(sortKeys(actual));
+    if (left === right) {
+        const outcome = (result) => (result.error ? result.error.code : 'ok');
+        console.log(
+            `ok   install: ${item.name} -> ${expected.inspect.ok?.status ?? outcome(expected.inspect)}, closure ${outcome(expected.closure)}`,
+        );
+    } else {
+        failures += 1;
+        for (const key of ['inspect', 'paths', 'closure']) {
+            const l = JSON.stringify(sortKeys(expected[key]));
+            const r = JSON.stringify(sortKeys(actual[key]));
+            if (l !== r) {
+                console.log(`FAIL install: ${item.name} [${key}]\n  ts:   ${l.slice(0, 900)}\n  rust: ${r.slice(0, 900)}`);
+            }
+        }
     }
 }
 } finally {

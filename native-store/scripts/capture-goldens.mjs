@@ -25,7 +25,9 @@ const { Effect, Exit, Cause } = await import(
 const check = process.argv.includes('--check');
 const goldensDir = join(crateRoot, 'tests/goldens');
 const encoder = new TextEncoder();
-const hex = (bytes) => Buffer.from(bytes).toString('hex');
+function hex(bytes) {
+    return Buffer.from(bytes).toString('hex');
+}
 
 function failure(error) {
     if (error && typeof error === 'object' && 'code' in error && typeof error.code === 'string') {
@@ -74,14 +76,14 @@ const TOOLCHAIN = {
     reasoner: { version: '0.3.0', sha256: 'c'.repeat(64) },
 };
 void VALIDATOR;
-const digestOf = (label) => {
+function digestOf(label) {
     let out = '';
     const next = generator([...label].reduce((sum, ch) => Math.imul(sum, 31) + ch.charCodeAt(0), 7));
     while (out.length < 64) {
         out += (next() >>> 4).toString(16).padStart(7, '0');
     }
     return out.slice(0, 64);
-};
+}
 
 function makeLock({ root, registryOrigin, direct, packages, toolchain = TOOLCHAIN }) {
     const dependencies = Object.fromEntries(direct.map((item) => [item.identifier, item.requested]));
@@ -151,7 +153,9 @@ const lockPort = makeLock({
     packages: [{ canonicalIri: 'urn:x:z', version: '3.1.4', archiveSha256: digestOf('z'), dependencies: [] }],
 });
 
-const yamlString = (value) => JSON.stringify(value);
+function yamlString(value) {
+    return JSON.stringify(value);
+}
 // The renderer of codec.ts, without validation, so that invalid values reach the parser as canonical-looking text.
 function rawRender(lock) {
     const lines = [
@@ -219,16 +223,18 @@ function rawRender(lock) {
     return `${lines.join('\n')}\n`;
 }
 
-const clone = (value) => structuredClone(value);
+function clone(value) {
+    return structuredClone(value);
+}
 
 // Value-level variations: each is a lock object that the raw renderer turns into text.
 function valueVariants() {
     const variants = [];
-    const add = (label, base, mutate) => {
+    function add(label, base, mutate) {
         const value = clone(base);
         mutate(value);
         variants.push({ label, value });
-    };
+    }
     for (const [name, base] of [['empty', lockEmpty], ['full', lockFull], ['port', lockPort]]) {
         add(`${name}/as-is`, base, () => {});
         add(`${name}/version-2`, base, (v) => { v.lockfileVersion = 2; });
@@ -311,9 +317,13 @@ function valueVariants() {
 
 function textMutations(label, text) {
     const cases = [];
-    const add = (name, value) => cases.push({ label: `${label}/${name}`, text: value });
+    function add(name, value) {
+        return cases.push({ label: `${label}/${name}`, text: value });
+    }
     const lines = text.slice(0, -1).split('\n');
-    const join = (items) => `${items.join('\n')}\n`;
+    function join(items) {
+        return `${items.join('\n')}\n`;
+    }
     add('canonical', text);
     add('bom', `\uFEFF${text}`);
     add('crlf', text.replaceAll('\n', '\r\n'));
@@ -464,7 +474,9 @@ function byteFlips(label, text, count, seed) {
 
 function lockCorpus() {
     const parse = [];
-    const pushText = (label, text) => parse.push({ label, bytes: encoder.encode(text) });
+    function pushText(label, text) {
+        return parse.push({ label, bytes: encoder.encode(text) });
+    }
     for (const { label, value } of valueVariants()) {
         pushText(`value/${label}`, rawRender(value));
     }
@@ -481,11 +493,11 @@ function lockCorpus() {
         parse.push({ label: `flip/${item.label}`, bytes: item.bytes });
     }
     const emptyBytes = encoder.encode(rawRender(lockEmpty));
-    const withBytes = (label, mutate) => {
+    function withBytes(label, mutate) {
         const copy = Array.from(emptyBytes);
         mutate(copy);
         parse.push({ label: `bytes/${label}`, bytes: Uint8Array.from(copy) });
-    };
+    }
     withBytes('invalid-utf8', (b) => b.splice(10, 0, 0xff));
     withBytes('overlong', (b) => b.splice(10, 0, 0xc0, 0xaf));
     withBytes('surrogate-cesu', (b) => b.splice(10, 0, 0xed, 0xa0, 0x80));
@@ -541,30 +553,30 @@ function projectionCorpus() {
 
 function storePathCorpus() {
     const environments = [
-        { platform: 'linux', userHome: '/home/u' },
-        { platform: 'linux', userHome: '/home/u', xdgDataHome: '/data' },
-        { platform: 'linux', userHome: '/home/u', xdgDataHome: '' },
-        { platform: 'linux', userHome: '/home/u', xdgDataHome: 'relative/data' },
-        { platform: 'linux', userHome: '/home/u', xdgDataHome: '/data/../x//y/' },
-        { platform: 'linux', userHome: '/home/u/', localAppData: 'C:\\Users\\u\\AppData\\Local' },
-        { platform: 'darwin', userHome: '/Users/u' },
-        { platform: 'freebsd', userHome: '//net/./home' },
+        { platform: 'linux', userHome: '/var/empty/u' },
+        { platform: 'linux', userHome: '/var/empty/u', xdgDataHome: '/data' },
+        { platform: 'linux', userHome: '/var/empty/u', xdgDataHome: '' },
+        { platform: 'linux', userHome: '/var/empty/u', xdgDataHome: 'relative/data' },
+        { platform: 'linux', userHome: '/var/empty/u', xdgDataHome: '/data/../x//y/' },
+        { platform: 'linux', userHome: '/var/empty/u/', localAppData: 'C:\\Profiles\\u\\AppData\\Local' },
+        { platform: 'darwin', userHome: '/var/empty/Users-u' },
+        { platform: 'freebsd', userHome: '//net/./profiles' },
         { platform: 'linux', userHome: 'home/u' },
         { platform: 'linux', userHome: '' },
-        { platform: '', userHome: '/home/u' },
-        { platform: 'linux', userHome: '/home/u\u0001x' },
-        { platform: 'linux', userHome: '/home/u\u2028x' },
-        { platform: 'linux', userHome: '/home/u\u200ex' },
-        { platform: 'linux', userHome: '/home/ü' },
+        { platform: '', userHome: '/var/empty/u' },
+        { platform: 'linux', userHome: '/var/empty/u\u0001x' },
+        { platform: 'linux', userHome: '/var/empty/u\u2028x' },
+        { platform: 'linux', userHome: '/var/empty/u\u200ex' },
+        { platform: 'linux', userHome: '/var/empty/ü' },
         { platform: 'linux', userHome: '/' },
         { platform: 'linux', userHome: '/a/b/../../..' },
-        { platform: 'linux', userHome: '/home/u', xdgDataHome: '/data\\x' },
-        { platform: 'win32', userHome: 'C:\\Users\\u' },
-        { platform: 'win32', userHome: 'C:\\Users\\u', localAppData: 'D:\\Local' },
-        { platform: 'win32', userHome: 'C:\\Users\\u', localAppData: '' },
-        { platform: 'win32', userHome: 'C:\\Users\\u', localAppData: 'Local' },
-        { platform: 'win32', userHome: 'C:\\Users\\u', localAppData: 'D:Local' },
-        { platform: 'win32', userHome: 'C:/Users/u', localAppData: '/x/y' },
+        { platform: 'linux', userHome: '/var/empty/u', xdgDataHome: '/data\\x' },
+        { platform: 'win32', userHome: 'C:\\Profiles\\u' },
+        { platform: 'win32', userHome: 'C:\\Profiles\\u', localAppData: 'D:\\Local' },
+        { platform: 'win32', userHome: 'C:\\Profiles\\u', localAppData: '' },
+        { platform: 'win32', userHome: 'C:\\Profiles\\u', localAppData: 'Local' },
+        { platform: 'win32', userHome: 'C:\\Profiles\\u', localAppData: 'D:Local' },
+        { platform: 'win32', userHome: 'C:/Profiles/u', localAppData: '/x/y' },
         { platform: 'win32', userHome: '\\\\server\\share\\u' },
         { platform: 'win32', userHome: '\\\\server\\share' },
         { platform: 'win32', userHome: '\\\\?\\C:\\u' },
@@ -610,23 +622,23 @@ function storePathCorpus() {
 // ---------------------------------------------------------------------------------------------------------------
 
 const goldens = {
-    'lock.json': { parse: lockCorpus(), serialize: serializeCorpus(), projection: projectionCorpus() },
-    'store-path.json': storePathCorpus(),
+    'lock-parse.jsonl': lockCorpus(),
+    'lock-serialize.jsonl': serializeCorpus(),
+    'lock-projection.jsonl': projectionCorpus(),
+    'store-path.jsonl': storePathCorpus(),
 };
 
 let stale = false;
-for (const [name, value] of Object.entries(goldens)) {
+for (const [name, items] of Object.entries(goldens)) {
     const path = join(goldensDir, name);
-    const text = Array.isArray(value)
-        ? `[\n${value.map((item) => JSON.stringify(item)).join(',\n')}\n]\n`
-        : `{\n${Object.entries(value)
-              .map(([key, items]) => `${JSON.stringify(key)}: [\n${items.map((item) => JSON.stringify(item)).join(',\n')}\n]`)
-              .join(',\n')}\n}\n`;
+    const text = `${items.map((item) => JSON.stringify(item)).join('\n')}\n`;
     if (check) {
         let current = '';
         try {
             current = readFileSync(path, 'utf8');
-        } catch {}
+        } catch {
+            current = '';
+        }
         if (current !== text) {
             console.error(`stale golden: ${name}`);
             stale = true;

@@ -1,5 +1,5 @@
 //! Differential test of the erden.lock codec, the dependency projection and the store path rules: replays
-//! `tests/goldens/{lock,store-path}.json` (captured from the TypeScript by `scripts/capture-goldens.mjs`) and reports
+//! `tests/goldens/{lock-parse,lock-serialize,lock-projection,store-path}.jsonl` (captured from the TypeScript by `scripts/capture-goldens.mjs`) and reports
 //! every mismatch at once.
 
 use std::path::Path;
@@ -14,9 +14,13 @@ use erden_store::store_path::{encode_store_path_report, render_store_path_error,
 use erden_store::yaml::Value as YamlValue;
 use serde_json::{Value, json};
 
-fn goldens(name: &str) -> Value {
+fn goldens(name: &str) -> Vec<Value> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/goldens").join(name);
-    serde_json::from_str(&std::fs::read_to_string(path).expect("golden file")).expect("golden JSON")
+    std::fs::read_to_string(path)
+        .expect("golden file")
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("golden JSON line"))
+        .collect()
 }
 
 fn unhex(text: &str) -> Vec<u8> {
@@ -53,10 +57,9 @@ fn report(failures: &[String], total: usize, label: &str) {
 
 #[test]
 fn lock_parse() {
-    let golden = goldens("lock.json");
-    let cases = golden["parse"].as_array().expect("parse cases");
+    let cases = goldens("lock-parse.jsonl");
     let mut failures = Vec::new();
-    for case in cases {
+    for case in &cases {
         let bytes = match (case.get("text"), case.get("hex")) {
             (Some(text), _) => text.as_str().expect("text").as_bytes().to_vec(),
             (None, Some(hex)) => unhex(hex.as_str().expect("hex")),
@@ -75,10 +78,9 @@ fn lock_parse() {
 
 #[test]
 fn lock_serialize() {
-    let golden = goldens("lock.json");
-    let cases = golden["serialize"].as_array().expect("serialize cases");
+    let cases = goldens("lock-serialize.jsonl");
     let mut failures = Vec::new();
-    for case in cases {
+    for case in &cases {
         let value = to_yaml_value(&case["input"]);
         let actual = match decode_lockfile_structure(&value).and_then(|lock| serialize_lockfile(&lock)) {
             Ok(text) => json!({ "ok": text }),
@@ -93,10 +95,9 @@ fn lock_serialize() {
 
 #[test]
 fn projection() {
-    let golden = goldens("lock.json");
-    let cases = golden["projection"].as_array().expect("projection cases");
+    let cases = goldens("lock-projection.jsonl");
     let mut failures = Vec::new();
-    for case in cases {
+    for case in &cases {
         let input = &case["input"];
         let projection = ProjectionInput {
             canonical_iri: input["canonicalIri"].as_str().expect("iri").to_owned(),
@@ -125,10 +126,9 @@ fn projection() {
 
 #[test]
 fn store_paths() {
-    let golden = goldens("store-path.json");
-    let cases = golden.as_array().expect("store path cases");
+    let cases = goldens("store-path.jsonl");
     let mut failures = Vec::new();
-    for case in cases {
+    for case in &cases {
         let environment = &case["environment"];
         let environment = StoreEnvironment {
             platform: environment["platform"].as_str().expect("platform").to_owned(),

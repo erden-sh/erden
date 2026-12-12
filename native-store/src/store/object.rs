@@ -43,7 +43,7 @@ pub struct VerifiedPackageTree {
     pub read_only_directories: bool,
 }
 
-fn manifest_toolchain(toolchain: &erden_package_format::manifest::Toolchain) -> LockToolchain {
+pub(crate) fn manifest_toolchain(toolchain: &erden_package_format::manifest::Toolchain) -> LockToolchain {
     LockToolchain {
         validator: LockToolRequirement {
             version: toolchain.validator.version.clone(),
@@ -56,7 +56,7 @@ fn manifest_toolchain(toolchain: &erden_package_format::manifest::Toolchain) -> 
     }
 }
 
-fn manifest_edges(dependencies: &[erden_package_format::manifest::ResolvedDependency]) -> Vec<LockPackageEdge> {
+pub(crate) fn manifest_edges(dependencies: &[erden_package_format::manifest::ResolvedDependency]) -> Vec<LockPackageEdge> {
     dependencies
         .iter()
         .map(|edge| LockPackageEdge {
