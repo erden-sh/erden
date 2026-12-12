@@ -16,6 +16,10 @@ use crate::turtle::{Object, RDF_TYPE, Triple};
 const RDFS_SUBCLASS: &str = "http://www.w3.org/2000/01/rdf-schema#subClassOf";
 const RDFS_DOMAIN: &str = "http://www.w3.org/2000/01/rdf-schema#domain";
 const RDFS_RANGE: &str = "http://www.w3.org/2000/01/rdf-schema#range";
+const RDFS_LABEL: &str = "http://www.w3.org/2000/01/rdf-schema#label";
+const RDFS_COMMENT: &str = "http://www.w3.org/2000/01/rdf-schema#comment";
+const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
+const EVIDENCE: &str = "https://erden.sh/o/erden/evidence#";
 
 pub enum Axiom {
     Declaration {
@@ -52,6 +56,14 @@ pub enum Axiom {
         subject: String,
         object: String,
     },
+    /// An annotation: an IRI value (`lexical` is the IRI, `datatype` empty) or a string literal.
+    AnnotationAssertion {
+        property: String,
+        subject: String,
+        lexical: String,
+        datatype: String,
+        language: Option<String>,
+    },
 }
 
 impl Axiom {
@@ -75,6 +87,19 @@ impl Axiom {
                 subject,
                 object,
             } => vec![property, subject, object],
+            Self::AnnotationAssertion {
+                property,
+                subject,
+                lexical,
+                datatype,
+                ..
+            } => {
+                if datatype.is_empty() {
+                    vec![property, subject, lexical]
+                } else {
+                    vec![property, subject]
+                }
+            }
         }
     }
 
@@ -215,6 +240,36 @@ impl Axiom {
                 field(out, "subject", subject);
                 out.pop();
             }
+            Self::AnnotationAssertion {
+                property,
+                subject,
+                lexical,
+                datatype,
+                language,
+            } => {
+                out.push_str(GRAPH);
+                head(out);
+                out.push_str("\"kind\":\"AnnotationAssertion\",");
+                field(out, "property", property);
+                provenance(out);
+                out.push(',');
+                field(out, "subject", subject);
+                out.push_str("\"value\":");
+                if datatype.is_empty() {
+                    push_string(out, lexical);
+                } else {
+                    out.push('{');
+                    field(out, "datatype", datatype);
+                    out.push_str("\"kind\":\"Literal\",\"language\":");
+                    match language {
+                        Some(language) => push_string(out, language),
+                        None => out.push_str("null"),
+                    }
+                    out.push_str(",\"lexicalForm\":");
+                    push_string(out, lexical);
+                    out.push('}');
+                }
+            }
         }
         out.push('}');
     }
@@ -255,6 +310,9 @@ impl Axiom {
                 .get(&property)
                 .ok_or_else(|| format!("rdfs:domain on an untyped property {property}"))?
                 .clone();
+            if kind == "AnnotationProperty" {
+                return Err(format!("this gate does not read a domain of {property}"));
+            }
             return Ok(Self::PropertyDomain {
                 domain: iri(&triple.object, "a domain class")?,
                 property,
@@ -267,15 +325,58 @@ impl Axiom {
                 .get(&property)
                 .ok_or_else(|| format!("rdfs:range on an untyped property {property}"))?
                 .clone();
+            if kind == "AnnotationProperty" {
+                return Err(format!("this gate does not read a range of {property}"));
+            }
             return Ok(Self::PropertyRange {
                 range: iri(&triple.object, "a range")?,
                 property,
                 kind,
             });
         }
-        let property_kind = kinds
-            .get(predicate)
-            .ok_or_else(|| format!("this gate does not read predicate {predicate}"))?;
+        // Evidence statements are citations the check inspects, which this gate does not.
+        if predicate.starts_with(EVIDENCE) {
+            return Err(format!("this gate does not check citations ({predicate})"));
+        }
+        let builtin = predicate == RDFS_LABEL || predicate == RDFS_COMMENT;
+        let property_kind = if builtin {
+            if kinds.get(predicate).is_some_and(|kind| kind != "AnnotationProperty") {
+                return Err(format!("{predicate} is declared as a logical property"));
+            }
+            "AnnotationProperty"
+        } else {
+            kinds
+                .get(predicate)
+                .ok_or_else(|| format!("this gate does not read predicate {predicate}"))?
+        };
+        if property_kind == "AnnotationProperty" {
+            let subject = iri(&triple.subject, "an annotation subject")?;
+            return Ok(match &triple.object {
+                Object::Iri(value) => Self::AnnotationAssertion {
+                    property: predicate.to_owned(),
+                    subject,
+                    lexical: value.clone(),
+                    datatype: String::new(),
+                    language: None,
+                },
+                Object::Literal {
+                    lexical,
+                    datatype,
+                    language,
+                } if datatype == XSD_STRING || language.is_some() => Self::AnnotationAssertion {
+                    property: predicate.to_owned(),
+                    subject,
+                    lexical: lexical.clone(),
+                    datatype: datatype.clone(),
+                    language: language.clone(),
+                },
+                _ => {
+                    return Err(
+                        "this gate reads annotation values that are IRIs or strings".to_owned(),
+                    );
+                }
+            });
+        }
         if property_kind == "DataProperty" {
             let Object::Literal {
                 lexical,
@@ -314,6 +415,7 @@ impl Axiom {
             Self::PropertyRange { .. } => "PropertyRange",
             Self::DataPropertyAssertion { .. } => "DataPropertyAssertion",
             Self::ObjectPropertyAssertion { .. } => "ObjectPropertyAssertion",
+            Self::AnnotationAssertion { .. } => "AnnotationAssertion",
         }
     }
 
@@ -381,19 +483,38 @@ impl Axiom {
                 "subject": subject,
                 "object": object,
             }),
+            Self::AnnotationAssertion {
+                property, subject, ..
+            } => json!({
+                "kind": "AnnotationAssertion",
+                "graph": graph,
+                "property": property,
+                "subject": subject,
+                "value": self.literal_value(),
+            }),
         }
     }
 
+    /// The value of a data or annotation assertion: a literal object, or an annotation's IRI.
     fn literal_value(&self) -> Value {
-        let Self::DataPropertyAssertion {
+        let (Self::DataPropertyAssertion {
             lexical,
             datatype,
             language,
             ..
-        } = self
+        }
+        | Self::AnnotationAssertion {
+            lexical,
+            datatype,
+            language,
+            ..
+        }) = self
         else {
             return Value::Null;
         };
+        if datatype.is_empty() {
+            return Value::String(lexical.clone());
+        }
         json!({
             "kind": "Literal",
             "lexicalForm": lexical,
@@ -430,6 +551,9 @@ impl ClosureAxiom for Ax {
                 Value::String(object.clone()),
             )),
             Axiom::DataPropertyAssertion {
+                property, subject, ..
+            }
+            | Axiom::AnnotationAssertion {
                 property, subject, ..
             } => Some((
                 subject.clone(),

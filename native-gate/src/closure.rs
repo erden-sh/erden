@@ -273,7 +273,8 @@ fn maintained(axiom: &Value) -> bool {
             | "SubClassOf"
             | "ClassAssertion"
             | "ObjectPropertyAssertion"
-            | "DataPropertyAssertion",
+            | "DataPropertyAssertion"
+            | "AnnotationAssertion",
         ) => true,
         Some("PropertyDomain") => axiom["domain"]["kind"] == "NamedClass",
         Some("PropertyRange") => {
@@ -646,7 +647,7 @@ fn atomic(axiom: &Value) -> Option<(String, String, Value)> {
             axiom["property"].as_str()?.to_owned(),
             axiom["object"].clone(),
         )),
-        "DataPropertyAssertion" => Some((
+        "DataPropertyAssertion" | "AnnotationAssertion" => Some((
             axiom["subject"].as_str()?.to_owned(),
             axiom["property"].as_str()?.to_owned(),
             axiom["value"].clone(),
