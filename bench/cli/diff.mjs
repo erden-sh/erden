@@ -790,6 +790,8 @@ const SESSION_CASES = [
     { name: 'session first run (notice)', runs: [['--version']] },
     { name: 'session second run (event, job)', runs: [['--version'], ['help']] },
     { name: 'session check (event, job)', runs: [['--version'], ['check-native', '--json']] },
+    // Answered by the native gate on both sides: the queued event names checkPath native, byte for byte.
+    { name: 'session check, native path (event with checkPath)', runs: [['--version'], ['check', '--json']] },
     {
         name: 'session --json first runs (nothing)',
         runs: [
