@@ -788,16 +788,225 @@ function dateCases() {
     return out;
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// YAML
+
+const PLAIN_KEY = /^[A-Za-z][A-Za-z0-9_-]*$/u;
+
+// A manifest value as block YAML: strings double-quoted, keys quoted unless `plainKeys` and plain-safe.
+function toYaml(value, plainKeys) {
+    const key = (name) => (plainKeys && PLAIN_KEY.test(name) && !['true', 'false', 'null', 'yes', 'no'].includes(name) ? name : JSON.stringify(name));
+    const scalar = (item) => (typeof item === 'string' ? JSON.stringify(item) : item === null ? 'null' : Object.is(item, -0) ? '-0' : String(item));
+    const lines = [];
+    const emit = (item, indent) => {
+        const pad = ' '.repeat(indent);
+        if (Array.isArray(item)) {
+            if (item.length === 0) {
+                return false;
+            }
+            for (const child of item) {
+                if (child !== null && typeof child === 'object' && (Array.isArray(child) ? child.length > 0 : Object.keys(child).length > 0)) {
+                    lines.push(`${pad}-`);
+                    emit(child, indent + 2);
+                } else {
+                    lines.push(`${pad}- ${inline(child)}`);
+                }
+            }
+            return true;
+        }
+        if (item !== null && typeof item === 'object') {
+            if (Object.keys(item).length === 0) {
+                return false;
+            }
+            for (const [name, child] of Object.entries(item)) {
+                if (child !== null && typeof child === 'object' && (Array.isArray(child) ? child.length > 0 : Object.keys(child).length > 0)) {
+                    lines.push(`${pad}${key(name)}:`);
+                    emit(child, indent + 2);
+                } else {
+                    lines.push(`${pad}${key(name)}: ${inline(child)}`);
+                }
+            }
+            return true;
+        }
+        lines.push(`${pad}${scalar(item)}`);
+        return true;
+    };
+    const inline = (item) => (Array.isArray(item) ? '[]' : item !== null && typeof item === 'object' ? '{}' : scalar(item));
+    if (!emit(value, 0)) {
+        lines.push(inline(value));
+    }
+    return `${lines.join('\n')}\n`;
+}
+
+const YAML_HEAD = 'schemaVersion: 1\ncanonicalIri: "urn:x:y"\nalias: "@x/y"\nownedIriPrefixes: ["urn:x:"]\n';
+const YAML_TAIL = 'sources:\n  ontology: [a.ttl]\n';
+const YAML_MINIMAL = `${YAML_HEAD}${YAML_TAIL}`;
+
+function yamlRawTexts(text) {
+    const head = YAML_HEAD;
+    const tail = YAML_TAIL;
+    const minimal = YAML_MINIMAL;
+    const titled = (value) => `title: ${value}\n${minimal}`;
+    return [
+        ['bom', `\ufeff${text}`],
+        ['double-bom', `\ufeff\ufeff${text}`],
+        ['empty', ''],
+        ['whitespace', ' \n\t \n'],
+        ['comment-only', '# x\n'],
+        ['document-marker-only', '---\n'],
+        ['document-end-only', '...\n'],
+        ['explicit-document', `---\n${minimal}...\n`],
+        ['two-documents', `${minimal}---\nb: 2\n`],
+        ['directive-1.1', `%YAML 1.1\n---\n${minimal}`],
+        ['directive-1.2', `%YAML 1.2\n---\n${minimal}`],
+        ['directive-bad', `%YAML 2.0\n---\n${minimal}`],
+        ['directive-unknown', `%FOO bar\n---\n${minimal}`],
+        ['tag-directive', `%TAG !e! tag:example.com,2000:\n---\n${minimal}`],
+        ['crlf', text.replaceAll('\n', '\r\n')],
+        ['cr-only', text.replaceAll('\n', '\r')],
+        ['tab-indent', `${head}sources:\n\tontology: [a.ttl]\n`],
+        ['tab-after-key', `${head}sources:\t\n  ontology:\t[a.ttl]\n`],
+        ['bad-indent', `${head}sources:\n  ontology: [a.ttl]\n shapes: [s]\n`],
+        ['over-indent', `${head}sources:\n  ontology: [a.ttl]\n    shapes: [s]\n`],
+        ['duplicate-key', text.replace('title: "Acme ontology"', 'title: "Acme ontology"\ntitle: "Again"')],
+        ['duplicate-nested', text.replace('cli: "0.4.0"', 'cli: "0.4.0"\n  cli: "0.4.0"')],
+        ['duplicate-quoted', `title: a\n"title": b\n${minimal}`],
+        ['duplicate-flow', `${head}x: {a: 1, a: 2}\n${tail}`],
+        ['key-number', `1: a\n${minimal}`],
+        ['key-bool', `true: a\n${minimal}`],
+        ['key-null', `null: a\n${minimal}`],
+        ['key-tilde', `~: a\n${minimal}`],
+        ['key-empty', `: a\n${minimal}`],
+        ['key-float', `1.5: a\n${minimal}`],
+        ['key-seq', `[a]: b\n${minimal}`],
+        ['key-map', `{a: 1}: b\n${minimal}`],
+        ['key-complex', `? a\n: b\n${minimal}`],
+        ['key-complex-seq', `? [a, b]\n: c\n${minimal}`],
+        ['key-alias', `x: &k key\n*k : v\n${minimal}`],
+        ['key-nested-number', `${minimal}citationRoots:\n  10: ten\n`],
+        ['key-quoted-number', `${minimal}citationRoots:\n  "10": ten\n  "2": two\n  z: zed\n  "01": one\n  "4294967295": big\n  "4294967294": max\n`],
+        ['anchor-alias', `${head}sources:\n  ontology: &o [a.ttl]\n  shapes: *o\n`],
+        ['alias-undefined', `title: *nope\n${minimal}`],
+        ['alias-bomb', `a: &a [x, x, x, x, x, x, x, x, x, x]\nb: &b [*a, *a, *a, *a, *a, *a, *a, *a, *a, *a]\nc: &c [*b, *b, *b, *b, *b, *b, *b, *b, *b, *b]\n${minimal}`],
+        ['alias-many', `t: &t x\nl: [${Array.from({ length: 120 }, () => '*t').join(', ')}]\n${minimal}`],
+        ['merge-key', `base: &base\n  ontology: [a.ttl]\n${head}sources:\n  <<: *base\n  shapes: [s]\n`],
+        ['merge-key-1.1', `%YAML 1.1\n---\nbase: &base\n  ontology: [a.ttl]\n${head}sources:\n  <<: *base\n`],
+        ['tag-str', titled('!!str 1')],
+        ['tag-int', `${head.replace('schemaVersion: 1', 'schemaVersion: !!int "1"')}${tail}`],
+        ['tag-float', titled('!!float 1')],
+        ['tag-custom', titled('!custom x')],
+        ['tag-unknown-core', titled('!!binary aGVsbG8=')],
+        ['tag-binary-1.1', `%YAML 1.1\n---\ntitle: !!binary aGVsbG8=\n${minimal}`],
+        ['tag-timestamp-1.1', `%YAML 1.1\n---\ntitle: !!timestamp 2001-12-14\n${minimal}`],
+        ['tag-set-1.1', `%YAML 1.1\n---\ntitle: !!set {a, b}\n${minimal}`],
+        ['tag-omap-1.1', `%YAML 1.1\n---\ntitle: !!omap [a: 1]\n${minimal}`],
+        ['yes-no-1.1', `%YAML 1.1\n---\n${minimal}requires:\n  cli: "0.4.0"\nfutureFlags:\n  nativeGate: yes\n`],
+        ['yes-no-1.2', `${minimal}requires:\n  cli: "0.4.0"\nfutureFlags:\n  nativeGate: yes\n`],
+        ['flow-pair', `${head}sources:\n  ontology: [a: b]\n`],
+        ['flow-pair-unknown', `x: [a: b, c]\n${minimal}`],
+        ['block-literal', titled('|\n  line one\n  line two\n')],
+        ['block-folded', titled('>\n  line one\n  line two\n')],
+        ['block-strip', titled('|-\n  text\n')],
+        ['block-keep', titled('|+\n  text\n\n')],
+        ['block-indent-indicator', titled('|2\n   text\n')],
+        ['block-bad', titled('|x\n  text\n')],
+        ['plain-multiline', titled('line one\n  line two')],
+        ['single-quoted', titled("'it''s'")],
+        ['double-escapes', titled('"\\x41 \\u00e9 \\U0001F600 \\t \\n \\0 \\a \\e \\N \\_ \\L \\P"')],
+        ['double-bad-escape', titled('"\\q"')],
+        ['double-lone-surrogate', titled('"\\ud800"')],
+        ['double-unclosed', titled('"abc')],
+        ['single-unclosed', titled("'abc")],
+        ['flow-unclosed', `${head.replace('["urn:x:"]', '["urn:x:"')}${tail}`],
+        ['flow-trailing-comma', `${head.replace('["urn:x:"]', '["urn:x:",]')}${tail}`],
+        ['flow-double-comma', `${head.replace('["urn:x:"]', '["urn:x:",,]')}${tail}`],
+        ['flow-map-unclosed', `${head}x: {a: 1\n${tail}`],
+        ['no-space-after-colon', `title:value\n${minimal}`],
+        ['colon-in-plain', titled('a:b')],
+        ['hash-in-plain', titled('a#b')],
+        ['comment-after-value', titled('x # comment')],
+        ['comments-everywhere', `# head\n${head}# mid\nsources: # c\n  ontology: [a.ttl] # c\n# tail\n`],
+        ['scalars', `a: yes\nb: on\nc: 0o17\nd: 0x1F\ne: .inf\nf: -.inf\ng: .nan\nh: 1e3\ni: ~\nj: null\nk: Null\nl: NULL\nm: True\nn: 1_000\no: +12\np: 012\n${minimal}`],
+        ['schema-version-string', `${head.replace('schemaVersion: 1', 'schemaVersion: "1"')}${tail}`],
+        ['schema-version-float', `${head.replace('schemaVersion: 1', 'schemaVersion: 1.0')}${tail}`],
+        ['schema-version-hex', `${head.replace('schemaVersion: 1', 'schemaVersion: 0x1')}${tail}`],
+        ['schema-key', `$schema: "https://erden.dev/schemas/manifest/v1.json"\n${minimal}`],
+        ['proto-key', `__proto__: x\n${minimal}`],
+        ['proto-cite', `${minimal}citationRoots:\n  __proto__: p\n  constructor: c\n`],
+        ['root-seq', '- a\n- b\n'],
+        ['root-scalar', 'hello\n'],
+        ['root-null', '~\n'],
+        ['root-flow-map', `{schemaVersion: 1, canonicalIri: "urn:x:y", alias: "@x/y", ownedIriPrefixes: ["urn:x:"], sources: {ontology: [a.ttl]}}`],
+        ['null-value', `title:\n${minimal}`],
+        ['null-in-seq', `${head}sources:\n  ontology:\n    -\n    - a.ttl\n`],
+        ['unknown-nested', `${minimal}extra: 1\nrequires:\n  cli: "0.4.0"\n  extra: 2\nlint:\n  rule: 1\n`],
+        ['unknown-suggestion', `aliass: 1\nsorces: 2\n${minimal}`],
+        ['long-implicit-key', `${'k'.repeat(1100)}: v\n${minimal}`],
+        ['astral', titled('"a \u{1d4b3} b"')],
+        ['astral-key', `\u{1d4b3}: x\n${minimal}`],
+        ['nbsp', titled('a\u00a0b')],
+        ['control-char', titled('"a\u0001b"')],
+        ['control-char-plain', titled('a\u0001b')],
+        ['deep-flow-100', `x: ${'['.repeat(100)}${']'.repeat(100)}\n${minimal}`],
+        ['deep-flow-500', `x: ${'['.repeat(500)}${']'.repeat(500)}\n${minimal}`],
+        ['deep-flow-map-500', `x: ${'{a: '.repeat(500)}1${'}'.repeat(500)}\n${minimal}`],
+        ['deep-block-100', `${minimal}x:\n${Array.from({ length: 100 }, (_, i) => `${' '.repeat(2 * i + 2)}a:`).join('\n')} 1\n`],
+        ['huge-sources', `${head}sources:\n  ontology:\n${Array.from({ length: 5000 }, (_, i) => `    - src/file-${i}.ttl`).join('\n')}\n`],
+        ['huge-string', titled(JSON.stringify('x'.repeat(100_000)))],
+        ['huge-bad', `${head}sources:\n  ontology:\n${Array.from({ length: 500 }, (_, i) => (i % 2 ? '    - ""' : `    - ok${i}`)).join('\n')}\n`],
+    ];
+}
+
+function yamlCases() {
+    const cases = [];
+    const file = '/project/erden.config.yaml';
+    const fileYml = '/project/erden.config.yml';
+    for (const { label, value } of valueVariants()) {
+        cases.push(parseCase(`yaml/${label}`, file, toYaml(value, false)));
+        cases.push(parseCase(`yaml-plain/${label}`, fileYml, toYaml(value, true)));
+        cases.push(parseCase(`yaml-flow/${label}`, file, JSON.stringify(value, null, 2)));
+    }
+    const text = contracts.serializeManifestV1(BASE, 'yaml');
+    for (const tools of ['0.3.5', '0.4.0', '0.5.0', '0.4.0-rc.1']) {
+        cases.push(parseCase(`yaml-tools-${tools}/base`, file, text, tools));
+        cases.push(parseCase(`yaml-tools-${tools}/new-cli`, file, text.replace('cli: "0.4.0"', 'cli: "1.0.0"'), tools));
+        cases.push(parseCase(`yaml-tools-${tools}/unknown`, file, `foo: 1\n${text.replace('cli: "0.4.0"', 'cli: "0.9.0"')}`, tools));
+    }
+    for (const [name, value] of yamlRawTexts(text)) {
+        cases.push(parseCase(`raw-yaml/${name}`, name.length % 2 ? file : fileYml, value));
+    }
+    for (let end = 0; end < text.length; end += 5) {
+        cases.push(parseCase(`yaml-truncate/${end}`, file, text.slice(0, end)));
+    }
+    const next = generator(0x7a31);
+    const alphabet = ' \n\t:-"\'[]{},#&*!|>?%@`0aZ.';
+    for (let index = 0; index < 500; index += 1) {
+        const chars = [...text];
+        const flips = 1 + (next() % 3);
+        for (let flip = 0; flip < flips; flip += 1) {
+            chars[next() % chars.length] = alphabet[next() % alphabet.length];
+        }
+        cases.push(parseCase(`yaml-flip/${index}`, index % 2 ? file : fileYml, chars.join('')));
+    }
+    for (const [name, path] of [
+        ['explicit-yaml', '/p/manifest.yaml'],
+        ['explicit-yml', '/p/m.yml'],
+        ['relative', 'sub/erden.config.yml'],
+    ]) {
+        cases.push(parseCase(`yaml-path/${name}`, path, text));
+    }
+    return cases;
+}
+
 if (process.argv[2] === '--isolated') {
     const input = JSON.parse(readFileSync(0, 'utf8'));
     process.stdout.write(JSON.stringify(parseCase(input.label, input.filePath, input.text, input.tools)));
     process.exit(0);
 }
 
-// The YAML corpus is appended when its port lands.
 const golden = {
     cwd: CWD,
-    parse: [...jsonCases(), ...tomlCases()],
+    parse: [...jsonCases(), ...tomlCases(), ...yamlCases()],
     serialize: serializeCases(),
     dates: dateCases(),
 };
