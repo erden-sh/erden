@@ -2,17 +2,20 @@
 // the two are byte-identical. Each build installs the export offline from the lockfile, builds the runtime packages,
 // deploys `@erden/cli` with its locked production dependencies (`pnpm deploy --prod`, hoisted, so the tree has no links),
 // drops pnpm's install-time state files, and puts both engine binaries at their platform packages' `bin/` paths. From
-// that deployment it writes the archive tree (lib/sea.mjs): `bin/erden`, the pinned Node.js as a single executable
-// application with the CLI bundled in, `bin/den`, and the `lib/` files the CLI still reads from disk (lib/bundle.mjs),
-// with LICENSE, NOTICE and THIRD-PARTY-NOTICES/ for everything the deployment holds. The Node.js archive and the
-// engine binaries are checked against their pins first. The first build's tree is then run as a user would
+// that deployment it writes the archive tree (lib/sea.mjs): the pinned Node.js as a single executable application with
+// the CLI bundled in (`lib/erden-node` on Unix, `bin\erden.exe` on Windows), on Unix the native front as `bin/erden`
+// (release/build-front.mjs, given as --front with its build record), `bin/den`, and the `lib/` files the CLI still reads
+// from disk (lib/bundle.mjs), with LICENSE, NOTICE and THIRD-PARTY-NOTICES/ for everything the deployment and the front
+// hold. The Node.js archive, the engine binaries and the front are checked against their pins and record first. The first build's tree is then run as a user would
 // (smoke.mjs) before it is archived, so a run that wrote into the tree would differ from the second build. Linux and
 // macOS get a .tar.xz beside the .tar.gz; Windows gets a .zip.
 //
 // Usage: node release/build-cli-archive.mjs --node <official archive> --reasoner <binary> --shacl <binary>
-//            --out <directory> [--commit <sha>] [--source-date-epoch <seconds>]
+//            [--front <binary> --front-record <record>] --out <directory> [--commit <sha>] [--source-date-epoch <seconds>]
 //        node release/build-cli-archive.mjs --tree <directory> (--node <official archive> | --node-executable <node>)
-//            --reasoner <binary> --shacl <binary> [--commit <sha>]
+//            --reasoner <binary> --shacl <binary> [--front <binary> --front-record <record>] [--commit <sha>]
+//
+// --front and --front-record are required on the platforms that ship a front (every Unix one) and refused on Windows.
 //
 // --tree builds the archive tree once, runs it (smoke.mjs) and leaves it in <directory>, unarchived: the distribution
 // test of the archive layout (scripts/test-cli-archive.mjs). Only there may Node.js come from an executable of the
@@ -36,8 +39,10 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
+import { cargoLockDigest, noticeSetOf } from '../native-cli/qualification/generate-notices.mjs';
 import { warnInJobSummary } from '../scripts/lib/ci-warning.mjs';
 
+import { FRONT_RECORD_SCHEMA, frontSourceKey, frontTargetOf } from './build-front.mjs';
 import { writeArchives, xzVersion } from './lib/archive.mjs';
 import { normalizeDeployedWorkspace, prepareLockedDeployment } from './lib/deploy.mjs';
 import { copyEngineNotices, writeNpmNotices } from './lib/notices.mjs';
@@ -204,7 +209,89 @@ async function buildStage(source, stage, inputs) {
     }
     copyEngineNotices(join(source, 'reasoner/qualification'), notices, 'erden-reasoner');
     copyEngineNotices(join(source, 'shacl/qualification'), notices, 'erden-shacl');
+    if (inputs.front !== undefined) {
+        writeFront(source, stage, notices, inputs.front);
+    }
     return { packages, dependencyLockDigest: deployment.digest, sea };
+}
+
+/**
+ * Puts the native front at `bin/erden` (mode 0755) and its notices and SBOM, the committed ones of its notice set
+ * (native-cli/qualification/), at THIRD-PARTY-NOTICES/erden-front/. Refuses notices of another Cargo.lock than the
+ * front was built from.
+ */
+function writeFront(source, stage, notices, front) {
+    const qualification = join(source, 'native-cli', 'qualification');
+    const index = JSON.parse(readFileSync(join(qualification, 'front-notices.json'), 'utf8'));
+    const lock = cargoLockDigest(join(source, 'native-cli'));
+    if (index.cargoLockSha256 !== lock || front.record.cargoLockDigest !== lock) {
+        throw new Error(
+            `The front's notices (${index.cargoLockSha256}) or build (${front.record.cargoLockDigest}) are not of native-cli/Cargo.lock ${lock}; run native-cli/qualification/generate-notices.mjs`,
+        );
+    }
+    const set = noticeSetOf(front.record.target);
+    if (index.targets[front.record.target] !== set) {
+        throw new Error(`native-cli/qualification/front-notices.json does not name ${front.record.target}'s notices`);
+    }
+    const destination = join(stage, 'bin', 'erden');
+    copyFileSync(front.binary, destination);
+    chmodSync(destination, 0o755);
+    const target = join(notices, 'erden-front');
+    mkdirSync(target, { recursive: true });
+    for (const name of ['THIRD-PARTY-NOTICES.md', 'licenses', 'sbom.json']) {
+        cpSync(join(qualification, set, name), join(target, name), { recursive: true });
+    }
+}
+
+/**
+ * The front of `platform` (--front, --front-record), checked against its record: a front build record of this
+ * platform's target and of the commit's CLI version, whose binary is the bytes it names. Undefined on a platform that
+ * ships no front (Windows), which refuses one. The front must be built from the commit's sources: its record's source
+ * key (the git objects it was built from) is the commit's.
+ */
+export function checkedFront(values, platformName, version, commit) {
+    const target = frontTargetOf(platformName);
+    if (target === undefined) {
+        if (values.front !== undefined || values['front-record'] !== undefined) {
+            throw new Error(`${platformName} ships no native front; its single executable stays bin\\erden.exe`);
+        }
+        return undefined;
+    }
+    if (values.front === undefined || values['front-record'] === undefined) {
+        throw new Error(`${platformName} ships the native front: --front and --front-record are required`);
+    }
+    const record = JSON.parse(readFileSync(values['front-record'], 'utf8'));
+    if (record.schema !== FRONT_RECORD_SCHEMA || record.target !== target || record.version !== version) {
+        throw new Error(
+            `${values['front-record']} is not a front build record of ${target} for the CLI ${version} (${String(record.schema)}, ${String(record.target)}, ${String(record.version)})`,
+        );
+    }
+    if (record.sourceKey !== frontSourceKey(commit)) {
+        throw new Error(`${values['front-record']} is of a front built from other sources than ${commit}`);
+    }
+    assertPinned(values.front, record, `The ${target} front`);
+    return { binary: resolve(values.front), record };
+}
+
+/** The build record's account of the front: what it is, how it was built, and that it reproduced. */
+function frontSummary(front) {
+    if (front === undefined) {
+        return undefined;
+    }
+    const { record } = front;
+    return {
+        path: 'bin/erden',
+        target: record.target,
+        sha256: record.sha256,
+        bytes: record.bytes,
+        sourceCommit: record.sourceCommit,
+        sourceKey: record.sourceKey,
+        cargoLockDigest: record.cargoLockDigest,
+        toolchain: record.toolchain,
+        ...(record.builderImage === undefined ? {} : { builderImage: record.builderImage }),
+        rustflags: record.rustflags,
+        result: record.result,
+    };
 }
 
 /** The engine pins of the exported tree for a platform; refuses a platform an engine has no pins for. */
@@ -231,6 +318,8 @@ async function main() {
             shacl: { type: 'string' },
             out: { type: 'string' },
             tree: { type: 'string' },
+            front: { type: 'string' },
+            'front-record': { type: 'string' },
             'node-executable': { type: 'string' },
             commit: { type: 'string', default: 'HEAD' },
             'source-date-epoch': { type: 'string' },
@@ -261,6 +350,17 @@ async function main() {
         throw new Error('The source date epoch must be 1980 or later');
     }
     const version = JSON.parse(git('show', `${commit}:apps/cli/package.json`)).version;
+    const front = checkedFront(values, platformName, version, commit);
+    // An archive ships a front proved to reproduce (on macOS, built natively, a difference is a warning, as for the
+    // engines); a single build is for the --tree test only.
+    const acceptedFront =
+        front?.record.result === 'byte-identical' ||
+        (front?.record.result === 'native-builds-differ' && platform.os === 'darwin');
+    if (tree === undefined && front !== undefined && !acceptedFront) {
+        throw new Error(
+            `The ${front.record.target} front's build is ${String(front.record.result)}, not byte-identical`,
+        );
+    }
     const nodeRuntimes = JSON.parse(git('show', `${commit}:release/node-runtime.json`));
     const nodeRuntime = nodeRuntimes.platforms[platformName];
     const nodeExecutable = values['node-executable'] === undefined ? undefined : resolve(values['node-executable']);
@@ -305,14 +405,23 @@ async function main() {
                 nodeRuntime,
                 platform,
                 store,
+                front,
             });
             if (label === 'a') {
-                smoke = smokeTest(stage, join(source, 'examples/erden-demo'));
+                // The front answers the native check on linux-x64 (glibc) only: there the smoke run checks it too.
+                smoke = smokeTest(stage, join(source, 'examples/erden-demo'), {
+                    nativeFixture:
+                        front?.record.target === 'x86_64-unknown-linux-gnu'
+                            ? join(source, 'bench', 'latency', 'fixtures', 'pass')
+                            : undefined,
+                });
             }
             if (tree !== undefined) {
                 rmSync(tree, { recursive: true, force: true });
                 cpSync(stage, tree, { recursive: true });
-                process.stdout.write(`${JSON.stringify({ tree, smoke, singleExecutable: sea })}\n`);
+                process.stdout.write(
+                    `${JSON.stringify({ tree, smoke, singleExecutable: sea, front: frontSummary(front) })}\n`,
+                );
                 return;
             }
             const archives = writeArchives(
@@ -367,6 +476,7 @@ async function main() {
                       }),
             },
             singleExecutable: runs[0].sea,
+            ...(front === undefined ? {} : { front: frontSummary(front) }),
             dependencyLockDigest: runs[0].dependencyLockDigest,
             engines: {
                 reasoner: { packageName: pins.reasoner.packageName, sha256: pins.reasoner.sha256 },

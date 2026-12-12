@@ -9,8 +9,12 @@
 // The image runs natively; `--allow-emulation` lets a local rehearsal run the other architecture under QEMU, which a
 // mint never does.
 //
+// The native front (bin/erden) comes in built, as --front with its build record (release/build-front.mjs builds it in
+// the pinned Rust Alpine image), so this Node.js image needs no Rust.
+//
 // Usage: node release/build-musl-archive.mjs --platform <linux-x64-musl|linux-arm64-musl> --node <pinned archive>
-//            --reasoner <binary> --shacl <binary> --out <directory> [--commit <sha>] [--allow-emulation]
+//            --reasoner <binary> --shacl <binary> --front <binary> --front-record <record> --out <directory>
+//            [--commit <sha>] [--allow-emulation]
 import { execFileSync, spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -33,12 +37,14 @@ function main() {
             node: { type: 'string' },
             reasoner: { type: 'string' },
             shacl: { type: 'string' },
+            front: { type: 'string' },
+            'front-record': { type: 'string' },
             out: { type: 'string' },
             commit: { type: 'string', default: 'HEAD' },
             'allow-emulation': { type: 'boolean', default: false },
         },
     });
-    for (const name of ['platform', 'node', 'reasoner', 'shacl', 'out']) {
+    for (const name of ['platform', 'node', 'reasoner', 'shacl', 'front', 'front-record', 'out']) {
         if (values[name] === undefined) {
             throw new Error(`--${name} is required`);
         }
@@ -75,6 +81,8 @@ function main() {
         copyFileSync(resolve(values.node), join(inputs, nodeName));
         copyFileSync(resolve(values.reasoner), join(inputs, 'erden-reasoner'));
         copyFileSync(resolve(values.shacl), join(inputs, 'erden-shacl'));
+        copyFileSync(resolve(values.front), join(inputs, 'erden-front'));
+        copyFileSync(resolve(values['front-record']), join(inputs, 'erden-front.json'));
         const owner = `${String(process.getuid())}:${String(process.getgid())}`;
         // The pinned image with what build-cli-archive.mjs runs besides Node.js added: Git, which exports the commit,
         // binutils' strip, which strips the single executable's Node.js, and xz, which writes the .tar.xz.
@@ -102,7 +110,7 @@ function main() {
             `test "$(pnpm --version)" = ${pnpmVersion}`,
             'cd /work/source',
             'pnpm install --frozen-lockfile --ignore-scripts',
-            `node release/build-cli-archive.mjs --node "/work/inputs/${nodeName}" --reasoner /work/inputs/erden-reasoner --shacl /work/inputs/erden-shacl --out /out --commit ${commit}`,
+            `node release/build-cli-archive.mjs --node "/work/inputs/${nodeName}" --reasoner /work/inputs/erden-reasoner --shacl /work/inputs/erden-shacl --front /work/inputs/erden-front --front-record /work/inputs/erden-front.json --out /out --commit ${commit}`,
         ].join('\n');
         // As this host's user, as the other platforms build: as root, tar would keep the exported files'
         // group-writable modes, which the CLI refuses in a project, and the smoke run would fail.

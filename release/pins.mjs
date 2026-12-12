@@ -6,12 +6,13 @@
 //       Reads each platform's build record (<platform>.json, from build-cli-archive.mjs) and its archive from
 //       <dir>, and writes release/pins/<version>.json under --out, for a pull request, naming the mint run (the run
 //       whose archive artifacts the tag publishes). Refuses unless all six platforms are present, the records agree
-//       on version, commit and epoch, and each archive is the one its record names. --allow-partial accepts fewer
+//       on version, commit and epoch, each archive is the one its record names, and every Unix platform's record names
+//       its native front (bin/erden) and Windows' none. --allow-partial accepts fewer
 //       platforms, for a local rehearsal; `verify --release` refuses such pins.
 //   node release/pins.mjs verify --artifacts <dir> [--release] [--tag v<version>]
 //       Refuses unless every archive in <dir> (the .tar.gz or .zip, and the .tar.xz where a platform has one) is byte for
 //       byte the one release/pins/<version>.json in this checkout pins, every pinned platform is present, and each
-//       record's engines are the pinned ones. --release also requires all six platforms, a .tar.xz on every platform
+//       record's engines and native front are the pinned ones. --release also requires all six platforms, a .tar.xz on every platform
 //       that ships one and, with --tag, that the tag names the pinned version.
 //   node release/pins.mjs mint-run --version <version>
 //       Prints the mint run whose archive artifacts the tag publishes.
@@ -19,7 +20,7 @@ import { readFileSync, readdirSync, existsSync, mkdirSync, writeFileSync } from 
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
-import { RELEASE_PLATFORMS, assertPinned, sha256 } from './lib/platforms.mjs';
+import { RELEASE_PLATFORMS, assertPinned, sha256, shipsFront } from './lib/platforms.mjs';
 
 const release = import.meta.dirname;
 const PLATFORMS = Object.keys(RELEASE_PLATFORMS).sort();
@@ -75,6 +76,36 @@ function singleExecutable(records) {
     return [...kinds][0];
 }
 
+/**
+ * The native fronts of the builds (`{ <platform>: { target, sha256, bytes } }`), or undefined when no build has one (an
+ * archive from before the front). Refuses builds of which some ship a front and some do not, a Unix build without one
+ * and a Windows build with one.
+ */
+export function frontsOf(records) {
+    const platforms = Object.keys(records).sort();
+    if (platforms.every((platform) => records[platform].front === undefined)) {
+        return undefined;
+    }
+    const fronts = {};
+    for (const platform of platforms) {
+        const front = records[platform].front;
+        if (shipsFront(platform) !== (front !== undefined)) {
+            throw new Error(
+                shipsFront(platform)
+                    ? `${platform}'s build has no native front (bin/erden)`
+                    : `${platform}'s build has a native front, which it does not ship`,
+            );
+        }
+        if (front !== undefined) {
+            if (front.target !== RELEASE_PLATFORMS[platform].target) {
+                throw new Error(`${platform}'s front is built for ${String(front.target)}`);
+            }
+            fronts[platform] = { target: front.target, sha256: front.sha256, bytes: front.bytes };
+        }
+    }
+    return fronts;
+}
+
 /** The pins file a mint writes from its build records. */
 export function pinsOf(records, { allowPartial = false, mintRunId } = {}) {
     const missing = PLATFORMS.filter((platform) => records[platform] === undefined);
@@ -82,6 +113,7 @@ export function pinsOf(records, { allowPartial = false, mintRunId } = {}) {
         throw new Error(`No build for ${missing.join(', ')}`);
     }
     const platforms = Object.keys(records).sort();
+    const fronts = frontsOf(records);
     return {
         schema: 'erden.release-pins/v1',
         version: single(records, 'version'),
@@ -120,6 +152,9 @@ export function pinsOf(records, { allowPartial = false, mintRunId } = {}) {
                 Object.fromEntries(platforms.map((platform) => [platform, records[platform].engines[engine].sha256])),
             ]),
         ),
+        // The native front each Unix archive ships as bin/erden (release/build-front.mjs); its digest is the front's
+        // record, as it has no attestation of its own.
+        ...(fronts === undefined ? {} : { fronts }),
     };
 }
 
@@ -181,6 +216,20 @@ export function pinDifferences(pins, records, { release: releaseMode = false } =
                     `${platform}: the ${engine} is ${record.engines[engine].sha256}, pinned ${pins.engines[engine][platform]}`,
                 );
             }
+        }
+        const frontPin = pins.fronts?.[platform];
+        const front = record.front;
+        if (front === undefined && frontPin !== undefined) {
+            differences.push(`${platform}: a native front is pinned but not built`);
+        } else if (front !== undefined && frontPin === undefined) {
+            differences.push(`${platform}: a native front is built but not pinned`);
+        } else if (
+            front !== undefined &&
+            (front.target !== frontPin.target || front.sha256 !== frontPin.sha256 || front.bytes !== frontPin.bytes)
+        ) {
+            differences.push(
+                `${platform}: the native front is ${front.sha256} (${String(front.bytes)} bytes), pinned ${frontPin.sha256} (${String(frontPin.bytes)} bytes)`,
+            );
         }
     }
     for (const platform of Object.keys(records)) {
