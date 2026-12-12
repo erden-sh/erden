@@ -2,7 +2,7 @@
 // build takes it, its notices, and what the pins and npm packages say about it.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -92,6 +92,11 @@ test('the committed front notices are of native-cli/Cargo.lock and name every ta
         assert.equal(index.targets[target], set, target);
         for (const name of ['THIRD-PARTY-NOTICES.md', 'sbom.json', 'licenses']) {
             assert.ok(existsSync(join(qualification, set, name)), `${set}/${name}`);
+        }
+        // Each license text is named by its SHA-256, as checked out (LF line endings).
+        for (const name of readdirSync(join(qualification, set, 'licenses'))) {
+            const bytes = readFileSync(join(qualification, set, 'licenses', name));
+            assert.equal(`${sha256(bytes).slice('sha256:'.length)}.txt`, name, `${set}/licenses/${name}`);
         }
         const sbom = JSON.parse(readFileSync(join(qualification, set, 'sbom.json'), 'utf8'));
         assert.equal(sbom.bomFormat, 'CycloneDX');
