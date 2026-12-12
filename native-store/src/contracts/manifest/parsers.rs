@@ -1277,6 +1277,29 @@ pub fn parse_manifest_text(
     cwd: &str,
     tools_version: Option<&str>,
 ) -> Result<LoadedManifestV1, ManifestTextError> {
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .stack_size(PARSE_STACK_SIZE)
+            .spawn_scoped(scope, || {
+                parse_manifest_text_now(file_path, text, cwd, tools_version)
+            })
+            .expect("spawn the manifest parse thread")
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    })
+}
+
+/// The stack a manifest parse runs on. The syntax trees, the rules and the values they build recurse as deep as the
+/// document nests (up to the stack budgets that model JavaScript's), so the parse must not depend on the caller's
+/// stack (a runtime worker thread has 2 MiB). The memory is reserved, not committed.
+const PARSE_STACK_SIZE: usize = 256 * 1024 * 1024;
+
+fn parse_manifest_text_now(
+    file_path: &str,
+    text: &str,
+    cwd: &str,
+    tools_version: Option<&str>,
+) -> Result<LoadedManifestV1, ManifestTextError> {
     let file_path = posix_resolve(cwd, &[file_path]);
     let filename = posix_basename(&file_path);
     let format = manifest_format_for_filename(filename)

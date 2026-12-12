@@ -2,7 +2,7 @@
 // Captures the manifest differential goldens of native-store from packages/contracts (parseManifestText,
 // normalizeManifestV1, serializeManifestV1).
 //
-//   node native-store/scripts/capture-manifest-goldens.mjs          # rewrite tests/goldens/manifest.json
+//   node native-store/scripts/capture-manifest-goldens.mjs          # rewrite tests/goldens/manifest.jsonl
 //   node native-store/scripts/capture-manifest-goldens.mjs --check  # regenerate in memory, fail if it differs
 //
 // It needs the contracts dist (`pnpm run build:runtime`). Text inputs whose JavaScript strings would not survive
@@ -20,16 +20,21 @@ const repoRoot = resolve(crateRoot, '..');
 const contracts = await import(pathToFileURL(join(repoRoot, 'packages/contracts/dist/index.js')).href);
 
 const check = process.argv.includes('--check');
-const goldenPath = join(crateRoot, 'tests/goldens/manifest.json');
+const goldenPath = join(crateRoot, 'tests/goldens/manifest.jsonl');
 const CWD = '/work/cwd';
 process.chdir('/');
 const realCwd = process.cwd;
 process.cwd = () => CWD;
 
-const utf8 = (value) => Buffer.from(value, 'utf8').toString('utf8');
-const wellFormed = (value) => value.isWellFormed();
-const encodeText = (text) =>
-    wellFormed(text) ? { text } : { units: Array.from({ length: text.length }, (_, i) => text.charCodeAt(i)) };
+function utf8(value) {
+    return Buffer.from(value, 'utf8').toString('utf8');
+}
+function wellFormed(value) {
+    return value.isWellFormed();
+}
+function encodeText(text) {
+    return wellFormed(text) ? { text } : { units: Array.from({ length: text.length }, (_, i) => text.charCodeAt(i)) };
+}
 
 function generator(seed) {
     let state = seed >>> 0;
@@ -95,7 +100,7 @@ const BASE = {
     provides: ['https://example.org/onto.ttl', 'http://old.example.org/onto'],
     requires: { cli: '0.4.0' },
     sources: { ontology: ['ontology', 'b.ttl', '/abs/c.ttl'], shapes: ['shapes/'], competencyQuestions: ['../q.rq'] },
-    citationRoots: { b: 'cite/b', '10': 'ten', '2': '.', a: '/abs/a' },
+    citationRoots: { b: 'cite/b', 10: 'ten', 2: '.', a: '/abs/a' },
     dependencies: { '@z/z': '^1.0.0', 'https://example.org/dep/': '1.x', '@a/a': '>=2 <3' },
     lint: { rules: { 'erden/b-rule': 'off', 'erden/a': 'warn' }, allowedImports: { 'https://x.org/y': 'needed' } },
     futureFlags: { nativeGate: false, zeta: true },
@@ -116,16 +121,30 @@ function without(object, key) {
 
 function valueVariants() {
     const out = [];
-    const add = (label, value) => out.push({ label, value });
+    function add(label, value) {
+        return out.push({ label, value });
+    }
     add('base', BASE);
     add('minimal', MINIMAL);
     for (const key of Object.keys(BASE)) {
         add(`base-without-${key}`, without(BASE, key));
     }
-    const set = (label, patch) => add(label, { ...structuredClone(BASE), ...patch });
+    function set(label, patch) {
+        return add(label, { ...structuredClone(BASE), ...patch });
+    }
     set('schema-wrong', { $schema: 'https://erden.dev/schemas/manifest/v2.json' });
     set('schema-number', { $schema: 1 });
-    for (const [name, value] of [['two', 2], ['float', 1.5], ['string', '1'], ['null', null], ['zero', 0], ['negative-zero', -0], ['big', 1e21], ['negative', -3], ['true', true]]) {
+    for (const [name, value] of [
+        ['two', 2],
+        ['float', 1.5],
+        ['string', '1'],
+        ['null', null],
+        ['zero', 0],
+        ['negative-zero', -0],
+        ['big', 1e21],
+        ['negative', -3],
+        ['true', true],
+    ]) {
         set(`schema-version-${name}`, { schemaVersion: value });
     }
     for (const [name, value] of [
@@ -149,11 +168,29 @@ function valueVariants() {
     set('owned-mixed', { ownedIriPrefixes: ['x', 3, 'urn:b'] });
     set('owned-string', { ownedIriPrefixes: 'urn:a' });
     set('owned-unsorted', { ownedIriPrefixes: ['urn:𝒳', 'urn:￿', 'urn:a'] });
-    for (const [name, value] of [['empty', ''], ['space', ' x'], ['trailing', 'x '], ['nbsp', 'x '], ['feff', '﻿x'], ['number', 3], ['null', null], ['nul', 'a\u0000b']]) {
+    for (const [name, value] of [
+        ['empty', ''],
+        ['space', ' x'],
+        ['trailing', 'x '],
+        ['nbsp', 'x '],
+        ['feff', '﻿x'],
+        ['number', 3],
+        ['null', null],
+        ['nul', 'a\u0000b'],
+    ]) {
         set(`title-${name}`, { title: value });
         set(`description-${name}`, { description: value });
     }
-    for (const [name, value] of [['ftp', 'ftp://x.org'], ['path', 'https://x.org/p'], ['user', 'https://u@x.org'], ['query', 'https://x.org/?a'], ['hash', 'https://x.org/#'], ['ok', 'http://[::1]:8080'], ['idn', 'https://bücher.example/'], ['number', 1]]) {
+    for (const [name, value] of [
+        ['ftp', 'ftp://x.org'],
+        ['path', 'https://x.org/p'],
+        ['user', 'https://user@example.com'],
+        ['query', 'https://x.org/?a'],
+        ['hash', 'https://x.org/#'],
+        ['ok', 'http://[::1]:8080'],
+        ['idn', 'https://bücher.example/'],
+        ['number', 1],
+    ]) {
         set(`registry-${name}`, { registry: value });
     }
     for (const value of ['refuse', 'REPORT', '', 1]) {
@@ -163,7 +200,16 @@ function valueVariants() {
     set('provides-dup', { provides: ['urn:a', 'urn:a'] });
     set('provides-bad', { provides: ['a b', 'x:y\n', 'nocolon', 'x:'] });
     set('provides-unsorted', { provides: ['urn:z', 'urn:a', 'urn:é'] });
-    for (const [name, value] of [['string', 'x'], ['empty', {}], ['bad', { cli: '1.0' }], ['v', { cli: 'v0.4.0' }], ['extra', { cli: '0.4.0', extra: 1 }], ['low', { cli: '0.3.0' }], ['prerelease', { cli: '0.4.0-rc.1' }], ['number', { cli: 4 }]]) {
+    for (const [name, value] of [
+        ['string', 'x'],
+        ['empty', {}],
+        ['bad', { cli: '1.0' }],
+        ['v', { cli: 'v0.4.0' }],
+        ['extra', { cli: '0.4.0', extra: 1 }],
+        ['low', { cli: '0.3.0' }],
+        ['prerelease', { cli: '0.4.0-rc.1' }],
+        ['number', { cli: 4 }],
+    ]) {
         set(`requires-${name}`, { requires: value });
     }
     set('no-requires-new-fields', without(BASE, 'requires'));
@@ -203,7 +249,10 @@ function valueVariants() {
         ['empty-maps', { rules: {}, allowedImports: {} }],
         ['bad-rule-names', { rules: { 'erden/A': 'off', 'other/x': 'off', 'erden/a--b': 'off', 'erden/1a': 'off' } }],
         ['bad-severity', { rules: { 'erden/a': 'fatal', 'erden/b': 2 } }],
-        ['bad-imports', { allowedImports: { 'not an iri': 'x', 'urn:a': '', 'urn:b': ' ', 'urn:c': 3, 'urn:d': ' padded ' } }],
+        [
+            'bad-imports',
+            { allowedImports: { 'not an iri': 'x', 'urn:a': '', 'urn:b': ' ', 'urn:c': 3, 'urn:d': ' padded ' } },
+        ],
         ['rules-string', { rules: 'x' }],
         ['unknown', { rule: {} }],
     ]) {
@@ -239,10 +288,38 @@ function jsonCases() {
     }
     for (const tools of ['0.3.5', '0.4.0', '0.5.0', '0.4.0-rc.1']) {
         cases.push(parseCase(`tools-${tools}/base`, file, JSON.stringify(BASE, null, 2), tools));
-        cases.push(parseCase(`tools-${tools}/unknown-fields`, file, JSON.stringify({ ...BASE, foo: 1, bar: 2, requires: { cli: '0.9.0' } }, null, 2), tools));
-        cases.push(parseCase(`tools-${tools}/unknown-field`, file, JSON.stringify({ ...BASE, foo: 1, requires: { cli: '0.9.0' } }, null, 2), tools));
-        cases.push(parseCase(`tools-${tools}/new-cli`, file, JSON.stringify({ ...MINIMAL, requires: { cli: '1.0.0' } }), tools));
-        cases.push(parseCase(`tools-${tools}/bad-cli`, file, JSON.stringify({ ...MINIMAL, requires: { cli: '1.0' }, foo: 1 }), tools));
+        cases.push(
+            parseCase(
+                `tools-${tools}/unknown-fields`,
+                file,
+                JSON.stringify({ ...BASE, foo: 1, bar: 2, requires: { cli: '0.9.0' } }, null, 2),
+                tools,
+            ),
+        );
+        cases.push(
+            parseCase(
+                `tools-${tools}/unknown-field`,
+                file,
+                JSON.stringify({ ...BASE, foo: 1, requires: { cli: '0.9.0' } }, null, 2),
+                tools,
+            ),
+        );
+        cases.push(
+            parseCase(
+                `tools-${tools}/new-cli`,
+                file,
+                JSON.stringify({ ...MINIMAL, requires: { cli: '1.0.0' } }),
+                tools,
+            ),
+        );
+        cases.push(
+            parseCase(
+                `tools-${tools}/bad-cli`,
+                file,
+                JSON.stringify({ ...MINIMAL, requires: { cli: '1.0' }, foo: 1 }),
+                tools,
+            ),
+        );
     }
     const text = JSON.stringify(BASE, null, 2);
     const raw = [
@@ -310,9 +387,21 @@ function jsonCases() {
         ['deep-array-50000', `{"schemaVersion":1,"x":${'['.repeat(50000)}${']'.repeat(50000)}}`],
         ['deep-object-50000', `{"schemaVersion":1,"x":${'{"a":'.repeat(50000)}1${'}'.repeat(50000)}}`],
         ['deep-unclosed-1000', `{"schemaVersion":1,"x":${'['.repeat(1000)}`],
-        ['huge-sources', JSON.stringify({ ...MINIMAL, sources: { ontology: Array.from({ length: 5000 }, (_, i) => `src/file-${i}.ttl`) } })],
+        [
+            'huge-sources',
+            JSON.stringify({
+                ...MINIMAL,
+                sources: { ontology: Array.from({ length: 5000 }, (_, i) => `src/file-${i}.ttl`) },
+            }),
+        ],
         ['huge-string', JSON.stringify({ ...MINIMAL, title: 'x'.repeat(100_000) })],
-        ['huge-bad', JSON.stringify({ ...MINIMAL, sources: { ontology: Array.from({ length: 500 }, (_, i) => (i % 2 ? '' : `ok${i}`)) } })],
+        [
+            'huge-bad',
+            JSON.stringify({
+                ...MINIMAL,
+                sources: { ontology: Array.from({ length: 500 }, (_, i) => (i % 2 ? '' : `ok${i}`)) },
+            }),
+        ],
     ];
     for (const [name, value] of raw) {
         cases.push(parseCase(`raw-json/${name}`, file, value));
@@ -362,7 +451,12 @@ function serializeCases() {
     }
     const special = { ...BASE, title: 'del\u007f c1\u0085 nonchar￾￿ tab\t quote" back\\ ctl\u0001 𝒳' };
     for (const format of ['json', 'yaml', 'toml']) {
-        cases.push({ label: 'special', format, value: JSON.stringify(special), result: { ok: utf8(contracts.serializeManifestV1(special, format)) } });
+        cases.push({
+            label: 'special',
+            format,
+            value: JSON.stringify(special),
+            result: { ok: utf8(contracts.serializeManifestV1(special, format)) },
+        });
     }
     return cases;
 }
@@ -395,7 +489,9 @@ function tomlValue(value) {
 
 // A manifest value as TOML: inline (every key quoted, objects inline) or with [table] headers and bare keys.
 function toToml(value, headers) {
-    const key = (name) => (headers && BARE_KEY.test(name) ? name : JSON.stringify(name));
+    function key(name) {
+        return headers && BARE_KEY.test(name) ? name : JSON.stringify(name);
+    }
     const lines = [];
     const tables = [];
     for (const [name, child] of Object.entries(value)) {
@@ -436,7 +532,9 @@ function tomlRawTexts(text) {
     const head = TOML_HEAD;
     const tail = TOML_TAIL;
     const minimal = TOML_MINIMAL;
-    const titled = (value) => `title = ${value}\n${minimal}`;
+    function titled(value) {
+        return `title = ${value}\n${minimal}`;
+    }
     const tq = "'''";
     return [
         ['bom', `\ufeff${text}`],
@@ -525,7 +623,10 @@ function tomlRawTexts(text) {
         ['duplicate-word-near-error', `description = "a Duplicate"\n@\n${minimal}`],
         ['long-s-near-error', `title = "already exi\u017fts"\n@\n${minimal}`],
         ['already-defined-in-key', `"already defined" = 1\nx = \n${minimal}`],
-        ['integer-keys', `${minimal}[citationRoots]\n"10" = "a"\n"2" = "b"\nz = "c"\n"01" = "d"\n4294967295 = "e"\n4294967294 = "f"\n`],
+        [
+            'integer-keys',
+            `${minimal}[citationRoots]\n"10" = "a"\n"2" = "b"\nz = "c"\n"01" = "d"\n4294967295 = "e"\n4294967294 = "f"\n`,
+        ],
         ['proto-key', `"__proto__" = 1\n${minimal}`],
         ['proto-table', `${minimal}[__proto__]\nx = 1\n`],
         ['proto-cite', `${minimal}[citationRoots]\n__proto__ = "p"\n`],
@@ -536,7 +637,10 @@ function tomlRawTexts(text) {
         ['dotted-quoted', `${head}"sources"."ontology" = ["a.ttl"]\n'sources'.shapes = ["s"]\n`],
         ['quoted-dot-key', `"a.b" = 1\n${minimal}`],
         ['empty-quoted-key', `"" = 1\n${minimal}`],
-        ['tabs', `schemaVersion\t=\t1\t\ncanonicalIri = "urn:x:y"\nalias = "@x/y"\nownedIriPrefixes = ["urn:x:"]\n${tail}`],
+        [
+            'tabs',
+            `schemaVersion\t=\t1\t\ncanonicalIri = "urn:x:y"\nalias = "@x/y"\nownedIriPrefixes = ["urn:x:"]\n${tail}`,
+        ],
         ['trailing-garbage', `${minimal}x = 1 y\n`],
         ['two-values', `x = 1 2\n${minimal}`],
         ['value-then-eof-no-newline', minimal.trimEnd()],
@@ -569,7 +673,10 @@ function tomlRawTexts(text) {
             'integers',
             `a = 1_000\nb = 0x1F\nc = 0o17\nd = 0b101\ne = -0\nf = +0\ng = +17\nh = 9007199254740991\ni = 9007199254740992\nj = 99999999999999999999\nk = -99999999999999999999\nl = 0xFFFFFFFFFFFFFFFFFF\nm = 0x_1\n${minimal}`,
         ],
-        ['integers-valid', `a = 1_000\nb = 0x1F\nc = 0o17\nd = 0b101\ne = -0\nf = +0\ng = +17\nh = 9007199254740991\ni = 9007199254740992\nj = 99999999999999999999\nk = -99999999999999999999\nl = 0xFFFFFFFFFFFFFFFFFF\n${minimal}`],
+        [
+            'integers-valid',
+            `a = 1_000\nb = 0x1F\nc = 0o17\nd = 0b101\ne = -0\nf = +0\ng = +17\nh = 9007199254740991\ni = 9007199254740992\nj = 99999999999999999999\nk = -99999999999999999999\nl = 0xFFFFFFFFFFFFFFFFFF\n${minimal}`,
+        ],
         ['integer-double-underscore', `a = 1__0\n${minimal}`],
         ['integer-trailing-underscore', `a = 1_\n${minimal}`],
         ['integer-leading-zero', `a = 01\n${minimal}`],
@@ -579,7 +686,10 @@ function tomlRawTexts(text) {
         ['integer-signed-hex', `a = +0x1\n${minimal}`],
         ['integer-sign-only', `a = +\n${minimal}`],
         ['integer-sign-garbage', `a = -x\n${minimal}`],
-        ['floats', `a = 1.5\nb = 1e5\nc = 1E5\nd = 1e+5\ne = -1.5e-3\nf = 1_0.5\ng = inf\nh = +inf\ni = -inf\nj = nan\nk = -nan\nl = 0.0\nm = -0.0\nn = 1e400\n${minimal}`],
+        [
+            'floats',
+            `a = 1.5\nb = 1e5\nc = 1E5\nd = 1e+5\ne = -1.5e-3\nf = 1_0.5\ng = inf\nh = +inf\ni = -inf\nj = nan\nk = -nan\nl = 0.0\nm = -0.0\nn = 1e400\n${minimal}`,
+        ],
         ['float-dot-eof', `a = 1.\n${minimal}`],
         ['float-dot-letter', `a = 1.x\n${minimal}`],
         ['float-exp-bad', `a = 1e\n${minimal}`],
@@ -654,9 +764,15 @@ function tomlRawTexts(text) {
         ['deep-header-500', `${minimal}[${Array.from({ length: 500 }, () => 'a').join('.')}]\nx = 1\n`],
         ['deep-dotted-500', `${Array.from({ length: 500 }, () => 'a').join('.')} = 1\n${minimal}`],
         ['deep-unclosed', `x = ${'['.repeat(1000)}`],
-        ['huge-sources', `${head}[sources]\nontology = [${Array.from({ length: 5000 }, (_, i) => `"src/file-${i}.ttl"`).join(', ')}]\n`],
+        [
+            'huge-sources',
+            `${head}[sources]\nontology = [${Array.from({ length: 5000 }, (_, i) => `"src/file-${i}.ttl"`).join(', ')}]\n`,
+        ],
         ['huge-string', titled(JSON.stringify('x'.repeat(100_000)))],
-        ['huge-bad', `${head}[sources]\nontology = [${Array.from({ length: 500 }, (_, i) => (i % 2 ? '""' : `"ok${i}"`)).join(', ')}]\n`],
+        [
+            'huge-bad',
+            `${head}[sources]\nontology = [${Array.from({ length: 500 }, (_, i) => (i % 2 ? '""' : `"ok${i}"`)).join(', ')}]\n`,
+        ],
         ['many-lines-error', `${'# filler\n'.repeat(120)}@\n${minimal}`],
         ['line-width-boundary', `${'# filler\n'.repeat(8)}@\n${minimal}`],
     ];
@@ -708,8 +824,17 @@ function tomlCases() {
     const text = contracts.serializeManifestV1(BASE, 'toml');
     for (const tools of ['0.3.5', '0.4.0', '0.5.0', '0.4.0-rc.1']) {
         cases.push(parseCase(`toml-tools-${tools}/base`, file, text, tools));
-        cases.push(parseCase(`toml-tools-${tools}/new-cli`, file, text.replace('cli = "0.4.0"', 'cli = "1.0.0"'), tools));
-        cases.push(parseCase(`toml-tools-${tools}/unknown`, file, `foo = 1\n${text.replace('cli = "0.4.0"', 'cli = "0.9.0"')}`, tools));
+        cases.push(
+            parseCase(`toml-tools-${tools}/new-cli`, file, text.replace('cli = "0.4.0"', 'cli = "1.0.0"'), tools),
+        );
+        cases.push(
+            parseCase(
+                `toml-tools-${tools}/unknown`,
+                file,
+                `foo = 1\n${text.replace('cli = "0.4.0"', 'cli = "0.9.0"')}`,
+                tools,
+            ),
+        );
     }
     for (const [name, value] of tomlRawTexts(text)) {
         cases.push(parseCase(`raw-toml/${name}`, file, value));
@@ -742,7 +867,9 @@ function tomlCases() {
 // `!isNaN(new Date(text))` over the shapes @iarna/toml's date constructors receive.
 function dateCases() {
     const out = [];
-    const add = (text) => out.push([text, !Number.isNaN(new Date(text).getTime())]);
+    function add(text) {
+        return out.push([text, !Number.isNaN(new Date(text).getTime())]);
+    }
     const months = ['00', '01', '02', '12', '13', '001', '012', '013', '0001', '00012'];
     const days = ['00', '01', '28', '29', '30', '31', '32', '001', '031', '032', '0031', '000001'];
     for (const year of ['0000', '0001', '0009', '0012', '0013', '0049', '0050', '0999', '1979', '9999']) {
@@ -795,17 +922,33 @@ const PLAIN_KEY = /^[A-Za-z][A-Za-z0-9_-]*$/u;
 
 // A manifest value as block YAML: strings double-quoted, keys quoted unless `plainKeys` and plain-safe.
 function toYaml(value, plainKeys) {
-    const key = (name) => (plainKeys && PLAIN_KEY.test(name) && !['true', 'false', 'null', 'yes', 'no'].includes(name) ? name : JSON.stringify(name));
-    const scalar = (item) => (typeof item === 'string' ? JSON.stringify(item) : item === null ? 'null' : Object.is(item, -0) ? '-0' : String(item));
+    function key(name) {
+        return plainKeys && PLAIN_KEY.test(name) && !['true', 'false', 'null', 'yes', 'no'].includes(name)
+            ? name
+            : JSON.stringify(name);
+    }
+    function scalar(item) {
+        return typeof item === 'string'
+            ? JSON.stringify(item)
+            : item === null
+              ? 'null'
+              : Object.is(item, -0)
+                ? '-0'
+                : String(item);
+    }
     const lines = [];
-    const emit = (item, indent) => {
+    function emit(item, indent) {
         const pad = ' '.repeat(indent);
         if (Array.isArray(item)) {
             if (item.length === 0) {
                 return false;
             }
             for (const child of item) {
-                if (child !== null && typeof child === 'object' && (Array.isArray(child) ? child.length > 0 : Object.keys(child).length > 0)) {
+                if (
+                    child !== null &&
+                    typeof child === 'object' &&
+                    (Array.isArray(child) ? child.length > 0 : Object.keys(child).length > 0)
+                ) {
                     lines.push(`${pad}-`);
                     emit(child, indent + 2);
                 } else {
@@ -819,7 +962,11 @@ function toYaml(value, plainKeys) {
                 return false;
             }
             for (const [name, child] of Object.entries(item)) {
-                if (child !== null && typeof child === 'object' && (Array.isArray(child) ? child.length > 0 : Object.keys(child).length > 0)) {
+                if (
+                    child !== null &&
+                    typeof child === 'object' &&
+                    (Array.isArray(child) ? child.length > 0 : Object.keys(child).length > 0)
+                ) {
                     lines.push(`${pad}${key(name)}:`);
                     emit(child, indent + 2);
                 } else {
@@ -830,8 +977,10 @@ function toYaml(value, plainKeys) {
         }
         lines.push(`${pad}${scalar(item)}`);
         return true;
-    };
-    const inline = (item) => (Array.isArray(item) ? '[]' : item !== null && typeof item === 'object' ? '{}' : scalar(item));
+    }
+    function inline(item) {
+        return Array.isArray(item) ? '[]' : item !== null && typeof item === 'object' ? '{}' : scalar(item);
+    }
     if (!emit(value, 0)) {
         lines.push(inline(value));
     }
@@ -846,7 +995,9 @@ function yamlRawTexts(text) {
     const head = YAML_HEAD;
     const tail = YAML_TAIL;
     const minimal = YAML_MINIMAL;
-    const titled = (value) => `title: ${value}\n${minimal}`;
+    function titled(value) {
+        return `title: ${value}\n${minimal}`;
+    }
     return [
         ['bom', `\ufeff${text}`],
         ['double-bom', `\ufeff\ufeff${text}`],
@@ -884,10 +1035,16 @@ function yamlRawTexts(text) {
         ['key-complex-seq', `? [a, b]\n: c\n${minimal}`],
         ['key-alias', `x: &k key\n*k : v\n${minimal}`],
         ['key-nested-number', `${minimal}citationRoots:\n  10: ten\n`],
-        ['key-quoted-number', `${minimal}citationRoots:\n  "10": ten\n  "2": two\n  z: zed\n  "01": one\n  "4294967295": big\n  "4294967294": max\n`],
+        [
+            'key-quoted-number',
+            `${minimal}citationRoots:\n  "10": ten\n  "2": two\n  z: zed\n  "01": one\n  "4294967295": big\n  "4294967294": max\n`,
+        ],
         ['anchor-alias', `${head}sources:\n  ontology: &o [a.ttl]\n  shapes: *o\n`],
         ['alias-undefined', `title: *nope\n${minimal}`],
-        ['alias-bomb', `a: &a [x, x, x, x, x, x, x, x, x, x]\nb: &b [*a, *a, *a, *a, *a, *a, *a, *a, *a, *a]\nc: &c [*b, *b, *b, *b, *b, *b, *b, *b, *b, *b]\n${minimal}`],
+        [
+            'alias-bomb',
+            `a: &a [x, x, x, x, x, x, x, x, x, x]\nb: &b [*a, *a, *a, *a, *a, *a, *a, *a, *a, *a]\nc: &c [*b, *b, *b, *b, *b, *b, *b, *b, *b, *b]\n${minimal}`,
+        ],
         ['alias-many', `t: &t x\nl: [${Array.from({ length: 120 }, () => '*t').join(', ')}]\n${minimal}`],
         ['merge-key', `base: &base\n  ontology: [a.ttl]\n${head}sources:\n  <<: *base\n  shapes: [s]\n`],
         ['merge-key-1.1', `%YAML 1.1\n---\nbase: &base\n  ontology: [a.ttl]\n${head}sources:\n  <<: *base\n`],
@@ -926,7 +1083,10 @@ function yamlRawTexts(text) {
         ['hash-in-plain', titled('a#b')],
         ['comment-after-value', titled('x # comment')],
         ['comments-everywhere', `# head\n${head}# mid\nsources: # c\n  ontology: [a.ttl] # c\n# tail\n`],
-        ['scalars', `a: yes\nb: on\nc: 0o17\nd: 0x1F\ne: .inf\nf: -.inf\ng: .nan\nh: 1e3\ni: ~\nj: null\nk: Null\nl: NULL\nm: True\nn: 1_000\no: +12\np: 012\n${minimal}`],
+        [
+            'scalars',
+            `a: yes\nb: on\nc: 0o17\nd: 0x1F\ne: .inf\nf: -.inf\ng: .nan\nh: 1e3\ni: ~\nj: null\nk: Null\nl: NULL\nm: True\nn: 1_000\no: +12\np: 012\n${minimal}`,
+        ],
         ['schema-version-string', `${head.replace('schemaVersion: 1', 'schemaVersion: "1"')}${tail}`],
         ['schema-version-float', `${head.replace('schemaVersion: 1', 'schemaVersion: 1.0')}${tail}`],
         ['schema-version-hex', `${head.replace('schemaVersion: 1', 'schemaVersion: 0x1')}${tail}`],
@@ -936,7 +1096,10 @@ function yamlRawTexts(text) {
         ['root-seq', '- a\n- b\n'],
         ['root-scalar', 'hello\n'],
         ['root-null', '~\n'],
-        ['root-flow-map', `{schemaVersion: 1, canonicalIri: "urn:x:y", alias: "@x/y", ownedIriPrefixes: ["urn:x:"], sources: {ontology: [a.ttl]}}`],
+        [
+            'root-flow-map',
+            `{schemaVersion: 1, canonicalIri: "urn:x:y", alias: "@x/y", ownedIriPrefixes: ["urn:x:"], sources: {ontology: [a.ttl]}}`,
+        ],
         ['null-value', `title:\n${minimal}`],
         ['null-in-seq', `${head}sources:\n  ontology:\n    -\n    - a.ttl\n`],
         ['unknown-nested', `${minimal}extra: 1\nrequires:\n  cli: "0.4.0"\n  extra: 2\nlint:\n  rule: 1\n`],
@@ -950,10 +1113,19 @@ function yamlRawTexts(text) {
         ['deep-flow-100', `x: ${'['.repeat(100)}${']'.repeat(100)}\n${minimal}`],
         ['deep-flow-500', `x: ${'['.repeat(500)}${']'.repeat(500)}\n${minimal}`],
         ['deep-flow-map-500', `x: ${'{a: '.repeat(500)}1${'}'.repeat(500)}\n${minimal}`],
-        ['deep-block-100', `${minimal}x:\n${Array.from({ length: 100 }, (_, i) => `${' '.repeat(2 * i + 2)}a:`).join('\n')} 1\n`],
-        ['huge-sources', `${head}sources:\n  ontology:\n${Array.from({ length: 5000 }, (_, i) => `    - src/file-${i}.ttl`).join('\n')}\n`],
+        [
+            'deep-block-100',
+            `${minimal}x:\n${Array.from({ length: 100 }, (_, i) => `${' '.repeat(2 * i + 2)}a:`).join('\n')} 1\n`,
+        ],
+        [
+            'huge-sources',
+            `${head}sources:\n  ontology:\n${Array.from({ length: 5000 }, (_, i) => `    - src/file-${i}.ttl`).join('\n')}\n`,
+        ],
         ['huge-string', titled(JSON.stringify('x'.repeat(100_000)))],
-        ['huge-bad', `${head}sources:\n  ontology:\n${Array.from({ length: 500 }, (_, i) => (i % 2 ? '    - ""' : `    - ok${i}`)).join('\n')}\n`],
+        [
+            'huge-bad',
+            `${head}sources:\n  ontology:\n${Array.from({ length: 500 }, (_, i) => (i % 2 ? '    - ""' : `    - ok${i}`)).join('\n')}\n`,
+        ],
     ];
 }
 
@@ -970,7 +1142,14 @@ function yamlCases() {
     for (const tools of ['0.3.5', '0.4.0', '0.5.0', '0.4.0-rc.1']) {
         cases.push(parseCase(`yaml-tools-${tools}/base`, file, text, tools));
         cases.push(parseCase(`yaml-tools-${tools}/new-cli`, file, text.replace('cli: "0.4.0"', 'cli: "1.0.0"'), tools));
-        cases.push(parseCase(`yaml-tools-${tools}/unknown`, file, `foo: 1\n${text.replace('cli: "0.4.0"', 'cli: "0.9.0"')}`, tools));
+        cases.push(
+            parseCase(
+                `yaml-tools-${tools}/unknown`,
+                file,
+                `foo: 1\n${text.replace('cli: "0.4.0"', 'cli: "0.9.0"')}`,
+                tools,
+            ),
+        );
     }
     for (const [name, value] of yamlRawTexts(text)) {
         cases.push(parseCase(`raw-yaml/${name}`, name.length % 2 ? file : fileYml, value));
@@ -1011,14 +1190,21 @@ const golden = {
     dates: dateCases(),
 };
 process.cwd = realCwd;
-const output = `${JSON.stringify(golden)}\n`;
+// One JSON value per line: the shared cwd, then each parse, serialize and date case.
+const lines = [
+    { kind: 'meta', cwd: golden.cwd },
+    ...golden.parse.map((entry) => ({ kind: 'parse', ...entry })),
+    ...golden.serialize.map((entry) => ({ kind: 'serialize', ...entry })),
+    ...golden.dates.map(([text, valid]) => ({ kind: 'date', text, valid })),
+];
+const output = lines.map((line) => `${JSON.stringify(line)}\n`).join('');
 if (check) {
     let current = '';
     try {
         current = readFileSync(goldenPath, 'utf8');
     } catch {}
     if (current !== output) {
-        console.error('stale golden: manifest.json');
+        console.error('stale golden: manifest.jsonl');
         process.exit(1);
     }
     console.log('goldens are current');

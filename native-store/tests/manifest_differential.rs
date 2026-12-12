@@ -15,9 +15,28 @@ use erden_store::contracts::manifest::{
 };
 use serde_json::{Value, json};
 
+/// `tests/goldens/manifest.jsonl` regrouped: `cwd`, and the `parse`, `serialize` and `dates` cases in order.
 fn golden() -> Value {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/goldens/manifest.json");
-    serde_json::from_str(&std::fs::read_to_string(path).expect("golden file")).expect("golden JSON")
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/goldens/manifest.jsonl");
+    let text = std::fs::read_to_string(path).expect("golden file");
+    let mut golden = json!({ "cwd": "", "parse": [], "serialize": [], "dates": [] });
+    for line in text.lines().filter(|line| !line.is_empty()) {
+        let entry: Value = serde_json::from_str(line).expect("golden JSON line");
+        match entry["kind"].as_str().expect("kind") {
+            "meta" => golden["cwd"] = entry["cwd"].clone(),
+            "parse" => golden["parse"].as_array_mut().expect("parse").push(entry),
+            "serialize" => golden["serialize"]
+                .as_array_mut()
+                .expect("serialize")
+                .push(entry),
+            "date" => golden["dates"]
+                .as_array_mut()
+                .expect("dates")
+                .push(json!([entry["text"], entry["valid"]])),
+            other => panic!("golden kind {other}"),
+        }
+    }
+    golden
 }
 
 fn strings(values: &[String]) -> JsValue {
@@ -217,4 +236,71 @@ fn toml_date_validity_matches_v8() {
         mismatches.len(),
         mismatches.join("\n")
     );
+}
+
+/// The deepest documents the stack budgets accept must come back as diagnostics on an ordinary thread (the test
+/// harness gives each test 2 MiB), not overflow the Rust stack.
+#[test]
+fn deepest_accepted_documents_return() {
+    let minimal_json = r#""schemaVersion":1,"canonicalIri":"urn:x:y","alias":"@x/y","ownedIriPrefixes":["urn:x:"],"sources":{"ontology":["a.ttl"]}"#;
+    let minimal_toml = "schemaVersion = 1\ncanonicalIri = \"urn:x:y\"\nalias = \"@x/y\"\nownedIriPrefixes = [\"urn:x:\"]\n[sources]\nontology = [\"a.ttl\"]\n";
+    let minimal_yaml = "schemaVersion: 1\ncanonicalIri: \"urn:x:y\"\nalias: \"@x/y\"\nownedIriPrefixes: [\"urn:x:\"]\nsources:\n  ontology: [a.ttl]\n";
+    let cases = [
+        (
+            "/p/erden.config.json",
+            format!(
+                "{{{minimal_json},\"x\":{}{}}}",
+                "[".repeat(1941),
+                "]".repeat(1941)
+            ),
+        ),
+        (
+            "/p/erden.config.json",
+            format!(
+                "{{{minimal_json},\"x\":{}1{}}}",
+                "{\"a\":".repeat(3300),
+                "}".repeat(3300)
+            ),
+        ),
+        (
+            "/p/erden.config.toml",
+            format!(
+                "x = {}{}\n{minimal_toml}",
+                "[".repeat(3138),
+                "]".repeat(3138)
+            ),
+        ),
+        (
+            "/p/erden.config.toml",
+            format!(
+                "x = {}1{}\n{minimal_toml}",
+                "{a=".repeat(1960),
+                "}".repeat(1960)
+            ),
+        ),
+        (
+            "/p/erden.config.yaml",
+            format!("x: {}{}\n{minimal_yaml}", "[".repeat(775), "]".repeat(775)),
+        ),
+        (
+            "/p/erden.config.yaml",
+            format!(
+                "x: {}1{}\n{minimal_yaml}",
+                "{a: ".repeat(799),
+                "}".repeat(799)
+            ),
+        ),
+    ];
+    for (file_path, text) in cases {
+        let result = parse_manifest_text(file_path, &text, "/work/cwd", None);
+        let Err(ManifestTextError::Parse(error)) = result else {
+            panic!("{file_path}: expected diagnostics, got {result:?}");
+        };
+        assert_eq!(
+            error.diagnostics[0].code.as_str(),
+            "unknown-field",
+            "{file_path}: {}",
+            error.message()
+        );
+    }
 }

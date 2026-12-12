@@ -9,11 +9,14 @@ use super::parsers::{Locations, ManifestTextError, ParsedSyntax};
 use super::value::{JsObject, JsValue, js};
 use crate::yaml::{self, Node, NodeKind, ScalarValue, SeqItem, Value};
 
-/// The deepest nesting of collections the package composes on Node.js 26's default stack; past it the package
-/// reports `RESOURCE_EXHAUSTION` ("Maximum call stack size exceeded") at a position that depends on the engine.
-/// The port composes any depth, so the manifest refuses such documents here, with the package's message (at the
-/// start of the text rather than the engine's position).
-const MAX_DEPTH: usize = 775;
+/// The deepest nesting the package composes on Node.js 26's default stack, as a budget in the units of
+/// [`MAP_FRAME`] and [`SEQ_FRAME`]: a document's root map holds 775 nested sequences or 799 nested maps; one level
+/// deeper the package reports `RESOURCE_EXHAUSTION` ("Maximum call stack size exceeded") at a position that depends
+/// on the engine. The port composes any depth, so the manifest refuses such documents here, with the package's
+/// message (at the start of the text rather than the engine's position).
+const DEPTH_BUDGET: usize = 776_500;
+const MAP_FRAME: usize = 970;
+const SEQ_FRAME: usize = 1_000;
 
 /// `yamlNodeOffset(node)`: `node.range[0]`, or 0 for a node without a range (a pair).
 fn node_offset(node: Option<&Node>) -> usize {
@@ -30,30 +33,32 @@ fn syntax(file_path: &str, text: &[u16], message: String, offset: usize) -> Mani
     .into()
 }
 
-/// The deepest nesting of maps and sequences under `root`.
-fn depth(root: &Node) -> usize {
+/// The weighted nesting cost of the deepest path under `root`.
+fn depth_cost(root: &Node) -> usize {
     let mut deepest = 0;
     let mut pending: Vec<(&Node, usize)> = vec![(root, 0)];
-    while let Some((node, level)) = pending.pop() {
+    while let Some((node, cost)) = pending.pop() {
         match &node.kind {
             NodeKind::Map(pairs) => {
-                deepest = deepest.max(level + 1);
+                let cost = cost + MAP_FRAME;
+                deepest = deepest.max(cost);
                 for pair in pairs {
-                    pending.push((&pair.key, level + 1));
+                    pending.push((&pair.key, cost));
                     if let Some(value) = &pair.value {
-                        pending.push((value, level + 1));
+                        pending.push((value, cost));
                     }
                 }
             }
             NodeKind::Seq(items) => {
-                deepest = deepest.max(level + 1);
+                let cost = cost + SEQ_FRAME;
+                deepest = deepest.max(cost);
                 for item in items {
                     match item {
-                        SeqItem::Node(node) => pending.push((node, level + 1)),
+                        SeqItem::Node(node) => pending.push((node, cost)),
                         SeqItem::Pair(pair) => {
-                            pending.push((&pair.key, level + 2));
+                            pending.push((&pair.key, cost + MAP_FRAME));
                             if let Some(value) = &pair.value {
-                                pending.push((value, level + 2));
+                                pending.push((value, cost + MAP_FRAME));
                             }
                         }
                     }
@@ -166,23 +171,9 @@ fn to_js_value(value: &Value) -> JsValue {
     }
 }
 
-/// The stack the YAML work runs on: the port composes and converts recursively, and nesting up to [`MAX_DEPTH`] must
-/// not depend on the caller's stack.
-const STACK_SIZE: usize = 256 * 1024 * 1024;
-
-/// parsers.ts `yamlSyntax(filePath, text)`.
+/// parsers.ts `yamlSyntax(filePath, text)`. It runs on `parse_manifest_text`'s large stack: the port composes and
+/// converts recursively.
 pub fn yaml_syntax(file_path: &str, text: &[u16]) -> Result<ParsedSyntax, ManifestTextError> {
-    std::thread::scope(|scope| {
-        std::thread::Builder::new()
-            .stack_size(STACK_SIZE)
-            .spawn_scoped(scope, || yaml_syntax_now(file_path, text))
-            .expect("spawn the YAML manifest thread")
-            .join()
-            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
-    })
-}
-
-fn yaml_syntax_now(file_path: &str, text: &[u16]) -> Result<ParsedSyntax, ManifestTextError> {
     let document = yaml::parse_document(&String::from_utf16_lossy(text));
     let diagnostics: Vec<ManifestDiagnostic> = document
         .errors
@@ -206,7 +197,7 @@ fn yaml_syntax_now(file_path: &str, text: &[u16]) -> Result<ParsedSyntax, Manife
     if document
         .contents
         .as_ref()
-        .is_some_and(|root| depth(root) > MAX_DEPTH)
+        .is_some_and(|root| depth_cost(root) > DEPTH_BUDGET)
     {
         return Err(syntax(
             file_path,
