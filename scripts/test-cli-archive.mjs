@@ -1,20 +1,25 @@
 // The distribution test of the release archive layout: builds this checkout's committed HEAD into the archive tree
-// once (release/build-cli-archive.mjs --tree: bin/erden as a Node.js single executable, bin/den, the sidecar lib/),
-// which runs den help, doctor, init, check and pack from it, then checks what a single executable must do besides:
+// once (release/build-cli-archive.mjs --tree: the Node.js single executable at lib/erden-node with the native front at
+// bin/erden on Unix, or at bin\erden.exe on Windows, bin/den, the sidecar lib/), which runs den help, doctor, init,
+// check and pack from it, then checks what the archive must do besides:
 // - `--version` prints the CLI's version, and Node.js's own options are the CLI's arguments, not Node's;
 // - the background job mode (sea.ts) runs and exits quietly, so telemetry and update checks work from the archive;
 // - each command runs in its session (docs/telemetry.md): a --json run before the telemetry notice prints no notice and
 //   keeps nothing, the first run without --json prints it on standard error and keeps the setting, sending nothing (the
-//   notice's run never does), and with DO_NOT_TRACK a run leaves no trace;
-// - the bundled CLI reads nothing from outside the tree: the workspace is not on any path it reports.
+//   notice's run never does), and with DO_NOT_TRACK a run leaves no trace. On Unix this holds both for a command the
+//   front answers and for one the single executable answers, which proves that each counts the tree as a release;
+// - the bundled CLI reads nothing from outside the tree: the workspace is not on any path it reports, and the front
+//   runs its own single executable even from inside this checkout;
+// - on Unix, bin/erden is the front (no single-executable fuse) and lib/erden-node the single executable.
 //
 // The engines are the pinned ones this workspace holds (shacl/<platform>/bin or ERDEN_TEST_SHACL_BIN, and
 // reasoner/<platform>/bin, else ERDEN_REASONER_BIN), and Node.js is the one running this script, which must be the pinned version (CI's setup-node
-// is), or ERDEN_TEST_NODE.
+// is), or ERDEN_TEST_NODE. The front is ERDEN_TEST_FRONT with its build record ERDEN_TEST_FRONT_RECORD, or one build
+// of HEAD (release/build-front.mjs --once, in the pinned builder image), kept in ERDEN_FRONT_CACHE when that is set.
 //
 // Usage: node scripts/test-cli-archive.mjs
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -22,7 +27,9 @@ import { pathToFileURL } from 'node:url';
 import { stateDirectory } from '../apps/cli/dist/installation.js';
 import { BACKGROUND_JOB_ARGUMENT } from '../apps/cli/dist/session.js';
 import { TELEMETRY_NOTICE, inCi } from '../apps/cli/dist/telemetry.js';
+import { frontTargetOf, testFront } from '../release/build-front.mjs';
 import { RELEASE_PLATFORMS, hostPlatform } from '../release/lib/platforms.mjs';
+import { SEA_FUSE } from '../release/lib/sea.mjs';
 
 import { reasonerUnpinned, stalePinsAdvice } from './lib/engine-pins.mjs';
 
@@ -72,6 +79,23 @@ function run(command, args, options = {}) {
     return child;
 }
 
+const frontTarget = frontTargetOf(platformName);
+
+/** The front of this host's platform (--front and --front-record), or no arguments where none ships. */
+function frontArguments(work) {
+    if (frontTarget === undefined) {
+        return [];
+    }
+    if (process.env.ERDEN_TEST_FRONT) {
+        return ['--front', process.env.ERDEN_TEST_FRONT, '--front-record', process.env.ERDEN_TEST_FRONT_RECORD ?? ''];
+    }
+    const cache = process.env.ERDEN_FRONT_CACHE || undefined;
+    const out = join(work, 'front');
+    mkdirSync(out, { recursive: true });
+    const front = testFront({ target: frontTarget, cache, out });
+    return ['--front', front.binary, '--front-record', front.record];
+}
+
 const work = mkdtempSync(join(realpathSync.native(tmpdir()), 'erden-cli-archive-test-'));
 try {
     const tree = join(work, 'tree');
@@ -85,9 +109,12 @@ try {
         reasoner,
         '--shacl',
         shacl,
+        ...frontArguments(work),
     ]);
     const report = JSON.parse(built.stdout.trim().split('\n').at(-1));
     const erden = join(tree, 'bin', `erden${exe}`);
+    // The single executable: bin\erden.exe on Windows, lib/erden-node beside the front on Unix.
+    const single = frontTarget === undefined ? erden : join(tree, 'lib', 'erden-node');
     const env = {
         ...process.env,
         HOME: join(work, 'home'),
@@ -97,20 +124,29 @@ try {
         ERDEN_TELEMETRY_DISABLED: '1',
     };
     delete env.ERDEN_REASONER_BIN;
+    delete env.ERDEN_NODE_CLI;
     const version = run(erden, ['--version'], { env }).stdout.trim();
     const expected = JSON.parse(run('git', ['-C', root, 'show', 'HEAD:apps/cli/package.json']).stdout).version;
     if (version !== expected) {
         throw new Error(`erden --version printed ${version}, not ${expected}`);
     }
-    // A single executable takes every argument as the CLI's: Node.js's --version would print v26.
-    const nodeOption = spawnSync(erden, ['--eval', 'process.stdout.write("node")'], { encoding: 'utf8', env });
-    if (nodeOption.status === 0 || nodeOption.stdout.includes('node')) {
-        throw new Error('The single executable ran a Node.js option instead of refusing it as a CLI argument');
+    if (run(single, ['--version'], { env }).stdout.trim() !== version) {
+        throw new Error(`The single executable's --version is not ${version}`);
+    }
+    // A single executable takes every argument as the CLI's: Node.js's --version would print v26. Through the front
+    // too, which hands an option it does not know to the single executable.
+    for (const executable of new Set([single, erden])) {
+        const nodeOption = spawnSync(executable, ['--eval', 'process.stdout.write("node")'], { encoding: 'utf8', env });
+        if (nodeOption.status === 0 || nodeOption.stdout.includes('node')) {
+            throw new Error(`${executable} ran a Node.js option instead of refusing it as a CLI argument`);
+        }
     }
     const job = Buffer.from(JSON.stringify({ schema: 'erden.background-job/v2', userAgent: 'erden/0.0.0 (test)' }));
-    const background = run(erden, [BACKGROUND_JOB_ARGUMENT, job.toString('base64url')], { env });
-    if (background.stdout !== '' || background.stderr !== '') {
-        throw new Error(`The background job mode printed output: ${background.stderr}${background.stdout}`);
+    for (const executable of new Set([single, erden])) {
+        const background = run(executable, [BACKGROUND_JOB_ARGUMENT, job.toString('base64url')], { env });
+        if (background.stdout !== '' || background.stderr !== '') {
+            throw new Error(`The background job mode printed output: ${background.stderr}${background.stdout}`);
+        }
     }
     // A fresh home with no opt-out and no CI variable: only runs that send nothing (a --json run before the notice, then
     // the notice's run) ever run here.
@@ -127,26 +163,43 @@ try {
         }
     }
     const settings = stateDirectory(fresh, process.platform);
-    const json = run(erden, ['store', 'path', '--json'], { env: fresh });
-    JSON.parse(json.stdout);
-    if (json.stderr !== '' || existsSync(join(settings, 'telemetry.json'))) {
-        throw new Error(`A --json run before the notice printed ${json.stderr} or kept the setting in ${settings}`);
-    }
-    const noticed = run(erden, ['--version'], { env: fresh });
-    if (noticed.stdout.trim() !== version || noticed.stderr !== TELEMETRY_NOTICE) {
-        throw new Error(`A first run did not print the telemetry notice on standard error alone: ${noticed.stderr}`);
-    }
-    if (!existsSync(join(settings, 'telemetry.json')) || existsSync(join(settings, 'telemetry-queue.jsonl'))) {
-        throw new Error(`A first run did not keep the telemetry setting, or queued an event, in ${settings}`);
+    // `--version` is the front's own command on Unix; `store path` the single executable's, through the front. A tree
+    // the single executable did not count as a release (a `source` install) would print no notice for it.
+    for (const command of frontTarget === undefined ? [['--version']] : [['--version'], ['store', 'path']]) {
+        rmSync(settings, { recursive: true, force: true });
+        const json = run(erden, ['store', 'path', '--json'], { env: fresh });
+        JSON.parse(json.stdout);
+        if (json.stderr !== '' || existsSync(join(settings, 'telemetry.json'))) {
+            throw new Error(`A --json run before the notice printed ${json.stderr} or kept the setting in ${settings}`);
+        }
+        const noticed = run(erden, command, { env: fresh });
+        if (noticed.stderr !== TELEMETRY_NOTICE) {
+            throw new Error(
+                `A first run of erden ${command.join(' ')} did not print the telemetry notice on standard error alone: ${noticed.stderr}`,
+            );
+        }
+        if (command[0] === '--version' && noticed.stdout.trim() !== version) {
+            throw new Error(`erden --version printed ${noticed.stdout}`);
+        }
+        if (!existsSync(join(settings, 'telemetry.json')) || existsSync(join(settings, 'telemetry-queue.jsonl'))) {
+            throw new Error(`A first run did not keep the telemetry setting, or queued an event, in ${settings}`);
+        }
     }
     rmSync(settings, { recursive: true, force: true });
     const untracked = run(erden, ['--version'], { env: { ...fresh, DO_NOT_TRACK: '1' } });
     if (untracked.stderr !== '' || existsSync(settings)) {
         throw new Error(`With DO_NOT_TRACK, a run printed ${untracked.stderr} or wrote ${settings}`);
     }
+    // A tree inside a directory that also holds a checkout's apps/cli/dist/bin.js (as a project with Erden installed
+    // from npm may): the front must run its own single executable, never that script.
+    mkdirSync(join(work, 'apps', 'cli', 'dist'), { recursive: true });
+    writeFileSync(
+        join(work, 'apps', 'cli', 'dist', 'bin.js'),
+        'process.stdout.write("not the archive");\nprocess.exit(9);\n',
+    );
     const doctor = run(erden, ['doctor', '--json'], { env, cwd: work }).stdout;
-    if (doctor.includes(root)) {
-        throw new Error('erden doctor from the archive tree named a workspace path');
+    if (doctor.includes(root) || doctor.includes('not the archive')) {
+        throw new Error('erden doctor from the archive tree named a workspace path or ran another CLI');
     }
     // The RDF comparison Worker imports n3 and rdf-canonize by path from lib/ (bundle.mjs): both load from the tree's
     // copies alone, with every package they need beside them.
@@ -156,11 +209,19 @@ try {
         const entry = pathToFileURL(join(modules, name, manifest.main ?? 'index.js')).href;
         run(node, ['--input-type=module', '--eval', `await import(${JSON.stringify(entry)});`], { cwd: work });
     }
-    const layout = windows ? ['bin/erden.exe', 'bin/den.cmd'] : ['bin/erden', 'bin/den'];
+    const layout = windows
+        ? ['bin/erden.exe', 'bin/den.cmd']
+        : ['bin/erden', 'bin/den', 'lib/erden-node', 'THIRD-PARTY-NOTICES/erden-front/THIRD-PARTY-NOTICES.md'];
     for (const path of [...layout, 'lib/package.json', 'LICENSE', 'NOTICE', 'THIRD-PARTY-NOTICES/npm']) {
         if (!existsSync(join(tree, path))) {
             throw new Error(`The archive tree has no ${path}`);
         }
+    }
+    if (!readFileSync(single).includes(`${SEA_FUSE}:1`)) {
+        throw new Error(`${single} is not a single executable`);
+    }
+    if (frontTarget !== undefined && readFileSync(erden).includes(SEA_FUSE)) {
+        throw new Error('bin/erden is a single executable, not the native front');
     }
     for (const absent of ['node', 'lib/dist', 'lib/src', 'lib/node_modules/effect']) {
         if (existsSync(join(tree, absent))) {
@@ -168,7 +229,7 @@ try {
         }
     }
     process.stdout.write(
-        `${JSON.stringify({ platform: platformName, archive: RELEASE_PLATFORMS[platformName].archive, version, ...report.smoke, singleExecutable: report.singleExecutable })}\n`,
+        `${JSON.stringify({ platform: platformName, archive: RELEASE_PLATFORMS[platformName].archive, version, ...report.smoke, singleExecutable: report.singleExecutable, front: report.front })}\n`,
     );
 } finally {
     rmSync(work, { recursive: true, force: true, maxRetries: 5 });

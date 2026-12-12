@@ -112,7 +112,8 @@ export function testSteps({ scratch }) {
         engine('reasoner (musl)', 'reasoner', '--musl'),
         pnpm('build:runtime'),
         pnpm('test:cli:packed'),
-        pnpm('test:cli:archive'),
+        // The archive's native front: one build of HEAD in the pinned builder image, kept by its sources' key.
+        { ...pnpm('test:cli:archive'), env: { ERDEN_FRONT_CACHE: join(cacheRoot(), 'fronts') } },
         pnpm('test:guards'),
         pnpm('test:workspace'),
         pnpm('test:distribution:clean'),
