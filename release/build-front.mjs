@@ -197,7 +197,9 @@ export function sha256(bytes) {
 
 /** Refuses a toolchain other than the qualified one (`rustc -vV` output). */
 function assertToolchain(versionOutput) {
-    const field = (name) => new RegExp(`^${name}: (.+)$`, 'mu').exec(versionOutput)?.[1]?.trim();
+    function field(name) {
+        return new RegExp(`^${name}: (.+)$`, 'mu').exec(versionOutput)?.[1]?.trim();
+    }
     const actual = { rustc: field('release'), commit: field('commit-hash'), llvm: field('LLVM version') };
     if (JSON.stringify(actual) !== JSON.stringify(RUST_TOOLCHAIN)) {
         throw new Error(

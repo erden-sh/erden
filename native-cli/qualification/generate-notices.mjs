@@ -99,7 +99,9 @@ function inventory(target, offline) {
     );
     const packages = new Map(metadata.packages.map((item) => [item.id, item]));
     const nodes = new Map(metadata.resolve.nodes.map((node) => [node.id, node]));
-    const procMacro = (id) => packages.get(id).targets.some((entry) => entry.kind.includes('proc-macro'));
+    function procMacro(id) {
+        return packages.get(id).targets.some((entry) => entry.kind.includes('proc-macro'));
+    }
     function closure(start, follow) {
         const seen = new Set();
         const pending = [start];

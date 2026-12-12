@@ -119,12 +119,13 @@ test('an archive build takes a front only with its record, of its target, versio
         bytes: 6,
         sha256: sha256(Buffer.from('front\n')),
     };
-    const write = (value) => {
-        const path = join(directory, `record-${String(Math.random()).slice(2)}.json`);
+    let records = 0;
+    function values(value) {
+        records += 1;
+        const path = join(directory, `record-${String(records)}.json`);
         writeFileSync(path, JSON.stringify(value));
-        return path;
-    };
-    const values = (value) => ({ front: binary, 'front-record': write(value) });
+        return { front: binary, 'front-record': path };
+    }
     assert.equal(checkedFront(values(record), 'linux-x64', '1.0.0', commit).record.sha256, record.sha256);
     assert.equal(checkedFront({}, 'win32-x64', '1.0.0', commit), undefined);
     assert.throws(() => checkedFront(values(record), 'win32-x64', '1.0.0', commit), /ships no native front/u);
