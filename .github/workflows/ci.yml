@@ -47,10 +47,70 @@ jobs:
               run: |
                   pnpm run reasoner:build:linux
                   echo "ERDEN_REASONER_BIN=$PWD/reasoner/source-build/x86_64-unknown-linux-gnu/erden-reasoner" >> "$GITHUB_ENV"
+            # The archive test's native front (bin/erden), one build in the pinned Rust builder image; a restored build
+            # is used only when its record names this commit's sources and build definition (release/build-front.mjs: the
+            # pinned image, toolchain and flags, from the engines' qualification scripts).
+            - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+              with:
+                  path: ${{ runner.temp }}/erden-fronts
+                  key: erden-front-x86_64-unknown-linux-gnu-${{ hashFiles('native-cli/**', 'native-gate/**', 'reasoner/erden-reasoner/**', 'reasoner/Cargo.toml', 'shacl/erden-shacl/**', 'shacl/Cargo.toml', 'apps/cli/package.json', 'release/build-front.mjs', 'reasoner/qualification/verify-binary-reproducible.mjs', 'shacl/qualification/verify-binary-reproducible.mjs') }}
             - run: pnpm run check:distribution:closure
             - run: pnpm run check:workspace
+              env:
+                  ERDEN_FRONT_CACHE: ${{ runner.temp }}/erden-fronts
             # Last, so an unpinned commit still reports every other result before it is refused.
             - run: node scripts/engine-pins-present.mjs
+
+    native:
+        # The native gate's and the native CLI front's own tests, with the engine binaries they run on (built as in the
+        # check job, from the same caches).
+        # A Blacksmith runner label; runner contents are not content-addressed.
+        runs-on: blacksmith-4vcpu-ubuntu-2404
+        steps:
+            - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+              with:
+                  fetch-depth: 0
+            - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+              with:
+                  version: 12.21.0
+                  run_install: false
+            - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+              with:
+                  node-version-file: .node-version
+                  cache: pnpm
+                  cache-dependency-path: pnpm-lock.yaml
+            - run: pnpm run bootstrap:workspace
+            - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+              with:
+                  path: shacl/linux-x64-gnu/bin
+                  key: erden-shacl-linux-x64-gnu-${{ hashFiles('shacl/erden-shacl/**', 'shacl/Cargo.*', 'shacl/rust-toolchain.toml', 'shacl/distribution/src/artifacts.js', 'shacl/qualification/verify-binary-reproducible.mjs') }}
+            - run: node shacl/qualification/build-from-source.mjs
+              env:
+                  GH_TOKEN: ${{ github.token }}
+            - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+              with:
+                  path: reasoner/source-build
+                  key: erden-reasoner-x86_64-unknown-linux-gnu-${{ hashFiles('reasoner/erden-reasoner/**', 'reasoner/Cargo.*', 'reasoner/rust-toolchain.toml', 'reasoner/distribution/src/artifacts.js', 'reasoner/qualification/verify-binary-reproducible.mjs') }}
+            - run: pnpm run reasoner:build:linux
+            # The tests' home, settings and caches in the runner's temporary directory: rustup and cargo keep their
+            # own homes (RUSTUP_HOME, CARGO_HOME), so only what the tests write moves.
+            - name: Use a temporary home for the native tests
+              run: |
+                  home="$RUNNER_TEMP/native-home"
+                  mkdir -p "$home/.cache" "$home/.config"
+                  {
+                      echo "RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup}"
+                      echo "CARGO_HOME=${CARGO_HOME:-$HOME/.cargo}"
+                      echo "HOME=$home"
+                      echo "XDG_CACHE_HOME=$home/.cache"
+                      echo "XDG_CONFIG_HOME=$home/.config"
+                  } >> "$GITHUB_ENV"
+            # rustup installs each crate's rust-toolchain.toml channel (1.98.0). --release: the process tests have
+            # wall-clock limits that an unoptimized build overruns.
+            - run: cargo test --release --locked
+              working-directory: native-gate
+            - run: cargo test --release --locked
+              working-directory: native-cli
 
     distribution-windows:
         # actions: read lets build-from-source.mjs fetch the minted engine binary when this runner image builds other
@@ -155,6 +215,9 @@ jobs:
                   --exclude packages/project/test/check-main-reports.test.ts
               env:
                   ERDEN_REASONER_BIN: ${{ github.workspace }}/reasoner/source-build/aarch64-unknown-linux-gnu/erden-reasoner
+            # The native CLI front as the arm64 archives ship it: a launcher that hands every command to Node.js.
+            - run: cargo test --release --locked
+              working-directory: native-cli
 
     distribution-macos-arm64:
         # actions: read lets build-from-source.mjs fetch the minted engine binary when this runner image builds other
@@ -201,3 +264,6 @@ jobs:
             - run: pnpm run check:distribution:closure
             - run: pnpm run test:distribution:clean
             - run: pnpm run test:distribution:clean:pnpm
+            # The native CLI front as the macOS archive ships it: a launcher that hands every command to Node.js.
+            - run: cargo test --release --locked
+              working-directory: native-cli

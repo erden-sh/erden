@@ -81,6 +81,10 @@ fn main() {
         .collect();
     let session = session::begin(&texts, CLI_VERSION);
     let code = write(&answer);
-    session.finish(code, started.elapsed().as_secs_f64() * 1000.0);
+    session.finish(
+        code,
+        started.elapsed().as_secs_f64() * 1000.0,
+        answer.check_path,
+    );
     std::process::exit(code);
 }

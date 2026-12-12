@@ -24,6 +24,9 @@ pub struct Answer {
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
     pub code: i32,
+    /// For `check` only: the path that answered it, sent as the telemetry event's `checkPath` (`native` for the
+    /// front's own answers, apps/cli/src/session.ts).
+    pub check_path: Option<&'static str>,
 }
 
 impl Answer {
@@ -33,6 +36,7 @@ impl Answer {
             stdout: stdout.into(),
             stderr: Vec::new(),
             code: crate::contracts::exit::SUCCESS,
+            check_path: None,
         }
     }
 }

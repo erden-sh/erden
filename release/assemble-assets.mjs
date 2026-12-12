@@ -54,6 +54,13 @@ function main() {
             `Erden is a registry for ontologies. This release holds the local tools: the \`erden\` command line tool (also`,
             'available as `den`), which checks an ontology project, packs it and talks to the hosted registry. Each archive',
             `carries everything the tool runs on: Node.js ${pins.node}, the Erden reasoner and the \`erden-shacl\` validator.`,
+            ...(pins.fronts === undefined
+                ? []
+                : [
+                      '',
+                      '`erden` now starts through a small native launcher; the Node runtime moved to `lib/erden-node`; install,',
+                      'upgrade and commands are unchanged. On Windows, `erden.exe` is still the single executable it was.',
+                  ]),
             '',
             '**This is a pre-1.0 release.** Commands and file formats can still change. The reasoner covers a documented',
             'part of OWL 2, not all of it: the [glossary](https://erden.sh/docs/glossary) lists what it reasons over today.',

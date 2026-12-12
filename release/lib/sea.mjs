@@ -1,7 +1,9 @@
-// The archive tree of a single executable application: `bin/erden` (`bin\erden.exe` on Windows) is the pinned Node.js
-// with the bundled CLI injected, `bin/den` the companion command that runs it, and `lib/` the sidecar files the CLI
-// reads from disk (bundle.mjs). The executable is Node.js itself, so `erden doctor`'s Node.js pin, the worker resource
-// limits and the permission model are Node's own.
+// The archive tree of a single executable application: the pinned Node.js with the bundled CLI injected, `bin/den`
+// the companion command that runs `bin/erden`, and `lib/` the sidecar files the CLI reads from disk (bundle.mjs). On
+// Windows the single executable is `bin\erden.exe`; on Unix it is `lib/erden-node`, and `bin/erden` is the native front
+// (native-cli/, built by release/build-front.mjs), which answers `--version`, `help` and the native check itself and
+// runs the single executable for everything else. The single executable is Node.js itself, so `erden doctor`'s
+// Node.js pin, the worker resource limits and the permission model are Node's own.
 //
 // The steps, on the platform the archive is for (the blob's code cache is that Node.js's V8):
 // 1. The bundle becomes a SEA blob, with a V8 code cache so the CLI starts without compiling its JavaScript, written
@@ -111,10 +113,16 @@ rem den: the companion command of erden. Runs the erden.exe beside this file.\r
 "%~dp0erden.exe" %*\r
 `;
 
+/** Where a tree of `os` keeps its single executable, relative to the tree: beside the front on Unix (bin/erden). */
+export function singleExecutablePath(os) {
+    return os === 'win32' ? 'bin/erden.exe' : 'lib/erden-node';
+}
+
 /**
  * Writes the single-executable tree at `stage` (bin/, lib/) from a deployed CLI at `deployed` and the Node.js
  * executable `node` of `os`. `enginePackages` are this platform's engine packages (`@erden/<name>`), already holding
- * their binaries; `work` is an empty directory for the intermediate files. Returns the build record's details.
+ * their binaries; `work` is an empty directory for the intermediate files. On Unix the tree's `bin/erden`, the native
+ * front, is the caller's to write. Returns the build record's details.
  */
 export async function writeSeaTree({ deployed, node, os, enginePackages, stage, work }) {
     mkdirSync(work, { recursive: true });
@@ -145,7 +153,8 @@ export async function writeSeaTree({ deployed, node, os, enginePackages, stage, 
 
     const bin = join(stage, 'bin');
     mkdirSync(bin, { recursive: true });
-    const executable = join(bin, os === 'win32' ? 'erden.exe' : 'erden');
+    // After the sidecar is pruned, so that no prune rule can reach it.
+    const executable = join(stage, ...singleExecutablePath(os).split('/'));
     copyFileSync(node, executable);
     chmodSync(executable, 0o755);
     const prepared = prepareExecutable(executable, os);
@@ -168,6 +177,7 @@ export async function writeSeaTree({ deployed, node, os, enginePackages, stage, 
         bundleBytes: bundled.bytes,
         blobBytes: readFileSync(blob).length,
         sidecarFiles: files.length,
+        path: singleExecutablePath(os),
         executable: prepared,
     };
 }

@@ -1,8 +1,12 @@
 // The install test: installs a built CLI archive with the install script, offline (`--archive`), and runs it on
 // examples/erden-demo as a user would: `erden doctor` (both engines verified), `erden init`, `erden check`,
 // `erden query` (the local SPARQL engine) and `erden pack`. Then it changes one byte of the installed reasoner and requires `erden check` to refuse with the
-// integrity error. The install script is written for the archive's own build record, so this runs before the pins
-// are committed (in the mint) as well as after. `--archive` is any archive the record names: the .tar.gz or .zip, or
+// integrity error. Where the archive's native front runs the native check (linux-x64), it also checks a project the
+// native check takes, twice with the nativeGate flag and once without it (the default), with the Node.js CLI out of
+// reach (so the front must answer itself, the second time from its recorded engine verification), and after the change requires that check to be refused too: the front hashes the
+// changed reasoner again, finds it is not the pinned one and hands the check to the single executable, which refuses.
+// On Unix, the installed lib/erden-node must print the version bin/erden does. The install script is written for the
+// archive's own build record, so this runs before the pins are committed (in the mint) as well as after. `--archive` is any archive the record names: the .tar.gz or .zip, or
 // the .tar.xz.
 //
 // On Linux (`--container`) everything runs in a pinned Ubuntu image with only libatomic added (`apt-get install
@@ -33,7 +37,13 @@ export const MUSL_INSTALL_TEST_IMAGE =
     'alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f';
 const DOCKER_PLATFORMS = Object.freeze({ x64: 'linux/amd64', arm64: 'linux/arm64' });
 
-/** The steps a user runs after installing, as a POSIX shell script; `$1` is the demo directory. */
+/** The future flag that turns the native check on (native-cli/src/commands/check/gate.rs). */
+const NATIVE_CHECK_FLAGS = 'nativeGate=true';
+
+/**
+ * The steps a user runs after installing, as a POSIX shell script; `$1` is the demo directory, and `$2`, where the
+ * front runs the native check, a project it takes.
+ */
 const POSIX_STEPS = `#!/bin/sh
 # Runs the installed CLI on a copy of the demo project, then refuses a reasoner changed by one byte.
 set -eu
@@ -43,6 +53,24 @@ erden="$HOME/.local/bin/erden"
 work=$(mktemp -d)
 cp -R "$1" "$work/demo"
 cd "$work"
+# The single executable beside the front (an archive with a front only) prints the front's version.
+single="$(dirname "$(readlink "$erden")")/../lib/erden-node"
+if [ -e "$single" ]; then
+    [ "$("$single" --version)" = "$("$erden" --version)" ] || { echo 'lib/erden-node and bin/erden disagree on the version' >&2; exit 1; }
+fi
+native=\${2:-}
+if [ -n "$native" ]; then
+    cp -R "$native" "$work/native"
+    # ERDEN_NODE_CLI names nothing: a check handed to the Node.js CLI would fail to start.
+    ERDEN_FUTURE_FLAGS=${NATIVE_CHECK_FLAGS} ERDEN_NODE_CLI=/nonexistent/erden-node "$erden" check native --json > native-check.json
+    ERDEN_FUTURE_FLAGS=${NATIVE_CHECK_FLAGS} ERDEN_NODE_CLI=/nonexistent/erden-node "$erden" check native --json > native-warm.json
+    cmp native-check.json native-warm.json
+    # The shipped default: no flag set, the front answers the native check itself.
+    env -u ERDEN_FUTURE_FLAGS ERDEN_NODE_CLI=/nonexistent/erden-node "$erden" check native --json > native-default.json
+    cmp native-check.json native-default.json
+    # Both runs exited 0, so the check passed; its report is longer than the summary below keeps.
+    echo passed > native-check.txt
+fi
 "$erden" doctor --json > doctor.json
 "$HOME/.local/bin/den" help > den-help.txt
 "$erden" help > erden-help.txt
@@ -64,7 +92,15 @@ if "$erden" check demo --json > /dev/null 2> tampered-check.txt; then
     exit 1
 fi
 "$erden" doctor --json > tampered-doctor.json || true
-for file in doctor.json init.json check.json query.json pack.json tampered-check.txt tampered-doctor.json; do
+files='doctor.json init.json check.json query.json pack.json tampered-check.txt tampered-doctor.json'
+if [ -n "$native" ]; then
+    if ERDEN_FUTURE_FLAGS=${NATIVE_CHECK_FLAGS} "$erden" check native --json > /dev/null 2> native-tampered.txt; then
+        echo 'the native check accepted a reasoner changed by one byte' >&2
+        exit 1
+    fi
+    files="$files native-check.txt native-tampered.txt"
+fi
+for file in $files; do
     printf '%s ' "\${file%.*}"
     tr '\\n' ' ' < "$file" | head -c 4000
     echo
@@ -198,13 +234,17 @@ export function recordPin(record, file) {
     return pin;
 }
 
-/** Checks the outputs the steps printed; returns a summary. */
-export function checkOutputs(text) {
+/** Checks the outputs the steps printed (with `native`, the native check's too); returns a summary. */
+export function checkOutputs(text, { native = false } = {}) {
     const outputs = Object.fromEntries(
         text
             .trim()
             .split('\n')
-            .filter((line) => /^(?:doctor|init|check|query|pack|tampered-check|tampered-doctor) /u.test(line))
+            .filter((line) =>
+                /^(?:doctor|init|check|query|pack|tampered-check|tampered-doctor|native-check|native-tampered) /u.test(
+                    line,
+                ),
+            )
             .map((line) => [line.slice(0, line.indexOf(' ')), line.slice(line.indexOf(' ') + 1)]),
     );
     const doctor = JSON.parse(outputs.doctor);
@@ -228,6 +268,18 @@ export function checkOutputs(text) {
             `erden doctor did not name the changed reasoner's digest: ${JSON.stringify(tampered.reasoner)}`,
         );
     }
+    let nativeCheck;
+    if (native) {
+        if (outputs['native-check']?.trim() !== 'passed') {
+            throw new Error(`The front's native check did not pass: ${String(outputs['native-check'])}`);
+        }
+        if (!(outputs['native-tampered'] ?? '').includes('CHECK_TOOLCHAIN_UNAVAILABLE')) {
+            throw new Error(
+                `The native check refused the changed reasoner without the integrity error: ${String(outputs['native-tampered'])}`,
+            );
+        }
+        nativeCheck = { outcome: 'passed', warm: 'same report', default: 'same report', tampered: 'refused' };
+    }
     return {
         doctor: doctor.outcome,
         reasoner: doctor.reasoner.actualPlatformPackage,
@@ -235,6 +287,7 @@ export function checkOutputs(text) {
         query: { triples },
         tamperedCheck: refusal.trim().slice(0, 200),
         tamperedDoctor: tampered.reasoner.failureCode,
+        ...(nativeCheck === undefined ? {} : { nativeCheck }),
     };
 }
 
@@ -259,6 +312,12 @@ function main() {
         mkdirSync(input);
         cpSync(values.archive, join(input, basename(values.archive)));
         cpSync(join(repository, 'examples/erden-demo'), join(input, 'demo'), { recursive: true });
+        // The front answers the native check on linux-x64 (glibc) only; elsewhere it hands every check to Node.js.
+        const native = record.front?.target === 'x86_64-unknown-linux-gnu';
+        if (native) {
+            cpSync(join(repository, 'bench/latency/fixtures/pass'), join(input, 'native'), { recursive: true });
+        }
+        const nativeArgument = native ? ' /in/native' : '';
         writeFileSync(join(input, 'install.sh'), scripts['install.sh']);
         writeFileSync(join(input, 'install.ps1'), scripts['install.ps1']);
         writeFileSync(join(input, 'steps.sh'), POSIX_STEPS);
@@ -283,7 +342,7 @@ function main() {
                 image,
                 'sh',
                 '-c',
-                `mkdir -p /tmp/home && sh /in/install.sh --archive /in/${basename(values.archive)} && sh /in/steps.sh /in/demo`,
+                `mkdir -p /tmp/home && sh /in/install.sh --archive /in/${basename(values.archive)} && sh /in/steps.sh /in/demo${nativeArgument}`,
             ]);
         } else if (process.platform === 'win32') {
             const archive = join(input, basename(values.archive));
@@ -301,11 +360,25 @@ function main() {
         } else {
             const home = join(work, 'home');
             mkdirSync(home);
-            const env = { ...process.env, HOME: home, DO_NOT_TRACK: '1' };
+            // The state and the native check's cache in the temporary home too.
+            const env = {
+                ...process.env,
+                HOME: home,
+                XDG_CONFIG_HOME: join(home, '.config'),
+                XDG_CACHE_HOME: join(home, '.cache'),
+                DO_NOT_TRACK: '1',
+            };
+            delete env.ERDEN_NODE_CLI;
             run('sh', [join(input, 'install.sh'), '--archive', join(input, basename(values.archive))], { env });
-            output = run('sh', [join(input, 'steps.sh'), join(input, 'demo')], { env });
+            output = run(
+                'sh',
+                [join(input, 'steps.sh'), join(input, 'demo'), ...(native ? [join(input, 'native')] : [])],
+                {
+                    env,
+                },
+            );
         }
-        const summary = checkOutputs(output);
+        const summary = checkOutputs(output, { native });
         process.stdout.write(
             `${JSON.stringify({ platform: record.platform, archive: basename(values.archive), container: values.container, ...summary })}\n`,
         );

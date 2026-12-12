@@ -122,6 +122,11 @@ mkdir -p "$HOME"
 sh /in/install.sh --no-modify-path
 erden="$HOME/.local/bin/erden"
 echo "version $("$erden" --version)"
+# The single executable the native front runs (a release with a front only) answers a command the front hands it.
+single="$HOME/.local/share/erden/$2/lib/erden-node"
+if [ -e "$single" ]; then
+    echo "single-version $("$single" --version)"
+fi
 echo "doctor $("$erden" doctor --json | tr '\\n' ' ')"
 work=$(mktemp -d)
 cp -R /in/demo "$work/demo"
@@ -198,6 +203,9 @@ async function verifyMusl(values) {
     );
     if (lines.version !== version) {
         throw new Error(`erden --version says ${String(lines.version)}, not ${version}`);
+    }
+    if (lines['single-version'] !== undefined && lines['single-version'] !== version) {
+        throw new Error(`lib/erden-node --version says ${lines['single-version']}, not ${version}`);
     }
     const doctor = JSON.parse(lines.doctor ?? '{}');
     for (const engine of [doctor.reasoner, doctor.shaclEngine]) {
@@ -281,6 +289,15 @@ function main(values) {
             throw new Error(`erden --version says ${reported}, not ${version}`);
         }
         console.log(`erden --version: ${reported}`);
+        // On Unix, `erden --version` is the native front's own answer; the single executable it runs answers too.
+        const single = join(installedTarget(home, version), 'lib', 'erden-node');
+        if (process.platform !== 'win32' && existsSync(single)) {
+            const singleVersion = must(single, ['--version']).trim();
+            if (singleVersion !== version) {
+                throw new Error(`lib/erden-node --version says ${singleVersion}, not ${version}`);
+            }
+            console.log(`lib/erden-node --version: ${singleVersion}`);
+        }
 
         const doctor = JSON.parse(erden(['doctor', '--json']));
         for (const engine of [doctor.reasoner, doctor.shaclEngine]) {

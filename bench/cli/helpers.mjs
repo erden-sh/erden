@@ -16,6 +16,8 @@ import { join, resolve } from 'node:path';
 
 export const REPO = resolve(import.meta.dirname, '../..');
 export const FIXTURES = join(REPO, 'bench/latency/fixtures');
+/** This checkout's gate build, which the Node.js CLI finds by itself (build it first). */
+export const GATE = join(REPO, 'native-gate/target/release/erden-gate');
 
 export function sha256(text) {
     return createHash('sha256').update(text).digest('hex');

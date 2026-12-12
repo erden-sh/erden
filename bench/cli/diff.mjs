@@ -4,7 +4,7 @@
 // standard error, the exit code, the project files (names, modes, bytes) and the entries written to the home, cache
 // and config directories. Every case must be identical, except the deliberate divergences bench/cli/divergences.md lists.
 //
-//   node bench/cli/diff.mjs [--front native-cli/target/release/erden] [--gate native-gate/target/release/erden-gate]
+//   node bench/cli/diff.mjs [--front native-cli/target/release/erden]
 //                           [--only <name>]...   (repeatable, one exact case name each)
 //                           [--area <name>]...   (repeatable, one case file of bench/cli/cases each, without .mjs)
 //                           [--list]             (print the selected cases, one JSON line each, and run nothing)
@@ -15,8 +15,10 @@
 //
 //
 // The Node.js CLI is `node apps/cli/dist/bin.js` (build it first); the front runs it for what it does not answer, with
-// ERDEN_NODE_CLI naming the same bin.js. The Node.js CLI gets ERDEN_NATIVE_GATE (--gate), so that with the nativeGate
-// flag on it runs the gate as a subprocess where the front runs it in process. A preload (NODE_OPTIONS) marks every run
+// ERDEN_NODE_CLI naming the same bin.js. The Node.js CLI finds this checkout's gate build
+// (native-gate/target/release/erden-gate, build it first) by itself, so that with the nativeGate flag on it runs the
+// gate as a subprocess where the front runs it in process. ERDEN_NATIVE_GATE is set only by the cases that test it: the
+// front leaves every check to the Node.js CLI when it is set. A preload (NODE_OPTIONS) marks every run
 // in which Node.js started, so each case also states whether the front answered it itself (`native`) or ran the
 // Node.js CLI (`node`), and the expectation is checked.
 //
@@ -44,14 +46,13 @@ import { join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
-import { FIXTURES, REPO, sha256 } from './helpers.mjs';
+import { FIXTURES, GATE, REPO, sha256 } from './helpers.mjs';
 
 const BIN = join(REPO, 'apps/cli/dist/bin.js');
 
 const { values } = parseArgs({
     options: {
         front: { type: 'string', default: join(REPO, 'native-cli/target/release/erden') },
-        gate: { type: 'string', default: join(REPO, 'native-gate/target/release/erden-gate') },
         // Repeatable, one exact case name each, so a name may contain commas.
         only: { type: 'string', multiple: true },
         // Repeatable: one case file of bench/cli/cases each, by name without .mjs.
@@ -137,7 +138,7 @@ for (const name of DIVERGENCES) {
     }
 }
 
-for (const path of [values.front, values.gate, BIN]) {
+for (const path of [values.front, GATE, BIN]) {
     if (!existsSync(path)) {
         throw new Error(`${path} does not exist; build it first`);
     }
@@ -182,7 +183,6 @@ function environment(root, extra) {
         ERDEN_NO_UPDATE_NOTIFIER: '1',
         LANG: 'C.UTF-8',
         LC_ALL: 'C.UTF-8',
-        ERDEN_NATIVE_GATE: values.gate,
         ERDEN_NODE_CLI: BIN,
         NODE_OPTIONS: `--require=${MARKER}`,
         ERDEN_DIFF_MARK: join(root, 'node-ran'),

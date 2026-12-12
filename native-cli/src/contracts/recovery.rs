@@ -342,6 +342,7 @@ pub fn usage_failure(command: &str, message: &str, json: bool) -> Option<crate::
         stdout: Vec::new(),
         stderr,
         code: crate::contracts::exit::USAGE,
+        check_path: None,
     })
 }
 

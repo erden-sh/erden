@@ -2,7 +2,7 @@
 import { chmodSync, copyFileSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { CLI_VERSION, editManifest, FLAG, FLAG_OFF, futureFlags, WHEN_READ } from '../helpers.mjs';
+import { CLI_VERSION, editManifest, FLAG, FLAG_OFF, futureFlags, GATE, WHEN_READ } from '../helpers.mjs';
 
 export const CASES = [
     // The nativeGate flag is on by default: the front answers without ERDEN_FUTURE_FLAGS.
@@ -182,6 +182,26 @@ export const CASES = [
         name: 'check without a cache directory',
         args: ['check', '--json'],
         env: { ...FLAG, XDG_CACHE_HOME: 'relative-cache' },
+        expect: 'node',
+    },
+    // ERDEN_NATIVE_GATE, whatever it names (an empty value included), leaves the check to the Node.js CLI, which runs
+    // the gate it names or reports it unavailable.
+    {
+        name: 'check with ERDEN_NATIVE_GATE',
+        args: ['check', '--json'],
+        env: { ...FLAG, ERDEN_NATIVE_GATE: GATE },
+        expect: 'node',
+    },
+    {
+        name: 'check-native with ERDEN_NATIVE_GATE naming no file',
+        args: ['check-native', '--json'],
+        env: { ERDEN_NATIVE_GATE: '/nonexistent/erden-gate' },
+        expect: 'node',
+    },
+    {
+        name: 'check with ERDEN_NATIVE_GATE empty',
+        args: ['check', '--json'],
+        env: { ...FLAG, ERDEN_NATIVE_GATE: '' },
         expect: 'node',
     },
     {

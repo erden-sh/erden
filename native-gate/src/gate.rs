@@ -129,8 +129,20 @@ pub fn version() -> Output {
 }
 
 pub fn pins_ok(engines: &Engines) -> Result<(), Refusal> {
-    verify_pin(&engines.reasoner, REASONER_PIN, REASONER_BYTES)?;
-    verify_pin(&engines.shacl, SHACL_PIN, SHACL_BYTES)?;
+    pins_ok_with_cache(engines, pin_cache_base().as_deref())
+}
+
+/// The pin cache's directory: `$XDG_CACHE_HOME`, else `$HOME/.cache`; None without either.
+fn pin_cache_base() -> Option<PathBuf> {
+    std::env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache")))
+}
+
+/// `pins_ok` with the pin cache under `cache` (`erden-native-gate/v1/pins` below it); a test names a scratch one.
+fn pins_ok_with_cache(engines: &Engines, cache: Option<&Path>) -> Result<(), Refusal> {
+    verify_pin(&engines.reasoner, REASONER_PIN, REASONER_BYTES, cache)?;
+    verify_pin(&engines.shacl, SHACL_PIN, SHACL_BYTES, cache)?;
     let adapter = sha256_prefixed(ADAPTER_CONTRACT.as_bytes());
     let calculus = sha256_prefixed(CALCULUS_CONTRACT.as_bytes());
     if adapter != *"sha256:b923a50baa9b12d132a5d3088d7cc5ee54b6a3b8ade1a2126027720ace476001"
@@ -143,7 +155,7 @@ pub fn pins_ok(engines: &Engines) -> Result<(), Refusal> {
     Ok(())
 }
 
-fn verify_pin(path: &Path, pin: &str, bytes: u64) -> Result<(), Refusal> {
+fn verify_pin(path: &Path, pin: &str, bytes: u64, cache: Option<&Path>) -> Result<(), Refusal> {
     let meta = fs::metadata(path).map_err(|_| {
         Refusal::integrity(format!("qualified engine is missing at {}", path.display()))
     })?;
@@ -152,7 +164,7 @@ fn verify_pin(path: &Path, pin: &str, bytes: u64) -> Result<(), Refusal> {
             "a qualified engine binary does not match its pin",
         ));
     }
-    let digest = cached_pin_digest(path, &meta)
+    let digest = cached_pin_digest(path, &meta, cache)
         .ok_or_else(|| Refusal::integrity("a qualified engine binary could not be read"))?;
     if digest != pin {
         return Err(Refusal::integrity(
@@ -164,15 +176,11 @@ fn verify_pin(path: &Path, pin: &str, bytes: u64) -> Result<(), Refusal> {
 
 /// Remembers a pin digest for this path's size and mtime. A flipped byte changes mtime, so the
 /// next call hashes again and refuses. Unchanged warm calls do not read the binary.
-fn cached_pin_digest(path: &Path, meta: &fs::Metadata) -> Option<String> {
+fn cached_pin_digest(path: &Path, meta: &fs::Metadata, base: Option<&Path>) -> Option<String> {
     let modified = meta.modified().ok()?;
     let stamp = format!("{:?}-{}", modified, meta.len());
     let key = sha256_hex(format!("{}:{stamp}", path.display()).as_bytes());
-    let cache = std::env::var_os("XDG_CACHE_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".cache")))?
-        .join("erden-native-gate/v1/pins")
-        .join(key);
+    let cache = base?.join("erden-native-gate/v1/pins").join(key);
     if let Ok(saved) = fs::read_to_string(&cache) {
         let saved = saved.trim().to_owned();
         if !saved.is_empty() {
@@ -4764,7 +4772,7 @@ mod tests {
 
 #[cfg(test)]
 mod engine_args {
-    use super::{Args, Engines, RefusalKind, engines_beside_exe, parse_args, pins_ok};
+    use super::{Args, Engines, RefusalKind, engines_beside_exe, parse_args, pins_ok_with_cache};
     use std::fs;
     use std::path::PathBuf;
 
@@ -4815,9 +4823,20 @@ mod engine_args {
     #[test]
     fn named_engines_are_held_to_the_compiled_pins() {
         let found = engines_beside_exe().expect("qualified engines");
-        pins_ok(&found).expect("the checkout's engines match the pins");
+        // The pin cache in the scratch directory, never the ambient ~/.cache/erden-native-gate.
         let scratch = std::env::temp_dir().join(format!("erden-gate-pins-{}", std::process::id()));
         fs::create_dir_all(&scratch).expect("scratch");
+        let cache = scratch.join("cache");
+        let pins_ok = |engines: &Engines| pins_ok_with_cache(engines, Some(&cache));
+        pins_ok(&found).expect("the checkout's engines match the pins");
+        // Warm: the second check reads the digests the first one cached there.
+        pins_ok(&found).expect("the cached digests match the pins");
+        assert_eq!(
+            fs::read_dir(cache.join("erden-native-gate/v1/pins"))
+                .expect("pin cache in the scratch directory")
+                .count(),
+            2
+        );
         let missing = Engines {
             reasoner: scratch.join("absent"),
             shacl: found.shacl.clone(),

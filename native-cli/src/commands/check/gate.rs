@@ -18,6 +18,8 @@ use crate::{engines, inspect, paths};
 /// packages/project/src/check/native-gate.ts). It is on by default (`NATIVE_GATE_DEFAULT`).
 const FUTURE_FLAGS_ENVIRONMENT: &str = "ERDEN_FUTURE_FLAGS";
 const NATIVE_GATE_FLAG: &str = "nativeGate";
+/// The front answers `check` only from the native gate, so its check events name that path (`checkPath`).
+const CHECK_PATH: &str = "native";
 
 /// What the front makes of `ERDEN_FUTURE_FLAGS` for `nativeGate`.
 #[derive(Debug, PartialEq, Eq)]
@@ -67,14 +69,23 @@ fn native_gate_on(environment: &EnvironmentFlag, manifest: Option<bool>) -> bool
     }
 }
 
-/// A setting the native gate does not run with, or that changes how the CLI finds its engines: the reasoner limits
-/// (`ERDEN_REASONER_MAX_*`), the SHACL wall time, a source-built reasoner (`ERDEN_REASONER_BIN`). The CLI decides
-/// those, and refuses the invalid ones, itself.
-fn engine_settings_present() -> bool {
-    std::env::vars_os().any(|(name, _)| {
-        let name = name.as_encoded_bytes();
-        name.starts_with(b"ERDEN_REASONER_") || name.starts_with(b"ERDEN_SHACL_")
-    })
+/// The environment variable that names the gate binary the CLI runs (`ERDEN_NATIVE_GATE`).
+const NATIVE_GATE_ENVIRONMENT: &str = "ERDEN_NATIVE_GATE";
+
+/// Whether an environment variable is a setting the front leaves to the CLI: one the native gate does not run with,
+/// or that changes how the CLI finds its engines or its gate. The reasoner limits (`ERDEN_REASONER_MAX_*`), the SHACL
+/// wall time, a source-built reasoner (`ERDEN_REASONER_BIN`), and `ERDEN_NATIVE_GATE`, set to any value: the CLI runs
+/// the gate it names, or reports it unavailable, never the gate linked into the front. The CLI decides those, and
+/// refuses the invalid ones, itself.
+fn left_to_the_cli(name: &std::ffi::OsStr) -> bool {
+    let name = name.as_encoded_bytes();
+    name.starts_with(b"ERDEN_REASONER_")
+        || name.starts_with(b"ERDEN_SHACL_")
+        || name == NATIVE_GATE_ENVIRONMENT.as_bytes()
+}
+
+fn settings_for_the_cli_present() -> bool {
+    std::env::vars_os().any(|(name, _)| left_to_the_cli(&name))
 }
 
 /// Whether the gate has a cache directory, as `nativeGateMissingCache` decides: an absolute `XDG_CACHE_HOME`, or when
@@ -88,7 +99,7 @@ fn cache_directory_present() -> bool {
 
 /// The answer the Node.js CLI would give, or None where the front leaves the command to it.
 pub fn run(arguments: &CheckArguments) -> Option<Answer> {
-    if engine_settings_present() || !cache_directory_present() {
+    if settings_for_the_cli_present() || !cache_directory_present() {
         return None;
     }
     let environment = environment_flag(std::env::var_os(FUTURE_FLAGS_ENVIRONMENT).as_deref());
@@ -139,6 +150,7 @@ pub fn run(arguments: &CheckArguments) -> Option<Answer> {
             stdout: output.stdout,
             stderr: Vec::new(),
             code: 0,
+            check_path: Some(CHECK_PATH),
         }),
         1 => {
             // The stored stderr of a replayed report may come from another build; the line is written here, from
@@ -152,6 +164,7 @@ pub fn run(arguments: &CheckArguments) -> Option<Answer> {
                 stdout: output.stdout,
                 stderr,
                 code: 1,
+                check_path: Some(CHECK_PATH),
             })
         }
         _ => None,
@@ -162,7 +175,30 @@ pub fn run(arguments: &CheckArguments) -> Option<Answer> {
 mod tests {
     use std::ffi::OsStr;
 
-    use super::{EnvironmentFlag, environment_flag, native_gate_on};
+    use super::{EnvironmentFlag, environment_flag, left_to_the_cli, native_gate_on};
+
+    /// The engine overrides and ERDEN_NATIVE_GATE (whatever its value, an empty one included) leave the check to the
+    /// CLI before the front reads or writes anything; other ERDEN_ variables do not.
+    #[test]
+    fn the_cli_decides_engine_and_gate_overrides() {
+        for name in [
+            "ERDEN_NATIVE_GATE",
+            "ERDEN_REASONER_BIN",
+            "ERDEN_REASONER_MAX_WALL_TIME_MS",
+            "ERDEN_SHACL_MAX_WALL_TIME_MS",
+        ] {
+            assert!(left_to_the_cli(OsStr::new(name)), "{name}");
+        }
+        for name in [
+            "ERDEN_NATIVE_GATE_X",
+            "ERDEN_NATIVE",
+            "ERDEN_FUTURE_FLAGS",
+            "ERDEN_NODE_CLI",
+            "XDG_CACHE_HOME",
+        ] {
+            assert!(!left_to_the_cli(OsStr::new(name)), "{name}");
+        }
+    }
 
     #[test]
     fn reads_the_environment_as_the_cli_does() {

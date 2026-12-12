@@ -154,7 +154,15 @@ async function main() {
             const output = succeed('pnpm', ['exec', command, '--version'], { cwd: project }).trim();
             expect(output.includes(version), `pnpm exec ${command} --version printed ${JSON.stringify(output)}`);
         }
-        // The launcher's exit status is Erden's: compare with the executable run directly on an unknown command.
+        // On Unix, bin/erden is the native front and lib/erden-node the single executable it runs: installed executable,
+        // answering for the same version.
+        const single = join(installedRoot(project, platformPackageName(host)), 'lib', 'erden-node');
+        if (RELEASE_PLATFORMS[host].os !== 'win32' && existsSync(single)) {
+            const output = succeed(single, ['--version']).trim();
+            expect(output.includes(version), `lib/erden-node --version printed ${JSON.stringify(output)}`);
+        }
+        // The launcher's exit status is Erden's: compare with the executable run directly on an unknown command (which
+        // the front hands to the single executable, so this runs the Node.js CLI too).
         const executable = join(installedRoot(project, platformPackageName(host)), 'bin', 'erden');
         const direct = run(executable, ['no-such-command']);
         const launched = run('pnpm', ['exec', 'erden', 'no-such-command'], { cwd: project });

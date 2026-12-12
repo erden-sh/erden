@@ -47,11 +47,16 @@ precedence = "override"
 SPDX-FileCopyrightText = "the MIT License's authors"
 SPDX-License-Identifier = "MIT"
 
-# Third-party license texts and notices, copied byte for byte from the engines' locked dependencies and named by their
-# SHA-256. Each is the license or notice of the component that ships it (each engine's THIRD-PARTY-NOTICES.md and
-# sbom.json name the component) and stays under the terms it states.
+# Third-party license texts and notices, copied byte for byte from the engines' and the native front's locked
+# dependencies and named by their SHA-256. Each is the license or notice of the component that ships it (each
+# THIRD-PARTY-NOTICES.md and sbom.json beside it names the component) and stays under the terms it states.
 [[annotations]]
-path = ["reasoner/qualification/licenses/**", "shacl/qualification/licenses/**"]
+path = [
+    "native-cli/qualification/gate/licenses/**",
+    "native-cli/qualification/launcher/licenses/**",
+    "reasoner/qualification/licenses/**",
+    "shacl/qualification/licenses/**",
+]
 precedence = "override"
 SPDX-FileCopyrightText = "the respective upstream authors"
 SPDX-License-Identifier = "LicenseRef-Third-Party-Notices"

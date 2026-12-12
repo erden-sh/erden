@@ -30,8 +30,10 @@ the queue.
 | `channel`    | `stable`                               | `stable` or `canary`                                                                                                             |
 | `os`         | `linux`                                | `linux`, `darwin` or `win32`                                                                                                     |
 | `arch`       | `x64`                                  | `x64` or `arm64`                                                                                                                 |
+| `checkPath`  | `native`                               | only when `command` is `check`: which path answered it, `native` (the native gate) or `legacy` (the Node.js check)               |
 
-That is the whole event (plus a `schema` field naming its format). It **never** includes file or directory paths,
+That is the whole event (plus a `schema` field naming its format). `checkPath` is optional: CLIs before it existed
+do not send it, and the Worker accepts an event with or without it, but only on a `check` event. It **never** includes file or directory paths,
 project or package names, aliases, IRIs, command arguments or flags, query text, registry addresses, error messages,
 your username, hostname or IP address, or anything about your account. The telemetry Worker refuses any event that is
 not exactly this, including a command name that is not on its fixed list.
@@ -43,6 +45,9 @@ code such as `DE`) and the **UTC day** it arrived, and stores:
 
 - **Command runs, without the install ID**: per day, command, outcome, version, channel, OS, architecture and country,
   the number of runs and their total and longest duration. Kept **730 days**.
+- **Check runs by the path that answered them, without the install ID**: for `check` events that carry `checkPath`,
+  per day, path, outcome, version, channel, OS, architecture and country, the number of runs and their total and
+  longest duration. Kept **730 days**.
 - **Which install IDs were active on which day**, and nothing else with them, only to count distinct installs. Kept
   **35 days**, then deleted.
 - **Distinct install counts, without any ID**: per day, how many installs were active that day, in the 7 days and in
@@ -71,6 +76,7 @@ event is named `cli_command_run` and holds exactly:
 | `channel`                 | `stable`  | `stable` or `canary`                                                    |
 | `os`                      | `linux`   | `linux`, `darwin` or `win32`                                            |
 | `arch`                    | `x64`     | `x64` or `arm64`                                                        |
+| `check_path`              | `native`  | the check path, as above; only when the event has one                   |
 | `country`                 | `DE`      | the two-letter country the Worker derived, as above; empty when unknown |
 | `$geoip_disable`          | `true`    | tells PostHog not to look up a location                                 |
 | `$process_person_profile` | `false`   | tells PostHog not to make a person profile                              |
@@ -130,6 +136,11 @@ to, so nothing piles up while you are offline). Disabling keeps the install ID i
 while telemetry is off) so that turning it back on does not count you as a new install. Delete the file to forget the
 ID. The server keeps an install ID for 35 days at most, as above; to have it deleted sooner, open an issue at
 <https://github.com/erden-sh/erden/issues> with the ID `erden telemetry status` shows.
+
+The same directory holds `engines/` once `erden check` has run by the native gate (the default where it applies):
+the engine binaries it has verified against their pins, so that a later run need not hash them again. It is used only
+by the native check, which also keeps a proof cache in `$XDG_CACHE_HOME/erden-native-gate/`
+(`~/.cache/erden-native-gate/`). Neither holds anything about you or is sent anywhere, and both are safe to delete.
 
 ## Update checks
 
