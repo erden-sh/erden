@@ -1,13 +1,14 @@
 // The native gate: `erden-gate`, the in-process Rust build of `erden check` for the projects it covers (one ontology
 // layer set, Turtle shapes, asserted competency questions, no dependencies). The CLI runs it for `erden check-native`
-// and, when the `nativeGate` future flag is on, for `erden check`. Its report is the legacy check's report except for
-// the fields that name the executing tool.
+// and, when the `nativeGate` future flag is on (the default from Erden 0.4.0), for `erden check`. Its report is the
+// legacy check's report except for the fields that name the executing tool.
 //
 // Fallback rules (what `erden check` does with the flag on):
-// - the gate is not available here (no binary, or a runtime other than linux x64 glibc): the legacy check, and one note
-//   on standard error;
+// - the gate is not available here (no binary, or a runtime other than linux x64 glibc): the legacy check, with one
+//   note on standard error when the flag was set on (by ERDEN_FUTURE_FLAGS or the manifest), silently under the
+//   default;
 // - the gate refuses the project as outside what it checks, or cannot finish it (`NATIVE_GATE_UNSUPPORTED`): the
-//   legacy check, which is the reference, and one note on standard error;
+//   legacy check, which is the reference, with the same note rule;
 // - the gate refuses because an engine is missing, altered or not the pinned identity (`NATIVE_GATE_INTEGRITY`), or it
 //   fails in any way it did not classify: the failure surfaces and nothing else runs.
 import { spawn } from 'node:child_process';
@@ -18,6 +19,7 @@ import { Effect } from 'effect';
 
 import {
     decodeCheckProjectReport,
+    FUTURE_FLAG_DEFAULTS,
     KNOWN_FUTURE_FLAGS,
     nodeCurrentToolchainService,
     type CheckProjectReport,
@@ -86,19 +88,26 @@ export function projectFutureFlags(from: string, manifestPath: string | undefine
     }
 }
 
+/** A future flag's value for this run, and whether something set it or it is the flag's default. */
+export interface FutureFlagSetting {
+    readonly on: boolean;
+    /** `environment` or `manifest` when that set the flag either way; `default` when neither did. */
+    readonly source: 'environment' | 'manifest' | 'default';
+}
+
 /**
- * Whether a future flag is on. The environment (`ERDEN_FUTURE_FLAGS`) decides when it names the flag, either way, so
- * an operator can force it on or off; otherwise the project manifest's `futureFlags` does; otherwise it is off. A value
- * other than true or false in the environment is refused. `manifest` may be a function, called only when the
- * environment does not decide, so that a forced flag costs no manifest read.
+ * A future flag's value for this run. The environment (`ERDEN_FUTURE_FLAGS`) decides when it names the flag, either
+ * way, so an operator can force it on or off; otherwise the project manifest's `futureFlags` does; otherwise the flag
+ * has its default (`FUTURE_FLAG_DEFAULTS`). A value other than true or false in the environment is refused. `manifest`
+ * may be a function, called only when the environment does not decide, so that a forced flag costs no manifest read.
  */
-export function readFutureFlag(
+export function readFutureFlagSetting(
     flag: FutureFlag,
     options: {
         readonly environment: Readonly<Record<string, string | undefined>>;
         readonly manifest?: FutureFlagSource | (() => FutureFlagSource | undefined) | undefined;
     },
-): boolean {
+): FutureFlagSetting {
     const text = options.environment[FUTURE_FLAGS_ENVIRONMENT];
     if (text !== undefined && text.trim() !== '') {
         let found: boolean | undefined;
@@ -120,11 +129,19 @@ export function readFutureFlag(
             }
         }
         if (found !== undefined) {
-            return found;
+            return { on: found, source: 'environment' };
         }
     }
     const manifest = typeof options.manifest === 'function' ? options.manifest() : options.manifest;
-    return manifest?.futureFlags?.[flag] === true;
+    const set = manifest?.futureFlags?.[flag];
+    return typeof set === 'boolean'
+        ? { on: set, source: 'manifest' }
+        : { on: FUTURE_FLAG_DEFAULTS[flag], source: 'default' };
+}
+
+/** Whether a future flag is on for this run: `readFutureFlagSetting(...).on`. */
+export function readFutureFlag(flag: FutureFlag, options: Parameters<typeof readFutureFlagSetting>[1]): boolean {
+    return readFutureFlagSetting(flag, options).on;
 }
 
 export type NativeGateLookup =
@@ -236,6 +253,18 @@ export function nativeGateUnsupportedSettings(
     return changed
         ? `the native gate runs with the default limits only (${[...REASONER_LIMIT_ENVIRONMENT_NAMES, SHACL_WALL_TIME_VARIABLE].join(', ')} unset)`
         : undefined;
+}
+
+/**
+ * Why the gate cannot run in this environment, or undefined when it can. The gate keeps its engine pin digests and its
+ * state in a cache directory (`$XDG_CACHE_HOME`, else `$HOME/.cache`) and refuses as an integrity failure without one,
+ * so a run with neither (such as `env -i erden check`) is left to the legacy check.
+ */
+export function nativeGateMissingCache(environment: Readonly<Record<string, string | undefined>>): string | undefined {
+    const cache = environment.XDG_CACHE_HOME;
+    const home = environment.HOME;
+    const usable = cache === undefined ? home !== undefined && isAbsolute(home) : isAbsolute(cache);
+    return usable ? undefined : 'the native gate needs a cache directory (an absolute XDG_CACHE_HOME or HOME)';
 }
 
 /**

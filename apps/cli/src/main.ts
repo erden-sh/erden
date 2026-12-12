@@ -111,9 +111,10 @@ import {
     locateNativeGate,
     NATIVE_GATE_MANIFEST,
     nativeGateProject,
+    nativeGateMissingCache,
     nativeGateUnsupportedSettings,
     projectFutureFlags,
-    readFutureFlag,
+    readFutureFlagSetting,
     runNativeGate,
     type NativeGateLookup,
     type NativeGateOutcome,
@@ -237,12 +238,13 @@ Packaging lint (lint):
   other IRIs it is imported by under provides; a project allows one import no dependency can satisfy, with its
   reason, under lint.allowedImports. Exit code 1 means at least one error.
 
-Native gate (experimental):
-  erden check-native checks with the native gate (erden-gate); ERDEN_NATIVE_GATE names it, else a source checkout's
-  release build is used. The nativeGate future flag makes erden check use it where it can, and run the full check
-  (with one note on standard error) where it cannot. An engine integrity refusal is never retried. Turn the flag on
-  in the manifest with "futureFlags": { "nativeGate": true } (CLI 0.4.0 and newer), or for one run with
-  ERDEN_FUTURE_FLAGS=nativeGate; ERDEN_FUTURE_FLAGS=nativeGate=false turns it off whatever the manifest says.
+Native gate:
+  By default, erden check uses the native gate (erden-gate) where it can, and runs the full check where it cannot:
+  no gate on this system, or a project outside what the gate checks. An engine integrity refusal is never retried.
+  Turn this off (the nativeGate future flag) in the manifest with "futureFlags": { "nativeGate": false } (CLI 0.4.0
+  and newer), or for one run with ERDEN_FUTURE_FLAGS=nativeGate=false, which wins over the manifest. When the flag
+  is set on explicitly (true in either place), a fallback writes one note on standard error. Use erden check-native
+  to check with the native gate only; ERDEN_NATIVE_GATE names it, else a source checkout's release build is used.
 
 Reasoner limits (check):
   ERDEN_REASONER_MAX_WALL_TIME_MS, ERDEN_REASONER_MAX_INPUT_AXIOMS, ERDEN_REASONER_MAX_INFERENCES, and
@@ -835,13 +837,18 @@ async function checkCommand(
             manifestPath: config === undefined ? undefined : resolve(cwd, config),
         };
     }
-    let native: boolean;
+    // `check-native` always runs the gate. `check` runs it when the nativeGate flag is on (its default); where the gate
+    // cannot answer, the full check runs, with a note on standard error only when the flag was set on explicitly. Under
+    // the default the fallback is silent: an installed CLI ships no gate yet, so a note would print on every check.
+    let native: { readonly on: boolean; readonly explicit: boolean };
     try {
-        native =
-            command === 'check-native' ||
-            readFutureFlag('nativeGate', {
+        if (command === 'check-native') {
+            native = { on: true, explicit: true };
+        } else {
+            const setting = readFutureFlagSetting('nativeGate', {
                 environment,
-                // Any failure here (even of the working directory) leaves the flag off; the check reports it below.
+                // Any failure here (even of the working directory) leaves the flag to its default; the check reports
+                // it below.
                 manifest: () => {
                     try {
                         const { from, manifestPath } = paths();
@@ -851,6 +858,8 @@ async function checkCommand(
                     }
                 },
             });
+            native = { on: setting.on, explicit: setting.source !== 'default' };
+        }
     } catch (cause) {
         throw new CliUsageError(
             cause instanceof FutureFlagSettingError ? cause.message : 'a future flag setting is invalid',
@@ -859,7 +868,7 @@ async function checkCommand(
     try {
         const { from, manifestPath } = paths();
         let report: CheckProjectReport | undefined;
-        if (native) {
+        if (native.on) {
             const outcome = await nativeCheckReport(runtime, environment, limits, from, manifestPath);
             if (outcome.kind === 'report') {
                 report = outcome.report;
@@ -873,7 +882,7 @@ async function checkCommand(
                     message,
                     rendered: `${terminalText(message)} [${code}]\n`,
                 });
-            } else {
+            } else if (native.explicit) {
                 runtime.stderr.write(`erden: ${terminalText(outcome.reason)}; running the full check\n`);
             }
         }
@@ -968,7 +977,7 @@ async function nativeCheckReport(
     if (located.kind === 'absent') {
         return { kind: 'unavailable', reason: `the native gate is not available (${located.reason})` };
     }
-    const settings = nativeGateUnsupportedSettings(environment, limits);
+    const settings = nativeGateUnsupportedSettings(environment, limits) ?? nativeGateMissingCache(environment);
     if (settings !== undefined) {
         return { kind: 'unsupported', reason: settings };
     }
