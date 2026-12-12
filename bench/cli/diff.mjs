@@ -672,6 +672,17 @@ const SESSION_CASES = [
     { name: 'session first run (notice)', runs: [['--version']] },
     { name: 'session second run (event, job)', runs: [['--version'], ['help']] },
     { name: 'session check (event, job)', runs: [['--version'], ['check-native', '--json']] },
+    {
+        name: 'session --json first runs (nothing)',
+        runs: [
+            ['check-native', '--json'],
+            ['version', '--json'],
+        ],
+    },
+    {
+        name: 'session --json first, then notice, then counted',
+        runs: [['check-native', '--json'], ['help'], ['check-native', '--json']],
+    },
     { name: 'session DO_NOT_TRACK', runs: [['--version'], ['--version']], env: { DO_NOT_TRACK: '1' } },
     { name: 'session ERDEN_TELEMETRY_DISABLED', runs: [['help']], env: { ERDEN_TELEMETRY_DISABLED: 'yes' } },
     { name: 'session opt-out set to 0', runs: [['--version'], ['--version']], env: { DO_NOT_TRACK: '0' } },

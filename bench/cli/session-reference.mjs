@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The reference session for bench/cli/diff.mjs: one command of the Node.js CLI with the telemetry and update-notice
-// session of a release install, as bin.ts runs it (and the release single executable, once it begins and finishes a
-// session too), for an archive at ERDEN_REFERENCE_ROOT. The background job is not started: its arguments, what a
+// session of a release install, as the release single executable runs it (sea.ts `runCommand`), for an archive at
+// ERDEN_REFERENCE_ROOT. The background job is not started: its arguments, what a
 // release single executable would be started with, are appended to ERDEN_JOB_RECORD one per line, as the stub
 // `lib/erden-node` of the diff's release tree records the front's. Nothing is sent anywhere.
 //

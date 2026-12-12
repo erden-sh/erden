@@ -6,6 +6,7 @@
 //!   off (`erden telemetry disable`), the install is not a release (src/installation.rs), or there is no state
 //!   directory;
 //! - the first run with telemetry on shows the notice on standard error, stores telemetry.json and sends nothing;
+//!   a `--json` run never shows it: until a run without `--json` has, a `--json` run writes and sends nothing;
 //! - later runs append one event to telemetry-queue.jsonl (not past 64 KiB), with `ERDEN_TELEMETRY_DEBUG` printing it
 //!   instead;
 //! - on terminals, a release install prints the stored update notice and refreshes update-check.json once a day;
@@ -412,7 +413,8 @@ pub fn begin(arguments: &[String], version: &'static str) -> Session {
         (Some(path), true) if state.as_ref().is_none_or(|state| !state.notice_shown) => {
             session.telemetry_on = true;
             session.notice_run = true;
-            if command != "telemetry" {
+            // A `--json` run waits for a run without it, which shows the notice; until then it keeps nothing either.
+            if command != "telemetry" && !arguments.iter().any(|argument| argument == "--json") {
                 let mut stderr = std::io::stderr().lock();
                 let _ = stderr.write_all(TELEMETRY_NOTICE.as_bytes());
                 let _ = stderr.flush();
