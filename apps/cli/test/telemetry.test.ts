@@ -440,6 +440,78 @@ describe('installation', () => {
         ).toBe('script');
         expect(sea('darwin', '/opt/homebrew/Cellar/erden/0.1.0/libexec', 'erden', {})).toBe('homebrew');
         expect(sea('linux', '/opt/erden-0.1.0', 'node', { HOME: '/home/alice' })).toBe('source');
+        // On Unix the single executable at lib/erden-node, with the native front at bin/erden beside it.
+        function front(
+            platform: NodeJS.Platform,
+            root: string,
+            environment: Record<string, string>,
+            files: ReadonlyArray<string> = [`${root}/bin/erden`],
+        ) {
+            const sep = platform === 'win32' ? '\\' : '/';
+            return describeInstallation({
+                modulePath: [root, 'lib', 'dist', 'installation.js'].join(sep),
+                execPath: [root, 'lib', platform === 'win32' ? 'erden-node.exe' : 'erden-node'].join(sep),
+                sea: true,
+                isFile: (path) => files.includes(path),
+                platform,
+                environment,
+                version: '0.1.0',
+            });
+        }
+        expect(front('linux', '/home/alice/.local/share/erden/0.1.0', { HOME: '/home/alice' })).toEqual({
+            method: 'script',
+            root: '/home/alice/.local/share/erden/0.1.0',
+        });
+        expect(front('darwin', '/opt/homebrew/Cellar/erden/0.1.0/libexec', {}).method).toBe('homebrew');
+        expect(front('linux', '/opt/erden-0.1.0', { HOME: '/home/alice' }).method).toBe('archive');
+        expect(
+            front(
+                'linux',
+                '/work/project/node_modules/.pnpm/@erden-sh+cli-linux-x64@0.1.0/node_modules/@erden-sh/cli-linux-x64',
+                { HOME: '/home/alice' },
+            ).method,
+        ).toBe('archive');
+        // Without the front beside it, or without a way to look, lib/erden-node is not a release's.
+        expect(front('linux', '/opt/erden-0.1.0', { HOME: '/home/alice' }, []).method).toBe('source');
+        expect(
+            describeInstallation({
+                modulePath: '/opt/erden-0.1.0/lib/dist/installation.js',
+                execPath: '/opt/erden-0.1.0/lib/erden-node',
+                sea: true,
+                platform: 'linux',
+                environment: { HOME: '/home/alice' },
+                version: '0.1.0',
+            }).method,
+        ).toBe('source');
+        // A Node.js that is not a single executable at lib/erden-node is not one either.
+        expect(
+            describeInstallation({
+                modulePath: '/opt/erden-0.1.0/lib/dist/installation.js',
+                execPath: '/opt/erden-0.1.0/lib/erden-node',
+                isFile: () => true,
+                platform: 'linux',
+                environment: { HOME: '/home/alice' },
+                version: '0.1.0',
+            }).method,
+        ).toBe('source');
+        // Windows keeps its single executable at bin\erden.exe: lib\erden-node.exe is not a release's.
+        expect(
+            front('win32', 'C:\\Users\\alice\\scoop\\apps\\erden\\0.1.0', {}, [
+                'C:\\Users\\alice\\scoop\\apps\\erden\\0.1.0\\bin\\erden.exe',
+            ]).method,
+        ).toBe('source');
+        // The single executable at bin/erden still classifies when a front-less archive has a lib/erden-node file.
+        expect(
+            describeInstallation({
+                modulePath: '/opt/erden-0.1.0/lib/dist/installation.js',
+                execPath: '/opt/erden-0.1.0/bin/erden',
+                sea: true,
+                isFile: () => true,
+                platform: 'linux',
+                environment: { HOME: '/home/alice' },
+                version: '0.1.0',
+            }).method,
+        ).toBe('archive');
         expect(stateDirectory({ HOME: '/home/alice' }, 'linux')).toBe('/home/alice/.config/erden');
         expect(stateDirectory({ HOME: '/home/alice', XDG_CONFIG_HOME: '/x' }, 'linux')).toBe('/x/erden');
         expect(stateDirectory({ LOCALAPPDATA: 'C:\\L' }, 'win32')).toBe('C:\\L\\Erden');

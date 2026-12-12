@@ -35,15 +35,21 @@ use crate::generated::{EnginePackage, REASONER_PACKAGE, SHACL_PACKAGE};
 use crate::hex;
 use crate::session;
 
-/// Where the engine packages are for this front: a source checkout's `reasoner/linux-x64-gnu` and
-/// `shacl/linux-x64-gnu` (the workspace packages the CLI's resolvers find through node_modules), found by walking up
-/// from the front's own executable.
-///
-/// Release seam: a release archive keeps them under `lib/node_modules/@erden/<package>` beside `bin/`
-/// (release/lib/bundle.mjs). The front does not ship in an archive yet; when it does, `release_packages` is where it
-/// looks.
 fn engine_packages() -> Option<[PathBuf; 2]> {
-    let executable = fs::canonicalize(std::env::current_exe().ok()?).ok()?;
+    engine_packages_of(&fs::canonicalize(std::env::current_exe().ok()?).ok()?)
+}
+
+/// Where the engine packages are for the front at `executable` (its real path).
+///
+/// A release front, `<root>/bin/erden` with `<root>/lib/erden-node` beside it (installation.rs `release_root`), uses
+/// its release's `<root>/lib/node_modules/@erden/<package>` (release/lib/bundle.mjs) and never looks above its root,
+/// as src/node.rs does for the Node.js CLI. Any other front is a checkout's build: it uses the checkout's
+/// `reasoner/linux-x64-gnu` and `shacl/linux-x64-gnu` (the workspace packages the CLI's resolvers find through
+/// node_modules), found by walking up from the executable.
+fn engine_packages_of(executable: &Path) -> Option<[PathBuf; 2]> {
+    if let Some(root) = crate::installation::release_root(executable, false, false) {
+        return release_packages(root);
+    }
     let mut directory = executable.parent();
     while let Some(current) = directory {
         let reasoner = current.join("reasoner/linux-x64-gnu");
@@ -53,12 +59,11 @@ fn engine_packages() -> Option<[PathBuf; 2]> {
         }
         directory = current.parent();
     }
-    release_packages(&executable)
+    None
 }
 
-/// `<root>/lib/node_modules/@erden/<package>` of an archive whose front is `<root>/bin/erden`.
-fn release_packages(executable: &Path) -> Option<[PathBuf; 2]> {
-    let root = executable.parent()?.parent()?;
+/// `<root>/lib/node_modules/@erden/<package>` of a release whose front is `<root>/bin/erden`.
+fn release_packages(root: &Path) -> Option<[PathBuf; 2]> {
     let modules = root.join("lib/node_modules");
     let reasoner = modules.join(REASONER_PACKAGE.name);
     let shacl = modules.join(SHACL_PACKAGE.name);
@@ -494,5 +499,49 @@ mod tests {
         assert_eq!(SHACL_PACKAGE.sha256, erden_gate::gate::SHACL_PIN);
         assert_eq!(REASONER_PACKAGE.bytes, erden_gate::gate::REASONER_BYTES);
         assert_eq!(SHACL_PACKAGE.bytes, erden_gate::gate::SHACL_BYTES);
+    }
+
+    /// A release front inside a checkout-like tree uses its release's engine packages and never the checkout's; a front
+    /// without the single executable beside it is a checkout's build and uses the checkout's.
+    #[test]
+    fn a_release_front_uses_its_release_packages() {
+        use super::engine_packages_of;
+
+        let base = std::env::temp_dir().join(format!("erden-front-engines-{}", std::process::id()));
+        let checkout = base.join("project");
+        for package in ["reasoner/linux-x64-gnu", "shacl/linux-x64-gnu"] {
+            fs::create_dir_all(checkout.join(package)).unwrap();
+            fs::write(checkout.join(package).join("package.json"), b"{}\n").unwrap();
+        }
+        let root = checkout.join("node_modules/@erden-sh/cli-linux-x64");
+        let modules = root.join("lib/node_modules");
+        for name in [REASONER_PACKAGE.name, SHACL_PACKAGE.name] {
+            fs::create_dir_all(modules.join(name)).unwrap();
+            fs::write(modules.join(name).join("package.json"), b"{}\n").unwrap();
+        }
+        fs::create_dir_all(root.join("bin")).unwrap();
+        fs::write(root.join("bin/erden"), b"").unwrap();
+        fs::write(root.join("lib/erden-node"), b"").unwrap();
+        let front = root.join("bin/erden");
+        assert_eq!(
+            engine_packages_of(&front),
+            Some([
+                modules.join(REASONER_PACKAGE.name),
+                modules.join(SHACL_PACKAGE.name)
+            ])
+        );
+        // A release without its packages has none: it does not fall back to the checkout's.
+        fs::remove_dir_all(modules.join(SHACL_PACKAGE.name)).unwrap();
+        assert_eq!(engine_packages_of(&front), None);
+        // Without the single executable beside it, the same front is a checkout's build.
+        fs::remove_file(root.join("lib/erden-node")).unwrap();
+        assert_eq!(
+            engine_packages_of(&front),
+            Some([
+                checkout.join("reasoner/linux-x64-gnu"),
+                checkout.join("shacl/linux-x64-gnu")
+            ])
+        );
+        fs::remove_dir_all(&base).unwrap();
     }
 }

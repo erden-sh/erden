@@ -374,21 +374,30 @@ pub struct Session {
     version: &'static str,
 }
 
+/// How the front at `executable` was installed, from its real path. The path a front was started through can be a
+/// link to it: install.sh's `~/.local/bin/erden` or Homebrew's `<prefix>/bin/erden`, which macOS reports as the
+/// executable's path. Classified as it stands, such a link names no release root and the install would count as
+/// `source`, so it is resolved first, as the Node.js CLI's execPath is.
+fn install_method(executable: &Path, version: &str) -> Method {
+    let Ok(resolved) = fs::canonicalize(executable) else {
+        return Method::Source;
+    };
+    installation::describe(&installation::Probe {
+        executable: &resolved,
+        windows: cfg!(windows),
+        case_insensitive: cfg!(any(windows, target_os = "macos")),
+        environment: &env,
+        version,
+    })
+    .0
+}
+
 /// `beginSession`: decides telemetry for this run and shows the first-run notice.
 pub fn begin(arguments: &[String], version: &'static str) -> Session {
     let command = command_name(arguments);
     let directory = state_directory();
     let method = std::env::current_exe()
-        .map(|executable| {
-            installation::describe(&installation::Probe {
-                executable: &executable,
-                windows: cfg!(windows),
-                case_insensitive: cfg!(any(windows, target_os = "macos")),
-                environment: &env,
-                version,
-            })
-            .0
-        })
+        .map(|executable| install_method(&executable, version))
         .unwrap_or(Method::Source);
     let mut session = Session {
         command,
@@ -700,5 +709,47 @@ mod tests {
             "store status"
         );
         assert_eq!(command_name(&arguments(&["store", "x"])), "store");
+    }
+
+    /// A front started through a link to it (install.sh's `~/.local/bin/erden`) classifies as the release it links to.
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_front_classifies_as_its_release() {
+        use std::fs;
+        use std::os::unix::fs::symlink;
+
+        use super::install_method;
+        use crate::installation::{Method, Probe, describe};
+
+        let base = std::env::temp_dir().join(format!("erden-front-link-{}", std::process::id()));
+        let root = base.join("unpacked/erden-0.3.0");
+        fs::create_dir_all(root.join("bin")).unwrap();
+        fs::create_dir_all(root.join("lib")).unwrap();
+        fs::write(root.join("bin/erden"), b"").unwrap();
+        fs::write(root.join("lib/erden-node"), b"").unwrap();
+        fs::create_dir_all(base.join("local/bin")).unwrap();
+        let link = base.join("local/bin/erden");
+        symlink(root.join("bin/erden"), &link).unwrap();
+
+        // The link as it stands names no release root: `<base>/local/lib/erden-node` does not exist.
+        let unresolved = describe(&Probe {
+            executable: &link,
+            windows: false,
+            case_insensitive: false,
+            environment: &|_| None,
+            version: "0.3.0",
+        })
+        .0;
+        assert_eq!(unresolved, Method::Source);
+        assert_eq!(install_method(&link, "0.3.0"), Method::Archive);
+        assert_eq!(
+            install_method(&root.join("bin/erden"), "0.3.0"),
+            Method::Archive
+        );
+        assert_eq!(
+            install_method(&base.join("local/bin/missing"), "0.3.0"),
+            Method::Source
+        );
+        fs::remove_dir_all(base).unwrap();
     }
 }
