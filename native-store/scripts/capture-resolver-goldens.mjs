@@ -173,6 +173,8 @@ async function run(testCase) {
             })),
         });
         resolver = project.makeDependencyResolver(fixture);
+    } else if (testCase.source === 'unavailable') {
+        resolver = project.makeDependencyResolver(project.unavailableDependencyRegistry);
     } else if (testCase.source === 'catalog') {
         resolver = project.makeDependencyResolver(scriptedCatalog(testCase.registry, trace));
     } else {
@@ -233,7 +235,9 @@ function scenario(label, { packages = [], aliases = {}, manifest, toolchain = TO
     const common = { manifest, toolchain, existingLock, selection, limits };
     for (const source of sources) {
         let registry;
-        if (source === 'fixture') {
+        if (source === 'unavailable') {
+            registry = null;
+        } else if (source === 'fixture') {
             registry = {
                 registryOrigin: ORIGIN,
                 aliases: Object.entries(aliases).map(([alias, canonicalIri]) => ({ alias, canonicalIri })),
@@ -636,22 +640,139 @@ scenario('fixture-origin-mismatch', {
     sources: ['fixture'],
 });
 
+// The unavailable registry fails every demand closed; a resolution that needs no registry still succeeds.
+for (const [label, dependencies] of [
+    ['empty', []],
+    ['alias', [['@example/c', '*']]],
+    ['canonical', [[iri('c'), '*']]],
+]) {
+    scenario(`unavailable-${label}`, { manifest: manifestInput({ dependencies }), sources: ['unavailable'] });
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The registries themselves (tests/goldens/registry.jsonl): fixture construction refusals, direct calls and traces.
+
+function thrown(error) {
+    return { error: { name: error.name, code: error.code ?? null, message: error.message } };
+}
+
+async function answer(call) {
+    try {
+        const value = await call();
+        if (value instanceof Uint8Array) {
+            return { ok: { bytes: hex(value) } };
+        }
+        return { ok: json(value ?? null) };
+    } catch (error) {
+        return thrown(error);
+    }
+}
+
+const registryCases = [];
+const fixtureBase = { registryOrigin: ORIGIN, aliases: [{ alias: '@example/c', canonicalIri: iri('c') }], packages: [c1, c11, b1] };
+const fixtureInput = (input) => ({
+    registryOrigin: input.registryOrigin,
+    aliases: input.aliases,
+    packages: input.packages.map((entry) => ({ ...record(entry), archive: hex(entry.archive.subarray(0, 8)) })),
+});
+const node = (entry) => ({
+    canonicalIri: entry.canonicalIri,
+    version: entry.version,
+    archiveSha256: entry.archiveSha256,
+    dependencies: entry.manifest.dependencies,
+});
+const operations = [
+    { op: 'resolve-alias', origin: ORIGIN, alias: '@example/c' },
+    { op: 'resolve-alias', origin: ORIGIN, alias: '@example/none' },
+    { op: 'resolve-alias', origin: 'https://other.example', alias: '@example/c' },
+    { op: 'list-published', origin: ORIGIN, canonicalIri: iri('c') },
+    { op: 'list-published', origin: ORIGIN, canonicalIri: iri('none') },
+    { op: 'list-published', origin: 'https://other.example', canonicalIri: iri('c') },
+    { op: 'fetch-archive', origin: ORIGIN, node: node(c1) },
+    { op: 'fetch-archive', origin: ORIGIN, node: node(b1) },
+    { op: 'fetch-archive', origin: ORIGIN, node: { ...node(c1), archiveSha256: digest('d') } },
+    { op: 'fetch-archive', origin: 'https://other.example', node: node(c1) },
+    { op: 'fetch-archive', origin: ORIGIN, node: { ...node(c1), version: '1.0' } },
+    { op: 'fetch-archive', origin: ORIGIN, node: { ...node(c1), archiveSha256: 'A'.repeat(64) } },
+    { op: 'fetch-archive', origin: ORIGIN, node: { ...node(b1), dependencies: [{ ...node(b1).dependencies[0], requested: 'nope' }] } },
+    { op: 'fetch-archive', origin: ORIGIN, node: { ...node(c1), canonicalIri: 'not an iri' } },
+];
+const fixtureCase = (label, input, ops = operations) => registryCases.push({ label: `fixture/${label}`, kind: 'fixture', input: json(fixtureInput(input)), operations: json(ops) });
+fixtureCase('operations', fixtureBase);
+fixtureCase('origin-not-canonical', { ...fixtureBase, registryOrigin: 'https://REGISTRY.example' }, []);
+fixtureCase('origin-trailing-slash', { ...fixtureBase, registryOrigin: 'https://registry.example/' }, []);
+fixtureCase('origin-invalid', { ...fixtureBase, registryOrigin: 'ftp://registry.example' }, []);
+fixtureCase('origin-path', { ...fixtureBase, registryOrigin: 'https://registry.example/x' }, []);
+fixtureCase('aliases-ambiguous', { ...fixtureBase, aliases: [...fixtureBase.aliases, { alias: '@example/c', canonicalIri: iri('b') }] }, []);
+fixtureCase('aliases-sorted', { ...fixtureBase, aliases: [{ alias: '@example/z', canonicalIri: iri('b') }, ...fixtureBase.aliases] });
+fixtureCase('packages-ambiguous', { ...fixtureBase, packages: [c1, c11, c1] }, []);
+fixtureCase('packages-same-version', { ...fixtureBase, packages: [c1, { ...c1, archiveSha256: digest('d') }] });
+fixtureCase('aliases-too-many', { ...fixtureBase, aliases: Array.from({ length: 1025 }, (_, index) => ({ alias: `@example/a${index}`, canonicalIri: iri('c') })) }, []);
+registryCases.push({ label: 'unavailable/operations', kind: 'unavailable', input: null, operations: json(operations) });
+
+const registryGoldens = [];
+for (const testCase of registryCases) {
+    let registry;
+    let construction;
+    if (testCase.kind === 'unavailable') {
+        registry = project.unavailableDependencyRegistry;
+        construction = { ok: null };
+    } else {
+        try {
+            registry = project.makeFixtureDependencyRegistry({
+                ...testCase.input,
+                packages: testCase.input.packages.map((entry) => ({
+                    ...entry,
+                    archive: Uint8Array.from(Buffer.from(entry.archive, 'hex')),
+                })),
+            });
+            construction = { ok: null };
+        } catch (error) {
+            construction = thrown(error);
+        }
+    }
+    const results = [];
+    for (const operation of registry === undefined ? [] : testCase.operations) {
+        results.push(
+            await answer(() => {
+                if (operation.op === 'resolve-alias') {
+                    return registry.resolveAlias(operation.origin, operation.alias);
+                }
+                if (operation.op === 'list-published') {
+                    return registry.listPublished(operation.origin, operation.canonicalIri);
+                }
+                return registry.fetchArchive(operation.origin, operation.node);
+            }),
+        );
+    }
+    const trace = registry?.trace === undefined ? null : json(registry.trace());
+    registryGoldens.push({ ...testCase, construction, results, trace });
+}
+
 const goldens = [];
 for (const testCase of cases) {
     goldens.push({ ...testCase, ...(await run(testCase)) });
 }
-const text = `${goldens.map((item) => JSON.stringify(item)).join('\n')}\n`;
-if (check) {
-    let current = '';
-    try {
-        current = readFileSync(goldenPath, 'utf8');
-    } catch {}
-    if (current !== text) {
-        console.error('stale golden: resolver.jsonl');
-        process.exit(1);
+const outputs = [
+    [goldenPath, `${goldens.map((item) => JSON.stringify(item)).join('\n')}\n`],
+    [join(crateRoot, 'tests/goldens/registry.jsonl'), `${registryGoldens.map((item) => JSON.stringify(item)).join('\n')}\n`],
+];
+let stale = false;
+for (const [path, text] of outputs) {
+    if (check) {
+        let current = '';
+        try {
+            current = readFileSync(path, 'utf8');
+        } catch {}
+        if (current !== text) {
+            console.error(`stale golden: ${path}`);
+            stale = true;
+        }
+    } else {
+        writeFileSync(path, text);
     }
-    console.log('goldens are current');
-} else {
-    writeFileSync(goldenPath, text);
-    console.log(`${goldens.length} cases`);
 }
+if (stale) {
+    process.exit(1);
+}
+console.log(`${goldens.length} resolver cases, ${registryGoldens.length} registry cases${check ? ' are current' : ''}`);

@@ -13,8 +13,15 @@ pub struct ProjectionInput {
     pub dependencies: Vec<(String, String)>,
 }
 
-pub fn manifest_dependency_projection_sha256(input: &ProjectionInput) -> Result<String, LockfileError> {
-    let _ = (&input.canonical_iri, &input.alias, &input.registry_origin, &input.dependencies);
+pub fn manifest_dependency_projection_sha256(
+    input: &ProjectionInput,
+) -> Result<String, LockfileError> {
+    let _ = (
+        &input.canonical_iri,
+        &input.alias,
+        &input.registry_origin,
+        &input.dependencies,
+    );
     todo!("lock codec")
 }
 

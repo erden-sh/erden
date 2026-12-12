@@ -14,11 +14,11 @@ use erden_store::contracts::lock::{
 use erden_store::contracts::manifest::{ManifestSources, ManifestV1};
 use erden_store::contracts::registry_release_index::{JsonValue, RegistryReleaseIndexReader};
 use erden_store::dependencies::{
-    CatalogAliasResolution, DependencyCatalog, DependencyConstraintSource,
+    CatalogAliasResolution, DependencyArchiveReader, DependencyCatalog, DependencyConstraintSource,
     DependencyResolutionError, DependencyResolverLimitOverrides, DependencySelectionPolicy,
     FixtureDependencyRegistry, FixtureRegistryCall, FixtureRegistryInput, FixtureRegistryPackage,
-    RegistryError, ResolutionCause, ResolveDependenciesInput, resolve_dependencies,
-    resolve_dependencies_from_release_index,
+    RegistryError, ResolutionCause, ResolveDependenciesInput, UnavailableDependencyRegistry,
+    resolve_dependencies, resolve_dependencies_from_release_index,
 };
 
 fn s(value: &JsonValue) -> String {
@@ -240,7 +240,11 @@ impl RegistryReleaseIndexReader for Scripted<'_> {
 }
 
 fn fixture(registry: &JsonValue) -> FixtureDependencyRegistry {
-    FixtureDependencyRegistry::new(FixtureRegistryInput {
+    FixtureDependencyRegistry::new(fixture_input(registry)).expect("fixture registry")
+}
+
+fn fixture_input(registry: &JsonValue) -> FixtureRegistryInput {
+    FixtureRegistryInput {
         registry_origin: s(field(registry, "registryOrigin")),
         aliases: items(field(registry, "aliases"))
             .iter()
@@ -262,8 +266,7 @@ fn fixture(registry: &JsonValue) -> FixtureDependencyRegistry {
                 archive: unhex(&s(field(item, "archive"))),
             })
             .collect(),
-    })
-    .expect("fixture registry")
+    }
 }
 
 fn cause_kind(error: &DependencyResolutionError) -> JsonValue {
@@ -434,6 +437,10 @@ fn resolver_matches_typescript() {
             limits: limits(field(&case, "limits")),
         };
         let (outcome, trace) = match source.as_str() {
+            "unavailable" => (
+                resolve_dependencies(&UnavailableDependencyRegistry, input),
+                Vec::new(),
+            ),
             "fixture" => {
                 let registry = fixture(registry);
                 let outcome = resolve_dependencies(&registry, input);
@@ -481,6 +488,188 @@ fn resolver_matches_typescript() {
         }
     }
     assert!(count > 200, "corpus too small: {count}");
+    assert!(
+        mismatches.is_empty(),
+        "{} mismatches of {count} cases:\n{}",
+        mismatches.len(),
+        mismatches.join("\n")
+    );
+}
+
+fn registry_error_json(error: &RegistryError) -> JsonValue {
+    let name = match error {
+        RegistryError::Unavailable => "DependencyRegistryUnavailableError",
+        RegistryError::Failure { .. } => "LockfileError",
+    };
+    JsonValue::object([(
+        "error",
+        JsonValue::object([
+            ("name", JsonValue::string(name)),
+            ("code", JsonValue::string(error.code())),
+            ("message", JsonValue::string(error.message())),
+        ]),
+    )])
+}
+
+fn lock_node(value: &JsonValue) -> LockPackageNode {
+    LockPackageNode {
+        canonical_iri: s(field(value, "canonicalIri")),
+        version: s(field(value, "version")),
+        archive_sha256: s(field(value, "archiveSha256")),
+        dependencies: items(field(value, "dependencies"))
+            .iter()
+            .map(edge)
+            .collect(),
+    }
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn operate<R: DependencyCatalog + DependencyArchiveReader>(
+    registry: &R,
+    operation: &JsonValue,
+) -> JsonValue {
+    let origin = s(field(operation, "origin"));
+    let ok = |value: JsonValue| JsonValue::object([("ok", value)]);
+    match s(field(operation, "op")).as_str() {
+        "resolve-alias" => match registry.resolve_alias(&origin, &s(field(operation, "alias"))) {
+            Ok(value) => ok(value.unwrap_or(JsonValue::Null)),
+            Err(error) => registry_error_json(&error),
+        },
+        "list-published" => {
+            match registry.list_published(&origin, &s(field(operation, "canonicalIri"))) {
+                Ok(value) => ok(value),
+                Err(error) => registry_error_json(&error),
+            }
+        }
+        _ => match registry.fetch_archive(&origin, &lock_node(field(operation, "node"))) {
+            Ok(None) => ok(JsonValue::Null),
+            Ok(Some(bytes)) => ok(JsonValue::object([(
+                "bytes",
+                JsonValue::string(hex(&bytes)),
+            )])),
+            Err(error) => registry_error_json(&error),
+        },
+    }
+}
+
+fn fixture_calls_json(calls: Vec<FixtureRegistryCall>) -> JsonValue {
+    JsonValue::Array(
+        calls
+            .into_iter()
+            .map(|call| match call {
+                FixtureRegistryCall::ResolveAlias {
+                    registry_origin,
+                    alias,
+                } => JsonValue::object([
+                    ("operation", JsonValue::string("resolve-alias")),
+                    ("registryOrigin", JsonValue::String(registry_origin)),
+                    ("alias", JsonValue::String(alias)),
+                ]),
+                FixtureRegistryCall::ListPublished {
+                    registry_origin,
+                    canonical_iri,
+                } => JsonValue::object([
+                    ("operation", JsonValue::string("list-published")),
+                    ("registryOrigin", JsonValue::String(registry_origin)),
+                    ("canonicalIri", JsonValue::String(canonical_iri)),
+                ]),
+                FixtureRegistryCall::FetchArchive {
+                    registry_origin,
+                    canonical_iri,
+                    version,
+                    archive_sha256,
+                } => JsonValue::object([
+                    ("operation", JsonValue::string("fetch-archive")),
+                    ("registryOrigin", JsonValue::String(registry_origin)),
+                    ("canonicalIri", JsonValue::String(canonical_iri)),
+                    ("version", JsonValue::String(version)),
+                    ("archiveSha256", JsonValue::String(archive_sha256)),
+                ]),
+            })
+            .collect(),
+    )
+}
+
+#[test]
+fn registries_match_typescript() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/goldens/registry.jsonl");
+    let text = std::fs::read_to_string(path).expect("golden");
+    let mut mismatches = Vec::new();
+    let mut count = 0;
+    for line in text.lines() {
+        count += 1;
+        let case = JsonValue::parse(line).expect("golden line");
+        let label = s(field(&case, "label"));
+        let operations = items(field(&case, "operations"));
+        let (construction, results, trace) = if s(field(&case, "kind")) == "unavailable" {
+            let results = operations
+                .iter()
+                .map(|operation| operate(&UnavailableDependencyRegistry, operation))
+                .collect();
+            (
+                JsonValue::object([("ok", JsonValue::Null)]),
+                results,
+                JsonValue::Null,
+            )
+        } else {
+            match FixtureDependencyRegistry::new(fixture_input(field(&case, "input"))) {
+                Ok(registry) => {
+                    let results = operations
+                        .iter()
+                        .map(|operation| operate(&registry, operation))
+                        .collect();
+                    (
+                        JsonValue::object([("ok", JsonValue::Null)]),
+                        results,
+                        fixture_calls_json(registry.trace()),
+                    )
+                }
+                Err(error) => (
+                    JsonValue::object([(
+                        "error",
+                        JsonValue::object([
+                            (
+                                "name",
+                                JsonValue::string(if error.code.is_some() {
+                                    "PackageCodecError"
+                                } else {
+                                    "TypeError"
+                                }),
+                            ),
+                            (
+                                "code",
+                                error.code.map_or(JsonValue::Null, JsonValue::String),
+                            ),
+                            ("message", JsonValue::String(error.message)),
+                        ]),
+                    )]),
+                    Vec::new(),
+                    JsonValue::Null,
+                ),
+            }
+        };
+        let actual = JsonValue::object([
+            ("construction", construction),
+            ("results", JsonValue::Array(results)),
+            ("trace", trace),
+        ]);
+        let expected = JsonValue::object([
+            ("construction", field(&case, "construction").clone()),
+            ("results", field(&case, "results").clone()),
+            ("trace", field(&case, "trace").clone()),
+        ]);
+        if actual.stringify() != expected.stringify() {
+            mismatches.push(format!(
+                "{label}\n  expected {}\n  actual   {}",
+                expected.stringify(),
+                actual.stringify()
+            ));
+        }
+    }
+    assert!(count >= 10, "corpus too small: {count}");
     assert!(
         mismatches.is_empty(),
         "{} mismatches of {count} cases:\n{}",
