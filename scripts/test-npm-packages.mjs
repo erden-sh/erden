@@ -29,7 +29,9 @@ import {
 const root = resolve(import.meta.dirname, '..');
 
 function run(command, args, options = {}) {
-    const child = spawnSync(command, args, { encoding: 'utf8', maxBuffer: 1 << 26, ...options });
+    // A test run never sends telemetry, and its stderr has no first-run notice.
+    const env = { ...(options.env ?? process.env), DO_NOT_TRACK: '1' };
+    const child = spawnSync(command, args, { encoding: 'utf8', maxBuffer: 1 << 26, ...options, env });
     if (child.error !== undefined) {
         throw child.error;
     }
