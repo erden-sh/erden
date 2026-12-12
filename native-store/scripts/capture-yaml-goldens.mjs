@@ -122,20 +122,58 @@ function capture(label, text) {
     };
 }
 
-// JSON with object keys sorted, which the Rust test rebuilds byte for byte.
-function canonical(value) {
-    if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
-    if (value !== null && typeof value === 'object') {
-        const keys = Object.keys(value).sort();
-        return `{${keys.map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`).join(',')}}`;
+// JSON with object keys sorted, which the Rust test rebuilds byte for byte. Iterative, for deep projections.
+function canonical(root) {
+    const out = [];
+    const work = [root];
+    while (work.length > 0) {
+        const item = work.pop();
+        if (item instanceof Raw) {
+            out.push(item.text);
+        } else if (Array.isArray(item)) {
+            const parts = [new Raw('[')];
+            item.forEach((child, index) => {
+                if (index > 0) parts.push(new Raw(','));
+                parts.push(child);
+            });
+            parts.push(new Raw(']'));
+            for (let i = parts.length - 1; i >= 0; i -= 1) work.push(parts[i]);
+        } else if (item !== null && typeof item === 'object') {
+            const parts = [new Raw('{')];
+            Object.keys(item)
+                .sort()
+                .forEach((key, index) => {
+                    parts.push(new Raw(`${index > 0 ? ',' : ''}${JSON.stringify(key)}:`));
+                    parts.push(item[key]);
+                });
+            parts.push(new Raw('}'));
+            for (let i = parts.length - 1; i >= 0; i -= 1) work.push(parts[i]);
+        } else {
+            out.push(JSON.stringify(item));
+        }
     }
-    return JSON.stringify(value);
+    return out.join('');
+}
+class Raw {
+    constructor(text) {
+        this.text = text;
+    }
 }
 
 // Large projections are kept as the SHA-256 of their canonical JSON, so the corpus stays small.
 const FULL_LIMIT = 800;
-const depth = (value) =>
-    value !== null && typeof value === 'object' ? 1 + Math.max(0, ...Object.values(value).map(depth)) : 0;
+function depth(root) {
+    let max = 0;
+    const work = [[root, 0]];
+    while (work.length > 0) {
+        const [value, level] = work.pop();
+        if (value !== null && typeof value === 'object') {
+            max = Math.max(max, level + 1);
+            for (const child of Object.values(value)) work.push([child, level + 1]);
+        }
+    }
+    return max;
+}
 function compact(value) {
     const text = canonical(value);
     // serde_json reads at most 128 levels.
@@ -266,14 +304,18 @@ function billionLaughs(levels, width) {
 
 function nesting() {
     const cases = [];
-    for (const depth of [1, 2, 10, 50, 100, 200, 500, 1000]) {
+    for (const depth of [1, 2, 10, 50, 100, 200, 500, 1000, 1400, 1500, 3000]) {
         cases.push([`flow-seq-${depth}`, `${'['.repeat(depth)}a${']'.repeat(depth)}`]);
         cases.push([`flow-map-${depth}`, `${'{a: '.repeat(depth)}b${'}'.repeat(depth)}`]);
         cases.push([`flow-seq-open-${depth}`, '['.repeat(depth)]);
     }
-    for (const depth of [1, 2, 10, 50, 100, 200]) {
-        cases.push([`block-map-${depth}`, `${Array.from({ length: depth }, (_, i) => `${' '.repeat(i)}k:`).join('\n')} v\n`]);
-        cases.push([`block-seq-${depth}`, `${Array.from({ length: depth }, (_, i) => `${'  '.repeat(i)}-`).join('\n')} v\n`]);
+    for (const depth of [1, 2, 10, 50, 100, 200, 1000, 1500, 3000]) {
+        if (depth <= 200) {
+            cases.push([`block-map-${depth}`, `${Array.from({ length: depth }, (_, i) => `${' '.repeat(i)}k:`).join('\n')} v\n`]);
+        }
+        if (depth <= 200) {
+            cases.push([`block-seq-${depth}`, `${Array.from({ length: depth }, (_, i) => `${'  '.repeat(i)}-`).join('\n')} v\n`]);
+        }
         cases.push([`compact-seq-${depth}`, `${'- '.repeat(depth)}v\n`]);
     }
     cases.push(['laughs-small', billionLaughs(3, 3)]);

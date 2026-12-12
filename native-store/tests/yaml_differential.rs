@@ -132,14 +132,24 @@ fn node(node: &Node) -> Json {
     Json::Object(out)
 }
 
+/// An object built without `json!`, which would deep-copy nested values (quadratic on deep documents).
+fn object(entries: Vec<(&str, Json)>) -> Json {
+    Json::Object(
+        entries
+            .into_iter()
+            .map(|(k, v)| (k.to_owned(), v))
+            .collect(),
+    )
+}
+
 fn pair(pair: &Pair) -> Json {
-    json!({
-        "k": "pair",
-        "key": node(&pair.key),
-        "value": pair.value.as_ref().map_or(Json::Null, node),
-        "comment": opt(&pair.comment),
-        "commentBefore": opt(&pair.comment_before),
-    })
+    object(vec![
+        ("k", json!("pair")),
+        ("key", node(&pair.key)),
+        ("value", pair.value.as_ref().map_or(Json::Null, node)),
+        ("comment", opt(&pair.comment)),
+        ("commentBefore", opt(&pair.comment_before)),
+    ])
 }
 
 /// A canonical array index (`"0"` to `"4294967294"`), which JavaScript lists first, in numeric order.
@@ -156,7 +166,7 @@ fn value(v: &Value) -> Json {
         Value::String(s) => Json::String(s.clone()),
         Value::Opaque(kind) if kind == "Symbol" => json!({ "other": "symbol" }),
         Value::Opaque(kind) => json!({ "other": format!("[object {kind}]") }),
-        Value::Seq(items) => json!({ "s": items.iter().map(value).collect::<Vec<_>>() }),
+        Value::Seq(items) => object(vec![("s", Json::Array(items.iter().map(value).collect()))]),
         Value::Map(entries) => {
             let mut indexed: Vec<(u32, &(String, Value))> = entries
                 .iter()
@@ -168,7 +178,14 @@ fn value(v: &Value) -> Json {
                     .iter()
                     .filter(|entry| array_index(&entry.0).is_none()),
             );
-            json!({ "m": ordered.map(|(k, v)| json!([k, value(v)])).collect::<Vec<_>>() })
+            object(vec![(
+                "m",
+                Json::Array(
+                    ordered
+                        .map(|(k, v)| Json::Array(vec![Json::String(k.clone()), value(v)]))
+                        .collect(),
+                ),
+            )])
         }
     }
 }
@@ -183,7 +200,7 @@ fn errors(list: &[YamlError]) -> Json {
 
 fn js(document: &Document, max: i64) -> Json {
     match to_js(document, max) {
-        Ok(v) => json!({ "ok": value(&v) }),
+        Ok(v) => object(vec![("ok", value(&v))]),
         Err(e) => json!({ "error": e.message }),
     }
 }
