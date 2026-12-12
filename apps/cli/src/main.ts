@@ -828,16 +828,28 @@ async function checkCommand(
     }
     const limits = reasonerLimits(runtime);
     const environment = runtime.environment?.() ?? {};
-    const cwd = runtime.cwd();
-    const from = positional[0] === undefined ? cwd : resolve(cwd, positional[0]);
-    const manifestPath = config === undefined ? undefined : resolve(cwd, config);
+    function paths(): { readonly from: string; readonly manifestPath: string | undefined } {
+        const cwd = runtime.cwd();
+        return {
+            from: positional[0] === undefined ? cwd : resolve(cwd, positional[0]),
+            manifestPath: config === undefined ? undefined : resolve(cwd, config),
+        };
+    }
     let native: boolean;
     try {
         native =
             command === 'check-native' ||
             readFutureFlag('nativeGate', {
                 environment,
-                manifest: () => projectFutureFlags(from, manifestPath),
+                // Any failure here (even of the working directory) leaves the flag off; the check reports it below.
+                manifest: () => {
+                    try {
+                        const { from, manifestPath } = paths();
+                        return projectFutureFlags(from, manifestPath);
+                    } catch {
+                        return undefined;
+                    }
+                },
             });
     } catch (cause) {
         throw new CliUsageError(
@@ -845,6 +857,7 @@ async function checkCommand(
         );
     }
     try {
+        const { from, manifestPath } = paths();
         let report: CheckProjectReport | undefined;
         if (native) {
             const outcome = await nativeCheckReport(runtime, environment, limits, from, manifestPath);
