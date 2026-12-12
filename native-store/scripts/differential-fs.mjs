@@ -84,7 +84,13 @@ function lockFor(packages, rootAlias = '@example/root') {
         }),
         root,
         directDependencies: [
-            { identifier: '@example/a', requested: '^1.0.0', canonicalIri: A, version: '1.0.0', archiveSha256: a.archiveSha256 },
+            {
+                identifier: '@example/a',
+                requested: '^1.0.0',
+                canonicalIri: A,
+                version: '1.0.0',
+                archiveSha256: a.archiveSha256,
+            },
         ],
         aliasMappings: [{ alias: '@example/a', canonicalIri: A }],
         packages: [
@@ -132,7 +138,13 @@ async function buildStore(base, { registrations = 1 } = {}) {
         const manifestPath = join(projectRoot, 'erden.json');
         await fs.writeFile(manifestPath, '{}\n');
         const refreshed = await must(
-            service.refreshProjectReference({ storeRoot, projectRoot, manifestPath, manifestSha256: digest('c'), lock }),
+            service.refreshProjectReference({
+                storeRoot,
+                projectRoot,
+                manifestPath,
+                manifestSha256: digest('c'),
+                lock,
+            }),
         );
         projects.push({ projectRoot, manifestPath, ...refreshed });
     }
@@ -169,7 +181,9 @@ async function overwrite(path, bytes) {
 }
 
 async function registrationFile(store) {
-    const names = (await fs.readdir(store.registrations)).filter((name) => /^[0-9a-f]{64}\.[0-9a-f]{64}\.json$/u.test(name));
+    const names = (await fs.readdir(store.registrations)).filter((name) =>
+        /^[0-9a-f]{64}\.[0-9a-f]{64}\.json$/u.test(name),
+    );
     return join(store.registrations, names[0]);
 }
 
@@ -265,7 +279,9 @@ const inspectCases = [
         'extra package file',
         async (base) => {
             const store = await buildStore(base);
-            await writable(join(store.a, 'package'), async () => fs.writeFile(join(store.a, 'package', 'extra.ttl'), 'x'));
+            await writable(join(store.a, 'package'), async () =>
+                fs.writeFile(join(store.a, 'package', 'extra.ttl'), 'x'),
+            );
             return store.storeRoot;
         },
     ],
@@ -437,9 +453,20 @@ const inspectCases = [
                 finalName: `${id}.${generation}.json`,
                 registrationId: id,
                 generationSha256: generation,
-                stageIdentity: { dev: '1', ino: '2', mode: '33060', size: '10', mtimeNs: '-5', ctimeNs: '7', kind: 'file' },
+                stageIdentity: {
+                    dev: '1',
+                    ino: '2',
+                    mode: '33060',
+                    size: '10',
+                    mtimeNs: '-5',
+                    ctimeNs: '7',
+                    kind: 'file',
+                },
             };
-            await fs.writeFile(join(store.storeRoot, '.erden.store-admin.transaction.json'), `${JSON.stringify(marker, null, 2)}\n`);
+            await fs.writeFile(
+                join(store.storeRoot, '.erden.store-admin.transaction.json'),
+                `${JSON.stringify(marker, null, 2)}\n`,
+            );
             return store.storeRoot;
         },
     ],
@@ -456,9 +483,20 @@ const inspectCases = [
                 finalName: `${id}.${id}.json`,
                 registrationId: id,
                 generationSha256: id,
-                stageIdentity: { dev: '1', ino: '2', mode: '33060', size: '10', mtimeNs: '5', ctimeNs: '7', kind: 'file' },
+                stageIdentity: {
+                    dev: '1',
+                    ino: '2',
+                    mode: '33060',
+                    size: '10',
+                    mtimeNs: '5',
+                    ctimeNs: '7',
+                    kind: 'file',
+                },
             };
-            await fs.writeFile(join(store.storeRoot, '.erden.store-admin.transaction.json'), `${JSON.stringify(marker, null, 2)}\n`);
+            await fs.writeFile(
+                join(store.storeRoot, '.erden.store-admin.transaction.json'),
+                `${JSON.stringify(marker, null, 2)}\n`,
+            );
             return store.storeRoot;
         },
     ],
@@ -474,7 +512,10 @@ const inspectCases = [
         'admin marker prune shape',
         async (base) => {
             const store = await buildStore(base);
-            await fs.writeFile(join(store.storeRoot, '.erden.store-admin.transaction.json'), '{\n  "kind": "prune"\n}\n');
+            await fs.writeFile(
+                join(store.storeRoot, '.erden.store-admin.transaction.json'),
+                '{\n  "kind": "prune"\n}\n',
+            );
             return store.storeRoot;
         },
     ],
@@ -601,10 +642,7 @@ const inspectCases = [
             return join(base, 'store');
         },
     ],
-    [
-        'relative store root',
-        async () => 'relative/store',
-    ],
+    ['relative store root', async () => 'relative/store'],
     [
         'store root with dot segments',
         async (base) => {
@@ -622,13 +660,14 @@ const inspectCases = [
     ],
 ];
 
-
 // Prune cases build their store twice at the same path (once per implementation), so inode-bound plans and
 // interrupted markers stay real. Each setup returns the prune request; `interrupt` makes the TypeScript leave an
 // interrupted prune behind first (its nth `rm` fails), which the compared run then resumes.
 const pruneToken = '0123456789abcdef-prune';
 function pruneService(overrides = {}) {
-    return project.makeLocalPackageStore(project.makeNodeStoreFileSystemPort({ token: () => pruneToken, ...overrides }));
+    return project.makeLocalPackageStore(
+        project.makeNodeStoreFileSystemPort({ token: () => pruneToken, ...overrides }),
+    );
 }
 function failingRm(failAt) {
     let calls = 0;
@@ -651,14 +690,14 @@ function failingRename(failAt) {
     };
 }
 function keyOf(project) {
-    return ({ registrationId: project.registrationId, generationSha256: project.generationSha256 });
+    return { registrationId: project.registrationId, generationSha256: project.generationSha256 };
 }
 function request(store, registrationGenerations, archiveSha256s) {
-    return ({
+    return {
         storeRoot: store.storeRoot,
         registrationGenerations,
         archiveSha256s,
-    });
+    };
 }
 function sortedDigests(digests) {
     return [...digests].sort();
@@ -686,7 +725,10 @@ async function orphanAll(base) {
 }
 
 const pruneCases = [
-    ['empty request on a missing store', async (base) => ({ storeRoot: join(base, 'none'), registrationGenerations: [], archiveSha256s: [] })],
+    [
+        'empty request on a missing store',
+        async (base) => ({ storeRoot: join(base, 'none'), registrationGenerations: [], archiveSha256s: [] }),
+    ],
     [
         'request on a missing store',
         async (base) => ({ storeRoot: join(base, 'none'), registrationGenerations: [], archiveSha256s: [digest('a')] }),
@@ -754,10 +796,7 @@ const pruneCases = [
             return request(store, [], ['A'.repeat(64)]);
         },
     ],
-    [
-        'relative store root',
-        async () => ({ storeRoot: 'store', registrationGenerations: [], archiveSha256s: [] }),
-    ],
+    ['relative store root', async () => ({ storeRoot: 'store', registrationGenerations: [], archiveSha256s: [] })],
     [
         'corrupt requested object',
         async (base) => {
@@ -908,7 +947,9 @@ async function treeOf(root) {
             }
         } else {
             const bytes = (stat.mode & 0o400) === 0o400 ? await fs.readFile(path) : Buffer.alloc(0);
-            out.push(`${relative} ${mode} ${stat.size} ${createHash('sha256').update(bytes).digest('hex').slice(0, 16)}`);
+            out.push(
+                `${relative} ${mode} ${stat.size} ${createHash('sha256').update(bytes).digest('hex').slice(0, 16)}`,
+            );
         }
     }
     await walk(root, '');
@@ -1165,7 +1206,14 @@ const installCases = [
 function closureReads(lock) {
     const reads = [];
     for (const node of lock.packages) {
-        for (const path of ['.erden/package-manifest.json', 'b.ttl', 'ontology/a.ttl', 'bin/check', 'ontology', 'x/../b.ttl']) {
+        for (const path of [
+            '.erden/package-manifest.json',
+            'b.ttl',
+            'ontology/a.ttl',
+            'bin/check',
+            'ontology',
+            'x/../b.ttl',
+        ]) {
             reads.push({ canonicalIri: node.canonicalIri, path });
         }
     }
@@ -1215,6 +1263,336 @@ function rustInstallCase(input) {
         ),
         closure: runProbe({ op: 'resolveInstalledClosure', reads: closureReads(input.lock), ...base }),
     };
+}
+
+// Project lock cases: inspect a project's erden.lock with ProjectLockService.inspect.
+const lockService = project.makeProjectLockService(project.makeNodeProjectLockFileSystemPort());
+const LOCK_MANIFEST = {
+    canonicalIri: 'https://example.test/root',
+    alias: '@example/root',
+    registry: 'https://registry.example',
+    dependencies: { '@example/a': '^1.0.0' },
+};
+
+async function lockProject(base, { mode = 0o644, text } = {}) {
+    const projectRoot = join(base, 'project');
+    await fs.mkdir(projectRoot, { recursive: true });
+    const lock = lockFor(encodedPackages());
+    const bytes = text ?? contracts.serializeLockfile(lock);
+    await fs.writeFile(join(projectRoot, 'erden.lock'), bytes, { mode });
+    await fs.chmod(join(projectRoot, 'erden.lock'), mode);
+    return { projectRoot, manifest: LOCK_MANIFEST, toolchain: TOOLCHAIN };
+}
+
+const projectLockCases = [
+    [
+        'missing lock',
+        async (base) => {
+            await fs.mkdir(join(base, 'project'));
+            return { projectRoot: join(base, 'project'), manifest: LOCK_MANIFEST, toolchain: TOOLCHAIN };
+        },
+    ],
+    ['available lock', async (base) => await lockProject(base)],
+    [
+        'stale lock',
+        async (base) => ({ ...(await lockProject(base)), manifest: { ...LOCK_MANIFEST, alias: '@example/renamed' } }),
+    ],
+    [
+        'stale toolchain',
+        async (base) => ({
+            ...(await lockProject(base)),
+            toolchain: { ...TOOLCHAIN, reasoner: { version: '2.0.0', sha256: digest('c') } },
+        }),
+    ],
+    ['lock mode 0600', async (base) => await lockProject(base, { mode: 0o600 })],
+    [
+        'noncanonical lock',
+        async (base) => {
+            const text = contracts.serializeLockfile(lockFor(encodedPackages()));
+            return await lockProject(base, { text: text.replace('lockfileVersion: 1', 'lockfileVersion:  1') });
+        },
+    ],
+    ['invalid YAML lock', async (base) => await lockProject(base, { text: 'lockfileVersion: [\n' })],
+    ['empty lock file', async (base) => await lockProject(base, { text: '' })],
+    [
+        'stage residue',
+        async (base) => {
+            const input = await lockProject(base);
+            await fs.writeFile(join(input.projectRoot, `.erden.lock.stage-${TOKEN}`), 'x');
+            return input;
+        },
+    ],
+    [
+        'backup residue without lock',
+        async (base) => {
+            await fs.mkdir(join(base, 'project'));
+            await fs.writeFile(join(base, 'project', `.erden.lock.backup-${TOKEN}`), 'x');
+            return { projectRoot: join(base, 'project'), manifest: LOCK_MANIFEST, toolchain: TOOLCHAIN };
+        },
+    ],
+    [
+        'noncanonical residue',
+        async (base) => {
+            const input = await lockProject(base);
+            await fs.writeFile(join(input.projectRoot, '.erden.lock.old'), 'x');
+            return input;
+        },
+    ],
+    [
+        'dependency transaction',
+        async (base) => {
+            const input = await lockProject(base);
+            await fs.mkdir(join(input.projectRoot, '.erden.dependencies.stage'));
+            return input;
+        },
+    ],
+    [
+        'portable lock collision',
+        async (base) => {
+            const input = await lockProject(base);
+            await fs.writeFile(join(input.projectRoot, 'ERDEN.lock'), 'x');
+            return input;
+        },
+    ],
+    [
+        'symlinked lock',
+        async (base) => {
+            const input = await lockProject(base);
+            await fs.rename(join(input.projectRoot, 'erden.lock'), join(base, 'real.lock'));
+            await fs.symlink(join(base, 'real.lock'), join(input.projectRoot, 'erden.lock'));
+            return input;
+        },
+    ],
+    [
+        'lock is a directory',
+        async (base) => {
+            await fs.mkdir(join(base, 'project', 'erden.lock'), { recursive: true });
+            return { projectRoot: join(base, 'project'), manifest: LOCK_MANIFEST, toolchain: TOOLCHAIN };
+        },
+    ],
+    [
+        'project behind a symlink',
+        async (base) => {
+            await lockProject(base);
+            await fs.symlink(join(base, 'project'), join(base, 'link'));
+            return { projectRoot: join(base, 'link'), manifest: LOCK_MANIFEST, toolchain: TOOLCHAIN };
+        },
+    ],
+    [
+        'project root with dot segments',
+        async (base) => ({ ...(await lockProject(base)), projectRoot: `${base}/x/../project/` }),
+    ],
+    ['relative project root', async (base) => ({ ...(await lockProject(base)), projectRoot: 'project' })],
+    [
+        'invalid manifest alias',
+        async (base) => ({ ...(await lockProject(base)), manifest: { ...LOCK_MANIFEST, alias: 'root' } }),
+    ],
+    [
+        'invalid toolchain',
+        async (base) => ({
+            ...(await lockProject(base)),
+            toolchain: { ...TOOLCHAIN, validator: { version: 'x', sha256: 'y' } },
+        }),
+    ],
+].map(([name, setup]) => ({ name, setup }));
+
+async function tsProjectLockCase(input) {
+    const result = await run(
+        lockService.inspect({
+            project: { projectRoot: input.projectRoot, manifest: input.manifest },
+            toolchain: input.toolchain,
+        }),
+    );
+    if (!result.ok) {
+        return result;
+    }
+    return {
+        ok: {
+            status: result.ok.status,
+            ...(result.ok.status === 'missing' ? { lock: null } : {}),
+            canonicalBytes:
+                result.ok.canonicalBytes === null ? null : Buffer.from(result.ok.canonicalBytes).toString('utf8'),
+            reasons: [...result.ok.reasons],
+        },
+    };
+}
+
+// Project lock write cases: each case is built twice at the same path, once per implementation, and both the result
+// and the project tree it leaves are compared.
+const OTHER_TOKEN = 'zyxwvutsrqponmlk';
+
+function writeTarget() {
+    return lockFor(encodedPackages());
+}
+
+function lockWriteService(overrides = {}) {
+    return project.makeProjectLockService(
+        project.makeNodeProjectLockFileSystemPort({ token: () => TOKEN, ...overrides }),
+    );
+}
+
+const lockWriteCases = [
+    ['write over missing', async (base) => ({ projectRoot: (await lockProjectEmpty(base)).projectRoot })],
+    ['write hit', async (base) => ({ projectRoot: (await lockProject(base)).projectRoot })],
+    [
+        'write over other lock',
+        async (base) => ({
+            projectRoot: (
+                await lockProject(base, {
+                    text: contracts.serializeLockfile(lockFor(encodedPackages(), '@example/old')),
+                })
+            ).projectRoot,
+        }),
+    ],
+    [
+        'write over noncanonical lock',
+        async (base) => ({ projectRoot: (await lockProject(base, { text: 'junk: [\n' })).projectRoot }),
+    ],
+    [
+        'write over mode 0600 lock',
+        async (base) => ({ projectRoot: (await lockProject(base, { mode: 0o600 })).projectRoot }),
+    ],
+    [
+        'write inconsistent lock',
+        async (base) => ({
+            projectRoot: (await lockProjectEmpty(base)).projectRoot,
+            lock: lockFor(encodedPackages(), '@example/other'),
+        }),
+    ],
+    [
+        'recover completed stage',
+        async (base) => {
+            const input = await lockProject(base);
+            const text = contracts.serializeLockfile(writeTarget());
+            await fs.writeFile(join(input.projectRoot, `.erden.lock.stage-${OTHER_TOKEN}`), text, { mode: 0o644 });
+            return { projectRoot: input.projectRoot };
+        },
+    ],
+    [
+        'recover backup without lock',
+        async (base) => {
+            const root = (await lockProjectEmpty(base)).projectRoot;
+            const text = contracts.serializeLockfile(lockFor(encodedPackages(), '@example/old'));
+            await fs.writeFile(join(root, `.erden.lock.backup-${OTHER_TOKEN}`), text, { mode: 0o644 });
+            await fs.chmod(join(root, `.erden.lock.backup-${OTHER_TOKEN}`), 0o644);
+            return { projectRoot: root };
+        },
+    ],
+    [
+        'recover backup beside published lock',
+        async (base) => {
+            const input = await lockProject(base);
+            const text = contracts.serializeLockfile(lockFor(encodedPackages(), '@example/old'));
+            await fs.writeFile(join(input.projectRoot, `.erden.lock.backup-${OTHER_TOKEN}`), text, { mode: 0o644 });
+            await fs.chmod(join(input.projectRoot, `.erden.lock.backup-${OTHER_TOKEN}`), 0o644);
+            return { projectRoot: input.projectRoot };
+        },
+    ],
+    [
+        'recover tampered stage',
+        async (base) => {
+            const root = (await lockProjectEmpty(base)).projectRoot;
+            await fs.writeFile(join(root, `.erden.lock.stage-${OTHER_TOKEN}`), 'tampered', { mode: 0o644 });
+            await fs.chmod(join(root, `.erden.lock.stage-${OTHER_TOKEN}`), 0o644);
+            return { projectRoot: root };
+        },
+    ],
+    [
+        'recover noncanonical backup',
+        async (base) => {
+            const root = (await lockProjectEmpty(base)).projectRoot;
+            await fs.writeFile(join(root, `.erden.lock.backup-${OTHER_TOKEN}`), 'junk', { mode: 0o644 });
+            await fs.chmod(join(root, `.erden.lock.backup-${OTHER_TOKEN}`), 0o644);
+            return { projectRoot: root };
+        },
+    ],
+    [
+        'recover mismatched tokens',
+        async (base) => {
+            const root = (await lockProjectEmpty(base)).projectRoot;
+            await fs.writeFile(join(root, `.erden.lock.stage-${OTHER_TOKEN}`), 'x');
+            await fs.writeFile(join(root, `.erden.lock.backup-${TOKEN}`), 'x');
+            return { projectRoot: root };
+        },
+    ],
+    [
+        'recover two stages',
+        async (base) => {
+            const root = (await lockProjectEmpty(base)).projectRoot;
+            await fs.writeFile(join(root, `.erden.lock.stage-${OTHER_TOKEN}`), 'x');
+            await fs.writeFile(join(root, `.erden.lock.stage-${TOKEN}`), 'x');
+            return { projectRoot: root };
+        },
+    ],
+    [
+        'recover stage beside foreign lock',
+        async (base) => {
+            const input = await lockProject(base, {
+                text: contracts.serializeLockfile(lockFor(encodedPackages(), '@example/old')),
+            });
+            await fs.writeFile(join(input.projectRoot, `.erden.lock.stage-${OTHER_TOKEN}`), 'x');
+            return { projectRoot: input.projectRoot };
+        },
+    ],
+    [
+        'symlinked lock is replaced',
+        async (base) => {
+            const input = await lockProject(base);
+            await fs.rename(join(input.projectRoot, 'erden.lock'), join(base, 'real.lock'));
+            await fs.symlink(join(base, 'real.lock'), join(input.projectRoot, 'erden.lock'));
+            return { projectRoot: input.projectRoot };
+        },
+    ],
+    ['bad token', async (base) => ({ projectRoot: (await lockProjectEmpty(base)).projectRoot, token: 'short' })],
+    [
+        'foreign stage at token',
+        async (base) => {
+            const root = (await lockProjectEmpty(base)).projectRoot;
+            await fs.mkdir(join(root, `.erden.lock.stage-${TOKEN}`));
+            return { projectRoot: root };
+        },
+    ],
+].map(([name, setup]) => ({ name, setup }));
+
+async function lockProjectEmpty(base) {
+    const projectRoot = join(base, 'project');
+    await fs.mkdir(projectRoot, { recursive: true });
+    return { projectRoot };
+}
+
+async function runLockWriteCase(item, base) {
+    const sides = [];
+    for (const side of ['ts', 'rust']) {
+        await removeTree(base);
+        await fs.mkdir(base, { recursive: true });
+        const prepared = await item.setup(base);
+        const input = {
+            projectRoot: prepared.projectRoot,
+            manifest: LOCK_MANIFEST,
+            toolchain: TOOLCHAIN,
+            lock: prepared.lock ?? writeTarget(),
+            token: prepared.token ?? TOKEN,
+        };
+        let result;
+        if (side === 'ts') {
+            const service = lockWriteService({ token: () => input.token });
+            result = await run(
+                service.write({
+                    project: { projectRoot: input.projectRoot, manifest: input.manifest },
+                    toolchain: input.toolchain,
+                    lock: input.lock,
+                }),
+            );
+        } else {
+            result = runProbe({ op: 'writeProjectLock', ...input });
+        }
+        sides.push({ result, tree: await treeOf(base) });
+    }
+    return sides;
+}
+
+function outcome(result) {
+    return result.error ? result.error.code : 'ok';
 }
 
 function sortKeys(value) {
@@ -1268,85 +1646,126 @@ const scratch = await fs.mkdtemp(join(process.env.TMPDIR ?? tmpdir(), 'erden-sto
 let failures = 0;
 let total = 0;
 try {
-for (const [name, build] of inspectCases) {
-    if (filter && !name.includes(filter)) {
-        continue;
-    }
-    total += 1;
-    const base = join(scratch, `case-${total}`);
-    await fs.mkdir(base, { recursive: true });
-    const built = await build(base);
-    const storeRoot = typeof built === 'string' ? built : built.storeRoot;
-    const expected = await run(service.inspectStoreIndex({ storeRoot }));
-    const actual = runProbe({ op: 'inspectStoreIndex', storeRoot });
-    const left = JSON.stringify(sortKeys(expected));
-    const right = JSON.stringify(sortKeys(actual));
-    if (left === right) {
-        const summary = expected.error
-            ? expected.error.code
-            : `${expected.ok.store}/${expected.ok.transaction} objects=${expected.ok.objects.map((o) => o.status).join(',')}` +
-              ` registrations=${expected.ok.registrations.length} corrupt=${expected.ok.corruptRegistrationIds.length}` +
-              ` busy=${expected.ok.busyRegistrationIds.length}`;
-        console.log(`ok   inspect: ${name} -> ${summary}`);
-    } else {
-        failures += 1;
-        console.log(`FAIL inspect: ${name}\n  ts:   ${left.slice(0, 600)}\n  rust: ${right.slice(0, 600)}`);
-    }
-}
-for (const item of pruneCases) {
-    if (filter && !item.name.includes(filter)) {
-        continue;
-    }
-    total += 1;
-    const base = join(scratch, `case-${total}`);
-    const [ts, rust] = await runPruneCase(item, base);
-    const left = JSON.stringify(sortKeys(ts.result));
-    const right = JSON.stringify(sortKeys(rust.result));
-    const treeLeft = ts.tree.join('\n');
-    const treeRight = rust.tree.join('\n');
-    if (left === right && treeLeft === treeRight) {
-        const summary = ts.result.error
-            ? `${ts.result.error.code}: ${ts.result.error.message}`
-            : `${ts.result.ok.status} registrations=${ts.result.ok.registrations} objects=${ts.result.ok.objects}`;
-        console.log(`ok   prune: ${item.name} -> ${summary}`);
-    } else {
-        failures += 1;
-        console.log(`FAIL prune: ${item.name}\n  ts:   ${left.slice(0, 600)}\n  rust: ${right.slice(0, 600)}`);
-        if (treeLeft !== treeRight) {
-            const onlyTs = ts.tree.filter((line) => !rust.tree.includes(line));
-            const onlyRust = rust.tree.filter((line) => !ts.tree.includes(line));
-            console.log(`  tree only after ts:   ${onlyTs.join(' | ')}\n  tree only after rust: ${onlyRust.join(' | ')}`);
+    for (const [name, build] of inspectCases) {
+        if (filter && !name.includes(filter)) {
+            continue;
+        }
+        total += 1;
+        const base = join(scratch, `case-${total}`);
+        await fs.mkdir(base, { recursive: true });
+        const built = await build(base);
+        const storeRoot = typeof built === 'string' ? built : built.storeRoot;
+        const expected = await run(service.inspectStoreIndex({ storeRoot }));
+        const actual = runProbe({ op: 'inspectStoreIndex', storeRoot });
+        const left = JSON.stringify(sortKeys(expected));
+        const right = JSON.stringify(sortKeys(actual));
+        if (left === right) {
+            const summary = expected.error
+                ? expected.error.code
+                : `${expected.ok.store}/${expected.ok.transaction} objects=${expected.ok.objects.map((o) => o.status).join(',')}` +
+                  ` registrations=${expected.ok.registrations.length} corrupt=${expected.ok.corruptRegistrationIds.length}` +
+                  ` busy=${expected.ok.busyRegistrationIds.length}`;
+            console.log(`ok   inspect: ${name} -> ${summary}`);
+        } else {
+            failures += 1;
+            console.log(`FAIL inspect: ${name}\n  ts:   ${left.slice(0, 600)}\n  rust: ${right.slice(0, 600)}`);
         }
     }
-}
-for (const item of installCases) {
-    if (filter && !item.name.includes(filter)) {
-        continue;
-    }
-    total += 1;
-    const base = join(scratch, `case-${total}`);
-    await fs.mkdir(base, { recursive: true });
-    const input = await item.setup(base);
-    const expected = await tsInstallCase(input);
-    const actual = rustInstallCase(input);
-    const left = JSON.stringify(sortKeys(expected));
-    const right = JSON.stringify(sortKeys(actual));
-    if (left === right) {
-        const outcome = (result) => (result.error ? result.error.code : 'ok');
-        console.log(
-            `ok   install: ${item.name} -> ${expected.inspect.ok?.status ?? outcome(expected.inspect)}, closure ${outcome(expected.closure)}`,
-        );
-    } else {
-        failures += 1;
-        for (const key of ['inspect', 'paths', 'closure']) {
-            const l = JSON.stringify(sortKeys(expected[key]));
-            const r = JSON.stringify(sortKeys(actual[key]));
-            if (l !== r) {
-                console.log(`FAIL install: ${item.name} [${key}]\n  ts:   ${l.slice(0, 900)}\n  rust: ${r.slice(0, 900)}`);
+    for (const item of pruneCases) {
+        if (filter && !item.name.includes(filter)) {
+            continue;
+        }
+        total += 1;
+        const base = join(scratch, `case-${total}`);
+        const [ts, rust] = await runPruneCase(item, base);
+        const left = JSON.stringify(sortKeys(ts.result));
+        const right = JSON.stringify(sortKeys(rust.result));
+        const treeLeft = ts.tree.join('\n');
+        const treeRight = rust.tree.join('\n');
+        if (left === right && treeLeft === treeRight) {
+            const summary = ts.result.error
+                ? `${ts.result.error.code}: ${ts.result.error.message}`
+                : `${ts.result.ok.status} registrations=${ts.result.ok.registrations} objects=${ts.result.ok.objects}`;
+            console.log(`ok   prune: ${item.name} -> ${summary}`);
+        } else {
+            failures += 1;
+            console.log(`FAIL prune: ${item.name}\n  ts:   ${left.slice(0, 600)}\n  rust: ${right.slice(0, 600)}`);
+            if (treeLeft !== treeRight) {
+                const onlyTs = ts.tree.filter((line) => !rust.tree.includes(line));
+                const onlyRust = rust.tree.filter((line) => !ts.tree.includes(line));
+                console.log(
+                    `  tree only after ts:   ${onlyTs.join(' | ')}\n  tree only after rust: ${onlyRust.join(' | ')}`,
+                );
             }
         }
     }
-}
+    for (const item of installCases) {
+        if (filter && !item.name.includes(filter)) {
+            continue;
+        }
+        total += 1;
+        const base = join(scratch, `case-${total}`);
+        await fs.mkdir(base, { recursive: true });
+        const input = await item.setup(base);
+        const expected = await tsInstallCase(input);
+        const actual = rustInstallCase(input);
+        const left = JSON.stringify(sortKeys(expected));
+        const right = JSON.stringify(sortKeys(actual));
+        if (left === right) {
+            console.log(
+                `ok   install: ${item.name} -> ${expected.inspect.ok?.status ?? outcome(expected.inspect)}, closure ${outcome(expected.closure)}`,
+            );
+        } else {
+            failures += 1;
+            for (const key of ['inspect', 'paths', 'closure']) {
+                const l = JSON.stringify(sortKeys(expected[key]));
+                const r = JSON.stringify(sortKeys(actual[key]));
+                if (l !== r) {
+                    console.log(
+                        `FAIL install: ${item.name} [${key}]\n  ts:   ${l.slice(0, 900)}\n  rust: ${r.slice(0, 900)}`,
+                    );
+                }
+            }
+        }
+    }
+    for (const item of projectLockCases) {
+        if (filter && !item.name.includes(filter)) {
+            continue;
+        }
+        total += 1;
+        const base = join(scratch, `case-${total}`);
+        await fs.mkdir(base, { recursive: true });
+        const input = await item.setup(base);
+        const expected = await tsProjectLockCase(input);
+        const actual = runProbe({ op: 'inspectProjectLock', ...input });
+        const left = JSON.stringify(sortKeys(expected));
+        const right = JSON.stringify(sortKeys(actual));
+        if (left === right) {
+            console.log(`ok   lock: ${item.name} -> ${expected.error ? expected.error.code : expected.ok.status}`);
+        } else {
+            failures += 1;
+            console.log(`FAIL lock: ${item.name}\n  ts:   ${left.slice(0, 600)}\n  rust: ${right.slice(0, 600)}`);
+        }
+    }
+    for (const item of lockWriteCases) {
+        if (filter && !item.name.includes(filter)) {
+            continue;
+        }
+        total += 1;
+        const base = join(scratch, `case-${total}`);
+        const [expected, actual] = await runLockWriteCase(item, base);
+        const left = JSON.stringify(sortKeys(expected));
+        const right = JSON.stringify(sortKeys(actual));
+        if (left === right) {
+            const summary = expected.result.error
+                ? expected.result.error.code
+                : `${expected.result.ok.status}/${expected.result.ok.cleanup}`;
+            console.log(`ok   lock write: ${item.name} -> ${summary}`);
+        } else {
+            failures += 1;
+            console.log(`FAIL lock write: ${item.name}\n  ts:   ${left.slice(0, 900)}\n  rust: ${right.slice(0, 900)}`);
+        }
+    }
 } finally {
     if (!keep) {
         await removeTree(scratch);

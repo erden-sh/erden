@@ -2,6 +2,7 @@
 //! manifest dependency projection.
 
 pub mod codec;
+pub mod consistency;
 pub mod model;
 pub mod projection;
 pub mod schema;

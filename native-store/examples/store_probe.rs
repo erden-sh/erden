@@ -229,7 +229,95 @@ fn main() {
                 Err(failure) => error(&failure),
             }
         }
+        "inspectProjectLock" => {
+            use erden_store::project_lock::{ProjectLockInspection, inspect_project_lock};
+            let input = lock_input(&request);
+            match inspect_project_lock(&input) {
+                Ok(ProjectLockInspection::Missing) => {
+                    json!({ "ok": { "status": "missing", "lock": null, "canonicalBytes": null, "reasons": [] } })
+                }
+                Ok(ProjectLockInspection::Available {
+                    canonical_bytes, ..
+                }) => json!({ "ok": {
+                    "status": "available",
+                    "canonicalBytes": String::from_utf8(canonical_bytes).expect("utf8"),
+                    "reasons": [],
+                }}),
+                Ok(ProjectLockInspection::Stale {
+                    canonical_bytes,
+                    reasons,
+                    ..
+                }) => json!({ "ok": {
+                    "status": "stale",
+                    "canonicalBytes": String::from_utf8(canonical_bytes).expect("utf8"),
+                    "reasons": reasons.iter().map(|reason| reason.as_str()).collect::<Vec<_>>(),
+                }}),
+                Err(failure) => {
+                    json!({ "error": { "code": failure.code.as_str(), "message": failure.message } })
+                }
+            }
+        }
+        "writeProjectLock" => {
+            use erden_store::project_lock::{WriteProjectLockInput, write_project_lock};
+            let project = lock_input(&request);
+            let lock = lock_of(&request);
+            let token = request["token"].as_str().expect("token").to_owned();
+            match write_project_lock(&WriteProjectLockInput { project, lock }, &mut || {
+                token.clone()
+            }) {
+                Ok(result) => json!({ "ok": {
+                    "status": result.status(),
+                    "cleanup": result.cleanup.as_str(),
+                    "bytes": result.bytes,
+                    "sha256": result.sha256,
+                }}),
+                Err(failure) => {
+                    json!({ "error": { "code": failure.code.as_str(), "message": failure.message } })
+                }
+            }
+        }
         other => panic!("unknown op {other}"),
     };
     println!("{result}");
+}
+
+#[cfg(unix)]
+fn lock_input(request: &Value) -> erden_store::project_lock::InspectProjectLockInput {
+    use erden_store::contracts::lock::consistency::ManifestLockProjection;
+    use erden_store::contracts::lock::{LockToolRequirement, LockToolchain};
+    let manifest = &request["manifest"];
+    let tool = |key: &str| LockToolRequirement {
+        version: request["toolchain"][key]["version"]
+            .as_str()
+            .expect("version")
+            .to_owned(),
+        sha256: request["toolchain"][key]["sha256"]
+            .as_str()
+            .expect("sha256")
+            .to_owned(),
+    };
+    erden_store::project_lock::InspectProjectLockInput {
+        project_root: request["projectRoot"]
+            .as_str()
+            .expect("projectRoot")
+            .to_owned(),
+        manifest: ManifestLockProjection {
+            canonical_iri: manifest["canonicalIri"].as_str().expect("iri").to_owned(),
+            alias: manifest["alias"].as_str().expect("alias").to_owned(),
+            registry: manifest
+                .get("registry")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            dependencies: manifest["dependencies"]
+                .as_object()
+                .expect("dependencies")
+                .iter()
+                .map(|(key, value)| (key.clone(), value.as_str().expect("range").to_owned()))
+                .collect(),
+        },
+        toolchain: LockToolchain {
+            validator: tool("validator"),
+            reasoner: tool("reasoner"),
+        },
+    }
 }
