@@ -1,4 +1,4 @@
-//! Differential test of the YAML port: replays every input of `tests/goldens/yaml.json` (captured from the `yaml`
+//! Differential test of the YAML port: replays every input of `tests/goldens/yaml.jsonl` (captured from the `yaml`
 //! package by `scripts/capture-yaml-goldens.mjs`) and compares a JSON projection of the document: errors,
 //! warnings, document comments, the node tree with decorations and ranges, and `toJS` with alias limits 100 and 0.
 //! Large projections are compared by the SHA-256 of their canonical JSON. Every mismatch is collected before the
@@ -17,27 +17,50 @@ use sha2::{Digest, Sha256};
 /// The kinds of input where the port knowingly differs from the package (see `src/yaml/mod.rs`).
 const COLLECTION_KEY: &str =
     "toJS of a collection or alias map key (the package stringifies the node as YAML)";
+const COLLECTION_KEY_CLEAN: &str =
+    "toJS of a collection or alias map key in a document without errors or warnings";
 const CYCLIC_ALIAS: &str =
     "toJS of an alias inside its own anchored collection (the package builds a cyclic value)";
 const STACK_DEPTH: &str =
     "nesting deep enough to exhaust V8's stack (RESOURCE_EXHAUSTION in the package)";
+const PACKAGE_THREW: &str =
+    "parseDocument itself throws (V8's stack runs out in the package's parser)";
 
-fn has_collection_key(node: &Node) -> bool {
-    let pair_has = |pair: &Pair| {
-        matches!(
-            pair.key.kind,
-            NodeKind::Map(_) | NodeKind::Seq(_) | NodeKind::Alias(_)
-        ) || has_collection_key(&pair.key)
-            || pair.value.as_ref().is_some_and(has_collection_key)
-    };
-    match &node.kind {
-        NodeKind::Map(pairs) => pairs.iter().any(pair_has),
-        NodeKind::Seq(items) => items.iter().any(|item| match item {
-            SeqItem::Node(n) => has_collection_key(n),
-            SeqItem::Pair(p) => pair_has(p),
-        }),
-        _ => false,
+/// Whether a map key is a collection, or an alias to one (the package stringifies those keys as YAML).
+fn has_collection_key(root: &Node) -> bool {
+    let mut collections: Vec<&str> = Vec::new();
+    let mut keys: Vec<&Node> = Vec::new();
+    let mut pending = vec![root];
+    while let Some(node) = pending.pop() {
+        if let (Some(anchor), NodeKind::Map(_) | NodeKind::Seq(_)) = (&node.anchor, &node.kind) {
+            collections.push(anchor);
+        }
+        let mut pairs: Vec<&Pair> = Vec::new();
+        match &node.kind {
+            NodeKind::Map(map) => pairs.extend(map.iter()),
+            NodeKind::Seq(items) => {
+                for item in items {
+                    match item {
+                        SeqItem::Node(n) => pending.push(n),
+                        SeqItem::Pair(p) => pairs.push(p),
+                    }
+                }
+            }
+            _ => {}
+        }
+        for pair in pairs {
+            keys.push(&pair.key);
+            pending.push(&pair.key);
+            if let Some(value) = &pair.value {
+                pending.push(value);
+            }
+        }
     }
+    keys.iter().any(|key| match &key.kind {
+        NodeKind::Map(_) | NodeKind::Seq(_) => true,
+        NodeKind::Alias(source) => collections.contains(&source.as_str()),
+        _ => false,
+    })
 }
 
 /// Which known divergence explains a mismatch, if any.
@@ -47,8 +70,10 @@ fn known_divergence(
     js100: &Json,
     differing: &[&str],
 ) -> Option<&'static str> {
-    let errors_text = case["errors"].to_string();
-    if errors_text.contains("RESOURCE_EXHAUSTION") {
+    if case.get("threw").is_some() {
+        return Some(PACKAGE_THREW);
+    }
+    if case["resourceExhausted"] == Json::Bool(true) {
         return Some(STACK_DEPTH);
     }
     let only_js = differing.iter().all(|name| name.starts_with("js"));
@@ -60,6 +85,9 @@ fn known_divergence(
         return Some(CYCLIC_ALIAS);
     }
     if only_js && document.contents.as_ref().is_some_and(has_collection_key) {
+        if document.errors.is_empty() && document.warnings.is_empty() {
+            return Some(COLLECTION_KEY_CLEAN);
+        }
         return Some(COLLECTION_KEY);
     }
     None
@@ -132,14 +160,24 @@ fn node(node: &Node) -> Json {
     Json::Object(out)
 }
 
+/// An object built without `json!`, which would deep-copy nested values (quadratic on deep documents).
+fn object(entries: Vec<(&str, Json)>) -> Json {
+    Json::Object(
+        entries
+            .into_iter()
+            .map(|(k, v)| (k.to_owned(), v))
+            .collect(),
+    )
+}
+
 fn pair(pair: &Pair) -> Json {
-    json!({
-        "k": "pair",
-        "key": node(&pair.key),
-        "value": pair.value.as_ref().map_or(Json::Null, node),
-        "comment": opt(&pair.comment),
-        "commentBefore": opt(&pair.comment_before),
-    })
+    object(vec![
+        ("k", json!("pair")),
+        ("key", node(&pair.key)),
+        ("value", pair.value.as_ref().map_or(Json::Null, node)),
+        ("comment", opt(&pair.comment)),
+        ("commentBefore", opt(&pair.comment_before)),
+    ])
 }
 
 /// A canonical array index (`"0"` to `"4294967294"`), which JavaScript lists first, in numeric order.
@@ -156,7 +194,7 @@ fn value(v: &Value) -> Json {
         Value::String(s) => Json::String(s.clone()),
         Value::Opaque(kind) if kind == "Symbol" => json!({ "other": "symbol" }),
         Value::Opaque(kind) => json!({ "other": format!("[object {kind}]") }),
-        Value::Seq(items) => json!({ "s": items.iter().map(value).collect::<Vec<_>>() }),
+        Value::Seq(items) => object(vec![("s", Json::Array(items.iter().map(value).collect()))]),
         Value::Map(entries) => {
             let mut indexed: Vec<(u32, &(String, Value))> = entries
                 .iter()
@@ -168,7 +206,14 @@ fn value(v: &Value) -> Json {
                     .iter()
                     .filter(|entry| array_index(&entry.0).is_none()),
             );
-            json!({ "m": ordered.map(|(k, v)| json!([k, value(v)])).collect::<Vec<_>>() })
+            object(vec![(
+                "m",
+                Json::Array(
+                    ordered
+                        .map(|(k, v)| Json::Array(vec![Json::String(k.clone()), value(v)]))
+                        .collect(),
+                ),
+            )])
         }
     }
 }
@@ -183,7 +228,7 @@ fn errors(list: &[YamlError]) -> Json {
 
 fn js(document: &Document, max: i64) -> Json {
     match to_js(document, max) {
-        Ok(v) => json!({ "ok": value(&v) }),
+        Ok(v) => object(vec![("ok", value(&v))]),
         Err(e) => json!({ "error": e.message }),
     }
 }
@@ -277,26 +322,29 @@ fn yaml_port_matches_the_package() {
 }
 
 fn run() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/goldens/yaml.json");
-    let goldens: Json = serde_json::from_str(&std::fs::read_to_string(&path).expect("golden file"))
-        .expect("golden JSON");
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/goldens/yaml.jsonl");
+    let text = std::fs::read_to_string(&path).expect("golden file");
+    let mut lines = text.lines().filter(|line| !line.is_empty());
+    let header: Json = serde_json::from_str(lines.next().expect("header")).expect("header JSON");
+    let cases: Vec<Json> = lines
+        .map(|line| serde_json::from_str(line).expect("case JSON"))
+        .collect();
     let filter = std::env::var("YAML_DIFF_FILTER").ok();
     let show: usize = std::env::var("YAML_DIFF_SHOW")
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(20);
-    let cases = goldens["cases"].as_array().expect("cases");
     let mut total = 0usize;
     let mut failures: Vec<(String, Vec<String>)> = Vec::new();
     let mut known_hits = 0usize;
     let mut known_kinds: BTreeMap<&str, usize> = BTreeMap::new();
-    for case in cases {
+    for case in &cases {
         let label = case["label"].as_str().expect("label").to_owned();
         if filter.as_ref().is_some_and(|f| !label.contains(f.as_str())) {
             continue;
         }
         total += 1;
-        let text = input(case, &goldens["bases"]);
+        let text = input(case, &header["bases"]);
         let result = std::panic::catch_unwind(|| {
             let document = parse_document(&text);
             let js100 = js(&document, 100);

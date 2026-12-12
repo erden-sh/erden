@@ -321,6 +321,8 @@ pub(super) struct Parser<'a> {
     stack: Vec<Tok>,
     source: Src,
     ty: TT,
+    /// Set by a handler whose package code ends in `yield* this.step()`.
+    again: bool,
     pub out: Vec<Tok>,
 }
 
@@ -378,6 +380,7 @@ impl<'a> Parser<'a> {
             stack: Vec::new(),
             source: Src { start: 0, end: 0 },
             ty: TT::Newline,
+            again: false,
             out: Vec::new(),
         }
     }
@@ -463,7 +466,18 @@ impl<'a> Parser<'a> {
         self.out.push(tok);
     }
 
+    /// `*step()`. The package recurses once per level that a token closes; the port loops instead.
     fn step(&mut self) {
+        loop {
+            self.again = false;
+            self.step_once();
+            if !self.again {
+                break;
+            }
+        }
+    }
+
+    fn step_once(&mut self) {
         let top_is_doc_end = matches!(self.stack.last(), Some(Tok::DocEnd(_)));
         if self.ty == TT::DocEnd && !top_is_doc_end {
             while !self.stack.is_empty() {
@@ -674,7 +688,8 @@ impl<'a> Parser<'a> {
                 let doc = self.top_doc();
                 if find_non_empty_index(&doc.start) != -1 {
                     self.pop(None);
-                    self.step();
+                    // `yield* this.pop(); yield* this.step()`: `step` runs again in its loop.
+                    self.again = true;
                 } else {
                     doc.start.push(st);
                 }
@@ -774,7 +789,8 @@ impl<'a> Parser<'a> {
             }
             _ => {
                 self.pop(None);
-                self.step();
+                // `yield* this.pop(); yield* this.step()`: `step` runs again in its loop.
+                self.again = true;
             }
         }
     }
@@ -1104,7 +1120,8 @@ impl<'a> Parser<'a> {
             }
         }
         self.pop(None);
-        self.step();
+        // `yield* this.pop(); yield* this.step()`: `step` runs again in its loop.
+        self.again = true;
     }
 
     fn block_sequence(&mut self) {
@@ -1203,7 +1220,8 @@ impl<'a> Parser<'a> {
             }
         }
         self.pop(None);
-        self.step();
+        // `yield* this.pop(); yield* this.step()`: `step` runs again in its loop.
+        self.again = true;
     }
 
     fn flow_collection(&mut self) {
@@ -1300,7 +1318,8 @@ impl<'a> Parser<'a> {
                 self.stack.push(bv);
             } else {
                 self.pop(None);
-                self.step();
+                // `yield* this.pop(); yield* this.step()`: `step` runs again in its loop.
+                self.again = true;
             }
         } else {
             let parent_index = self.stack.len().checked_sub(2);
@@ -1324,7 +1343,8 @@ impl<'a> Parser<'a> {
                     || (self.ty == TT::Newline && parent_last_sep_none))
             {
                 self.pop(None);
-                self.step();
+                // `yield* this.pop(); yield* this.step()`: `step` runs again in its loop.
+                self.again = true;
             } else if self.ty == TT::MapValueInd && !parent_is_flow {
                 let start = self.first_key_start_props_of(parent_index);
                 let Some(Tok::Flow(mut fc)) = self.stack.pop() else {
@@ -1440,7 +1460,8 @@ impl<'a> Parser<'a> {
             | TT::FlowMapEnd
             | TT::MapValueInd => {
                 self.pop(None);
-                self.step();
+                // `yield* this.pop(); yield* this.step()`: `step` runs again in its loop.
+                self.again = true;
             }
             _ => {
                 if self.ty == TT::Newline {

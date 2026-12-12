@@ -20,6 +20,11 @@ const KNOWN_TAGS: &[(&str, Option<&str>)] = &[
     ("tag:yaml.org,2002:timestamp", None),
 ];
 
+/// The collection nesting past which the port reports what the package reports when V8's default stack runs out.
+/// V8 gets there from about 1000 levels (warmed up) to about 1870 (fresh), depending on the construct and on what
+/// the JIT has compiled.
+pub(super) const MAX_COLLECTION_DEPTH: usize = 1500;
+
 pub(super) struct Errs {
     pub errors: Vec<YamlError>,
     pub warnings: Vec<YamlError>,
@@ -297,6 +302,8 @@ pub(super) struct Ctx<'a> {
     pub buf: &'a [u16],
     pub at_key: bool,
     pub at_root: bool,
+    /// Collections being composed around the current token.
+    pub depth: usize,
     pub directives: Directives,
 }
 
@@ -767,8 +774,19 @@ pub(super) fn compose_node(ctx: &mut Ctx, token: &Tok, props: &Props, errs: &mut
             }
             node = Some(n);
         }
+        Tok::BlockMap(_) | Tok::BlockSeq(_) | Tok::Flow(_) if ctx.depth >= MAX_COLLECTION_DEPTH => {
+            // The package recurses here until V8's stack runs out and reports it on the collection it was composing.
+            errs.push(
+                tok_pos(token),
+                "RESOURCE_EXHAUSTION",
+                "Maximum call stack size exceeded",
+                false,
+            );
+        }
         Tok::BlockMap(_) | Tok::BlockSeq(_) | Tok::Flow(_) => {
+            ctx.depth += 1;
             let mut n = compose_collection(ctx, token, props, errs);
+            ctx.depth -= 1;
             if let Some(anchor) = anchor {
                 n.anchor = Some(ctx.text(Src {
                     start: anchor.src.start + 1,
@@ -2995,6 +3013,7 @@ fn compose_doc(
         buf,
         at_key: false,
         at_root: true,
+        depth: 0,
         directives: directives.at_document(),
     };
     let value = doc.value.as_deref();
@@ -3239,6 +3258,7 @@ impl<'a> Composer<'a> {
                     buf: self.buf,
                     at_key: false,
                     at_root: false,
+                    depth: 0,
                     directives: Directives::new(),
                 };
                 let (comment, end) = resolve_end(
