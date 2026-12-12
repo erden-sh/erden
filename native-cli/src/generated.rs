@@ -65,8 +65,10 @@ Packaging lint (lint):
 
 Native gate (experimental):
   erden check-native checks with the native gate (erden-gate); ERDEN_NATIVE_GATE names it, else a source checkout's
-  release build is used. ERDEN_FUTURE_FLAGS=nativeGate makes erden check use it where it can, and run the full check
-  (with one note on standard error) where it cannot. An engine integrity refusal is never retried.
+  release build is used. The nativeGate future flag makes erden check use it where it can, and run the full check
+  (with one note on standard error) where it cannot. An engine integrity refusal is never retried. Turn the flag on
+  in the manifest with "futureFlags": { "nativeGate": true } (CLI 0.4.0 and newer), or for one run with
+  ERDEN_FUTURE_FLAGS=nativeGate; ERDEN_FUTURE_FLAGS=nativeGate=false turns it off whatever the manifest says.
 
 Reasoner limits (check):
   ERDEN_REASONER_MAX_WALL_TIME_MS, ERDEN_REASONER_MAX_INPUT_AXIOMS, ERDEN_REASONER_MAX_INFERENCES, and
