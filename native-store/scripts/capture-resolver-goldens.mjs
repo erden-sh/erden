@@ -363,6 +363,17 @@ scenario('depends-on-root', { packages: [r1], manifest: manifestInput({ dependen
 const s2 = pkg(iri('s'), '0.9.0');
 scenario('self-edge-fallback', { packages: [s1, s2], manifest: manifestInput({ dependencies: [[iri('s'), '*']] }), sources: ['index'] });
 
+// Several failing candidates: the branch error picks by priority, then the deepest and smallest conflict.
+const k1 = pkg(iri('a-k'), '1.0.0', [edge(c1, '1.0.0')]);
+const k2 = pkg(iri('a-k'), '2.0.0', [edge(c11, '^1.1.0')]);
+const k3 = pkg(iri('a-k'), '3.0.0', [edge(c2, '^2.0.0')]);
+const k4 = pkg(iri('a-k'), '4.0.0', [{ requested: '*', canonicalIri: ROOT_IRI, version: '1.0.0', archiveSha256: digest('1') }]);
+scenario('multi-conflict', { packages: [k1, k2, k3, c1, c11, c2], manifest: manifestInput({ dependencies: [[iri('a-k'), '*'], [iri('c'), '^9']] }) });
+scenario('mixed-failures', { packages: [k2, k3, k4, c1, c11, c2], manifest: manifestInput({ dependencies: [[iri('a-k'), '*'], [iri('c'), '1.0.0']] }) });
+scenario('mixed-failures-fallback', { packages: [k1, k2, k3, k4, c1, c11, c2], manifest: manifestInput({ dependencies: [[iri('a-k'), '*'], [iri('c'), '1.0.0']] }) });
+const j1 = pkg(iri('j'), '1.0.0', [edge(k3, '^3'), edge(b2, '^2')]);
+scenario('deep-conflict', { packages: [j1, k3, b2, c1, c2], manifest: manifestInput({ dependencies: [[iri('j'), '*'], [iri('c'), '^1']] }) });
+
 // Toolchains.
 const t1 = pkg(iri('t'), '1.0.0', [], { toolchain: OLD_TOOLCHAIN });
 const t2 = pkg(iri('t'), '2.0.0', [], { toolchain: OLD_TOOLCHAIN });
