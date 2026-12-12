@@ -612,6 +612,100 @@ fn main() {
                 }}),
             }
         }
+        "writeDependencyState" | "recoverDependencyState" => {
+            use erden_store::project_dependency_state::write::{
+                ManifestWrite, RecoverStateInput, WriteStateInput,
+                recover_project_dependency_state, write_project_dependency_state,
+            };
+            use erden_store::project_dependency_state::{
+                InspectStateInput, inspect_project_dependency_state,
+            };
+            let cwd = request["cwd"].as_str().expect("cwd").to_owned();
+            let from = request
+                .get("from")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            let explicit_path = request
+                .get("explicitPath")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            let outcome = if op == "recoverDependencyState" {
+                recover_project_dependency_state(&RecoverStateInput {
+                    from,
+                    explicit_path,
+                    project_root: request
+                        .get("projectRoot")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned),
+                    cwd,
+                    toolchain: toolchain_of(&request),
+                    tools_version: None,
+                })
+                .map(|state| state_summary(&state))
+            } else {
+                inspect_project_dependency_state(&InspectStateInput {
+                    from,
+                    explicit_path,
+                    cwd: cwd.clone(),
+                    toolchain: toolchain_of(&request),
+                    tools_version: None,
+                })
+                .and_then(|inspection| {
+                    if let Some(after) = request.get("afterInspect") {
+                        std::fs::write(
+                            after["path"].as_str().expect("path"),
+                            after["text"].as_str().expect("text"),
+                        )
+                        .expect("afterInspect write");
+                    }
+                    let manifest = match request.get("manifestText").and_then(Value::as_str) {
+                        None => ManifestWrite::Preserve,
+                        Some(text) => ManifestWrite::Replace(Box::new(
+                            erden_store::contracts::manifest::parse_manifest_text(
+                                "/var/empty/erden.config.json",
+                                text,
+                                &cwd,
+                                None,
+                            )
+                            .expect("replacement manifest")
+                            .manifest,
+                        )),
+                    };
+                    let token = request["token"].as_str().expect("token").to_owned();
+                    write_project_dependency_state(
+                        &WriteStateInput {
+                            revision: &inspection.revision,
+                            manifest,
+                            lock: lock_of(&request),
+                        },
+                        &mut || token.clone(),
+                    )
+                })
+                .map(|result| {
+                    json!({
+                        "status": result.status,
+                        "cleanup": "clean",
+                        "manifest": {
+                            "status": result.manifest.status,
+                            "byteSize": result.manifest.byte_size,
+                            "sha256": result.manifest.sha256,
+                        },
+                        "lock": {
+                            "status": result.lock.status,
+                            "byteSize": result.lock.byte_size,
+                            "sha256": result.lock.sha256,
+                        },
+                        "state": state_summary(&result.state),
+                    })
+                })
+            };
+            match outcome {
+                Ok(value) => json!({ "ok": value }),
+                Err(failure) => {
+                    json!({ "error": { "code": failure.code.as_str(), "message": failure.message } })
+                }
+            }
+        }
         other => panic!("unknown op {other}"),
     };
     println!("{result}");
@@ -661,4 +755,26 @@ fn toolchain_of(request: &Value) -> LockToolchain {
         validator: tool("validator"),
         reasoner: tool("reasoner"),
     }
+}
+
+#[cfg(unix)]
+fn state_summary(inspection: &erden_store::project_dependency_state::StateInspection) -> Value {
+    use erden_store::project_lock::ProjectLockInspection;
+    let (status, reasons) = match &inspection.lock_inspection {
+        ProjectLockInspection::Missing => ("missing", Vec::new()),
+        ProjectLockInspection::Available { .. } => ("available", Vec::new()),
+        ProjectLockInspection::Stale { reasons, .. } => (
+            "stale",
+            reasons.iter().map(|reason| reason.as_str()).collect(),
+        ),
+    };
+    json!({
+        "filePath": inspection.project.file_path,
+        "projectRoot": inspection.project.project_root,
+        "canonicalIri": inspection.project.manifest.canonical_iri,
+        "alias": inspection.project.manifest.alias,
+        "manifestBytes": String::from_utf8_lossy(&inspection.manifest_bytes),
+        "lockStatus": status,
+        "reasons": reasons,
+    })
 }

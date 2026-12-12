@@ -1,5 +1,8 @@
 //! packages/project/src/project-dependency-state: discovering the project manifest and reading it together with
-//! `erden.lock` as one authenticated revision (`inspect`), and rechecking that revision later (`recheck`).
+//! `erden.lock` as one authenticated revision (`inspect`), and rechecking that revision later (`recheck`). The
+//! transactional `write` and crash `recover` are in [`write`].
+
+pub mod write;
 
 use std::fs::{File, Metadata};
 use std::io::{self, Read};
@@ -445,7 +448,7 @@ pub struct ResidueScan {
     pub entries: Vec<ResidueEntry>,
 }
 
-fn is_token(value: &str) -> bool {
+pub(crate) fn is_token(value: &str) -> bool {
     (16..=128).contains(&value.len())
         && value
             .bytes()
@@ -549,14 +552,14 @@ pub struct DiscoveredLocation {
     pub serialization_format: ManifestSerializationFormat,
 }
 
-fn resolve_against(cwd: &str, parts: &[&str]) -> String {
+pub(crate) fn resolve_against(cwd: &str, parts: &[&str]) -> String {
     let mut all = vec![cwd];
     all.extend_from_slice(parts);
     posix::resolve(&all).unwrap_or_else(|| "/".to_owned())
 }
 
 /// `initialDirectory`.
-fn initial_directory(from: &str) -> StateOutcome<String> {
+pub(crate) fn initial_directory(from: &str) -> StateOutcome<String> {
     let mut current = from.to_owned();
     loop {
         if let Some(meta) = lstat_or_null(&current)? {
@@ -575,7 +578,7 @@ fn initial_directory(from: &str) -> StateOutcome<String> {
 }
 
 /// `recognizedCandidates`.
-fn recognized_candidates(names: &[String]) -> StateOutcome<Vec<String>> {
+pub(crate) fn recognized_candidates(names: &[String]) -> StateOutcome<Vec<String>> {
     let mut candidates = Vec::new();
     for name in names {
         let key = portable_name_key(name);
@@ -603,7 +606,10 @@ fn recognized_candidates(names: &[String]) -> StateOutcome<Vec<String>> {
 }
 
 /// `discoverLocation`; `from` is already resolved.
-fn discover_location(from: &str, explicit_path: Option<&str>) -> StateOutcome<DiscoveredLocation> {
+pub(crate) fn discover_location(
+    from: &str,
+    explicit_path: Option<&str>,
+) -> StateOutcome<DiscoveredLocation> {
     if let Some(explicit) = explicit_path {
         let file_path = resolve_against(from, &[explicit]);
         let manifest_name = posix::basename(&file_path);
@@ -647,7 +653,7 @@ fn discover_location(from: &str, explicit_path: Option<&str>) -> StateOutcome<Di
 }
 
 /// `decodeManifestBytes`.
-fn decode_manifest_bytes(
+pub(crate) fn decode_manifest_bytes(
     file_path: &str,
     bytes: &[u8],
     cwd: &str,
@@ -730,6 +736,9 @@ pub struct StateRevision {
     pub(crate) lock: Option<StateFile>,
     pub(crate) lock_inspection: ProjectLockInspection,
     pub(crate) toolchain: LockToolchain,
+    /// The context `decodeManifestBytes` runs in, for a replacement manifest.
+    pub(crate) cwd: String,
+    pub(crate) tools_version: Option<String>,
 }
 
 /// `ProjectDependencyStateInspection`.
@@ -741,7 +750,7 @@ pub struct StateInspection {
     pub revision: StateRevision,
 }
 
-fn public_inspection(revision: StateRevision) -> StateInspection {
+pub(crate) fn public_inspection(revision: StateRevision) -> StateInspection {
     StateInspection {
         project: revision.project.clone(),
         manifest_bytes: revision.manifest.bytes.clone(),
@@ -750,7 +759,7 @@ fn public_inspection(revision: StateRevision) -> StateInspection {
     }
 }
 
-const MAX_LOCK_BYTES: u64 = lock_limits::MAX_BYTES as u64;
+pub(crate) const MAX_LOCK_BYTES: u64 = lock_limits::MAX_BYTES as u64;
 
 /// `inspectAtLocation`.
 pub fn inspect_at_location(
@@ -822,6 +831,8 @@ pub fn inspect_at_location(
         lock,
         lock_inspection: inspection,
         toolchain: toolchain.clone(),
+        cwd: cwd.to_owned(),
+        tools_version: tools_version.map(str::to_owned),
     }))
 }
 

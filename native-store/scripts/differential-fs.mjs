@@ -961,7 +961,7 @@ async function treeOf(root) {
 // the operation left it as it was instead of its bytes.
 function stableTree(before, after) {
     return after.map((line) => {
-        if (!line.includes('/.erden.store-admin.')) {
+        if (!/\/\.erden\.(store-admin\.|dependencies\.transaction\.json|dependencies\.marker\.stage-)/u.test(line)) {
             return line;
         }
         const name = line.split(' ')[0];
@@ -3148,6 +3148,289 @@ function mutationSummary(result) {
     return [ok.status, ok.cleanup, ok.strategies && JSON.stringify(ok.strategies)].filter(Boolean).join(' ');
 }
 
+// Dependency state write and recovery cases. A crashed TypeScript write (every filesystem call fails from its nth
+// link or unlink on, so its rollback cannot run either) leaves the hardlinked residues a real crash leaves; both
+// implementations then recover from that state, built afresh for each side.
+const realLockOperations = project.makeNodeProjectLockFileSystemPort().operations;
+
+function crashingOperations(mutations, token = TOKEN) {
+    let seen = 0;
+    let crashed = false;
+    const operations = { ...realLockOperations, token: () => token };
+    for (const name of [
+        'lstat',
+        'open',
+        'opendir',
+        'realpath',
+        'link',
+        'unlink',
+        'chmod',
+        'read',
+        'write',
+        'stat',
+        'sync',
+    ]) {
+        const original = realLockOperations[name];
+        operations[name] = async (...args) => {
+            if (name === 'link' || name === 'unlink') {
+                seen += 1;
+                if (seen >= mutations) {
+                    crashed = true;
+                }
+            }
+            if (crashed) {
+                throw Object.assign(new Error('simulated crash'), { code: 'EIO' });
+            }
+            return await original(...args);
+        };
+    }
+    return operations;
+}
+
+function statePort(operations) {
+    return project.makeProjectDependencyStateService({ operations });
+}
+
+const NEXT_MANIFEST = manifestValue({ title: 'Next' });
+
+async function tsStateWrite(input, operations = { ...realLockOperations, token: () => input.token }) {
+    const states = statePort(operations);
+    const inspected = await run(
+        stateService.inspect({
+            ...(input.from === undefined ? {} : { from: input.from }),
+            toolchain: input.toolchain,
+        }),
+    );
+    if (!inspected.ok) {
+        return inspected;
+    }
+    if (input.afterInspect !== undefined) {
+        await fs.writeFile(input.afterInspect.path, input.afterInspect.text);
+    }
+    const written = await run(
+        states.write({
+            revision: inspected.ok.revision,
+            manifest:
+                input.manifestText === undefined
+                    ? { kind: 'preserve' }
+                    : {
+                          kind: 'replace',
+                          manifest: contracts.parseManifestText({
+                              filePath: '/var/empty/erden.config.json',
+                              text: input.manifestText,
+                          }).manifest,
+                      },
+            lock: input.lock,
+        }),
+    );
+    if (!written.ok) {
+        return written;
+    }
+    const result = written.ok;
+    return {
+        ok: {
+            status: result.status,
+            cleanup: result.cleanup,
+            manifest: { ...result.manifest },
+            lock: { ...result.lock },
+            state: stateSummary(result.state),
+        },
+    };
+}
+
+function stateSummary(inspection) {
+    return {
+        filePath: inspection.project.filePath,
+        projectRoot: inspection.project.projectRoot,
+        canonicalIri: inspection.project.manifest.canonicalIri,
+        alias: inspection.project.manifest.alias,
+        manifestBytes: Buffer.from(inspection.manifestBytes).toString('utf8'),
+        lockStatus: inspection.lockInspection.status,
+        reasons: [...inspection.lockInspection.reasons],
+    };
+}
+
+const stateWriteCases = [
+    ['write a missing lock', async (base) => ({ from: await stateProject(base, { lock: false }) })],
+    ['write hit', async (base) => ({ from: await stateProject(base) })],
+    [
+        'replace the manifest',
+        async (base) => ({
+            from: await stateProject(base),
+            manifestText: contracts.serializeManifestV1(NEXT_MANIFEST, 'json'),
+        }),
+    ],
+    [
+        'replace a toml manifest',
+        async (base) => ({
+            from: await stateProject(base, { file: 'erden.config.toml', format: 'toml' }),
+            manifestText: contracts.serializeManifestV1(NEXT_MANIFEST, 'json'),
+        }),
+    ],
+    [
+        'replace with the same manifest',
+        async (base) => ({
+            from: await stateProject(base, { lock: false }),
+            manifestText: contracts.serializeManifestV1(manifestValue(), 'json'),
+        }),
+    ],
+    [
+        'retarget the root alias',
+        async (base) => ({
+            from: await stateProject(base),
+            manifestText: contracts.serializeManifestV1(manifestValue({ alias: '@example/other' }), 'json'),
+        }),
+    ],
+    [
+        'inconsistent lock',
+        async (base) => ({
+            from: await stateProject(base, { lock: false }),
+            lock: lockFor(encodedPackages(), '@example/other'),
+        }),
+    ],
+    [
+        'manifest changed after inspection',
+        async (base) => {
+            const root = await stateProject(base, { lock: false });
+            return {
+                from: root,
+                afterInspect: {
+                    path: join(root, 'erden.config.json'),
+                    text: contracts.serializeManifestV1(NEXT_MANIFEST, 'json'),
+                },
+            };
+        },
+    ],
+    [
+        'lock appeared after inspection',
+        async (base) => {
+            const root = await stateProject(base, { lock: false });
+            return { from: root, afterInspect: { path: join(root, 'erden.lock'), text: 'x' } };
+        },
+    ],
+    ['bad token', async (base) => ({ from: await stateProject(base, { lock: false }), token: 'short' })],
+].map(([name, setup]) => ({ name, setup }));
+
+async function runStateWriteCase(item, base) {
+    const sides = [];
+    for (const side of ['ts', 'rust']) {
+        await removeTree(base);
+        await fs.mkdir(base, { recursive: true });
+        const prepared = await item.setup(base);
+        const input = { cwd: base, toolchain: TOOLCHAIN, lock: writeTarget(), token: TOKEN, ...prepared };
+        const before = await treeOf(base);
+        const result = side === 'ts' ? await tsStateWrite(input) : runProbe({ op: 'writeDependencyState', ...input });
+        sides.push({ result, tree: stableTree(before, await treeOf(base)) });
+    }
+    return sides;
+}
+
+// Recovery: crash a write after its nth link or unlink, then recover.
+const crashScenarios = [
+    [
+        'replace manifest and lock',
+        {
+            lock: true,
+            manifestText: () => contracts.serializeManifestV1(NEXT_MANIFEST, 'json'),
+            lockAlias: '@example/root',
+        },
+    ],
+    ['write a first lock', { lock: false }],
+];
+
+async function runRecoveryCase(scenario, mutations, base, recoverInput = {}) {
+    const sides = [];
+    for (const side of ['ts', 'rust']) {
+        await removeTree(base);
+        await fs.mkdir(base, { recursive: true });
+        const root = await stateProject(base, { lock: scenario.lock });
+        const crashed = await tsStateWrite(
+            {
+                from: root,
+                toolchain: TOOLCHAIN,
+                lock: writeTarget(),
+                token: TOKEN,
+                ...(scenario.manifestText === undefined ? {} : { manifestText: scenario.manifestText() }),
+            },
+            crashingOperations(mutations),
+        );
+        const before = await treeOf(base);
+        const input = { from: root, cwd: base, toolchain: TOOLCHAIN, ...recoverInput };
+        let result;
+        if (side === 'ts') {
+            const recovered = await run(
+                stateService.recover({
+                    from: input.from,
+                    ...(input.projectRoot === undefined ? {} : { projectRoot: input.projectRoot }),
+                    toolchain: input.toolchain,
+                }),
+            );
+            result = recovered.ok ? { ok: stateSummary(recovered.ok) } : recovered;
+        } else {
+            result = runProbe({ op: 'recoverDependencyState', ...input });
+        }
+        sides.push({ crashed: crashed.error?.code ?? 'ok', result, tree: stableTree(before, await treeOf(base)) });
+    }
+    return sides;
+}
+
+// Project lock writes over a crashed earlier write.
+async function runLockCrashCase(mutations, previous, base) {
+    const sides = [];
+    for (const side of ['ts', 'rust']) {
+        await removeTree(base);
+        await fs.mkdir(base, { recursive: true });
+        const projectRoot = previous
+            ? (
+                  await lockProject(base, {
+                      text: contracts.serializeLockfile(lockFor(encodedPackages(), '@example/old')),
+                  })
+              ).projectRoot
+            : (await lockProjectEmpty(base)).projectRoot;
+        const input = {
+            projectRoot,
+            manifest: LOCK_MANIFEST,
+            toolchain: TOOLCHAIN,
+            lock: writeTarget(),
+            token: OTHER_TOKEN,
+        };
+        const crashedService = project.makeProjectLockService({ operations: crashingOperations(mutations, TOKEN) });
+        const crashed = await run(
+            crashedService.write({
+                project: { projectRoot, manifest: LOCK_MANIFEST },
+                toolchain: TOOLCHAIN,
+                lock: input.lock,
+            }),
+        );
+        const before = await treeOf(base);
+        let result;
+        if (side === 'ts') {
+            result = await run(
+                lockWriteService({ token: () => OTHER_TOKEN }).write({
+                    project: { projectRoot, manifest: LOCK_MANIFEST },
+                    toolchain: TOOLCHAIN,
+                    lock: input.lock,
+                }),
+            );
+        } else {
+            result = runProbe({ op: 'writeProjectLock', ...input });
+        }
+        sides.push({ crashed: crashed.error?.code ?? 'ok', result, tree: stableTree(before, await treeOf(base)) });
+    }
+    return sides;
+}
+
+function report(label, expected, actual, summarize) {
+    const left = JSON.stringify(sortKeys(expected));
+    const right = JSON.stringify(sortKeys(actual));
+    if (left === right) {
+        console.log(`ok   ${label} -> ${summarize(expected)}`);
+    } else {
+        failures += 1;
+        console.log(`FAIL ${label}\n  ts:   ${left.slice(0, 1500)}\n  rust: ${right.slice(0, 1500)}`);
+    }
+}
+
 function outcome(result) {
     return result.error ? result.error.code : 'ok';
 }
@@ -3434,6 +3717,54 @@ try {
                     `  tree only after ts:   ${onlyTs.join(' | ')}\n  tree only after rust: ${onlyRust.join(' | ')}`,
                 );
             }
+        }
+    }
+    for (const item of stateWriteCases) {
+        if (filter && !item.name.includes(filter)) {
+            continue;
+        }
+        total += 1;
+        const [expected, actual] = await runStateWriteCase(item, join(scratch, `case-${total}`));
+        report(
+            `state write: ${item.name}`,
+            expected,
+            actual,
+            (side) =>
+                side.result.error?.code ??
+                `${side.result.ok.status} manifest=${side.result.ok.manifest.status} lock=${side.result.ok.lock.status}`,
+        );
+    }
+    for (const [name, scenario] of crashScenarios) {
+        for (let mutations = 1; mutations <= 9; mutations += 1) {
+            const label = `recover: ${name}, crash at mutation ${mutations}`;
+            if (filter && !label.includes(filter)) {
+                continue;
+            }
+            total += 1;
+            const [expected, actual] = await runRecoveryCase(scenario, mutations, join(scratch, `case-${total}`));
+            report(
+                label,
+                expected,
+                actual,
+                (side) => `${side.crashed} -> ${side.result.error?.code ?? side.result.ok.lockStatus}`,
+            );
+        }
+    }
+    for (const previous of [false, true]) {
+        for (let mutations = 1; mutations <= 5; mutations += 1) {
+            const label = `lock write after crash: ${previous ? 'replacing a lock' : 'first lock'}, crash at mutation ${mutations}`;
+            if (filter && !label.includes(filter)) {
+                continue;
+            }
+            total += 1;
+            const [expected, actual] = await runLockCrashCase(mutations, previous, join(scratch, `case-${total}`));
+            report(
+                label,
+                expected,
+                actual,
+                (side) =>
+                    `${side.crashed} -> ${side.result.error?.code ?? `${side.result.ok.status}/${side.result.ok.cleanup}`}`,
+            );
         }
     }
 } finally {
