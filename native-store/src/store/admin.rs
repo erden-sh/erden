@@ -1,13 +1,16 @@
 //! The store administration marker (`.erden.store-admin.transaction.json`, store/marker.ts `StoreAdminMarker`): a
 //! registration write in progress, or a prune with its whole authenticated plan.
 
-use erden_package_format::contract::{PathKind, PortablePathRecord, assert_no_portable_path_conflicts, normalize_package_path};
+use erden_package_format::contract::{
+    PathKind, PortablePathRecord, assert_no_portable_path_conflicts, normalize_package_path,
+};
 
 use super::error::{StoreError, StoreErrorCode};
 use super::marker::{
-    StoreObjectMarker, StoreProjectReferenceMarker, decode_store_object_marker, decode_store_project_reference_marker,
-    decode_utf8_json, encode_store_object_marker, encode_store_project_reference_marker, limits, object_marker_json,
-    raw_canonical_bytes, reference_marker_json, store_project_reference_generation_sha256,
+    StoreObjectMarker, StoreProjectReferenceMarker, decode_store_object_marker,
+    decode_store_project_reference_marker, decode_utf8_json, encode_store_object_marker,
+    encode_store_project_reference_marker, limits, object_marker_json, raw_canonical_bytes,
+    reference_marker_json, store_project_reference_generation_sha256,
 };
 use crate::js::{compare_utf16, is_sha256_hex, sha256_hex};
 use crate::jsonv::{JsonValue, object, string};
@@ -174,10 +177,19 @@ pub fn admin_marker_json(marker: &StoreAdminMarker) -> JsonValue {
                 object(vec![
                     ("store", directory_identity_json(&basis.store)),
                     ("objects", directory_identity_json(&basis.objects)),
-                    ("registrations", directory_identity_json(&basis.registrations)),
+                    (
+                        "registrations",
+                        directory_identity_json(&basis.registrations),
+                    ),
                     ("storeEntriesSha256", string(&basis.store_entries_sha256)),
-                    ("objectsEntriesSha256", string(&basis.objects_entries_sha256)),
-                    ("registrationsEntriesSha256", string(&basis.registrations_entries_sha256)),
+                    (
+                        "objectsEntriesSha256",
+                        string(&basis.objects_entries_sha256),
+                    ),
+                    (
+                        "registrationsEntriesSha256",
+                        string(&basis.registrations_entries_sha256),
+                    ),
                 ]),
             ),
             (
@@ -235,17 +247,24 @@ pub fn admin_marker_json(marker: &StoreAdminMarker) -> JsonValue {
                                                             (
                                                                 "identity",
                                                                 match &item.identity {
-                                                                    StoredIdentity::Directory(identity) => {
-                                                                        directory_identity_json(identity)
-                                                                    }
-                                                                    StoredIdentity::File(identity) => {
+                                                                    StoredIdentity::Directory(
+                                                                        identity,
+                                                                    ) => directory_identity_json(
+                                                                        identity,
+                                                                    ),
+                                                                    StoredIdentity::File(
+                                                                        identity,
+                                                                    ) => {
                                                                         file_identity_json(identity)
                                                                     }
                                                                 },
                                                             ),
                                                             (
                                                                 "sha256",
-                                                                item.sha256.as_deref().map_or(JsonValue::Null, string),
+                                                                item.sha256.as_deref().map_or(
+                                                                    JsonValue::Null,
+                                                                    string,
+                                                                ),
                                                             ),
                                                         ])
                                                     })
@@ -281,7 +300,11 @@ impl From<StoreError> for Failure {
 type Check<T> = Result<T, Failure>;
 
 fn ensure(condition: bool) -> Check<()> {
-    if condition { Ok(()) } else { Err(Failure::Plain) }
+    if condition {
+        Ok(())
+    } else {
+        Err(Failure::Plain)
+    }
 }
 
 fn text(value: Option<&JsonValue>) -> Check<String> {
@@ -289,13 +312,25 @@ fn text(value: Option<&JsonValue>) -> Check<String> {
 }
 
 fn decimal(value: &str, signed: bool) -> bool {
-    let digits = if signed { value.strip_prefix('-').filter(|rest| *rest != "0").unwrap_or(value) } else { value };
-    !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()) && (digits == "0" || !digits.starts_with('0'))
+    let digits = if signed {
+        value
+            .strip_prefix('-')
+            .filter(|rest| *rest != "0")
+            .unwrap_or(value)
+    } else {
+        value
+    };
+    !digits.is_empty()
+        && digits.bytes().all(|b| b.is_ascii_digit())
+        && (digits == "0" || !digits.starts_with('0'))
         && !(signed && value == "-0")
 }
 
 fn is_token(value: &str) -> bool {
-    (16..=128).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    (16..=128).contains(&value.len())
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
 fn directory_identity(value: Option<&JsonValue>) -> Check<DirectoryIdentity> {
@@ -339,7 +374,10 @@ fn array(value: Option<&JsonValue>, maximum: usize) -> Check<&[JsonValue]> {
     Ok(items)
 }
 
-fn prune_closure(value: Option<&JsonValue>, marker: &StoreObjectMarker) -> Check<Vec<ClosureEntry>> {
+fn prune_closure(
+    value: Option<&JsonValue>,
+    marker: &StoreObjectMarker,
+) -> Check<Vec<ClosureEntry>> {
     let items = array(value, limits::MAX_PRUNE_CLOSURE_ENTRIES)?;
     let mut entries = Vec::with_capacity(items.len());
     for item in items {
@@ -366,7 +404,11 @@ fn prune_closure(value: Option<&JsonValue>, marker: &StoreObjectMarker) -> Check
             }
             _ => return Err(Failure::Plain),
         };
-        entries.push(ClosureEntry { path, identity, sha256 });
+        entries.push(ClosureEntry {
+            path,
+            identity,
+            sha256,
+        });
     }
     for pair in entries.windows(2) {
         ensure(compare_utf16(&pair[0].path, &pair[1].path).is_lt())?;
@@ -388,28 +430,44 @@ fn prune_closure(value: Option<&JsonValue>, marker: &StoreObjectMarker) -> Check
     let archive_entry = find("archive.erdenpkg");
     ensure(
         marker_entry.is_some_and(|entry| {
-            matches!(entry.identity, StoredIdentity::File(_)) && entry.sha256.as_deref() == Some(&marker_sha256)
+            matches!(entry.identity, StoredIdentity::File(_))
+                && entry.sha256.as_deref() == Some(&marker_sha256)
         }) && archive_entry.is_some_and(|entry| {
             matches!(entry.identity, StoredIdentity::File(_))
                 && entry.sha256.as_deref() == Some(marker.archive_sha256.as_str())
         }),
     )?;
     let mut expected: Vec<(String, bool, Option<String>)> = vec![
-        ("archive.erdenpkg".to_owned(), false, Some(marker.archive_sha256.clone())),
+        (
+            "archive.erdenpkg".to_owned(),
+            false,
+            Some(marker.archive_sha256.clone()),
+        ),
         ("object.json".to_owned(), false, Some(marker_sha256)),
         ("package".to_owned(), true, None),
         ("package/.erden".to_owned(), true, None),
-        ("package/.erden/package-manifest.json".to_owned(), false, Some(marker.manifest_sha256.clone())),
+        (
+            "package/.erden/package-manifest.json".to_owned(),
+            false,
+            Some(marker.manifest_sha256.clone()),
+        ),
     ];
     let mut set = |path: String, directory: bool, sha256: Option<String>| {
-        if let Some(slot) = expected.iter_mut().find(|(existing, _, _)| *existing == path) {
+        if let Some(slot) = expected
+            .iter_mut()
+            .find(|(existing, _, _)| *existing == path)
+        {
             *slot = (path, directory, sha256);
         } else {
             expected.push((path, directory, sha256));
         }
     };
     for file in &marker.files {
-        set(format!("package/{}", file.path), false, Some(file.sha256.clone()));
+        set(
+            format!("package/{}", file.path),
+            false,
+            Some(file.sha256.clone()),
+        );
         let parts: Vec<&str> = file.path.split('/').collect();
         for index in 1..parts.len() {
             set(format!("package/{}", parts[..index].join("/")), true, None);
@@ -419,7 +477,8 @@ fn prune_closure(value: Option<&JsonValue>, marker: &StoreObjectMarker) -> Check
         expected.len() == entries.len()
             && expected.iter().all(|(path, directory, sha256)| {
                 find(path).is_some_and(|entry| {
-                    matches!(entry.identity, StoredIdentity::Directory(_)) == *directory && entry.sha256 == *sha256
+                    matches!(entry.identity, StoredIdentity::Directory(_)) == *directory
+                        && entry.sha256 == *sha256
                 })
             }),
     )?;
@@ -443,21 +502,40 @@ fn decode_prune(value: &JsonValue) -> Check<StoreAdminMarker> {
                     "storeEntriesSha256",
                     "objectsEntriesSha256",
                     "registrationsEntriesSha256",
-                ]) && ["storeEntriesSha256", "objectsEntriesSha256", "registrationsEntriesSha256"]
-                    .iter()
-                    .all(|key| basis.get(key).and_then(JsonValue::as_str).is_some_and(|v| is_sha256_hex(&v)))
+                ]) && [
+                    "storeEntriesSha256",
+                    "objectsEntriesSha256",
+                    "registrationsEntriesSha256",
+                ]
+                .iter()
+                .all(|key| {
+                    basis
+                        .get(key)
+                        .and_then(JsonValue::as_str)
+                        .is_some_and(|v| is_sha256_hex(&v))
+                })
             })
             && plan.is_some_and(|plan| {
                 plan.has_exact_keys(&["registrations", "objects"])
-                    && plan.get("registrations").and_then(JsonValue::as_array).is_some_and(|items| items.len() <= 16384)
-                    && plan.get("objects").and_then(JsonValue::as_array).is_some_and(|items| items.len() <= 100000)
+                    && plan
+                        .get("registrations")
+                        .and_then(JsonValue::as_array)
+                        .is_some_and(|items| items.len() <= 16384)
+                    && plan
+                        .get("objects")
+                        .and_then(JsonValue::as_array)
+                        .is_some_and(|items| items.len() <= 100000)
             }),
     )?;
     let token = token.expect("checked");
     let basis = basis.expect("checked");
     let plan = plan.expect("checked");
     let mut registrations = Vec::new();
-    for item in plan.get("registrations").and_then(JsonValue::as_array).expect("checked") {
+    for item in plan
+        .get("registrations")
+        .and_then(JsonValue::as_array)
+        .expect("checked")
+    {
         let registration_id = item.get("registrationId").and_then(JsonValue::as_str);
         let generation_sha256 = item.get("generationSha256").and_then(JsonValue::as_str);
         let head = item.get("currentHead");
@@ -473,12 +551,19 @@ fn decode_prune(value: &JsonValue) -> Check<StoreAdminMarker> {
             "record",
         ]) && registration_id.as_deref().is_some_and(is_sha256_hex)
             && generation_sha256.as_deref().is_some_and(is_sha256_hex)
-            && matches!(item.get("reason").and_then(JsonValue::as_str).as_deref(), Some("superseded" | "orphaned"))
+            && matches!(
+                item.get("reason").and_then(JsonValue::as_str).as_deref(),
+                Some("superseded" | "orphaned")
+            )
             && head.is_some_and(|head| {
                 head.has_exact_keys(&["registrationId", "generationSha256", "sha256"])
                     && ["registrationId", "generationSha256", "sha256"]
                         .iter()
-                        .all(|key| head.get(key).and_then(JsonValue::as_str).is_some_and(|v| is_sha256_hex(&v)))
+                        .all(|key| {
+                            head.get(key)
+                                .and_then(JsonValue::as_str)
+                                .is_some_and(|v| is_sha256_hex(&v))
+                        })
             });
         ensure(shape)?;
         let registration_id = registration_id.expect("checked");
@@ -487,8 +572,13 @@ fn decode_prune(value: &JsonValue) -> Check<StoreAdminMarker> {
             item.get("sourceName").and_then(JsonValue::as_str)
                 == Some(format!("{registration_id}.{generation_sha256}.json"))
                 && item.get("quarantineName").and_then(JsonValue::as_str)
-                    == Some(format!(".{registration_id}.{generation_sha256}.prune-{token}.json"))
-                && item.get("sha256").and_then(JsonValue::as_str).is_some_and(|v| is_sha256_hex(&v)),
+                    == Some(format!(
+                        ".{registration_id}.{generation_sha256}.prune-{token}.json"
+                    ))
+                && item
+                    .get("sha256")
+                    .and_then(JsonValue::as_str)
+                    .is_some_and(|v| is_sha256_hex(&v)),
         )?;
         let record_json = item.get("record").ok_or(Failure::Plain)?;
         let record = decode_store_project_reference_marker(&raw_canonical_bytes(record_json))?;
@@ -516,7 +606,11 @@ fn decode_prune(value: &JsonValue) -> Check<StoreAdminMarker> {
         });
     }
     let mut objects = Vec::new();
-    for item in plan.get("objects").and_then(JsonValue::as_array).expect("checked") {
+    for item in plan
+        .get("objects")
+        .and_then(JsonValue::as_array)
+        .expect("checked")
+    {
         let archive_sha256 = item.get("archiveSha256").and_then(JsonValue::as_str);
         ensure(
             item.has_exact_keys(&[
@@ -531,12 +625,20 @@ fn decode_prune(value: &JsonValue) -> Check<StoreAdminMarker> {
         )?;
         let archive_sha256 = archive_sha256.expect("checked");
         ensure(
-            item.get("sourceName").and_then(JsonValue::as_str).as_deref() == Some(archive_sha256.as_str())
+            item.get("sourceName")
+                .and_then(JsonValue::as_str)
+                .as_deref()
+                == Some(archive_sha256.as_str())
                 && item.get("quarantineName").and_then(JsonValue::as_str)
                     == Some(format!(".{archive_sha256}.prune-{token}"))
-                && item.get("logicalByteSize").and_then(JsonValue::as_str).is_some_and(|v| decimal(&v, false)),
+                && item
+                    .get("logicalByteSize")
+                    .and_then(JsonValue::as_str)
+                    .is_some_and(|v| decimal(&v, false)),
         )?;
-        let marker = decode_store_object_marker(&raw_canonical_bytes(item.get("marker").ok_or(Failure::Plain)?))?;
+        let marker = decode_store_object_marker(&raw_canonical_bytes(
+            item.get("marker").ok_or(Failure::Plain)?,
+        ))?;
         ensure(marker.archive_sha256 == archive_sha256)?;
         let identity = directory_identity(item.get("identity"))?;
         let closure = prune_closure(item.get("closure"), &marker)?;
@@ -556,7 +658,13 @@ fn decode_prune(value: &JsonValue) -> Check<StoreAdminMarker> {
     for pair in objects.windows(2) {
         ensure(pair[0].archive_sha256 < pair[1].archive_sha256)?;
     }
-    ensure(objects.iter().map(|object| object.closure.len()).sum::<usize>() <= limits::MAX_PRUNE_CLOSURE_ENTRIES)?;
+    ensure(
+        objects
+            .iter()
+            .map(|object| object.closure.len())
+            .sum::<usize>()
+            <= limits::MAX_PRUNE_CLOSURE_ENTRIES,
+    )?;
     Ok(StoreAdminMarker::Prune {
         token,
         basis: PruneBasis {
@@ -574,11 +682,26 @@ fn decode_prune(value: &JsonValue) -> Check<StoreAdminMarker> {
 
 /// `decodeStoreAdminMarker`.
 pub fn decode_store_admin_marker(bytes: &[u8]) -> Result<StoreAdminMarker, StoreError> {
-    let value = decode_utf8_json(bytes, "The store administration marker", limits::MAX_ADMIN_MARKER_BYTES, StoreErrorCode::StoreRepairRequired)?;
+    let value = decode_utf8_json(
+        bytes,
+        "The store administration marker",
+        limits::MAX_ADMIN_MARKER_BYTES,
+        StoreErrorCode::StoreRepairRequired,
+    )?;
     let decoded = (|| -> Check<StoreAdminMarker> {
-        let registration = value.get("kind").and_then(JsonValue::as_str).as_deref() == Some("registration");
+        let registration =
+            value.get("kind").and_then(JsonValue::as_str).as_deref() == Some("registration");
         let keys: &[&str] = if registration {
-            &["format", "kind", "token", "stageName", "finalName", "registrationId", "generationSha256", "stageIdentity"]
+            &[
+                "format",
+                "kind",
+                "token",
+                "stageName",
+                "finalName",
+                "registrationId",
+                "generationSha256",
+                "stageIdentity",
+            ]
         } else {
             &["format", "kind", "token", "basis", "plan"]
         };
@@ -596,7 +719,9 @@ pub fn decode_store_admin_marker(bytes: &[u8]) -> Result<StoreAdminMarker, Store
                 && is_sha256_hex(&registration_id)
                 && is_sha256_hex(&generation_sha256)
                 && value.get("stageName").and_then(JsonValue::as_str)
-                    == Some(format!(".{registration_id}.{generation_sha256}.stage-{token}.json"))
+                    == Some(format!(
+                        ".{registration_id}.{generation_sha256}.stage-{token}.json"
+                    ))
                 && value.get("finalName").and_then(JsonValue::as_str)
                     == Some(format!("{registration_id}.{generation_sha256}.json")),
         )?;
@@ -620,8 +745,12 @@ pub fn decode_store_admin_marker(bytes: &[u8]) -> Result<StoreAdminMarker, Store
 
 /// `encodeStoreAdminMarker`.
 pub fn encode_store_admin_marker(marker: &StoreAdminMarker) -> Result<Vec<u8>, StoreError> {
-    let unsafe_encode =
-        || StoreError::new(StoreErrorCode::StoreInvalidInput, "The store administration marker could not be encoded safely");
+    let unsafe_encode = || {
+        StoreError::new(
+            StoreErrorCode::StoreInvalidInput,
+            "The store administration marker could not be encoded safely",
+        )
+    };
     let bytes = raw_canonical_bytes(&admin_marker_json(marker));
     if bytes.len() > limits::MAX_ADMIN_MARKER_BYTES {
         return Err(unsafe_encode());

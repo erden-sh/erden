@@ -46,7 +46,10 @@ fn home_directory() -> String {
 }
 
 fn invalid_home() -> StoreError {
-    StoreError::new(StoreErrorCode::StoreInvalidInput, "The user data home must be an absolute path")
+    StoreError::new(
+        StoreErrorCode::StoreInvalidInput,
+        "The user data home must be an absolute path",
+    )
 }
 
 /// `resolveDefaultStoreRoot`.

@@ -20,11 +20,20 @@ fn render_direct_dependencies(lock: &LockfileV1, lines: &mut Vec<String>) {
     }
     lines.push("directDependencies:".to_owned());
     for direct in &lock.direct_dependencies {
-        lines.push(format!("  - identifier: {}", json_string(&direct.identifier)));
+        lines.push(format!(
+            "  - identifier: {}",
+            json_string(&direct.identifier)
+        ));
         lines.push(format!("    requested: {}", json_string(&direct.requested)));
-        lines.push(format!("    canonicalIri: {}", json_string(&direct.canonical_iri)));
+        lines.push(format!(
+            "    canonicalIri: {}",
+            json_string(&direct.canonical_iri)
+        ));
         lines.push(format!("    version: {}", json_string(&direct.version)));
-        lines.push(format!("    archiveSha256: {}", json_string(&direct.archive_sha256)));
+        lines.push(format!(
+            "    archiveSha256: {}",
+            json_string(&direct.archive_sha256)
+        ));
     }
 }
 
@@ -36,7 +45,10 @@ fn render_alias_mappings(lock: &LockfileV1, lines: &mut Vec<String>) {
     lines.push("aliasMappings:".to_owned());
     for mapping in &lock.alias_mappings {
         lines.push(format!("  - alias: {}", json_string(&mapping.alias)));
-        lines.push(format!("    canonicalIri: {}", json_string(&mapping.canonical_iri)));
+        lines.push(format!(
+            "    canonicalIri: {}",
+            json_string(&mapping.canonical_iri)
+        ));
     }
 }
 
@@ -47,18 +59,33 @@ fn render_packages(lock: &LockfileV1, lines: &mut Vec<String>) {
     }
     lines.push("packages:".to_owned());
     for node in &lock.packages {
-        lines.push(format!("  - canonicalIri: {}", json_string(&node.canonical_iri)));
+        lines.push(format!(
+            "  - canonicalIri: {}",
+            json_string(&node.canonical_iri)
+        ));
         lines.push(format!("    version: {}", json_string(&node.version)));
-        lines.push(format!("    archiveSha256: {}", json_string(&node.archive_sha256)));
+        lines.push(format!(
+            "    archiveSha256: {}",
+            json_string(&node.archive_sha256)
+        ));
         if node.dependencies.is_empty() {
             lines.push("    dependencies: []".to_owned());
         } else {
             lines.push("    dependencies:".to_owned());
             for edge in &node.dependencies {
-                lines.push(format!("      - requested: {}", json_string(&edge.requested)));
-                lines.push(format!("        canonicalIri: {}", json_string(&edge.canonical_iri)));
+                lines.push(format!(
+                    "      - requested: {}",
+                    json_string(&edge.requested)
+                ));
+                lines.push(format!(
+                    "        canonicalIri: {}",
+                    json_string(&edge.canonical_iri)
+                ));
                 lines.push(format!("        version: {}", json_string(&edge.version)));
-                lines.push(format!("        archiveSha256: {}", json_string(&edge.archive_sha256)));
+                lines.push(format!(
+                    "        archiveSha256: {}",
+                    json_string(&edge.archive_sha256)
+                ));
             }
         }
     }
@@ -70,9 +97,14 @@ pub fn render_lockfile(lock: &LockfileV1) -> String {
         format!("lockfileVersion: {LOCKFILE_VERSION}"),
         format!(
             "registryOrigin: {}",
-            lock.registry_origin.as_deref().map_or_else(|| "null".to_owned(), json_string)
+            lock.registry_origin
+                .as_deref()
+                .map_or_else(|| "null".to_owned(), json_string)
         ),
-        format!("manifestDependencySha256: {}", json_string(&lock.manifest_dependency_sha256)),
+        format!(
+            "manifestDependencySha256: {}",
+            json_string(&lock.manifest_dependency_sha256)
+        ),
         "root:".to_owned(),
         format!("  canonicalIri: {}", json_string(&lock.root.canonical_iri)),
         format!("  alias: {}", json_string(&lock.root.alias)),
@@ -82,13 +114,28 @@ pub fn render_lockfile(lock: &LockfileV1) -> String {
     render_packages(lock, &mut lines);
     lines.push("toolchain:".to_owned());
     lines.push("  validator:".to_owned());
-    lines.push(format!("    version: {}", json_string(&lock.toolchain.validator.version)));
-    lines.push(format!("    sha256: {}", json_string(&lock.toolchain.validator.sha256)));
+    lines.push(format!(
+        "    version: {}",
+        json_string(&lock.toolchain.validator.version)
+    ));
+    lines.push(format!(
+        "    sha256: {}",
+        json_string(&lock.toolchain.validator.sha256)
+    ));
     lines.push("  reasoner:".to_owned());
-    lines.push(format!("    version: {}", json_string(&lock.toolchain.reasoner.version)));
-    lines.push(format!("    sha256: {}", json_string(&lock.toolchain.reasoner.sha256)));
+    lines.push(format!(
+        "    version: {}",
+        json_string(&lock.toolchain.reasoner.version)
+    ));
+    lines.push(format!(
+        "    sha256: {}",
+        json_string(&lock.toolchain.reasoner.sha256)
+    ));
     lines.push("counts:".to_owned());
-    lines.push(format!("  directDependencies: {}", lock.counts.direct_dependencies));
+    lines.push(format!(
+        "  directDependencies: {}",
+        lock.counts.direct_dependencies
+    ));
     lines.push(format!("  aliasMappings: {}", lock.counts.alias_mappings));
     lines.push(format!("  packages: {}", lock.counts.packages));
     lines.push(format!("  edges: {}", lock.counts.edges));
@@ -133,7 +180,9 @@ fn has_document_directive(text: &str) -> bool {
         let rest = &text[start..];
         ["%YAML", "%TAG", "---", "..."].iter().any(|prefix| {
             rest.strip_prefix(prefix).is_some_and(|after| {
-                after.is_empty() || after.starts_with([' ', '\t']) || after.starts_with(is_terminator)
+                after.is_empty()
+                    || after.starts_with([' ', '\t'])
+                    || after.starts_with(is_terminator)
             })
         })
     };
@@ -168,7 +217,10 @@ enum Pending<'a> {
 
 /// `inspectYamlNode`.
 fn inspect_yaml_node(root: Option<&Node>) -> Result<(), LockfileError> {
-    let mut pending: Vec<(Pending<'_>, usize)> = root.map(|node| (Pending::Node(node), 1)).into_iter().collect();
+    let mut pending: Vec<(Pending<'_>, usize)> = root
+        .map(|node| (Pending::Node(node), 1))
+        .into_iter()
+        .collect();
     let mut visited = 0usize;
     while let Some((item, depth)) = pending.pop() {
         visited += 1;
@@ -187,7 +239,9 @@ fn inspect_yaml_node(root: Option<&Node>) -> Result<(), LockfileError> {
             ));
         }
         match &node.kind {
-            NodeKind::Scalar(ScalarValue::String(value)) if value.len() > limits::MAX_SCALAR_BYTES => {
+            NodeKind::Scalar(ScalarValue::String(value))
+                if value.len() > limits::MAX_SCALAR_BYTES =>
+            {
                 return Err(syntax("erden.lock exceeds the YAML scalar byte bound"));
             }
             NodeKind::Map(pairs) => {
@@ -199,9 +253,14 @@ fn inspect_yaml_node(root: Option<&Node>) -> Result<(), LockfileError> {
                         return Err(syntax("erden.lock mapping keys must be strings"));
                     };
                     if pair.key.anchor.is_some() || pair.key.tag.is_some() {
-                        return Err(syntax("erden.lock does not allow tagged or anchored mapping keys"));
+                        return Err(syntax(
+                            "erden.lock does not allow tagged or anchored mapping keys",
+                        ));
                     }
-                    if matches!(key.as_str(), "<<" | "__proto__" | "constructor" | "prototype") {
+                    if matches!(
+                        key.as_str(),
+                        "<<" | "__proto__" | "constructor" | "prototype"
+                    ) {
                         return Err(syntax("erden.lock contains an unsafe or merge mapping key"));
                     }
                     pending.push((Pending::Node(&pair.key), depth + 1));
@@ -256,7 +315,10 @@ pub fn parse_lockfile_text(text: &str) -> Result<LockfileV1, LockfileError> {
     let value = yaml::to_js(&document, 0)
         .map_err(|_| syntax("erden.lock YAML values could not be decoded safely"))?;
     if let Value::Map(entries) = &value
-        && let Some((_, version)) = entries.iter().rev().find(|(key, _)| key == "lockfileVersion")
+        && let Some((_, version)) = entries
+            .iter()
+            .rev()
+            .find(|(key, _)| key == "lockfileVersion")
         && !matches!(version, Value::Number(number) if *number == f64::from(LOCKFILE_VERSION))
     {
         return Err(LockfileError::new(

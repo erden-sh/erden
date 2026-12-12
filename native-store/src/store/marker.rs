@@ -3,17 +3,19 @@
 //! decode re-renders what it read and requires the same bytes.
 
 use erden_package_format::codec::PACKAGE_CODEC_LIMITS;
-use erden_package_format::contract::{PathKind, PortablePathRecord, assert_no_portable_path_conflicts, normalize_package_path};
+use erden_package_format::contract::{
+    PathKind, PortablePathRecord, assert_no_portable_path_conflicts, normalize_package_path,
+};
 use erden_package_format::manifest::{
-    PackageManifest, ResolvedDependency, ToolRequirement, Toolchain, decode_canonical_package_manifest,
-    encode_canonical_package_manifest,
+    PackageManifest, ResolvedDependency, ToolRequirement, Toolchain,
+    decode_canonical_package_manifest, encode_canonical_package_manifest,
 };
 
 use super::error::{StoreError, StoreErrorCode};
 use crate::contracts::identity::{is_canonical_ontology_iri, is_scoped_alias};
 use crate::contracts::lock::{
-    LockPackageEdge, LockToolRequirement, LockToolchain, LockfileV1, decode_lock_toolchain, decode_lockfile_value,
-    serialize_lockfile_bytes,
+    LockPackageEdge, LockToolRequirement, LockToolchain, LockfileV1, decode_lock_toolchain,
+    decode_lockfile_value, serialize_lockfile_bytes,
 };
 use crate::js::{compare_utf16, is_sha256_hex, is_terminal_unsafe, sha256_hex};
 use crate::jsonv::{JsonValue, number, object, string, strings};
@@ -153,9 +155,15 @@ fn ensure(condition: bool) -> Check<()> {
 
 pub(crate) fn toolchain_json(toolchain: &LockToolchain) -> JsonValue {
     let tool = |tool: &LockToolRequirement| {
-        object(vec![("version", string(&tool.version)), ("sha256", string(&tool.sha256))])
+        object(vec![
+            ("version", string(&tool.version)),
+            ("sha256", string(&tool.sha256)),
+        ])
     };
-    object(vec![("validator", tool(&toolchain.validator)), ("reasoner", tool(&toolchain.reasoner))])
+    object(vec![
+        ("validator", tool(&toolchain.validator)),
+        ("reasoner", tool(&toolchain.reasoner)),
+    ])
 }
 
 pub(crate) fn edges_json(edges: &[LockPackageEdge]) -> JsonValue {
@@ -208,7 +216,10 @@ fn install_marker_json(marker: &InstallMarker) -> JsonValue {
     object(vec![
         ("format", string(INSTALL_MARKER_FORMAT)),
         ("lockSha256", string(&marker.lock_sha256)),
-        ("manifestDependencySha256", string(&marker.manifest_dependency_sha256)),
+        (
+            "manifestDependencySha256",
+            string(&marker.manifest_dependency_sha256),
+        ),
         ("toolchain", toolchain_json(&marker.toolchain)),
         (
             "layers",
@@ -244,7 +255,13 @@ pub(crate) fn reference_marker_json(marker: &StoreProjectReferenceMarker) -> Jso
         ("format", string(STORE_PROJECT_REFERENCE_FORMAT)),
         ("registrationId", string(&marker.registration_id)),
         ("pathStyle", string(marker.path_style.as_str())),
-        ("previous", marker.previous.as_ref().map_or(JsonValue::Null, generation_key_json)),
+        (
+            "previous",
+            marker
+                .previous
+                .as_ref()
+                .map_or(JsonValue::Null, generation_key_json),
+        ),
         ("projectRoot", string(&marker.project_root)),
         ("manifestPath", string(&marker.manifest_path)),
         (
@@ -256,7 +273,10 @@ pub(crate) fn reference_marker_json(marker: &StoreProjectReferenceMarker) -> Jso
         ),
         ("manifestSha256", string(&marker.manifest_sha256)),
         ("lockSha256", string(&marker.lock_sha256)),
-        ("manifestDependencySha256", string(&marker.manifest_dependency_sha256)),
+        (
+            "manifestDependencySha256",
+            string(&marker.manifest_dependency_sha256),
+        ),
         ("toolchain", toolchain_json(&marker.toolchain)),
         ("archiveSha256s", strings(&marker.archive_sha256s)),
     ])
@@ -270,7 +290,12 @@ pub(crate) fn raw_canonical_bytes(value: &JsonValue) -> Vec<u8> {
 }
 
 /// `decodeUtf8Json`: Err carries the store error the TypeScript throws ("`label` is not one canonical marker").
-pub(crate) fn decode_utf8_json(bytes: &[u8], label: &str, maximum: usize, code: StoreErrorCode) -> Result<JsonValue, StoreError> {
+pub(crate) fn decode_utf8_json(
+    bytes: &[u8],
+    label: &str,
+    maximum: usize,
+    code: StoreErrorCode,
+) -> Result<JsonValue, StoreError> {
     let fail = || StoreError::new(code, format!("{label} is not one canonical marker"));
     if bytes.is_empty() || bytes.len() > maximum {
         return Err(fail());
@@ -290,7 +315,10 @@ pub(crate) fn decode_utf8_json(bytes: &[u8], label: &str, maximum: usize, code: 
 // Field readers
 
 fn str_field(value: &JsonValue, key: &str) -> Check<String> {
-    value.get(key).and_then(JsonValue::as_str).map_or_else(plain, Ok)
+    value
+        .get(key)
+        .and_then(JsonValue::as_str)
+        .map_or_else(plain, Ok)
 }
 
 fn sha_field(value: &JsonValue, key: &str) -> Check<String> {
@@ -400,10 +428,16 @@ pub(crate) fn validated_identity(
         toolchain: package_toolchain(toolchain),
         files: Vec::new(),
     };
-    let decoded = decode_canonical_package_manifest(&encode_canonical_package_manifest(&manifest)).ok()?;
+    let decoded =
+        decode_canonical_package_manifest(&encode_canonical_package_manifest(&manifest)).ok()?;
     let toolchain = lock_toolchain(&decoded.toolchain);
     decode_lock_toolchain(&toolchain).ok()?;
-    Some((decoded.canonical_iri, decoded.version, lock_edges(&decoded.dependencies), toolchain))
+    Some((
+        decoded.canonical_iri,
+        decoded.version,
+        lock_edges(&decoded.dependencies),
+        toolchain,
+    ))
 }
 
 /// `decodeFiles`.
@@ -414,15 +448,17 @@ fn decode_files(value: Option<&JsonValue>) -> Check<Vec<StoreMarkerFile>> {
     for item in items {
         ensure(item.has_exact_keys(&["path", "byteSize", "sha256", "logicalMode"]))?;
         let path = match item.get("path") {
-            Some(JsonValue::String(units)) => String::from_utf16(units).map_err(|_| Failure::Plain)?,
+            Some(JsonValue::String(units)) => {
+                String::from_utf16(units).map_err(|_| Failure::Plain)?
+            }
             _ => return plain(),
         };
         let byte_size = safe_integer(item.get("byteSize")).map_or_else(plain, Ok)?;
         ensure(byte_size >= 0.0 && byte_size <= PACKAGE_CODEC_LIMITS.max_entry_bytes as f64)?;
         let sha256 = sha_field(item, "sha256")?;
         let logical_mode = match item.get("logicalMode").and_then(JsonValue::as_f64) {
-            Some(mode) if mode == 420.0 => 0o644,
-            Some(mode) if mode == 493.0 => 0o755,
+            Some(420.0) => 0o644,
+            Some(493.0) => 0o755,
             _ => return plain(),
         };
         let normalized = normalize_package_path(&path).map_err(|_| Failure::Plain)?;
@@ -454,9 +490,17 @@ fn decode_files(value: Option<&JsonValue>) -> Check<Vec<StoreMarkerFile>> {
 /// `decodeStoreObjectMarker`.
 pub fn decode_store_object_marker(bytes: &[u8]) -> Result<StoreObjectMarker, StoreError> {
     let violation = || {
-        StoreError::new(StoreErrorCode::StoreRepairRequired, "The store object marker violates the closed v1 contract")
+        StoreError::new(
+            StoreErrorCode::StoreRepairRequired,
+            "The store object marker violates the closed v1 contract",
+        )
     };
-    let value = decode_utf8_json(bytes, "The store object marker", limits::MAX_OBJECT_MARKER_BYTES, StoreErrorCode::StoreRepairRequired)?;
+    let value = decode_utf8_json(
+        bytes,
+        "The store object marker",
+        limits::MAX_OBJECT_MARKER_BYTES,
+        StoreErrorCode::StoreRepairRequired,
+    )?;
     let decoded = (|| -> Check<StoreObjectMarker> {
         ensure(value.has_exact_keys(&[
             "format",
@@ -469,7 +513,10 @@ pub fn decode_store_object_marker(bytes: &[u8]) -> Result<StoreObjectMarker, Sto
             "toolchain",
             "files",
         ]))?;
-        ensure(value.get("format").and_then(JsonValue::as_str).as_deref() == Some(STORE_OBJECT_MARKER_FORMAT))?;
+        ensure(
+            value.get("format").and_then(JsonValue::as_str).as_deref()
+                == Some(STORE_OBJECT_MARKER_FORMAT),
+        )?;
         let archive_sha256 = sha_field(&value, "archiveSha256")?;
         let size = safe_integer(value.get("archiveByteSize")).map_or_else(plain, Ok)?;
         ensure(size > 0.0 && size <= MAX_PACKAGE_COMPRESSED_BYTES)?;
@@ -478,9 +525,13 @@ pub fn decode_store_object_marker(bytes: &[u8]) -> Result<StoreObjectMarker, Sto
         let canonical_iri = str_field(&value, "canonicalIri")?;
         let version = str_field(&value, "version")?;
         let toolchain = lock_toolchain_from(value.get("toolchain"))?;
-        let (canonical_iri, version, dependencies, toolchain) =
-            validated_identity(&canonical_iri, &version, &lock_edges(&dependencies), &toolchain)
-                .map_or_else(plain, Ok)?;
+        let (canonical_iri, version, dependencies, toolchain) = validated_identity(
+            &canonical_iri,
+            &version,
+            &lock_edges(&dependencies),
+            &toolchain,
+        )
+        .map_or_else(plain, Ok)?;
         let marker = StoreObjectMarker {
             archive_sha256,
             archive_byte_size: size as u64,
@@ -510,7 +561,10 @@ pub fn encode_store_object_marker(marker: &StoreObjectMarker) -> Result<Vec<u8>,
         ));
     }
     decode_store_object_marker(&bytes).map_err(|_| {
-        StoreError::new(StoreErrorCode::StoreInvalidInput, "The store object marker could not be encoded safely")
+        StoreError::new(
+            StoreErrorCode::StoreInvalidInput,
+            "The store object marker could not be encoded safely",
+        )
     })?;
     Ok(bytes)
 }
@@ -533,15 +587,35 @@ pub fn lock_sha256(lock: &LockfileV1) -> Result<String, StoreError> {
 /// `decodeInstallMarker`.
 pub fn decode_install_marker(bytes: &[u8]) -> Result<InstallMarker, StoreError> {
     let violation = || {
-        StoreError::new(StoreErrorCode::InstallRepairRequired, "The project install marker violates the closed v1 contract")
+        StoreError::new(
+            StoreErrorCode::InstallRepairRequired,
+            "The project install marker violates the closed v1 contract",
+        )
     };
-    let value = decode_utf8_json(bytes, "The project install marker", limits::MAX_INSTALL_MARKER_BYTES, StoreErrorCode::InstallRepairRequired)?;
+    let value = decode_utf8_json(
+        bytes,
+        "The project install marker",
+        limits::MAX_INSTALL_MARKER_BYTES,
+        StoreErrorCode::InstallRepairRequired,
+    )?;
     let decoded = (|| -> Check<InstallMarker> {
-        ensure(value.has_exact_keys(&["format", "lockSha256", "manifestDependencySha256", "toolchain", "layers"]))?;
-        ensure(value.get("format").and_then(JsonValue::as_str).as_deref() == Some(INSTALL_MARKER_FORMAT))?;
+        ensure(value.has_exact_keys(&[
+            "format",
+            "lockSha256",
+            "manifestDependencySha256",
+            "toolchain",
+            "layers",
+        ]))?;
+        ensure(
+            value.get("format").and_then(JsonValue::as_str).as_deref()
+                == Some(INSTALL_MARKER_FORMAT),
+        )?;
         let lock_sha256 = sha_field(&value, "lockSha256")?;
         let manifest_dependency_sha256 = sha_field(&value, "manifestDependencySha256")?;
-        let items = value.get("layers").and_then(JsonValue::as_array).map_or_else(plain, Ok)?;
+        let items = value
+            .get("layers")
+            .and_then(JsonValue::as_array)
+            .map_or_else(plain, Ok)?;
         ensure(items.len() <= limits::MAX_INSTALL_LAYERS)?;
         let mut identifier_count = 0usize;
         let mut seen = std::collections::HashSet::new();
@@ -557,11 +631,17 @@ pub fn decode_install_marker(bytes: &[u8]) -> Result<InstallMarker, StoreError> 
             ]))?;
             let directory = sha_field(item, "directory")?;
             let canonical_iri = str_field(item, "canonicalIri")?;
-            ensure(is_canonical_ontology_iri(&canonical_iri) && layer_directory_for(&canonical_iri) == directory)?;
+            ensure(
+                is_canonical_ontology_iri(&canonical_iri)
+                    && layer_directory_for(&canonical_iri) == directory,
+            )?;
             let version = str_field(item, "version")?;
             let archive_sha256 = sha_field(item, "archiveSha256")?;
             let manifest_sha256 = sha_field(item, "manifestSha256")?;
-            let raw_identifiers = item.get("identifiers").and_then(JsonValue::as_array).map_or_else(plain, Ok)?;
+            let raw_identifiers = item
+                .get("identifiers")
+                .and_then(JsonValue::as_array)
+                .map_or_else(plain, Ok)?;
             let mut identifiers = Vec::with_capacity(raw_identifiers.len());
             for identifier in raw_identifiers {
                 let text = identifier.as_str().map_or_else(plain, Ok)?;
@@ -617,7 +697,10 @@ pub fn encode_install_marker(marker: &InstallMarker) -> Result<Vec<u8>, StoreErr
         ));
     }
     decode_install_marker(&bytes).map_err(|_| {
-        StoreError::new(StoreErrorCode::StoreInvalidInput, "The project install marker could not be encoded safely")
+        StoreError::new(
+            StoreErrorCode::StoreInvalidInput,
+            "The project install marker could not be encoded safely",
+        )
     })?;
     Ok(bytes)
 }
@@ -632,11 +715,16 @@ pub fn build_install_marker(
     let mut layers = Vec::with_capacity(lock.packages.len());
     for node in &lock.packages {
         let Some(object) = objects.get(&node.archive_sha256) else {
-            return Err(StoreError::new(StoreErrorCode::StoreObjectMissing, "A locked package object is unavailable"));
+            return Err(StoreError::new(
+                StoreErrorCode::StoreObjectMissing,
+                "A locked package object is unavailable",
+            ));
         };
         let mut identifiers = vec![node.canonical_iri.clone()];
         for direct in &lock.direct_dependencies {
-            if direct.canonical_iri == node.canonical_iri && !identifiers.contains(&direct.identifier) {
+            if direct.canonical_iri == node.canonical_iri
+                && !identifiers.contains(&direct.identifier)
+            {
                 identifiers.push(direct.identifier.clone());
             }
         }
@@ -667,13 +755,24 @@ pub fn build_install_marker(
 /// Node resolves against the working directory's drive.
 fn win32_resolve_absolute(value: &str) -> Option<String> {
     let bytes = value.as_bytes();
-    let drive = bytes.len() > 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && matches!(bytes[2], b'/' | b'\\');
-    let unc = bytes.len() > 2 && matches!(bytes[0], b'/' | b'\\') && matches!(bytes[1], b'/' | b'\\');
+    let drive = bytes.len() > 2
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'/' | b'\\');
+    let unc =
+        bytes.len() > 2 && matches!(bytes[0], b'/' | b'\\') && matches!(bytes[1], b'/' | b'\\');
     if !drive && !unc {
         return None;
     }
     let mut normalized = win32::normalize(value);
-    let root = if drive { 3 } else { normalized.match_indices('\\').nth(3).map_or(normalized.len(), |(i, _)| i + 1) };
+    let root = if drive {
+        3
+    } else {
+        normalized
+            .match_indices('\\')
+            .nth(3)
+            .map_or(normalized.len(), |(i, _)| i + 1)
+    };
     while normalized.len() > root && normalized.ends_with('\\') {
         normalized.pop();
     }
@@ -700,7 +799,8 @@ fn nfc(value: &str) -> String {
 
 /// `canonicalRegistrationPath`.
 fn canonical_registration_path(style: PathStyle, value: &str) -> Option<String> {
-    if value.is_empty() || value.chars().any(is_terminal_unsafe) || !style_is_absolute(style, value) {
+    if value.is_empty() || value.chars().any(is_terminal_unsafe) || !style_is_absolute(style, value)
+    {
         return None;
     }
     let resolved = nfc(&style_resolve(style, value)?);
@@ -722,7 +822,11 @@ fn style_dirname(style: PathStyle, value: &str) -> String {
             // Only absolute, resolved paths reach here: the parent is everything before the last separator, kept
             // down to the root.
             let index = value.rfind(['\\', '/']).unwrap_or(0);
-            let root = if value.as_bytes().get(1) == Some(&b':') { 3 } else { 0 };
+            let root = if value.as_bytes().get(1) == Some(&b':') {
+                3
+            } else {
+                0
+            };
             value[..index.max(root).min(value.len())].to_owned()
         }
     }
@@ -730,7 +834,11 @@ fn style_dirname(style: PathStyle, value: &str) -> String {
 
 /// `referenceMarker`: the checked, normalized reference from its JSON fields.
 fn reference_marker(value: &JsonValue) -> Check<StoreProjectReferenceMarker> {
-    let path_style = match value.get("pathStyle").and_then(JsonValue::as_str).as_deref() {
+    let path_style = match value
+        .get("pathStyle")
+        .and_then(JsonValue::as_str)
+        .as_deref()
+    {
         Some("posix") => PathStyle::Posix,
         Some("win32") => PathStyle::Win32,
         _ => return plain(),
@@ -738,7 +846,10 @@ fn reference_marker(value: &JsonValue) -> Check<StoreProjectReferenceMarker> {
     let project_root = str_field(value, "projectRoot")?;
     let manifest_path = str_field(value, "manifestPath")?;
     let registration_id = sha_field(value, "registrationId")?;
-    ensure(registration_id_for(path_style, &manifest_path).as_deref() == Some(registration_id.as_str()))?;
+    ensure(
+        registration_id_for(path_style, &manifest_path).as_deref()
+            == Some(registration_id.as_str()),
+    )?;
     let manifest_sha256 = sha_field(value, "manifestSha256")?;
     let lock_sha256 = sha_field(value, "lockSha256")?;
     let manifest_dependency_sha256 = sha_field(value, "manifestDependencySha256")?;
@@ -766,7 +877,10 @@ fn reference_marker(value: &JsonValue) -> Check<StoreProjectReferenceMarker> {
         None => return plain(),
     };
     let toolchain = lock_toolchain_from(value.get("toolchain"))?;
-    let digests = value.get("archiveSha256s").and_then(JsonValue::as_array).map_or_else(plain, Ok)?;
+    let digests = value
+        .get("archiveSha256s")
+        .and_then(JsonValue::as_array)
+        .map_or_else(plain, Ok)?;
     ensure(digests.len() <= limits::MAX_INSTALL_LAYERS)?;
     let mut archive_sha256s = Vec::with_capacity(digests.len());
     for digest in digests {
@@ -783,7 +897,10 @@ fn reference_marker(value: &JsonValue) -> Check<StoreProjectReferenceMarker> {
         previous,
         project_root: root,
         manifest_path: manifest,
-        project: ProjectIdentity { canonical_iri, alias },
+        project: ProjectIdentity {
+            canonical_iri,
+            alias,
+        },
         manifest_sha256,
         lock_sha256,
         manifest_dependency_sha256,
@@ -793,11 +910,21 @@ fn reference_marker(value: &JsonValue) -> Check<StoreProjectReferenceMarker> {
 }
 
 /// `decodeStoreProjectReferenceMarker`.
-pub fn decode_store_project_reference_marker(bytes: &[u8]) -> Result<StoreProjectReferenceMarker, StoreError> {
+pub fn decode_store_project_reference_marker(
+    bytes: &[u8],
+) -> Result<StoreProjectReferenceMarker, StoreError> {
     let violation = || {
-        StoreError::new(StoreErrorCode::StoreRepairRequired, "The store project reference violates the closed v1 contract")
+        StoreError::new(
+            StoreErrorCode::StoreRepairRequired,
+            "The store project reference violates the closed v1 contract",
+        )
     };
-    let value = decode_utf8_json(bytes, "The store project reference", limits::MAX_PROJECT_REFERENCE_BYTES, StoreErrorCode::StoreRepairRequired)?;
+    let value = decode_utf8_json(
+        bytes,
+        "The store project reference",
+        limits::MAX_PROJECT_REFERENCE_BYTES,
+        StoreErrorCode::StoreRepairRequired,
+    )?;
     let decoded = (|| -> Check<StoreProjectReferenceMarker> {
         ensure(value.has_exact_keys(&[
             "format",
@@ -813,7 +940,10 @@ pub fn decode_store_project_reference_marker(bytes: &[u8]) -> Result<StoreProjec
             "toolchain",
             "archiveSha256s",
         ]))?;
-        ensure(value.get("format").and_then(JsonValue::as_str).as_deref() == Some(STORE_PROJECT_REFERENCE_FORMAT))?;
+        ensure(
+            value.get("format").and_then(JsonValue::as_str).as_deref()
+                == Some(STORE_PROJECT_REFERENCE_FORMAT),
+        )?;
         let marker = reference_marker(&value)?;
         ensure(raw_canonical_bytes(&reference_marker_json(&marker)) == bytes)?;
         Ok(marker)
@@ -825,9 +955,15 @@ pub fn decode_store_project_reference_marker(bytes: &[u8]) -> Result<StoreProjec
 }
 
 /// `encodeStoreProjectReferenceMarker`.
-pub fn encode_store_project_reference_marker(marker: &StoreProjectReferenceMarker) -> Result<Vec<u8>, StoreError> {
-    let unsafe_encode =
-        || StoreError::new(StoreErrorCode::StoreInvalidInput, "The store project reference could not be encoded safely");
+pub fn encode_store_project_reference_marker(
+    marker: &StoreProjectReferenceMarker,
+) -> Result<Vec<u8>, StoreError> {
+    let unsafe_encode = || {
+        StoreError::new(
+            StoreErrorCode::StoreInvalidInput,
+            "The store project reference could not be encoded safely",
+        )
+    };
     let checked = reference_marker(&reference_marker_json(marker)).map_err(|_| unsafe_encode())?;
     let bytes = raw_canonical_bytes(&reference_marker_json(&checked));
     if bytes.len() > limits::MAX_PROJECT_REFERENCE_BYTES {
@@ -837,6 +973,8 @@ pub fn encode_store_project_reference_marker(marker: &StoreProjectReferenceMarke
 }
 
 /// `storeProjectReferenceGenerationSha256`.
-pub fn store_project_reference_generation_sha256(marker: &StoreProjectReferenceMarker) -> Result<String, StoreError> {
+pub fn store_project_reference_generation_sha256(
+    marker: &StoreProjectReferenceMarker,
+) -> Result<String, StoreError> {
     Ok(sha256_hex(&encode_store_project_reference_marker(marker)?))
 }

@@ -51,7 +51,10 @@ impl Fail {
     pub fn into_store_error(self) -> StoreError {
         match self {
             Fail::Store(error) => error,
-            _ => StoreError::new(StoreErrorCode::StoreIoFailure, "The local package store operation could not complete"),
+            _ => StoreError::new(
+                StoreErrorCode::StoreIoFailure,
+                "The local package store operation could not complete",
+            ),
         }
     }
 }
@@ -106,7 +109,10 @@ pub fn ctime_ns(meta: &Metadata) -> i128 {
 /// `identity`.
 pub fn identity(meta: &Metadata) -> Outcome<Identity> {
     let Some(kind) = kind_of(meta) else {
-        return Err(store_fail(StoreErrorCode::StoreRepairRequired, "A store entry is not a regular file or directory"));
+        return Err(store_fail(
+            StoreErrorCode::StoreRepairRequired,
+            "A store entry is not a regular file or directory",
+        ));
     };
     Ok(Identity {
         dev: meta.dev(),
@@ -236,7 +242,12 @@ pub fn sorted(mut names: Vec<String>) -> Vec<String> {
 }
 
 /// `assertNoPortableSibling`.
-pub fn assert_no_portable_sibling(parent: &str, name: &str, allow_exact: bool, code: StoreErrorCode) -> Outcome<()> {
+pub fn assert_no_portable_sibling(
+    parent: &str,
+    name: &str,
+    allow_exact: bool,
+    code: StoreErrorCode,
+) -> Outcome<()> {
     let entries = read_directory(parent)?;
     let wanted = portable_name_key(name);
     let mut exact_found = false;
@@ -248,10 +259,16 @@ pub fn assert_no_portable_sibling(parent: &str, name: &str, allow_exact: bool, c
             exact_found = true;
             continue;
         }
-        return Err(store_fail(code, "A portable filesystem-name collision blocks the store operation"));
+        return Err(store_fail(
+            code,
+            "A portable filesystem-name collision blocks the store operation",
+        ));
     }
     if allow_exact && !exact_found {
-        return Err(store_fail(code, "The canonical filesystem entry disappeared during the store operation"));
+        return Err(store_fail(
+            code,
+            "The canonical filesystem entry disappeared during the store operation",
+        ));
     }
     Ok(())
 }
@@ -295,17 +312,31 @@ pub struct RootSnapshot {
 }
 
 /// `snapshotDirectoryRoot`.
-pub fn snapshot_directory_root(ops: &Ops, path: &str, code: StoreErrorCode, expected_mode: Option<u32>) -> Outcome<RootSnapshot> {
+pub fn snapshot_directory_root(
+    ops: &Ops,
+    path: &str,
+    code: StoreErrorCode,
+    expected_mode: Option<u32>,
+) -> Outcome<RootSnapshot> {
     assert_no_symlink_ancestors(path)?;
     let meta = lstat(path)?;
-    if !meta.is_dir() || meta.file_type().is_symlink() || expected_mode.is_some_and(|mode| !ops.mode_matches(&meta, mode)) {
-        return Err(store_fail(code, "An operation root is not one regular directory"));
+    if !meta.is_dir()
+        || meta.file_type().is_symlink()
+        || expected_mode.is_some_and(|mode| !ops.mode_matches(&meta, mode))
+    {
+        return Err(store_fail(
+            code,
+            "An operation root is not one regular directory",
+        ));
     }
     let mut chain = vec![("/".to_owned(), identity(&lstat("/")?)?)];
     for current in ancestors(path) {
         let ancestor = lstat(&current)?;
         if !ancestor.is_dir() || ancestor.file_type().is_symlink() {
-            return Err(store_fail(code, "An operation root ancestor is not one regular directory"));
+            return Err(store_fail(
+                code,
+                "An operation root ancestor is not one regular directory",
+            ));
         }
         let captured = identity(&ancestor)?;
         chain.push((current, captured));
@@ -329,7 +360,10 @@ pub fn recheck_directory_root(path: &str, expected: &RootSnapshot) -> Outcome<()
     }
     let target = lstat(path)?;
     if !same_identity(&expected.target, &target) || expected.target.mode != target.mode() {
-        return Err(store_fail(StoreErrorCode::StoreRootUnavailable, "An operation root changed during the transaction"));
+        return Err(store_fail(
+            StoreErrorCode::StoreRootUnavailable,
+            "An operation root changed during the transaction",
+        ));
     }
     Ok(())
 }
@@ -339,9 +373,18 @@ pub fn safe_join(root: &str, logical: &str) -> Outcome<String> {
     let mut parts = vec![root];
     parts.extend(logical.split('/'));
     let target = posix::resolve(&parts).unwrap_or_default();
-    let inside = if root == "/" { target.len() > 1 } else { target.len() > root.len() + 1 && target.starts_with(root) && target.as_bytes()[root.len()] == b'/' };
+    let inside = if root == "/" {
+        target.len() > 1
+    } else {
+        target.len() > root.len() + 1
+            && target.starts_with(root)
+            && target.as_bytes()[root.len()] == b'/'
+    };
     if !inside {
-        return Err(store_fail(StoreErrorCode::StoreRepairRequired, "A package marker path escapes its authenticated layer"));
+        return Err(store_fail(
+            StoreErrorCode::StoreRepairRequired,
+            "A package marker path escapes its authenticated layer",
+        ));
     }
     Ok(target)
 }
@@ -355,7 +398,11 @@ pub struct VerifiedRead {
 }
 
 /// `readHandleBytes`.
-fn read_handle_bytes(file: &mut File, expected_size: Option<u64>, maximum: u64) -> Outcome<VerifiedRead> {
+fn read_handle_bytes(
+    file: &mut File,
+    expected_size: Option<u64>,
+    maximum: u64,
+) -> Outcome<VerifiedRead> {
     let before = file.metadata()?;
     if !before.is_file() {
         return plain("not file");
@@ -376,7 +423,10 @@ fn read_handle_bytes(file: &mut File, expected_size: Option<u64>, maximum: u64) 
     }
     let after = file.metadata()?;
     let captured = identity(&before)?;
-    if !same_identity(&captured, &after) || before.size() != after.size() || before.mode() != after.mode() {
+    if !same_identity(&captured, &after)
+        || before.size() != after.size()
+        || before.mode() != after.mode()
+    {
         return plain("file changed");
     }
     let sha256 = sha256_hex(&bytes);
@@ -470,14 +520,22 @@ pub fn collect_closure(root: &str, maximum: usize) -> Outcome<Closure> {
         name_bytes: limits::MAX_TRAVERSAL_NAME_BYTES,
     };
     while let Some(logical_parent) = pending.pop() {
-        let physical_parent = if logical_parent.is_empty() { root.to_owned() } else { safe_join(root, &logical_parent)? };
+        let physical_parent = if logical_parent.is_empty() {
+            root.to_owned()
+        } else {
+            safe_join(root, &logical_parent)?
+        };
         let names = sorted(read_directory_bounded(&physical_parent, &mut budget)?);
         let mut portable = std::collections::HashSet::new();
         for name in names {
             if !portable.insert(portable_name_key(&name)) {
                 return plain("portable closure collision");
             }
-            let logical = if logical_parent.is_empty() { name } else { format!("{logical_parent}/{name}") };
+            let logical = if logical_parent.is_empty() {
+                name
+            } else {
+                format!("{logical_parent}/{name}")
+            };
             if logical.split('/').count() as u64 > codec.max_path_depth + 4 {
                 return plain("closure depth bound");
             }
@@ -487,7 +545,13 @@ pub fn collect_closure(root: &str, maximum: usize) -> Outcome<Closure> {
                 return plain("symlink closure");
             }
             let captured = identity(&meta)?;
-            found.insert(logical.clone(), ClosureEntry { path: physical, identity: captured });
+            found.insert(
+                logical.clone(),
+                ClosureEntry {
+                    path: physical,
+                    identity: captured,
+                },
+            );
             if found.len() > maximum {
                 return plain("closure entry bound");
             }
@@ -502,7 +566,9 @@ pub fn collect_closure(root: &str, maximum: usize) -> Outcome<Closure> {
 /// `sameClosure`.
 pub fn same_closure(left: &Closure, right: &Closure) -> bool {
     left.len() == right.len()
-        && left
-            .iter()
-            .all(|(path, entry)| right.get(path).is_some_and(|current| same_snapshot(&current.identity, &entry.identity)))
+        && left.iter().all(|(path, entry)| {
+            right
+                .get(path)
+                .is_some_and(|current| same_snapshot(&current.identity, &entry.identity))
+        })
 }

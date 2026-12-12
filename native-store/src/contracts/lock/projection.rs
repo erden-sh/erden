@@ -20,7 +20,10 @@ pub struct ProjectionInput {
 }
 
 fn invalid() -> LockfileError {
-    LockfileError::new(LockfileErrorCode::Schema, "The manifest dependency projection is invalid")
+    LockfileError::new(
+        LockfileErrorCode::Schema,
+        "The manifest dependency projection is invalid",
+    )
 }
 
 /// `decodeManifestDependencyProjectionInput`: the checked input with its dependencies sorted by UTF-16 order.
@@ -68,7 +71,9 @@ pub fn decode_projection_input(input: &ProjectionInput) -> Result<ProjectionInpu
 }
 
 /// `encodeManifestDependencyProjection`.
-pub fn encode_manifest_dependency_projection(input: &ProjectionInput) -> Result<Vec<u8>, LockfileError> {
+pub fn encode_manifest_dependency_projection(
+    input: &ProjectionInput,
+) -> Result<Vec<u8>, LockfileError> {
     let checked = decode_projection_input(input)?;
     let mut out = String::new();
     out.push_str("{\"canonicalIri\":");
@@ -96,6 +101,8 @@ pub fn encode_manifest_dependency_projection(input: &ProjectionInput) -> Result<
 }
 
 /// `manifestDependencyProjectionSha256`.
-pub fn manifest_dependency_projection_sha256(input: &ProjectionInput) -> Result<String, LockfileError> {
+pub fn manifest_dependency_projection_sha256(
+    input: &ProjectionInput,
+) -> Result<String, LockfileError> {
     Ok(sha256_hex(&encode_manifest_dependency_projection(input)?))
 }

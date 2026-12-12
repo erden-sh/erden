@@ -8,8 +8,8 @@ pub mod schema;
 pub mod truth;
 
 pub use codec::{
-    decode_lockfile_value, parse_lockfile, parse_lockfile_text, render_lockfile, serialize_lockfile,
-    serialize_lockfile_bytes,
+    decode_lockfile_value, parse_lockfile, parse_lockfile_text, render_lockfile,
+    serialize_lockfile, serialize_lockfile_bytes,
 };
 pub use model::*;
 pub use projection::{

@@ -7,13 +7,14 @@ use crate::contracts::lock::{LockToolchain, LockfileV1, serialize_lockfile_bytes
 use crate::js::{compare_utf16, sha256_hex, terminal_text};
 use crate::jsonv::{JsonValue, number, object, string, strings};
 use crate::store::fsops::Ops;
-use crate::store::object::{StoreIndexInspection, StoreProjectReferenceGeneration, inspect_store_index};
+use crate::store::object::{
+    StoreIndexInspection, StoreProjectReferenceGeneration, inspect_store_index,
+};
 use crate::store::prune::{Effects, PruneStoreInput, PruneStoreResult, prune_store};
 
 pub const STORE_STATUS_REPORT_VERSION: &str = "erden.store-status-report/v1";
 pub const STORE_PRUNE_REPORT_VERSION: &str = "erden.store-prune-report/v1";
-pub const STORE_PRUNE_REACQUISITION_WARNING: &str =
-    "Warning: pruning can make private or revoked packages unavailable offline when they cannot be reacquired.";
+pub const STORE_PRUNE_REACQUISITION_WARNING: &str = "Warning: pruning can make private or revoked packages unavailable offline when they cannot be reacquired.";
 
 /// `StoreMaintenanceErrorCode`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,7 +53,11 @@ fn fail(code: StoreMaintenanceErrorCode, message: &str) -> StoreMaintenanceError
 
 /// `renderStoreMaintenanceError`.
 pub fn render_store_maintenance_error(error: &StoreMaintenanceError) -> String {
-    format!("Erden store failed [{}]: {}\n", terminal_text(error.code.as_str()), terminal_text(&error.message))
+    format!(
+        "Erden store failed [{}]: {}\n",
+        terminal_text(error.code.as_str()),
+        terminal_text(&error.message)
+    )
 }
 
 /// What project-dependency-state's `inspect` reports about a registered project.
@@ -77,8 +82,11 @@ pub struct ProjectStateFailure {
 /// `StoreMaintenanceStateShape` (project-dependency-state's `inspect` and `recheck`).
 pub trait ProjectStateInspector {
     type Revision;
-    fn inspect(&self, manifest_path: &str, toolchain: &LockToolchain)
-    -> Result<InspectedProjectState<Self::Revision>, ProjectStateFailure>;
+    fn inspect(
+        &self,
+        manifest_path: &str,
+        toolchain: &LockToolchain,
+    ) -> Result<InspectedProjectState<Self::Revision>, ProjectStateFailure>;
     fn recheck(&self, revision: &Self::Revision) -> Result<(), ProjectStateFailure>;
 }
 
@@ -117,7 +125,13 @@ impl Registration {
         let mut fields = vec![
             ("registrationId", string(&self.registration_id)),
             ("generationSha256", string(&self.generation_sha256)),
-            ("project", object(vec![("canonicalIri", string(&self.canonical_iri)), ("alias", string(&self.alias))])),
+            (
+                "project",
+                object(vec![
+                    ("canonicalIri", string(&self.canonical_iri)),
+                    ("alias", string(&self.alias)),
+                ]),
+            ),
         ];
         fields.extend(extra);
         object(fields)
@@ -158,7 +172,12 @@ impl StoreStatusReport {
                 object(vec![
                     (
                         "total",
-                        number((self.current.len() + self.superseded.len() + self.orphaned.len() + self.stale.len()) as f64),
+                        number(
+                            (self.current.len()
+                                + self.superseded.len()
+                                + self.orphaned.len()
+                                + self.stale.len()) as f64,
+                        ),
                     ),
                     (
                         "current",
@@ -166,16 +185,37 @@ impl StoreStatusReport {
                             self.current
                                 .iter()
                                 .map(|(item, lock, packages)| {
-                                    item.json(vec![("lockSha256", string(lock)), ("packages", number(*packages as f64))])
+                                    item.json(vec![
+                                        ("lockSha256", string(lock)),
+                                        ("packages", number(*packages as f64)),
+                                    ])
                                 })
                                 .collect(),
                         ),
                     ),
-                    ("superseded", JsonValue::Array(self.superseded.iter().map(|item| item.json(vec![])).collect())),
-                    ("orphaned", JsonValue::Array(self.orphaned.iter().map(|item| item.json(vec![])).collect())),
+                    (
+                        "superseded",
+                        JsonValue::Array(
+                            self.superseded
+                                .iter()
+                                .map(|item| item.json(vec![]))
+                                .collect(),
+                        ),
+                    ),
+                    (
+                        "orphaned",
+                        JsonValue::Array(
+                            self.orphaned.iter().map(|item| item.json(vec![])).collect(),
+                        ),
+                    ),
                     (
                         "stale",
-                        JsonValue::Array(self.stale.iter().map(|(item, issue)| item.json(vec![("issue", string(issue))])).collect()),
+                        JsonValue::Array(
+                            self.stale
+                                .iter()
+                                .map(|(item, issue)| item.json(vec![("issue", string(issue))]))
+                                .collect(),
+                        ),
                     ),
                     ("corrupt", strings(&self.corrupt_registrations)),
                     ("busy", strings(&self.busy_registrations)),
@@ -191,7 +231,10 @@ impl StoreStatusReport {
                     ("busy", strings(&self.busy_objects)),
                     ("corrupt", strings(&self.corrupt_objects)),
                     ("logicalBytes", string(&self.logical_bytes)),
-                    ("unreferencedLogicalBytes", string(&self.unreferenced_logical_bytes)),
+                    (
+                        "unreferencedLogicalBytes",
+                        string(&self.unreferenced_logical_bytes),
+                    ),
                 ]),
             ),
             ("outcome", string(self.outcome)),
@@ -241,7 +284,12 @@ impl StorePruneReport {
                 "registrations",
                 object(vec![
                     ("total", number(self.retired.len() as f64)),
-                    ("retired", JsonValue::Array(self.retired.iter().map(|item| item.json(vec![])).collect())),
+                    (
+                        "retired",
+                        JsonValue::Array(
+                            self.retired.iter().map(|item| item.json(vec![])).collect(),
+                        ),
+                    ),
                 ]),
             ),
             (
@@ -284,15 +332,25 @@ fn sorted(mut values: Vec<String>) -> Vec<String> {
 }
 
 /// `currentStateMatches`.
-fn current_state_matches<R>(reference: &StoreProjectReferenceGeneration, state: &InspectedProjectState<R>) -> bool {
+fn current_state_matches<R>(
+    reference: &StoreProjectReferenceGeneration,
+    state: &InspectedProjectState<R>,
+) -> bool {
     let Some(lock) = &state.lock else {
         return false;
     };
     let archive_sha256s = sorted(
-        lock.packages.iter().map(|node| node.archive_sha256.clone()).collect::<BTreeSet<_>>().into_iter().collect(),
+        lock.packages
+            .iter()
+            .map(|node| node.archive_sha256.clone())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect(),
     );
     let marker = &reference.marker;
-    let lock_sha256 = serialize_lockfile_bytes(lock).map(|bytes| sha256_hex(&bytes)).ok();
+    let lock_sha256 = serialize_lockfile_bytes(lock)
+        .map(|bytes| sha256_hex(&bytes))
+        .ok();
     state.project_root == marker.project_root
         && state.file_path == marker.manifest_path
         && state.canonical_iri == marker.project.canonical_iri
@@ -304,9 +362,14 @@ fn current_state_matches<R>(reference: &StoreProjectReferenceGeneration, state: 
         && archive_sha256s == marker.archive_sha256s
 }
 
-fn default_store_root(runtime: &StoreMaintenanceRuntime<'_>) -> Result<String, StoreMaintenanceError> {
+fn default_store_root(
+    runtime: &StoreMaintenanceRuntime<'_>,
+) -> Result<String, StoreMaintenanceError> {
     (runtime.default_store_root)().ok_or_else(|| {
-        fail(StoreMaintenanceErrorCode::EnvironmentUnavailable, "The default local package store is unavailable")
+        fail(
+            StoreMaintenanceErrorCode::EnvironmentUnavailable,
+            "The default local package store is unavailable",
+        )
     })
 }
 
@@ -317,21 +380,35 @@ fn run_store_status<S: ProjectStateInspector>(
     store_root: &str,
 ) -> Result<StoreStatusReport, StoreMaintenanceError> {
     let index_failure = |message: &str| fail(StoreMaintenanceErrorCode::IndexUnavailable, message);
-    let decode_admin = |bytes: &[u8]| crate::store::admin::decode_store_admin_marker(bytes).map(|_| ());
+    let decode_admin =
+        |bytes: &[u8]| crate::store::admin::decode_store_admin_marker(bytes).map(|_| ());
     let index: StoreIndexInspection = inspect_store_index(&runtime.ops, store_root, &decode_admin)
         .map_err(|_| index_failure("The local package store could not be authenticated"))?;
     let busy_registration_ids = index.busy_registration_ids.clone();
     let busy_set: HashSet<&String> = busy_registration_ids.iter().collect();
-    let corrupt_registration_ids: Vec<String> =
-        index.corrupt_registration_ids.iter().filter(|id| !busy_set.contains(id)).cloned().collect();
-    let issue_ids: HashSet<&String> = busy_registration_ids.iter().chain(corrupt_registration_ids.iter()).collect();
-    let registrations: Vec<&StoreProjectReferenceGeneration> =
-        index.registrations.iter().filter(|reference| !issue_ids.contains(&reference.registration_id)).collect();
+    let corrupt_registration_ids: Vec<String> = index
+        .corrupt_registration_ids
+        .iter()
+        .filter(|id| !busy_set.contains(id))
+        .cloned()
+        .collect();
+    let issue_ids: HashSet<&String> = busy_registration_ids
+        .iter()
+        .chain(corrupt_registration_ids.iter())
+        .collect();
+    let registrations: Vec<&StoreProjectReferenceGeneration> = index
+        .registrations
+        .iter()
+        .filter(|reference| !issue_ids.contains(&reference.registration_id))
+        .collect();
     let toolchain = if registrations.is_empty() {
         None
     } else {
         Some((runtime.current_toolchain)().ok_or_else(|| {
-            fail(StoreMaintenanceErrorCode::ProjectUnavailable, "The current dependency toolchain is unavailable")
+            fail(
+                StoreMaintenanceErrorCode::ProjectUnavailable,
+                "The current dependency toolchain is unavailable",
+            )
         })?)
     };
     let mut roots: Vec<&String> = Vec::new();
@@ -343,9 +420,17 @@ fn run_store_status<S: ProjectStateInspector>(
         }
         by_root.entry(root).or_default().push(reference);
     }
-    let key = |reference: &StoreProjectReferenceGeneration| format!("{}.{}", reference.registration_id, reference.generation_sha256);
-    let all_by_key: HashMap<String, &StoreProjectReferenceGeneration> =
-        index.registrations.iter().map(|reference| (key(reference), reference)).collect();
+    let key = |reference: &StoreProjectReferenceGeneration| {
+        format!(
+            "{}.{}",
+            reference.registration_id, reference.generation_sha256
+        )
+    };
+    let all_by_key: HashMap<String, &StoreProjectReferenceGeneration> = index
+        .registrations
+        .iter()
+        .map(|reference| (key(reference), reference))
+        .collect();
     let mut current = Vec::new();
     let mut superseded = Vec::new();
     let mut orphaned = Vec::new();
@@ -353,18 +438,23 @@ fn run_store_status<S: ProjectStateInspector>(
     let mut referenced_digests: HashSet<String> = HashSet::new();
     for root in roots {
         let values = &by_root[root];
-        let by_key: HashMap<String, &StoreProjectReferenceGeneration> = values.iter().map(|value| (key(value), *value)).collect();
+        let by_key: HashMap<String, &StoreProjectReferenceGeneration> =
+            values.iter().map(|value| (key(value), *value)).collect();
         let mut predecessor_keys = HashSet::new();
         for value in values {
             if let Some(previous) = &value.marker.previous {
                 let previous_key = previous.joined();
                 if previous_key == key(value) {
-                    return Err(index_failure("A store registration history contains a self-link"));
+                    return Err(index_failure(
+                        "A store registration history contains a self-link",
+                    ));
                 }
                 if let Some(found) = all_by_key.get(&previous_key)
                     && found.marker.project_root != value.marker.project_root
                 {
-                    return Err(index_failure("A store registration predecessor belongs to a different project root"));
+                    return Err(index_failure(
+                        "A store registration predecessor belongs to a different project root",
+                    ));
                 }
                 if by_key.contains_key(&previous_key) {
                     predecessor_keys.insert(previous_key);
@@ -379,13 +469,17 @@ fn run_store_status<S: ProjectStateInspector>(
                     break;
                 };
                 if !visited.insert(key(current_value)) {
-                    return Err(index_failure("A store registration history contains a cycle"));
+                    return Err(index_failure(
+                        "A store registration history contains a cycle",
+                    ));
                 }
                 value = by_key.get(&previous.joined()).copied();
             }
         }
-        let heads: Vec<&&StoreProjectReferenceGeneration> =
-            values.iter().filter(|value| !predecessor_keys.contains(&key(value))).collect();
+        let heads: Vec<&&StoreProjectReferenceGeneration> = values
+            .iter()
+            .filter(|value| !predecessor_keys.contains(&key(value)))
+            .collect();
         if heads.len() != 1 {
             return Err(index_failure("A store registration history is ambiguous"));
         }
@@ -394,14 +488,21 @@ fn run_store_status<S: ProjectStateInspector>(
             orphaned.extend(values.iter().map(|value| Registration::of(value)));
             continue;
         }
-        superseded.extend(values.iter().filter(|value| !std::ptr::eq(**value, head)).map(|value| Registration::of(value)));
+        superseded.extend(
+            values
+                .iter()
+                .filter(|value| !std::ptr::eq(**value, head))
+                .map(|value| Registration::of(value)),
+        );
         referenced_digests.extend(head.marker.archive_sha256s.iter().cloned());
         if head.root_status == "unavailable" {
             stale.push((Registration::of(head), "unavailable"));
             continue;
         }
         let Some(toolchain) = &toolchain else {
-            return Err(index_failure("A registered project has no authenticated current toolchain"));
+            return Err(index_failure(
+                "A registered project has no authenticated current toolchain",
+            ));
         };
         let inspected = match states.inspect(&head.marker.manifest_path, toolchain) {
             Ok(inspected) => inspected,
@@ -430,24 +531,70 @@ fn run_store_status<S: ProjectStateInspector>(
             continue;
         }
         states.recheck(&inspected.revision).map_err(|_| {
-            fail(StoreMaintenanceErrorCode::ProjectUnavailable, "A registered project changed during status inspection")
+            fail(
+                StoreMaintenanceErrorCode::ProjectUnavailable,
+                "A registered project changed during status inspection",
+            )
         })?;
-        current.push((Registration::of(head), head.marker.lock_sha256.clone(), head.marker.archive_sha256s.len()));
+        current.push((
+            Registration::of(head),
+            head.marker.lock_sha256.clone(),
+            head.marker.archive_sha256s.len(),
+        ));
     }
     let with_status = |status: &str| -> Vec<String> {
-        sorted(index.objects.iter().filter(|object| object.status == status).map(|object| object.archive_sha256.clone()).collect())
+        sorted(
+            index
+                .objects
+                .iter()
+                .filter(|object| object.status == status)
+                .map(|object| object.archive_sha256.clone())
+                .collect(),
+        )
     };
     let available: HashSet<String> = with_status("available").into_iter().collect();
-    let existing: HashSet<&String> = index.objects.iter().map(|object| &object.archive_sha256).collect();
-    let referenced = sorted(referenced_digests.iter().filter(|digest| available.contains(*digest)).cloned().collect());
-    let unreferenced = sorted(available.iter().filter(|digest| !referenced_digests.contains(*digest)).cloned().collect());
-    let missing_referenced = sorted(referenced_digests.iter().filter(|digest| !existing.contains(digest)).cloned().collect());
+    let existing: HashSet<&String> = index
+        .objects
+        .iter()
+        .map(|object| &object.archive_sha256)
+        .collect();
+    let referenced = sorted(
+        referenced_digests
+            .iter()
+            .filter(|digest| available.contains(*digest))
+            .cloned()
+            .collect(),
+    );
+    let unreferenced = sorted(
+        available
+            .iter()
+            .filter(|digest| !referenced_digests.contains(*digest))
+            .cloned()
+            .collect(),
+    );
+    let missing_referenced = sorted(
+        referenced_digests
+            .iter()
+            .filter(|digest| !existing.contains(digest))
+            .cloned()
+            .collect(),
+    );
     let sum = |only_unreferenced: bool| -> String {
         index
             .objects
             .iter()
-            .filter(|object| object.status == "available" && (!only_unreferenced || !referenced_digests.contains(&object.archive_sha256)))
-            .map(|object| object.logical_byte_size.as_deref().unwrap_or("0").parse::<u128>().unwrap_or(0))
+            .filter(|object| {
+                object.status == "available"
+                    && (!only_unreferenced || !referenced_digests.contains(&object.archive_sha256))
+            })
+            .map(|object| {
+                object
+                    .logical_byte_size
+                    .as_deref()
+                    .unwrap_or("0")
+                    .parse::<u128>()
+                    .unwrap_or(0)
+            })
             .sum::<u128>()
             .to_string()
     };
@@ -484,14 +631,20 @@ fn run_store_status<S: ProjectStateInspector>(
         outcome: if has_issues { "issues" } else { "healthy" },
     };
     if !status_report_is_valid(&report) {
-        return Err(index_failure("The deterministic store status report could not be constructed"));
+        return Err(index_failure(
+            "The deterministic store status report could not be constructed",
+        ));
     }
     Ok(report)
 }
 
 /// The truth checks of `decodeStoreStatusReport` that a constructed report can fail.
 fn status_report_is_valid(report: &StoreStatusReport) -> bool {
-    let mut keys: Vec<String> = report.current.iter().map(|(item, _, _)| item.key()).collect();
+    let mut keys: Vec<String> = report
+        .current
+        .iter()
+        .map(|(item, _, _)| item.key())
+        .collect();
     keys.extend(report.superseded.iter().map(Registration::key));
     keys.extend(report.orphaned.iter().map(Registration::key));
     keys.extend(report.stale.iter().map(|(item, _)| item.key()));
@@ -505,8 +658,14 @@ fn status_report_is_valid(report: &StoreStatusReport) -> bool {
         .collect();
     let unique_keys = keys.iter().collect::<HashSet<_>>().len() == keys.len();
     let registrations_ok = unique_keys
-        && !report.corrupt_registrations.iter().any(|id| classified.contains(id) || report.busy_registrations.contains(id))
-        && !report.busy_registrations.iter().any(|id| classified.contains(id));
+        && !report
+            .corrupt_registrations
+            .iter()
+            .any(|id| classified.contains(id) || report.busy_registrations.contains(id))
+        && !report
+            .busy_registrations
+            .iter()
+            .any(|id| classified.contains(id));
     let existing: Vec<&String> = report
         .referenced
         .iter()
@@ -514,7 +673,11 @@ fn status_report_is_valid(report: &StoreStatusReport) -> bool {
         .chain(&report.busy_objects)
         .chain(&report.corrupt_objects)
         .collect();
-    let all: HashSet<&String> = existing.iter().copied().chain(&report.missing_referenced).collect();
+    let all: HashSet<&String> = existing
+        .iter()
+        .copied()
+        .chain(&report.missing_referenced)
+        .collect();
     let logical: u128 = report.logical_bytes.parse().unwrap_or(0);
     let unreferenced_logical: u128 = report.unreferenced_logical_bytes.parse().unwrap_or(0);
     let objects_ok = all.len() == existing.len() + report.missing_referenced.len()
@@ -537,7 +700,10 @@ pub fn store_status<S: ProjectStateInspector>(
 }
 
 /// `pruneReportFromStatus`.
-fn prune_report_from_status(status: &StoreStatusReport, dry_run: bool) -> Result<StorePruneReport, StoreMaintenanceError> {
+fn prune_report_from_status(
+    status: &StoreStatusReport,
+    dry_run: bool,
+) -> Result<StorePruneReport, StoreMaintenanceError> {
     let blocked = |message: &str| fail(StoreMaintenanceErrorCode::PruneBlocked, message);
     if !dry_run
         && status.transaction == "idle"
@@ -558,9 +724,16 @@ fn prune_report_from_status(status: &StoreStatusReport, dry_run: bool) -> Result
         || !status.busy_objects.is_empty()
         || !status.corrupt_objects.is_empty()
     {
-        return Err(blocked("The local store contains ambiguous, busy, corrupt, or stale truth and cannot be pruned"));
+        return Err(blocked(
+            "The local store contains ambiguous, busy, corrupt, or stale truth and cannot be pruned",
+        ));
     }
-    let mut retired: Vec<Registration> = status.superseded.iter().chain(&status.orphaned).cloned().collect();
+    let mut retired: Vec<Registration> = status
+        .superseded
+        .iter()
+        .chain(&status.orphaned)
+        .cloned()
+        .collect();
     sort_keys(&mut retired, Registration::key);
     let empty = retired.is_empty() && status.unreferenced.is_empty();
     Ok(StorePruneReport {
@@ -625,18 +798,26 @@ pub fn store_prune<S: ProjectStateInspector>(
             now_ms,
         };
         let recovered = prune_store(&ops, &empty_input, &mut effects).map_err(|_| {
-            blocked("The interrupted store administration transaction could not be recovered safely")
+            blocked(
+                "The interrupted store administration transaction could not be recovered safely",
+            )
         })?;
         let after = run_store_status(states, runtime, &store_root)?;
         if after.transaction != "idle" {
-            return Err(blocked("The recovered store administration transaction remains active"));
+            return Err(blocked(
+                "The recovered store administration transaction remains active",
+            ));
         }
         return Ok(StorePruneReport {
             dry_run: false,
             retired: retired_of(&recovered),
             removed: recovered.archive_sha256s.clone(),
             logical_bytes: recovered.logical_bytes.clone(),
-            outcome: if recovered.registrations == 0 && recovered.objects == 0 { "nothing-to-prune" } else { "pruned" },
+            outcome: if recovered.registrations == 0 && recovered.objects == 0 {
+                "nothing-to-prune"
+            } else {
+                "pruned"
+            },
         });
     }
     let planned = prune_report_from_status(&status, dry_run)?;
@@ -666,7 +847,10 @@ pub fn store_prune<S: ProjectStateInspector>(
         || retired_of(&result) != planned.retired
         || result.archive_sha256s != planned.removed
     {
-        return Err(fail(StoreMaintenanceErrorCode::IndexUnavailable, "The local store returned inconsistent prune truth"));
+        return Err(fail(
+            StoreMaintenanceErrorCode::IndexUnavailable,
+            "The local store returned inconsistent prune truth",
+        ));
     }
     Ok(StorePruneReport {
         dry_run: false,

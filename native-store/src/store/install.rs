@@ -10,9 +10,13 @@ use erden_package_format::manifest::decode_canonical_package_manifest;
 
 use super::error::{StoreError, StoreErrorCode};
 use super::fsops::*;
-use super::marker::{InstallMarker, StoreMarkerFile, StoreObjectMarker, decode_install_marker, lock_sha256};
+use super::marker::{
+    InstallMarker, StoreMarkerFile, StoreObjectMarker, decode_install_marker, lock_sha256,
+};
 use super::object::{implied_directories, manifest_edges, manifest_toolchain, verify_package_tree};
-use crate::contracts::lock::{LockToolchain, LockfileV1, decode_lock_toolchain, decode_lockfile_value};
+use crate::contracts::lock::{
+    LockToolchain, LockfileV1, decode_lock_toolchain, decode_lockfile_value,
+};
 use crate::js::compare_utf16;
 
 pub const INSTALL_MARKER: &str = "install.json";
@@ -29,7 +33,10 @@ pub struct VerifiedInstall {
 }
 
 /// `expectedInstalledClosure`.
-fn expected_installed_closure(marker: &InstallMarker, objects: &HashMap<String, StoreObjectMarker>) -> Outcome<HashSet<String>> {
+fn expected_installed_closure(
+    marker: &InstallMarker,
+    objects: &HashMap<String, StoreObjectMarker>,
+) -> Outcome<HashSet<String>> {
     let mut expected = HashSet::from([INSTALL_MARKER.to_owned(), LAYERS_DIRECTORY.to_owned()]);
     for layer in &marker.layers {
         let base = format!("{LAYERS_DIRECTORY}/{}", layer.directory);
@@ -49,15 +56,23 @@ fn expected_installed_closure(marker: &InstallMarker, objects: &HashMap<String, 
 }
 
 /// `verifyInstallAt`.
-pub fn verify_install_at(ops: &Ops, install_root: &str, expected_lock: Option<&LockfileV1>) -> Outcome<VerifiedInstall> {
+pub fn verify_install_at(
+    ops: &Ops,
+    install_root: &str,
+    expected_lock: Option<&LockfileV1>,
+) -> Outcome<VerifiedInstall> {
     let root_meta = lstat(install_root)?;
-    if !root_meta.is_dir() || root_meta.file_type().is_symlink() || !ops.directory_mode_matches(&root_meta, true) {
+    if !root_meta.is_dir()
+        || root_meta.file_type().is_symlink()
+        || !ops.directory_mode_matches(&root_meta, true)
+    {
         return plain("install root");
     }
     let mut read_only = ops.read_only_install_directory(&root_meta);
     let marker_path = join(install_root, INSTALL_MARKER);
     let marker_identity = identity(&lstat(&marker_path)?)?;
-    let marker_read = read_file_verified(&marker_path, None, 64 * 1024 * 1024, Some(&marker_identity))?;
+    let marker_read =
+        read_file_verified(&marker_path, None, 64 * 1024 * 1024, Some(&marker_identity))?;
     if !ops.mode_matches(&marker_read.meta, 0o444) {
         return plain("install marker mode");
     }
@@ -74,7 +89,12 @@ pub fn verify_install_at(ops: &Ops, install_root: &str, expected_lock: Option<&L
         }
     }
     let nodes: HashMap<&str, &crate::contracts::lock::LockPackageNode> = expected_lock
-        .map(|lock| lock.packages.iter().map(|node| (node.canonical_iri.as_str(), node)).collect())
+        .map(|lock| {
+            lock.packages
+                .iter()
+                .map(|node| (node.canonical_iri.as_str(), node))
+                .collect()
+        })
         .unwrap_or_default();
     let mut object_markers = HashMap::new();
     let mut aggregate: Vec<(String, Identity)> = vec![(INSTALL_MARKER.to_owned(), marker_identity)];
@@ -89,16 +109,29 @@ pub fn verify_install_at(ops: &Ops, install_root: &str, expected_lock: Option<&L
         let package_root = join(&layers_path, &layer.directory);
         let manifest_path = safe_join(&package_root, GENERATED_MANIFEST_PATH)?;
         let manifest_identity = identity(&lstat(&manifest_path)?)?;
-        let manifest_read =
-            read_file_verified(&manifest_path, None, PACKAGE_CODEC_LIMITS.max_entry_bytes, Some(&manifest_identity))?;
+        let manifest_read = read_file_verified(
+            &manifest_path,
+            None,
+            PACKAGE_CODEC_LIMITS.max_entry_bytes,
+            Some(&manifest_identity),
+        )?;
         if manifest_read.sha256 != layer.manifest_sha256 {
             return plain("install manifest digest");
         }
-        let manifest =
-            decode_canonical_package_manifest(&manifest_read.bytes).map_err(|_| Fail::Plain("install manifest decode"))?;
-        let (version, archive_sha256, dependencies) = match nodes.get(layer.canonical_iri.as_str()) {
-            Some(node) => (node.version.clone(), node.archive_sha256.clone(), node.dependencies.clone()),
-            None => (layer.version.clone(), layer.archive_sha256.clone(), manifest_edges(&manifest.dependencies)),
+        let manifest = decode_canonical_package_manifest(&manifest_read.bytes)
+            .map_err(|_| Fail::Plain("install manifest decode"))?;
+        let (version, archive_sha256, dependencies) = match nodes.get(layer.canonical_iri.as_str())
+        {
+            Some(node) => (
+                node.version.clone(),
+                node.archive_sha256.clone(),
+                node.dependencies.clone(),
+            ),
+            None => (
+                layer.version.clone(),
+                layer.archive_sha256.clone(),
+                manifest_edges(&manifest.dependencies),
+            ),
         };
         if version != layer.version || archive_sha256 != layer.archive_sha256 {
             return plain("install layer identity");
@@ -132,7 +165,8 @@ pub fn verify_install_at(ops: &Ops, install_root: &str, expected_lock: Option<&L
                 })
                 .collect(),
         };
-        projected_entries += 1 + store_marker.files.len() + implied_directories(&store_marker.files).len() + 1;
+        projected_entries +=
+            1 + store_marker.files.len() + implied_directories(&store_marker.files).len() + 1;
         if projected_entries > limits::MAX_INSTALL_ENTRIES {
             return plain("install aggregate entry bound");
         }
@@ -164,16 +198,22 @@ pub fn verify_install_at(ops: &Ops, install_root: &str, expected_lock: Option<&L
             _ => return plain("install aggregate identity"),
         }
     }
-    let Some(layers_entry) = closure.get(LAYERS_DIRECTORY).filter(|entry| entry.identity.kind == Kind::Directory) else {
+    let Some(layers_entry) = closure
+        .get(LAYERS_DIRECTORY)
+        .filter(|entry| entry.identity.kind == Kind::Directory)
+    else {
         return plain("layers container");
     };
     let layers_meta = lstat(&layers_entry.path)?;
-    if !same_identity(&layers_entry.identity, &layers_meta) || !ops.directory_mode_matches(&layers_meta, true) {
+    if !same_identity(&layers_entry.identity, &layers_meta)
+        || !ops.directory_mode_matches(&layers_meta, true)
+    {
         return plain("layers container identity");
     }
     read_only = read_only || ops.read_only_install_directory(&layers_meta);
     let root_after = lstat(install_root)?;
-    if !same_identity(&identity(&root_meta)?, &root_after) || root_meta.mode() != root_after.mode() {
+    if !same_identity(&identity(&root_meta)?, &root_after) || root_meta.mode() != root_after.mode()
+    {
         return plain("install root changed");
     }
     Ok(VerifiedInstall {
@@ -199,31 +239,62 @@ pub struct InstallInspection {
 }
 
 fn is_token(value: &str) -> bool {
-    (16..=128).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    (16..=128).contains(&value.len())
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
 /// `inspectInstallDetailed`: the inspection and whether an earlier release left its directories read-only.
-pub fn inspect_install_detailed(ops: &Ops, project_root: &str, lock: &LockfileV1) -> Result<(InstallInspection, bool), StoreError> {
+pub fn inspect_install_detailed(
+    ops: &Ops,
+    project_root: &str,
+    lock: &LockfileV1,
+) -> Result<(InstallInspection, bool), StoreError> {
     let project_root = super::object::assert_absolute_root(project_root, "The project root")?;
     inspect_install_inner(ops, &project_root, lock).map_err(Fail::into_store_error)
 }
 
 /// `inspectInstall`.
-pub fn inspect_install(ops: &Ops, project_root: &str, lock: &LockfileV1) -> Result<InstallInspection, StoreError> {
+pub fn inspect_install(
+    ops: &Ops,
+    project_root: &str,
+    lock: &LockfileV1,
+) -> Result<InstallInspection, StoreError> {
     inspect_install_detailed(ops, project_root, lock).map(|(inspection, _)| inspection)
 }
 
-fn inspect_install_inner(ops: &Ops, project_root: &str, lock: &LockfileV1) -> Outcome<(InstallInspection, bool)> {
-    let project_snapshot = snapshot_directory_root(ops, project_root, StoreErrorCode::InstallRepairRequired, None)?;
+fn inspect_install_inner(
+    ops: &Ops,
+    project_root: &str,
+    lock: &LockfileV1,
+) -> Outcome<(InstallInspection, bool)> {
+    let project_snapshot = snapshot_directory_root(
+        ops,
+        project_root,
+        StoreErrorCode::InstallRepairRequired,
+        None,
+    )?;
     let lock = lock_input(lock)?;
     let install_root = join(project_root, ".erden");
     let present = lstat_or_null(&install_root)?.is_some();
-    assert_no_portable_sibling(project_root, ".erden", present, StoreErrorCode::InstallRepairRequired)?;
-    let finish = |value: InstallInspection, read_only: bool| -> Outcome<(InstallInspection, bool)> {
-        assert_no_portable_sibling(project_root, ".erden", present, StoreErrorCode::InstallRepairRequired)?;
-        recheck_directory_root(project_root, &project_snapshot)?;
-        Ok((value, read_only))
-    };
+    assert_no_portable_sibling(
+        project_root,
+        ".erden",
+        present,
+        StoreErrorCode::InstallRepairRequired,
+    )?;
+    let finish =
+        |value: InstallInspection, read_only: bool| -> Outcome<(InstallInspection, bool)> {
+            assert_no_portable_sibling(
+                project_root,
+                ".erden",
+                present,
+                StoreErrorCode::InstallRepairRequired,
+            )?;
+            recheck_directory_root(project_root, &project_snapshot)?;
+            Ok((value, read_only))
+        };
     if !present {
         let mut busy = false;
         for name in read_directory(project_root)? {
@@ -253,7 +324,9 @@ fn inspect_install_inner(ops: &Ops, project_root: &str, lock: &LockfileV1) -> Ou
         Ok(verified) => (
             InstallInspection {
                 status: "available",
-                manifest_dependency_sha256: Some(verified.marker.manifest_dependency_sha256.clone()),
+                manifest_dependency_sha256: Some(
+                    verified.marker.manifest_dependency_sha256.clone(),
+                ),
                 packages: Some(verified.marker.layers.len()),
             },
             verified.read_only_directories,
@@ -262,7 +335,9 @@ fn inspect_install_inner(ops: &Ops, project_root: &str, lock: &LockfileV1) -> Ou
             Ok(verified) => (
                 InstallInspection {
                     status: "stale",
-                    manifest_dependency_sha256: Some(verified.marker.manifest_dependency_sha256.clone()),
+                    manifest_dependency_sha256: Some(
+                        verified.marker.manifest_dependency_sha256.clone(),
+                    ),
                     packages: Some(verified.marker.layers.len()),
                 },
                 false,
@@ -291,10 +366,20 @@ pub struct ResolvedLayerPath {
 }
 
 /// `pathForLayer`.
-pub fn path_for_layer(ops: &Ops, project_root: &str, lock: &LockfileV1, identifier: &str) -> Result<ResolvedLayerPath, StoreError> {
+pub fn path_for_layer(
+    ops: &Ops,
+    project_root: &str,
+    lock: &LockfileV1,
+    identifier: &str,
+) -> Result<ResolvedLayerPath, StoreError> {
     let project_root = super::object::assert_absolute_root(project_root, "The project root")?;
     (|| -> Outcome<ResolvedLayerPath> {
-        let snapshot = snapshot_directory_root(ops, &project_root, StoreErrorCode::InstallRepairRequired, None)?;
+        let snapshot = snapshot_directory_root(
+            ops,
+            &project_root,
+            StoreErrorCode::InstallRepairRequired,
+            None,
+        )?;
         let lock = lock_input(lock)?;
         if identifier.is_empty() {
             return Err(store_fail(
@@ -304,12 +389,30 @@ pub fn path_for_layer(ops: &Ops, project_root: &str, lock: &LockfileV1, identifi
         }
         let install_root = join(&project_root, ".erden");
         let present = lstat_or_null(&install_root)?.is_some();
-        assert_no_portable_sibling(&project_root, ".erden", present, StoreErrorCode::InstallRepairRequired)?;
-        let verified = verify_install_at(ops, &install_root, Some(&lock))
-            .map_err(|_| store_fail(StoreErrorCode::InstallRepairRequired, "The project install cannot be authenticated"))?;
-        assert_no_portable_sibling(&project_root, ".erden", true, StoreErrorCode::InstallRepairRequired)?;
+        assert_no_portable_sibling(
+            &project_root,
+            ".erden",
+            present,
+            StoreErrorCode::InstallRepairRequired,
+        )?;
+        let verified = verify_install_at(ops, &install_root, Some(&lock)).map_err(|_| {
+            store_fail(
+                StoreErrorCode::InstallRepairRequired,
+                "The project install cannot be authenticated",
+            )
+        })?;
+        assert_no_portable_sibling(
+            &project_root,
+            ".erden",
+            true,
+            StoreErrorCode::InstallRepairRequired,
+        )?;
         recheck_directory_root(&project_root, &snapshot)?;
-        let Some(layer) = verified.marker.layers.iter().find(|layer| layer.identifiers.iter().any(|item| item == identifier))
+        let Some(layer) = verified
+            .marker
+            .layers
+            .iter()
+            .find(|layer| layer.identifiers.iter().any(|item| item == identifier))
         else {
             return Err(store_fail(
                 StoreErrorCode::LayerNotFound,
@@ -368,7 +471,11 @@ struct Capability {
 }
 
 /// `resolveInstalledClosure`.
-pub fn resolve_installed_closure(ops: &Ops, project_root: &str, lock: &LockfileV1) -> Result<ResolvedInstalledClosure, StoreError> {
+pub fn resolve_installed_closure(
+    ops: &Ops,
+    project_root: &str,
+    lock: &LockfileV1,
+) -> Result<ResolvedInstalledClosure, StoreError> {
     let project_root = super::object::assert_absolute_root(project_root, "The project root")?;
     resolve_closure(ops, &project_root, lock).map_err(Fail::into_store_error)
 }
@@ -377,35 +484,68 @@ fn repair(message: &str) -> Fail {
     store_fail(StoreErrorCode::InstallRepairRequired, message)
 }
 
-fn resolve_closure(ops: &Ops, project_root: &str, lock: &LockfileV1) -> Outcome<ResolvedInstalledClosure> {
+fn resolve_closure(
+    ops: &Ops,
+    project_root: &str,
+    lock: &LockfileV1,
+) -> Outcome<ResolvedInstalledClosure> {
     let lock = lock_input(lock)?;
-    let project_snapshot = snapshot_directory_root(ops, project_root, StoreErrorCode::InstallRepairRequired, None)?;
+    let project_snapshot = snapshot_directory_root(
+        ops,
+        project_root,
+        StoreErrorCode::InstallRepairRequired,
+        None,
+    )?;
     let install_root = join(project_root, ".erden");
     let present = lstat_or_null(&install_root)?.is_some();
-    assert_no_portable_sibling(project_root, ".erden", present, StoreErrorCode::InstallRepairRequired)?;
+    assert_no_portable_sibling(
+        project_root,
+        ".erden",
+        present,
+        StoreErrorCode::InstallRepairRequired,
+    )?;
     if !present {
-        return Err(store_fail(StoreErrorCode::InstallMissing, "The exact locked project installation is missing"));
+        return Err(store_fail(
+            StoreErrorCode::InstallMissing,
+            "The exact locked project installation is missing",
+        ));
     }
     let verified = verify_install_at(ops, &install_root, Some(&lock))
         .map_err(|_| repair("The exact locked project installation cannot be authenticated"))?;
-    let layers_by_iri: HashMap<&str, &super::marker::InstallMarkerLayer> =
-        verified.marker.layers.iter().map(|layer| (layer.canonical_iri.as_str(), layer)).collect();
+    let layers_by_iri: HashMap<&str, &super::marker::InstallMarkerLayer> = verified
+        .marker
+        .layers
+        .iter()
+        .map(|layer| (layer.canonical_iri.as_str(), layer))
+        .collect();
     let mut layers = Vec::with_capacity(lock.packages.len());
     for node in &lock.packages {
         let Some(layer) = layers_by_iri
             .get(node.canonical_iri.as_str())
-            .filter(|layer| layer.version == node.version && layer.archive_sha256 == node.archive_sha256)
+            .filter(|layer| {
+                layer.version == node.version && layer.archive_sha256 == node.archive_sha256
+            })
         else {
-            return Err(repair("The authenticated install marker does not match canonical lock order"));
+            return Err(repair(
+                "The authenticated install marker does not match canonical lock order",
+            ));
         };
         let root = join(&join(&install_root, LAYERS_DIRECTORY), &layer.directory);
         let marker = verified.object_markers.get(&node.archive_sha256);
         let generated = verified
             .closure
-            .get(&format!("{LAYERS_DIRECTORY}/{}/{GENERATED_MANIFEST_PATH}", layer.directory))
+            .get(&format!(
+                "{LAYERS_DIRECTORY}/{}/{GENERATED_MANIFEST_PATH}",
+                layer.directory
+            ))
             .map(|entry| entry.identity);
-        let (Some(marker), Some(generated)) = (marker, generated.filter(|identity| identity.kind == Kind::File)) else {
-            return Err(repair("The authenticated dependency layer file index is incomplete"));
+        let (Some(marker), Some(generated)) = (
+            marker,
+            generated.filter(|identity| identity.kind == Kind::File),
+        ) else {
+            return Err(repair(
+                "The authenticated dependency layer file index is incomplete",
+            ));
         };
         let mut files: Vec<ResolvedInstalledFile> = marker
             .files
@@ -433,7 +573,12 @@ fn resolve_closure(ops: &Ops, project_root: &str, lock: &LockfileV1) -> Outcome<
             files,
         });
     }
-    assert_no_portable_sibling(project_root, ".erden", true, StoreErrorCode::InstallRepairRequired)?;
+    assert_no_portable_sibling(
+        project_root,
+        ".erden",
+        true,
+        StoreErrorCode::InstallRepairRequired,
+    )?;
     recheck_directory_root(project_root, &project_snapshot)?;
     let final_closure = collect_closure(&install_root, verified.closure.len())?;
     let final_root = lstat(&install_root)?;
@@ -441,9 +586,12 @@ fn resolve_closure(ops: &Ops, project_root: &str, lock: &LockfileV1) -> Outcome<
         || !same_identity(&verified.root, &final_root)
         || verified.root.mode != final_root.mode()
     {
-        return Err(repair("The authenticated project installation changed before its closure was returned"));
+        return Err(repair(
+            "The authenticated project installation changed before its closure was returned",
+        ));
     }
-    decode_lock_toolchain(&verified.marker.toolchain).map_err(|_| Fail::Plain("toolchain decode"))?;
+    decode_lock_toolchain(&verified.marker.toolchain)
+        .map_err(|_| Fail::Plain("toolchain decode"))?;
     let toolchain = verified.marker.toolchain.clone();
     Ok(ResolvedInstalledClosure {
         lock_sha256: verified.marker.lock_sha256.clone(),
@@ -474,38 +622,88 @@ pub struct AuthenticatedInstalledFile {
 
 impl ResolvedInstalledClosure {
     /// `InstalledClosureReader.readFile` (`authenticatedInstalledFile`).
-    pub fn read_file(&self, ops: &Ops, canonical_iri: &str, path: &str) -> Result<AuthenticatedInstalledFile, StoreError> {
-        self.read(ops, canonical_iri, path).map_err(Fail::into_store_error)
+    pub fn read_file(
+        &self,
+        ops: &Ops,
+        canonical_iri: &str,
+        path: &str,
+    ) -> Result<AuthenticatedInstalledFile, StoreError> {
+        self.read(ops, canonical_iri, path)
+            .map_err(Fail::into_store_error)
     }
 
-    fn read(&self, ops: &Ops, canonical_iri: &str, raw_path: &str) -> Outcome<AuthenticatedInstalledFile> {
-        let path = normalize_package_path(raw_path)
-            .map_err(|_| store_fail(StoreErrorCode::StoreInvalidInput, "The installed package file path is invalid"))?;
+    fn read(
+        &self,
+        ops: &Ops,
+        canonical_iri: &str,
+        raw_path: &str,
+    ) -> Outcome<AuthenticatedInstalledFile> {
+        let path = normalize_package_path(raw_path).map_err(|_| {
+            store_fail(
+                StoreErrorCode::StoreInvalidInput,
+                "The installed package file path is invalid",
+            )
+        })?;
         if path != raw_path {
-            return Err(store_fail(StoreErrorCode::StoreInvalidInput, "The installed package file request is not canonical"));
+            return Err(store_fail(
+                StoreErrorCode::StoreInvalidInput,
+                "The installed package file request is not canonical",
+            ));
         }
         let capability = &self.capability;
-        let layer = self.layers.iter().find(|item| item.canonical_iri == canonical_iri);
+        let layer = self
+            .layers
+            .iter()
+            .find(|item| item.canonical_iri == canonical_iri);
         let directory = capability.layer_directories.get(canonical_iri);
         let expected = layer.and_then(|layer| layer.files.iter().find(|file| file.path == path));
         let (Some(directory), Some(expected)) = (directory, expected) else {
-            return Err(store_fail(StoreErrorCode::LayerNotFound, "The authenticated installed package file is not present"));
+            return Err(store_fail(
+                StoreErrorCode::LayerNotFound,
+                "The authenticated installed package file is not present",
+            ));
         };
         let closure_path = format!("{LAYERS_DIRECTORY}/{directory}/{path}");
-        let Some(entry) = capability.verified.closure.get(&closure_path).filter(|entry| entry.identity.kind == Kind::File)
+        let Some(entry) = capability
+            .verified
+            .closure
+            .get(&closure_path)
+            .filter(|entry| entry.identity.kind == Kind::File)
         else {
-            return Err(repair("The authenticated installed package file is unavailable"));
+            return Err(repair(
+                "The authenticated installed package file is unavailable",
+            ));
         };
-        let read = read_file_verified(&entry.path, Some(expected.byte_size), expected.byte_size, Some(&entry.identity))?;
-        let expected_physical = if expected.logical_mode == 0o755 { 0o555 } else { 0o444 };
+        let read = read_file_verified(
+            &entry.path,
+            Some(expected.byte_size),
+            expected.byte_size,
+            Some(&entry.identity),
+        )?;
+        let expected_physical = if expected.logical_mode == 0o755 {
+            0o555
+        } else {
+            0o444
+        };
         if read.sha256 != expected.sha256 || !ops.mode_matches(&read.meta, expected_physical) {
-            return Err(repair("The authenticated installed package file changed before it was consumed"));
+            return Err(repair(
+                "The authenticated installed package file changed before it was consumed",
+            ));
         }
-        assert_no_portable_sibling(&capability.project_root, ".erden", true, StoreErrorCode::InstallRepairRequired)?;
+        assert_no_portable_sibling(
+            &capability.project_root,
+            ".erden",
+            true,
+            StoreErrorCode::InstallRepairRequired,
+        )?;
         recheck_directory_root(&capability.project_root, &capability.project_snapshot)?;
         let install_after = lstat(&capability.install_root)?;
-        if !same_identity(&capability.verified.root, &install_after) || capability.verified.root.mode != install_after.mode() {
-            return Err(repair("The authenticated project installation changed while a package file was consumed"));
+        if !same_identity(&capability.verified.root, &install_after)
+            || capability.verified.root.mode != install_after.mode()
+        {
+            return Err(repair(
+                "The authenticated project installation changed while a package file was consumed",
+            ));
         }
         Ok(AuthenticatedInstalledFile {
             file: expected.clone(),

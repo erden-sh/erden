@@ -21,7 +21,11 @@ fn toolchain(toolchain: &LockToolchain) -> Value {
     })
 }
 
-fn generation(marker: &StoreProjectReferenceMarker, generation_sha256: &str, root_status: &str) -> Value {
+fn generation(
+    marker: &StoreProjectReferenceMarker,
+    generation_sha256: &str,
+    root_status: &str,
+) -> Value {
     json!({
         "registrationId": marker.registration_id,
         "generationSha256": generation_sha256,
@@ -49,12 +53,18 @@ fn yaml_value(value: &Value) -> erden_store::yaml::Value {
         Value::Number(number) => Yaml::Number(number.as_f64().expect("number")),
         Value::String(text) => Yaml::String(text.clone()),
         Value::Array(items) => Yaml::Seq(items.iter().map(yaml_value).collect()),
-        Value::Object(entries) => Yaml::Map(entries.iter().map(|(key, value)| (key.clone(), yaml_value(value))).collect()),
+        Value::Object(entries) => Yaml::Map(
+            entries
+                .iter()
+                .map(|(key, value)| (key.clone(), yaml_value(value)))
+                .collect(),
+        ),
     }
 }
 
 fn lock_of(request: &Value) -> erden_store::contracts::lock::LockfileV1 {
-    erden_store::contracts::lock::schema::decode_lockfile_structure(&yaml_value(&request["lock"])).expect("a valid lock")
+    erden_store::contracts::lock::schema::decode_lockfile_structure(&yaml_value(&request["lock"]))
+        .expect("a valid lock")
 }
 
 fn main() {
@@ -64,8 +74,14 @@ fn main() {
     let ops = Ops::default();
     let result = match request["op"].as_str().expect("op") {
         "inspectStoreIndex" => {
-            let decode_admin = |bytes: &[u8]| erden_store::store::admin::decode_store_admin_marker(bytes).map(|_| ());
-            match inspect_store_index(&ops, request["storeRoot"].as_str().expect("storeRoot"), &decode_admin) {
+            let decode_admin = |bytes: &[u8]| {
+                erden_store::store::admin::decode_store_admin_marker(bytes).map(|_| ())
+            };
+            match inspect_store_index(
+                &ops,
+                request["storeRoot"].as_str().expect("storeRoot"),
+                &decode_admin,
+            ) {
                 Ok(index) => json!({ "ok": {
                     "store": index.store,
                     "transaction": index.transaction,
@@ -93,8 +109,14 @@ fn main() {
                     .iter()
                     .map(|key| {
                         (
-                            key["registrationId"].as_str().expect("registrationId").to_owned(),
-                            key["generationSha256"].as_str().expect("generationSha256").to_owned(),
+                            key["registrationId"]
+                                .as_str()
+                                .expect("registrationId")
+                                .to_owned(),
+                            key["generationSha256"]
+                                .as_str()
+                                .expect("generationSha256")
+                                .to_owned(),
                         )
                     })
                     .collect(),
@@ -111,7 +133,10 @@ fn main() {
                 .duration_since(std::time::UNIX_EPOCH)
                 .expect("clock")
                 .as_millis() as i128;
-            let mut effects = erden_store::store::prune::Effects { token: &mut next_token, now_ms };
+            let mut effects = erden_store::store::prune::Effects {
+                token: &mut next_token,
+                now_ms,
+            };
             match erden_store::store::prune::prune_store(&ops, &input, &mut effects) {
                 Ok(result) => {
                     let text = erden_store::store::prune::prune_result_json(&result).stringify();
@@ -122,7 +147,11 @@ fn main() {
         }
         "inspectInstall" => {
             let project_root = request["projectRoot"].as_str().expect("projectRoot");
-            match erden_store::store::install::inspect_install(&ops, project_root, &lock_of(&request)) {
+            match erden_store::store::install::inspect_install(
+                &ops,
+                project_root,
+                &lock_of(&request),
+            ) {
                 Ok(inspection) => json!({ "ok": {
                     "status": inspection.status,
                     "manifestDependencySha256": inspection.manifest_dependency_sha256,
@@ -134,7 +163,12 @@ fn main() {
         "pathForLayer" => {
             let project_root = request["projectRoot"].as_str().expect("projectRoot");
             let identifier = request["identifier"].as_str().expect("identifier");
-            match erden_store::store::install::path_for_layer(&ops, project_root, &lock_of(&request), identifier) {
+            match erden_store::store::install::path_for_layer(
+                &ops,
+                project_root,
+                &lock_of(&request),
+                identifier,
+            ) {
                 Ok(layer) => json!({ "ok": {
                     "identifier": layer.identifier,
                     "canonicalIri": layer.canonical_iri,
@@ -147,14 +181,19 @@ fn main() {
         }
         "resolveInstalledClosure" => {
             let project_root = request["projectRoot"].as_str().expect("projectRoot");
-            match erden_store::store::install::resolve_installed_closure(&ops, project_root, &lock_of(&request)) {
+            match erden_store::store::install::resolve_installed_closure(
+                &ops,
+                project_root,
+                &lock_of(&request),
+            ) {
                 Ok(closure) => {
                     let reads: Vec<Value> = request["reads"]
                         .as_array()
                         .expect("reads")
                         .iter()
                         .map(|read| {
-                            let canonical_iri = read["canonicalIri"].as_str().expect("canonicalIri");
+                            let canonical_iri =
+                                read["canonicalIri"].as_str().expect("canonicalIri");
                             let path = read["path"].as_str().expect("path");
                             match closure.read_file(&ops, canonical_iri, path) {
                                 Ok(file) => json!({ "ok": {

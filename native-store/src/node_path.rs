@@ -2,9 +2,34 @@
 //! on UTF-16 code units; every index it takes lands on an ASCII separator or colon, so these work on `char`s.
 
 const WINDOWS_RESERVED_NAMES: [&str; 28] = [
-    "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1",
-    "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9", "COM\u{b9}", "COM\u{b2}", "COM\u{b3}",
-    "LPT\u{b9}", "LPT\u{b2}", "LPT\u{b3}",
+    "CON",
+    "PRN",
+    "AUX",
+    "NUL",
+    "COM1",
+    "COM2",
+    "COM3",
+    "COM4",
+    "COM5",
+    "COM6",
+    "COM7",
+    "COM8",
+    "COM9",
+    "LPT1",
+    "LPT2",
+    "LPT3",
+    "LPT4",
+    "LPT5",
+    "LPT6",
+    "LPT7",
+    "LPT8",
+    "LPT9",
+    "COM\u{b9}",
+    "COM\u{b2}",
+    "COM\u{b3}",
+    "LPT\u{b9}",
+    "LPT\u{b2}",
+    "LPT\u{b3}",
 ];
 
 fn is_sep(c: char) -> bool {
@@ -30,7 +55,10 @@ fn is_reserved_name(path: &[char], colon: Option<usize>) -> bool {
 }
 
 fn index_of(path: &[char], needle: char, from: usize) -> Option<usize> {
-    path.iter().skip(from).position(|&c| c == needle).map(|i| i + from)
+    path.iter()
+        .skip(from)
+        .position(|&c| c == needle)
+        .map(|i| i + from)
 }
 
 fn last_index_of(path: &[char], needle: char) -> Option<usize> {
@@ -38,7 +66,12 @@ fn last_index_of(path: &[char], needle: char) -> Option<usize> {
 }
 
 /// `normalizeString`.
-fn normalize_string(path: &[char], allow_above_root: bool, separator: char, is_separator: fn(char) -> bool) -> Vec<char> {
+fn normalize_string(
+    path: &[char],
+    allow_above_root: bool,
+    separator: char,
+    is_separator: fn(char) -> bool,
+) -> Vec<char> {
     let mut res: Vec<char> = Vec::new();
     let mut last_segment_length: usize = 0;
     let mut last_slash: isize = -1;
@@ -125,7 +158,9 @@ pub mod posix {
         let absolute = path.starts_with('/');
         let trailing = path.ends_with('/');
         let chars: Vec<char> = path.chars().collect();
-        let mut out: String = normalize_string(&chars, !absolute, '/', is_posix_sep).into_iter().collect();
+        let mut out: String = normalize_string(&chars, !absolute, '/', is_posix_sep)
+            .into_iter()
+            .collect();
         if out.is_empty() {
             if absolute {
                 return "/".to_owned();
@@ -166,7 +201,9 @@ pub mod posix {
             return None;
         }
         let chars: Vec<char> = resolved.chars().collect();
-        let normalized: String = normalize_string(&chars, false, '/', is_posix_sep).into_iter().collect();
+        let normalized: String = normalize_string(&chars, false, '/', is_posix_sep)
+            .into_iter()
+            .collect();
         Some(format!("/{normalized}"))
     }
 
@@ -235,7 +272,8 @@ pub mod win32 {
         if chars.is_empty() {
             return false;
         }
-        is_sep(chars[0]) || (chars.len() > 2 && is_device_root(chars[0]) && chars[1] == ':' && is_sep(chars[2]))
+        is_sep(chars[0])
+            || (chars.len() > 2 && is_device_root(chars[0]) && chars[1] == ':' && is_sep(chars[2]))
     }
 
     /// `path.win32.normalize`.
@@ -250,7 +288,11 @@ pub mod win32 {
         let mut absolute = false;
         let code = p[0];
         if len == 1 {
-            return if is_posix_sep(code) { "\\".to_owned() } else { path.to_owned() };
+            return if is_posix_sep(code) {
+                "\\".to_owned()
+            } else {
+                path.to_owned()
+            };
         }
         let collect = |range: std::ops::Range<usize>| -> String { p[range].iter().collect() };
         if is_sep(code) {
@@ -278,7 +320,11 @@ pub mod win32 {
                                 root_end = 4;
                                 let colon = index_of(&p, ':', 0);
                                 let colon_end = colon.map_or(0, |c| c + 1);
-                                let possible: Vec<char> = if colon_end > 4 { p[4..colon_end].to_vec() } else { Vec::new() };
+                                let possible: Vec<char> = if colon_end > 4 {
+                                    p[4..colon_end].to_vec()
+                                } else {
+                                    Vec::new()
+                                };
                                 if is_reserved_name(&possible, possible.len().checked_sub(1)) {
                                     let text: String = possible.iter().collect();
                                     device = Some(format!("\\\\?\\{text}"));
@@ -312,7 +358,9 @@ pub mod win32 {
             }
         }
         let mut tail: String = if root_end < len {
-            normalize_string(&p[root_end..], !absolute, '\\', is_sep).into_iter().collect()
+            normalize_string(&p[root_end..], !absolute, '\\', is_sep)
+                .into_iter()
+                .collect()
         } else {
             String::new()
         };
@@ -413,7 +461,10 @@ pub mod win32 {
             .iter()
             .any(|p| index_of(p, ':', 0).is_some_and(|colon| is_reserved_name(p, Some(colon))))
         {
-            return joined.iter().map(|&c| if c == '/' { '\\' } else { c }).collect();
+            return joined
+                .iter()
+                .map(|&c| if c == '/' { '\\' } else { c })
+                .collect();
         }
         normalize(&joined.iter().collect::<String>())
     }

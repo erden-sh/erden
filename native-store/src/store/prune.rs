@@ -7,15 +7,18 @@ use std::io::Write;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 
 use super::admin::{
-    DirectoryIdentity, FileIdentity, ObjectPlanEntry, PruneBasis, RegistrationPlanEntry, StoreAdminMarker,
-    StoredIdentity, decode_store_admin_marker, encode_store_admin_marker,
+    DirectoryIdentity, FileIdentity, ObjectPlanEntry, PruneBasis, RegistrationPlanEntry,
+    StoreAdminMarker, StoredIdentity, decode_store_admin_marker, encode_store_admin_marker,
 };
 use super::error::{StoreError, StoreErrorCode};
 use super::fsops::*;
-use super::marker::{ProjectIdentity, decode_store_project_reference_marker, limits as marker_limits};
+use super::marker::{
+    ProjectIdentity, decode_store_project_reference_marker, limits as marker_limits,
+};
 use super::object::{
-    AdminInspection, REGISTRATIONS_DIRECTORY, STORE_ADMIN_MARKER, VerifiedObject, VerifiedProjectReference,
-    admin_inspection, admin_stage, assert_absolute_root, scan_registrations, verify_object_at,
+    AdminInspection, REGISTRATIONS_DIRECTORY, STORE_ADMIN_MARKER, VerifiedObject,
+    VerifiedProjectReference, admin_inspection, admin_stage, assert_absolute_root,
+    scan_registrations, verify_object_at,
 };
 use crate::js::{compare_utf16, is_sha256_hex, sha256_hex};
 use crate::jsonv::JsonValue;
@@ -76,7 +79,10 @@ fn blocked(message: &str) -> Fail {
 }
 
 fn is_token(value: &str) -> bool {
-    (16..=128).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    (16..=128).contains(&value.len())
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -197,11 +203,27 @@ fn remove_authenticated_file(
 ) -> Outcome<()> {
     let parent = posix::dirname(path);
     let name = posix::basename(path);
-    let parent_snapshot = snapshot_directory_root(ops, &parent, StoreErrorCode::StoreRootUnavailable, Some(0o700))?;
+    let parent_snapshot = snapshot_directory_root(
+        ops,
+        &parent,
+        StoreErrorCode::StoreRootUnavailable,
+        Some(0o700),
+    )?;
     assert_no_portable_sibling(&parent, &name, true, StoreErrorCode::StoreRollbackUnsafe)?;
-    let read = read_file_verified(path, Some(expected_bytes.len() as u64), maximum, Some(expected_identity))?;
-    if !same_snapshot(expected_identity, &identity(&read.meta)?) || read.sha256 != expected_sha256 || read.bytes != expected_bytes {
-        return Err(store_fail(StoreErrorCode::StoreRollbackUnsafe, "A store transaction file changed before cleanup"));
+    let read = read_file_verified(
+        path,
+        Some(expected_bytes.len() as u64),
+        maximum,
+        Some(expected_identity),
+    )?;
+    if !same_snapshot(expected_identity, &identity(&read.meta)?)
+        || read.sha256 != expected_sha256
+        || read.bytes != expected_bytes
+    {
+        return Err(store_fail(
+            StoreErrorCode::StoreRollbackUnsafe,
+            "A store transaction file changed before cleanup",
+        ));
     }
     validate(&read.bytes)?;
     if !same_snapshot(expected_identity, &identity(&lstat(path)?)?) {
@@ -217,7 +239,10 @@ fn remove_authenticated_file(
         return Err(Fail::Io(error));
     }
     if lstat_or_null(path)?.is_some() {
-        return Err(store_fail(StoreErrorCode::StoreRollbackUnsafe, "A store transaction file reappeared after cleanup"));
+        return Err(store_fail(
+            StoreErrorCode::StoreRollbackUnsafe,
+            "A store transaction file reappeared after cleanup",
+        ));
     }
     assert_no_portable_sibling(&parent, &name, false, StoreErrorCode::StoreRollbackUnsafe)?;
     recheck_directory_root(&parent, &parent_snapshot)?;
@@ -241,14 +266,28 @@ fn validate_admin_cleanup(expected: &StoreAdminMarker) -> impl Fn(&[u8]) -> Outc
 }
 
 /// `writeVerifiedFile`: the published file's digest and identity.
-pub fn write_verified_file(ops: &Ops, path: &str, bytes: &[u8], mode: u32) -> Outcome<(String, Identity)> {
+pub fn write_verified_file(
+    ops: &Ops,
+    path: &str,
+    bytes: &[u8],
+    mode: u32,
+) -> Outcome<(String, Identity)> {
     let parent = posix::dirname(path);
     let name = posix::basename(path);
-    let parent_snapshot = snapshot_directory_root(ops, &parent, StoreErrorCode::StoreRootUnavailable, Some(0o700))?;
+    let parent_snapshot = snapshot_directory_root(
+        ops,
+        &parent,
+        StoreErrorCode::StoreRootUnavailable,
+        Some(0o700),
+    )?;
     assert_no_portable_sibling(&parent, &name, false, StoreErrorCode::StoreRepairRequired)?;
     let mut created: Option<Identity> = None;
     let attempt = (|| -> Outcome<(String, Identity)> {
-        let mut file = OpenOptions::new().write(true).create_new(true).mode(0o600).open(path)?;
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(path)?;
         created = Some(identity(&file.metadata()?)?);
         file.write_all(bytes)?;
         file.sync_all()?;
@@ -256,10 +295,18 @@ pub fn write_verified_file(ops: &Ops, path: &str, bytes: &[u8], mode: u32) -> Ou
         recheck_directory_root(&parent, &parent_snapshot)?;
         chmod(path, mode)?;
         recheck_directory_root(&parent, &parent_snapshot)?;
-        let read = read_file_verified(path, Some(bytes.len() as u64), bytes.len() as u64, created.as_ref())?;
+        let read = read_file_verified(
+            path,
+            Some(bytes.len() as u64),
+            bytes.len() as u64,
+            created.as_ref(),
+        )?;
         let sha256 = sha256_hex(bytes);
         let last = identity(&lstat(path)?)?;
-        if read.sha256 != sha256 || !same_snapshot(&identity(&read.meta)?, &last) || !ops.mode_matches(&read.meta, mode) {
+        if read.sha256 != sha256
+            || !same_snapshot(&identity(&read.meta)?, &last)
+            || !ops.mode_matches(&read.meta, mode)
+        {
             return plain("published file truth");
         }
         assert_no_portable_sibling(&parent, &name, true, StoreErrorCode::StoreRepairRequired)?;
@@ -319,7 +366,10 @@ pub fn write_verified_file(ops: &Ops, path: &str, bytes: &[u8], mode: u32) -> Ou
 pub fn ensure_directory(ops: &Ops, path: &str, mode: u32) -> Outcome<Identity> {
     assert_no_symlink_ancestors(&posix::dirname(path))?;
     if lstat_or_null(path)?.is_none() {
-        std::fs::DirBuilder::new().recursive(true).mode(mode).create(path)?;
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(mode)
+            .create(path)?;
         chmod(path, mode)?;
     }
     let meta = lstat(path)?;
@@ -372,7 +422,10 @@ fn remove_stage_tree(root: &str) -> Outcome<()> {
     while let Some(path) = pending.pop() {
         let meta = lstat(&path)?;
         if meta.file_type().is_symlink() || (!meta.is_dir() && !meta.is_file()) {
-            return Err(store_fail(StoreErrorCode::StoreRepairRequired, "An abandoned object stage is not a plain tree"));
+            return Err(store_fail(
+                StoreErrorCode::StoreRepairRequired,
+                "An abandoned object stage is not a plain tree",
+            ));
         }
         chmod(&path, if meta.is_dir() { 0o700 } else { 0o600 })?;
         if meta.is_dir() {
@@ -388,7 +441,11 @@ fn remove_stage_tree(root: &str) -> Outcome<()> {
 }
 
 /// `reclaimStaleObjectStages`: the count removed.
-pub fn reclaim_stale_object_stages(objects_root: &str, archive_sha256: Option<&str>, now_ms: i128) -> Outcome<usize> {
+pub fn reclaim_stale_object_stages(
+    objects_root: &str,
+    archive_sha256: Option<&str>,
+    now_ms: i128,
+) -> Outcome<usize> {
     if lstat_or_null(objects_root)?.is_none() {
         return Ok(0);
     }
@@ -426,18 +483,30 @@ pub fn reclaim_stale_object_stages(objects_root: &str, archive_sha256: Option<&s
 // Registration history
 
 fn key_of(reference: &VerifiedProjectReference) -> String {
-    format!("{}.{}", reference.marker.registration_id, reference.generation_sha256)
+    format!(
+        "{}.{}",
+        reference.marker.registration_id, reference.generation_sha256
+    )
 }
 
 /// `registrationHead`: the index of the current generation of a project root.
-pub fn registration_head(references: &[VerifiedProjectReference], project_root: &str) -> Outcome<Option<usize>> {
-    let same_root: Vec<usize> =
-        (0..references.len()).filter(|index| references[*index].marker.project_root == project_root).collect();
+pub fn registration_head(
+    references: &[VerifiedProjectReference],
+    project_root: &str,
+) -> Outcome<Option<usize>> {
+    let same_root: Vec<usize> = (0..references.len())
+        .filter(|index| references[*index].marker.project_root == project_root)
+        .collect();
     if same_root.is_empty() {
         return Ok(None);
     }
-    let all_by_key: HashMap<String, usize> = (0..references.len()).map(|index| (key_of(&references[index]), index)).collect();
-    let same_by_key: HashMap<String, usize> = same_root.iter().map(|index| (key_of(&references[*index]), *index)).collect();
+    let all_by_key: HashMap<String, usize> = (0..references.len())
+        .map(|index| (key_of(&references[index]), index))
+        .collect();
+    let same_by_key: HashMap<String, usize> = same_root
+        .iter()
+        .map(|index| (key_of(&references[*index]), *index))
+        .collect();
     let invalid = |message: &str| store_fail(StoreErrorCode::StoreReferenceInvalid, message);
     let mut predecessors = std::collections::HashSet::new();
     for index in &same_root {
@@ -447,12 +516,16 @@ pub fn registration_head(references: &[VerifiedProjectReference], project_root: 
         };
         let previous_key = previous.joined();
         if previous_key == key_of(item) {
-            return Err(invalid("A store registration generation cannot name itself as predecessor"));
+            return Err(invalid(
+                "A store registration generation cannot name itself as predecessor",
+            ));
         }
         if let Some(found) = all_by_key.get(&previous_key)
             && references[*found].marker.project_root != project_root
         {
-            return Err(invalid("A store registration predecessor belongs to a different project root"));
+            return Err(invalid(
+                "A store registration predecessor belongs to a different project root",
+            ));
         }
         if same_by_key.contains_key(&previous_key) {
             predecessors.insert(previous_key);
@@ -471,9 +544,14 @@ pub fn registration_head(references: &[VerifiedProjectReference], project_root: 
             current = same_by_key.get(&previous.joined()).copied();
         }
     }
-    let heads: Vec<usize> = same_root.into_iter().filter(|index| !predecessors.contains(&key_of(&references[*index]))).collect();
+    let heads: Vec<usize> = same_root
+        .into_iter()
+        .filter(|index| !predecessors.contains(&key_of(&references[*index])))
+        .collect();
     if heads.len() != 1 {
-        return Err(invalid("The store registration history has ambiguous current generations"));
+        return Err(invalid(
+            "The store registration history has ambiguous current generations",
+        ));
     }
     Ok(Some(heads[0]))
 }
@@ -498,7 +576,9 @@ fn conceptual_projection(names: &[String], entries: &[(&str, &str)]) -> Outcome<
         let source = output.contains(*source_name);
         let quarantine = output.contains(*quarantine_name);
         if source && quarantine {
-            return Err(interrupted("A prune source and quarantine are both present"));
+            return Err(interrupted(
+                "A prune source and quarantine are both present",
+            ));
         }
         if quarantine {
             output.remove(*quarantine_name);
@@ -521,11 +601,17 @@ struct PrunePlan<'a> {
 
 impl PrunePlan<'_> {
     fn object_pairs(&self) -> Vec<(&str, &str)> {
-        self.objects.iter().map(|entry| (entry.source_name.as_str(), entry.quarantine_name.as_str())).collect()
+        self.objects
+            .iter()
+            .map(|entry| (entry.source_name.as_str(), entry.quarantine_name.as_str()))
+            .collect()
     }
 
     fn registration_pairs(&self) -> Vec<(&str, &str)> {
-        self.registrations.iter().map(|entry| (entry.source_name.as_str(), entry.quarantine_name.as_str())).collect()
+        self.registrations
+            .iter()
+            .map(|entry| (entry.source_name.as_str(), entry.quarantine_name.as_str()))
+            .collect()
     }
 }
 
@@ -547,7 +633,13 @@ fn plan_of(marker: &StoreAdminMarker) -> Option<PrunePlan<'_>> {
 }
 
 fn store_names(store_root: &str) -> Outcome<Vec<String>> {
-    read_directory_bounded(store_root, &mut Budget { entries: 16, name_bytes: 8192 })
+    read_directory_bounded(
+        store_root,
+        &mut Budget {
+            entries: 16,
+            name_bytes: 8192,
+        },
+    )
 }
 
 fn assert_parents(store_root: &str, plan: &PrunePlan<'_>, message: &str) -> Outcome<()> {
@@ -564,48 +656,79 @@ fn assert_parents(store_root: &str, plan: &PrunePlan<'_>, message: &str) -> Outc
 
 /// `assertPruneProgress`.
 fn assert_prune_progress(store_root: &str, plan: &PrunePlan<'_>) -> Outcome<()> {
-    assert_parents(store_root, plan, "A prune parent directory changed during the transaction")?;
+    assert_parents(
+        store_root,
+        plan,
+        "A prune parent directory changed during the transaction",
+    )?;
     let stage_name = format!(".erden.store-admin.stage-{}.json", plan.token);
-    let conceptual: Vec<String> =
-        store_names(store_root)?.into_iter().filter(|name| name != STORE_ADMIN_MARKER && *name != stage_name).collect();
+    let conceptual: Vec<String> = store_names(store_root)?
+        .into_iter()
+        .filter(|name| name != STORE_ADMIN_MARKER && *name != stage_name)
+        .collect();
     if directory_names_sha256(&conceptual) != plan.basis.store_entries_sha256
-        || directory_names_sha256(&conceptual_projection(&read_directory(&join(store_root, "objects"))?, &plan.object_pairs())?)
-            != plan.basis.objects_entries_sha256
+        || directory_names_sha256(&conceptual_projection(
+            &read_directory(&join(store_root, "objects"))?,
+            &plan.object_pairs(),
+        )?) != plan.basis.objects_entries_sha256
         || directory_names_sha256(&conceptual_projection(
             &read_directory(&join(store_root, REGISTRATIONS_DIRECTORY))?,
             &plan.registration_pairs(),
         )?) != plan.basis.registrations_entries_sha256
     {
-        return Err(interrupted("The store projection changed outside the authenticated prune plan"));
+        return Err(interrupted(
+            "The store projection changed outside the authenticated prune plan",
+        ));
     }
-    let fixed = read_file_verified(&join(store_root, STORE_ADMIN_MARKER), None, marker_limits::MAX_ADMIN_MARKER_BYTES as u64, None)?;
+    let fixed = read_file_verified(
+        &join(store_root, STORE_ADMIN_MARKER),
+        None,
+        marker_limits::MAX_ADMIN_MARKER_BYTES as u64,
+        None,
+    )?;
     let decoded = decode_store_admin_marker(&fixed.bytes)?;
     if decoded.kind() != "prune" || decoded.token() != plan.token {
-        return Err(interrupted("The active prune marker changed during the transaction"));
+        return Err(interrupted(
+            "The active prune marker changed during the transaction",
+        ));
     }
     Ok(())
 }
 
 /// `assertPruneFinal`.
 fn assert_prune_final(store_root: &str, plan: &PrunePlan<'_>) -> Outcome<()> {
-    assert_parents(store_root, plan, "A completed prune parent directory changed")?;
+    assert_parents(
+        store_root,
+        plan,
+        "A completed prune parent directory changed",
+    )?;
     let names = store_names(store_root)?;
-    if names.iter().any(|name| name == STORE_ADMIN_MARKER || admin_stage(name))
+    if names
+        .iter()
+        .any(|name| name == STORE_ADMIN_MARKER || admin_stage(name))
         || directory_names_sha256(&names) != plan.basis.store_entries_sha256
     {
-        return Err(interrupted("A completed prune retained administration residue"));
+        return Err(interrupted(
+            "A completed prune retained administration residue",
+        ));
     }
     let object_names = read_directory(&join(store_root, "objects"))?;
     let registration_names = read_directory(&join(store_root, REGISTRATIONS_DIRECTORY))?;
     let present = |names: &[String], pairs: &[(&str, &str)]| {
-        pairs.iter().any(|(source, quarantine)| names.iter().any(|name| name == source || name == quarantine))
+        pairs.iter().any(|(source, quarantine)| {
+            names
+                .iter()
+                .any(|name| name == source || name == quarantine)
+        })
     };
     if present(&object_names, &plan.object_pairs())
         || present(&registration_names, &plan.registration_pairs())
         || directory_names_sha256(&conceptual_projection(&object_names, &plan.object_pairs())?)
             != plan.basis.objects_entries_sha256
-        || directory_names_sha256(&conceptual_projection(&registration_names, &plan.registration_pairs())?)
-            != plan.basis.registrations_entries_sha256
+        || directory_names_sha256(&conceptual_projection(
+            &registration_names,
+            &plan.registration_pairs(),
+        )?) != plan.basis.registrations_entries_sha256
     {
         return Err(interrupted("The completed prune projection is not exact"));
     }
@@ -613,27 +736,46 @@ fn assert_prune_final(store_root: &str, plan: &PrunePlan<'_>) -> Outcome<()> {
 }
 
 /// `reproveRegistrationPlan`.
-fn reprove_registration_plan(registrations_root: &str, entry: &RegistrationPlanEntry) -> Outcome<()> {
+fn reprove_registration_plan(
+    registrations_root: &str,
+    entry: &RegistrationPlanEntry,
+) -> Outcome<()> {
     if entry.reason == "orphaned" {
         if path_status(&entry.record.project_root) != "missing" {
             return Err(blocked("A registered project is no longer proven absent"));
         }
         return Ok(());
     }
-    let head_path = join(registrations_root, &format!("{}.{}.json", entry.current_head.0, entry.current_head.1));
-    let head = read_file_verified(&head_path, None, marker_limits::MAX_PROJECT_REFERENCE_BYTES as u64, None)?;
+    let head_path = join(
+        registrations_root,
+        &format!("{}.{}.json", entry.current_head.0, entry.current_head.1),
+    );
+    let head = read_file_verified(
+        &head_path,
+        None,
+        marker_limits::MAX_PROJECT_REFERENCE_BYTES as u64,
+        None,
+    )?;
     if head.sha256 != entry.current_head.2 {
-        return Err(blocked("The current project registration changed before superseded cleanup"));
+        return Err(blocked(
+            "The current project registration changed before superseded cleanup",
+        ));
     }
     let marker = decode_store_project_reference_marker(&head.bytes)?;
     if marker.project_root != entry.record.project_root {
-        return Err(blocked("A superseded registration no longer belongs to the authenticated current project"));
+        return Err(blocked(
+            "A superseded registration no longer belongs to the authenticated current project",
+        ));
     }
     Ok(())
 }
 
 /// `renamePlannedEntry`.
-fn rename_planned_entry(source: &str, quarantine: &str, verify: &dyn Fn(&str) -> Outcome<()>) -> Outcome<()> {
+fn rename_planned_entry(
+    source: &str,
+    quarantine: &str,
+    verify: &dyn Fn(&str) -> Outcome<()>,
+) -> Outcome<()> {
     if lstat_or_null(quarantine)?.is_some() {
         if lstat_or_null(source)?.is_some() {
             return Err(interrupted("Both prune source and quarantine exist"));
@@ -659,8 +801,17 @@ fn rename_planned_entry(source: &str, quarantine: &str, verify: &dyn Fn(&str) ->
 }
 
 /// `verifyRegistrationPlanFile`.
-fn verify_registration_plan_file(path: &str, entry: &RegistrationPlanEntry, renamed: bool) -> Outcome<()> {
-    let read = read_file_verified(path, Some(planned_size(&entry.identity)), marker_limits::MAX_PROJECT_REFERENCE_BYTES as u64, None)?;
+fn verify_registration_plan_file(
+    path: &str,
+    entry: &RegistrationPlanEntry,
+    renamed: bool,
+) -> Outcome<()> {
+    let read = read_file_verified(
+        path,
+        Some(planned_size(&entry.identity)),
+        marker_limits::MAX_PROJECT_REFERENCE_BYTES as u64,
+        None,
+    )?;
     let same = if renamed {
         same_renamed_stored_file(&entry.identity, &read.meta)
     } else {
@@ -684,11 +835,15 @@ fn verify_object_plan_root(path: &str, entry: &ObjectPlanEntry) -> Outcome<()> {
     }
     let closure = collect_closure(path, entry.closure.len() + 1)?;
     if closure.len() != entry.closure.len() {
-        return Err(interrupted("A prune object closure changed before quarantine"));
+        return Err(interrupted(
+            "A prune object closure changed before quarantine",
+        ));
     }
     for planned in &entry.closure {
         let Some(actual) = closure.get(&planned.path) else {
-            return Err(interrupted("A prune object entry disappeared before quarantine"));
+            return Err(interrupted(
+                "A prune object entry disappeared before quarantine",
+            ));
         };
         match &planned.identity {
             StoredIdentity::Directory(identity) => {
@@ -698,7 +853,9 @@ fn verify_object_plan_root(path: &str, entry: &ObjectPlanEntry) -> Outcome<()> {
             }
             StoredIdentity::File(identity) => {
                 let read = read_planned_file(&actual.path, identity)?;
-                if !same_stored_file(identity, &read.meta) || Some(&read.sha256) != planned.sha256.as_ref() {
+                if !same_stored_file(identity, &read.meta)
+                    || Some(&read.sha256) != planned.sha256.as_ref()
+                {
                     return Err(interrupted("A prune object file changed"));
                 }
             }
@@ -716,19 +873,29 @@ fn remove_planned_object(ops: &Ops, quarantine: &str, entry: &ObjectPlanEntry) -
     let Some(root) = lstat_or_null(quarantine)? else {
         return Ok(());
     };
-    if !root.is_dir() || root.dev().to_string() != entry.identity.dev || root.ino().to_string() != entry.identity.ino {
+    if !root.is_dir()
+        || root.dev().to_string() != entry.identity.dev
+        || root.ino().to_string() != entry.identity.ino
+    {
         return Err(interrupted("A prune quarantine directory changed"));
     }
-    let planned: HashMap<&str, &super::admin::ClosureEntry> =
-        entry.closure.iter().map(|item| (item.path.as_str(), item)).collect();
+    let planned: HashMap<&str, &super::admin::ClosureEntry> = entry
+        .closure
+        .iter()
+        .map(|item| (item.path.as_str(), item))
+        .collect();
     let actual = collect_closure(quarantine, entry.closure.len() + 1)?;
     let marker_present = actual.get("object.json").is_some();
     if !marker_present && !actual.is_empty() {
-        return Err(interrupted("A prune quarantine lost its ownership sentinel"));
+        return Err(interrupted(
+            "A prune quarantine lost its ownership sentinel",
+        ));
     }
     for (path, item) in actual.iter() {
         let Some(expected) = planned.get(path.as_str()) else {
-            return Err(interrupted("A foreign entry appeared in a prune quarantine"));
+            return Err(interrupted(
+                "A foreign entry appeared in a prune quarantine",
+            ));
         };
         let meta = lstat(&item.path)?;
         match &expected.identity {
@@ -743,7 +910,9 @@ fn remove_planned_object(ops: &Ops, quarantine: &str, entry: &ObjectPlanEntry) -
             }
             StoredIdentity::File(identity) => {
                 let read = read_planned_file(&item.path, identity)?;
-                if !same_stored_file(identity, &read.meta) || Some(&read.sha256) != expected.sha256.as_ref() {
+                if !same_stored_file(identity, &read.meta)
+                    || Some(&read.sha256) != expected.sha256.as_ref()
+                {
                     return Err(interrupted("A prune quarantine file entry changed"));
                 }
             }
@@ -757,26 +926,42 @@ fn remove_planned_object(ops: &Ops, quarantine: &str, entry: &ObjectPlanEntry) -
         return Err(interrupted("A prune quarantine root mode changed"));
     }
     chmod(quarantine, 0o700)?;
-    let mut directories: Vec<(&String, &ClosureEntry)> =
-        actual.iter().filter(|(_, item)| item.identity.kind == Kind::Directory).collect();
-    directories.sort_by(|(left, _), (right, _)| depth(left).cmp(&depth(right)).then_with(|| compare_utf16(left, right)));
+    let mut directories: Vec<(&String, &ClosureEntry)> = actual
+        .iter()
+        .filter(|(_, item)| item.identity.kind == Kind::Directory)
+        .collect();
+    directories.sort_by(|(left, _), (right, _)| {
+        depth(left)
+            .cmp(&depth(right))
+            .then_with(|| compare_utf16(left, right))
+    });
     for (_, item) in &directories {
         chmod(&item.path, 0o700)?;
     }
-    let mut files: Vec<(&String, &ClosureEntry)> =
-        actual.iter().filter(|(path, item)| item.identity.kind == Kind::File && *path != "object.json").collect();
+    let mut files: Vec<(&String, &ClosureEntry)> = actual
+        .iter()
+        .filter(|(path, item)| item.identity.kind == Kind::File && *path != "object.json")
+        .collect();
     files.sort_by(|(left, _), (right, _)| compare_utf16(left, right));
     for (path, item) in files {
-        let Some(StoredIdentity::File(identity)) = planned.get(path.as_str()).map(|planned| &planned.identity) else {
+        let Some(StoredIdentity::File(identity)) =
+            planned.get(path.as_str()).map(|planned| &planned.identity)
+        else {
             return Err(interrupted("A prune file plan is incomplete"));
         };
         let read = read_planned_file(&item.path, identity)?;
-        if !same_stored_file(identity, &read.meta) || Some(&read.sha256) != planned[path.as_str()].sha256.as_ref() {
+        if !same_stored_file(identity, &read.meta)
+            || Some(&read.sha256) != planned[path.as_str()].sha256.as_ref()
+        {
             return Err(interrupted("A prune file changed before deletion"));
         }
         std::fs::remove_file(&item.path)?;
     }
-    directories.sort_by(|(left, _), (right, _)| depth(right).cmp(&depth(left)).then_with(|| compare_utf16(right, left)));
+    directories.sort_by(|(left, _), (right, _)| {
+        depth(right)
+            .cmp(&depth(left))
+            .then_with(|| compare_utf16(right, left))
+    });
     for (_, item) in &directories {
         let meta = lstat(&item.path)?;
         if !meta.is_dir() || !read_directory(&item.path)?.is_empty() {
@@ -793,7 +978,8 @@ fn remove_planned_object(ops: &Ops, quarantine: &str, entry: &ObjectPlanEntry) -
             return Err(interrupted("The prune ownership sentinel is not planned"));
         };
         let read = read_planned_file(&marker_path, identity)?;
-        if !same_stored_file(identity, &read.meta) || Some(&read.sha256) != expected.sha256.as_ref() {
+        if !same_stored_file(identity, &read.meta) || Some(&read.sha256) != expected.sha256.as_ref()
+        {
             return Err(interrupted("The prune ownership sentinel changed"));
         }
         std::fs::remove_file(&marker_path)?;
@@ -803,7 +989,9 @@ fn remove_planned_object(ops: &Ops, quarantine: &str, entry: &ObjectPlanEntry) -
         || last.ino().to_string() != entry.identity.ino
         || !read_directory(quarantine)?.is_empty()
     {
-        return Err(interrupted("The prune quarantine root is not authenticated and empty"));
+        return Err(interrupted(
+            "The prune quarantine root is not authenticated and empty",
+        ));
     }
     std::fs::remove_dir(quarantine)?;
     Ok(())
@@ -814,11 +1002,28 @@ fn execute_prune_marker(ops: &Ops, store_root: &str, marker: &StoreAdminMarker) 
     let plan = plan_of(marker).ok_or(Fail::Plain("not a prune marker"))?;
     let objects_root = join(store_root, "objects");
     let registrations_root = join(store_root, REGISTRATIONS_DIRECTORY);
-    let stage_path = join(store_root, &format!(".erden.store-admin.stage-{}.json", plan.token));
-    let store_window = snapshot_directory_root(ops, store_root, StoreErrorCode::StoreRootUnavailable, Some(0o700))?;
-    let objects_window = snapshot_directory_root(ops, &objects_root, StoreErrorCode::StoreRootUnavailable, Some(0o700))?;
-    let registrations_window =
-        snapshot_directory_root(ops, &registrations_root, StoreErrorCode::StoreRootUnavailable, Some(0o700))?;
+    let stage_path = join(
+        store_root,
+        &format!(".erden.store-admin.stage-{}.json", plan.token),
+    );
+    let store_window = snapshot_directory_root(
+        ops,
+        store_root,
+        StoreErrorCode::StoreRootUnavailable,
+        Some(0o700),
+    )?;
+    let objects_window = snapshot_directory_root(
+        ops,
+        &objects_root,
+        StoreErrorCode::StoreRootUnavailable,
+        Some(0o700),
+    )?;
+    let registrations_window = snapshot_directory_root(
+        ops,
+        &registrations_root,
+        StoreErrorCode::StoreRootUnavailable,
+        Some(0o700),
+    )?;
     assert_prune_progress(store_root, &plan)?;
     for entry in plan.registrations {
         reprove_registration_plan(&registrations_root, entry)?;
@@ -826,7 +1031,9 @@ fn execute_prune_marker(ops: &Ops, store_root: &str, marker: &StoreAdminMarker) 
         rename_planned_entry(
             &join(&registrations_root, &entry.source_name),
             &join(&registrations_root, &entry.quarantine_name),
-            &|path: &str| verify_registration_plan_file(path, entry, path.ends_with(&entry.quarantine_name)),
+            &|path: &str| {
+                verify_registration_plan_file(path, entry, path.ends_with(&entry.quarantine_name))
+            },
         )?;
         assert_prune_progress(store_root, &plan)?;
     }
@@ -837,11 +1044,18 @@ fn execute_prune_marker(ops: &Ops, store_root: &str, marker: &StoreAdminMarker) 
         let source_meta = lstat_or_null(&source)?;
         let quarantine_meta = lstat_or_null(&quarantine)?;
         if let (None, Some(meta)) = (&source_meta, &quarantine_meta) {
-            if !is_plain_dir(meta) || meta.dev().to_string() != entry.identity.dev || meta.ino().to_string() != entry.identity.ino {
-                return Err(interrupted("A progressive prune object quarantine changed identity"));
+            if !is_plain_dir(meta)
+                || meta.dev().to_string() != entry.identity.dev
+                || meta.ino().to_string() != entry.identity.ino
+            {
+                return Err(interrupted(
+                    "A progressive prune object quarantine changed identity",
+                ));
             }
         } else {
-            rename_planned_entry(&source, &quarantine, &|path: &str| verify_object_plan_root(path, entry))?;
+            rename_planned_entry(&source, &quarantine, &|path: &str| {
+                verify_object_plan_root(path, entry)
+            })?;
         }
         assert_prune_progress(store_root, &plan)?;
     }
@@ -864,7 +1078,12 @@ fn execute_prune_marker(ops: &Ops, store_root: &str, marker: &StoreAdminMarker) 
     assert_prune_progress(store_root, &plan)?;
     let validate = validate_admin_cleanup(marker);
     if lstat_or_null(&stage_path)?.is_some() {
-        let stage = read_file_verified(&stage_path, None, marker_limits::MAX_ADMIN_MARKER_BYTES as u64, None)?;
+        let stage = read_file_verified(
+            &stage_path,
+            None,
+            marker_limits::MAX_ADMIN_MARKER_BYTES as u64,
+            None,
+        )?;
         let fixed = active_admin(store_root)?;
         let matches = fixed.as_ref().is_some_and(|fixed| {
             fixed.marker.kind() == "prune"
@@ -898,7 +1117,9 @@ fn execute_prune_marker(ops: &Ops, store_root: &str, marker: &StoreAdminMarker) 
             && fixed.marker.token() == plan.token
             && admin_bytes(marker).is_ok_and(|bytes| bytes == fixed.inspection.bytes)
     }) else {
-        return Err(interrupted("The completed prune marker changed before retirement"));
+        return Err(interrupted(
+            "The completed prune marker changed before retirement",
+        ));
     };
     remove_authenticated_file(
         ops,
@@ -919,7 +1140,10 @@ fn execute_prune_marker(ops: &Ops, store_root: &str, marker: &StoreAdminMarker) 
 fn result_of(marker: &StoreAdminMarker, logical_bytes: Option<u128>) -> PruneStoreResult {
     let plan = plan_of(marker).expect("a prune marker");
     let logical = logical_bytes.unwrap_or_else(|| {
-        plan.objects.iter().map(|object| object.logical_byte_size.parse::<u128>().unwrap_or(0)).sum()
+        plan.objects
+            .iter()
+            .map(|object| object.logical_byte_size.parse::<u128>().unwrap_or(0))
+            .sum()
     });
     PruneStoreResult {
         status: "pruned",
@@ -935,7 +1159,11 @@ fn result_of(marker: &StoreAdminMarker, logical_bytes: Option<u128>) -> PruneSto
                 project: entry.record.project.clone(),
             })
             .collect(),
-        archive_sha256s: plan.objects.iter().map(|object| object.archive_sha256.clone()).collect(),
+        archive_sha256s: plan
+            .objects
+            .iter()
+            .map(|object| object.archive_sha256.clone())
+            .collect(),
     }
 }
 
@@ -944,18 +1172,40 @@ fn result_of(marker: &StoreAdminMarker, logical_bytes: Option<u128>) -> PruneSto
 
 /// `exactPruneInput`'s checks on typed input.
 fn exact_prune_input(input: &PruneStoreInput) -> Result<String, StoreError> {
-    let invalid = || StoreError::new(StoreErrorCode::StoreInvalidInput, "The store prune input is invalid");
-    if input.registration_generations.len() > limits::MAX_REGISTRATIONS || input.archive_sha256s.len() > limits::MAX_STORE_OBJECTS {
-        return Err(invalid());
-    }
-    if input.registration_generations.iter().any(|(id, generation)| !is_sha256_hex(id) || !is_sha256_hex(generation))
-        || input.archive_sha256s.iter().any(|digest| !is_sha256_hex(digest))
+    let invalid = || {
+        StoreError::new(
+            StoreErrorCode::StoreInvalidInput,
+            "The store prune input is invalid",
+        )
+    };
+    if input.registration_generations.len() > limits::MAX_REGISTRATIONS
+        || input.archive_sha256s.len() > limits::MAX_STORE_OBJECTS
     {
         return Err(invalid());
     }
-    let keys: Vec<String> = input.registration_generations.iter().map(|(id, generation)| format!("{id}.{generation}")).collect();
-    if keys.windows(2).any(|pair| compare_utf16(&pair[0], &pair[1]).is_ge())
-        || input.archive_sha256s.windows(2).any(|pair| compare_utf16(&pair[0], &pair[1]).is_ge())
+    if input
+        .registration_generations
+        .iter()
+        .any(|(id, generation)| !is_sha256_hex(id) || !is_sha256_hex(generation))
+        || input
+            .archive_sha256s
+            .iter()
+            .any(|digest| !is_sha256_hex(digest))
+    {
+        return Err(invalid());
+    }
+    let keys: Vec<String> = input
+        .registration_generations
+        .iter()
+        .map(|(id, generation)| format!("{id}.{generation}"))
+        .collect();
+    if keys
+        .windows(2)
+        .any(|pair| compare_utf16(&pair[0], &pair[1]).is_ge())
+        || input
+            .archive_sha256s
+            .windows(2)
+            .any(|pair| compare_utf16(&pair[0], &pair[1]).is_ge())
     {
         return Err(invalid());
     }
@@ -977,10 +1227,20 @@ fn closure_plan(verified: &VerifiedObject) -> Outcome<Vec<super::admin::ClosureE
             });
             continue;
         }
-        if entry.identity.size > erden_package_format::codec::PACKAGE_CODEC_LIMITS.max_compressed_bytes {
-            return Err(store_fail(StoreErrorCode::StorePruneLimit, "A prune source file exceeds the authenticated read bound"));
+        if entry.identity.size
+            > erden_package_format::codec::PACKAGE_CODEC_LIMITS.max_compressed_bytes
+        {
+            return Err(store_fail(
+                StoreErrorCode::StorePruneLimit,
+                "A prune source file exceeds the authenticated read bound",
+            ));
         }
-        let read = read_file_verified(&entry.path, Some(entry.identity.size), entry.identity.size, Some(&entry.identity))?;
+        let read = read_file_verified(
+            &entry.path,
+            Some(entry.identity.size),
+            entry.identity.size,
+            Some(&entry.identity),
+        )?;
         entries.push(super::admin::ClosureEntry {
             path: path.clone(),
             identity: StoredIdentity::File(stored_file_identity(&identity(&read.meta)?)?),
@@ -991,33 +1251,54 @@ fn closure_plan(verified: &VerifiedObject) -> Outcome<Vec<super::admin::ClosureE
 }
 
 /// `pruneStore`.
-pub fn prune_store(ops: &Ops, input: &PruneStoreInput, effects: &mut Effects<'_>) -> Result<PruneStoreResult, StoreError> {
+pub fn prune_store(
+    ops: &Ops,
+    input: &PruneStoreInput,
+    effects: &mut Effects<'_>,
+) -> Result<PruneStoreResult, StoreError> {
     let store_root = exact_prune_input(input)?;
     prune(ops, &store_root, input, effects).map_err(Fail::into_store_error)
 }
 
-fn prune(ops: &Ops, store_root: &str, input: &PruneStoreInput, effects: &mut Effects<'_>) -> Outcome<PruneStoreResult> {
+fn prune(
+    ops: &Ops,
+    store_root: &str,
+    input: &PruneStoreInput,
+    effects: &mut Effects<'_>,
+) -> Outcome<PruneStoreResult> {
     let nothing = input.registration_generations.is_empty() && input.archive_sha256s.is_empty();
     if lstat_or_null(store_root)?.is_none() {
         if nothing {
             return Ok(hit());
         }
-        return Err(store_fail(StoreErrorCode::StoreRootUnavailable, "The local package store is unavailable"));
+        return Err(store_fail(
+            StoreErrorCode::StoreRootUnavailable,
+            "The local package store is unavailable",
+        ));
     }
-    let store_snapshot = snapshot_directory_root(ops, store_root, StoreErrorCode::StoreRootUnavailable, Some(0o700))?;
+    let store_snapshot = snapshot_directory_root(
+        ops,
+        store_root,
+        StoreErrorCode::StoreRootUnavailable,
+        Some(0o700),
+    )?;
     let objects_root = join(store_root, "objects");
     let registrations_root = join(store_root, REGISTRATIONS_DIRECTORY);
     let (active, stage_names) = scan_admin(store_root)?;
-    if let Some(active) = &active {
-        if active.marker.kind() == "prune" {
-            return match execute_prune_marker(ops, store_root, &active.marker) {
-                Ok(()) => Ok(result_of(&active.marker, None)),
-                Err(_) => Err(interrupted("The interrupted store prune could not be completed safely")),
-            };
-        }
+    if let Some(active) = &active
+        && active.marker.kind() == "prune"
+    {
+        return match execute_prune_marker(ops, store_root, &active.marker) {
+            Ok(()) => Ok(result_of(&active.marker, None)),
+            Err(_) => Err(interrupted(
+                "The interrupted store prune could not be completed safely",
+            )),
+        };
     }
     if active.is_some() || !stage_names.is_empty() {
-        return Err(blocked("Another store administration transaction is active"));
+        return Err(blocked(
+            "Another store administration transaction is active",
+        ));
     }
     reclaim_stale_object_stages(&objects_root, None, effects.now_ms)?;
     if nothing {
@@ -1029,15 +1310,26 @@ fn prune(ops: &Ops, store_root: &str, input: &PruneStoreInput, effects: &mut Eff
     if lstat_or_null(&registrations_root)?.is_none() {
         ensure_directory(ops, &registrations_root, 0o700)?;
     }
-    let objects_snapshot = snapshot_directory_root(ops, &objects_root, StoreErrorCode::StoreRootUnavailable, Some(0o700))?;
-    let registrations_snapshot =
-        snapshot_directory_root(ops, &registrations_root, StoreErrorCode::StoreRootUnavailable, Some(0o700))?;
+    let objects_snapshot = snapshot_directory_root(
+        ops,
+        &objects_root,
+        StoreErrorCode::StoreRootUnavailable,
+        Some(0o700),
+    )?;
+    let registrations_snapshot = snapshot_directory_root(
+        ops,
+        &registrations_root,
+        StoreErrorCode::StoreRootUnavailable,
+        Some(0o700),
+    )?;
     let scan = scan_registrations(ops, &registrations_root)?;
     if !scan.corrupt_registration_ids.is_empty() || !scan.busy_registration_ids.is_empty() {
         return Err(blocked("The store registration index is not safe to prune"));
     }
     let references = &scan.references;
-    let reference_by_key: HashMap<String, usize> = (0..references.len()).map(|index| (key_of(&references[index]), index)).collect();
+    let reference_by_key: HashMap<String, usize> = (0..references.len())
+        .map(|index| (key_of(&references[index]), index))
+        .collect();
     let mut head_by_root: Vec<(String, usize)> = Vec::new();
     let mut absent_by_root: HashMap<String, bool> = HashMap::new();
     let mut roots_seen = std::collections::HashSet::new();
@@ -1053,17 +1345,28 @@ fn prune(ops: &Ops, store_root: &str, input: &PruneStoreInput, effects: &mut Eff
     }
     let mut registration_plans = Vec::new();
     for (registration_id, generation_sha256) in &input.registration_generations {
-        let Some(&reference_index) = reference_by_key.get(&format!("{registration_id}.{generation_sha256}")) else {
-            return Err(blocked("A requested registration generation is unavailable"));
+        let Some(&reference_index) =
+            reference_by_key.get(&format!("{registration_id}.{generation_sha256}"))
+        else {
+            return Err(blocked(
+                "A requested registration generation is unavailable",
+            ));
         };
         let reference = &references[reference_index];
         let root = &reference.marker.project_root;
-        let head = head_by_root.iter().find(|(candidate, _)| candidate == root).map(|(_, head)| *head);
+        let head = head_by_root
+            .iter()
+            .find(|(candidate, _)| candidate == root)
+            .map(|(_, head)| *head);
         let (Some(head_index), Some(&project_absent)) = (head, absent_by_root.get(root)) else {
-            return Err(blocked("A requested registration history has no authenticated head"));
+            return Err(blocked(
+                "A requested registration history has no authenticated head",
+            ));
         };
         if head_index == reference_index && !project_absent {
-            return Err(blocked("A current registration may be retired only for a proven-absent project"));
+            return Err(blocked(
+                "A current registration may be retired only for a proven-absent project",
+            ));
         }
         let head = &references[head_index];
         let maximum = marker_limits::MAX_PROJECT_REFERENCE_BYTES as u64;
@@ -1072,9 +1375,21 @@ fn prune(ops: &Ops, store_root: &str, input: &PruneStoreInput, effects: &mut Eff
         registration_plans.push(RegistrationPlanEntry {
             registration_id: reference.marker.registration_id.clone(),
             generation_sha256: reference.generation_sha256.clone(),
-            reason: if project_absent { "orphaned" } else { "superseded" }.to_owned(),
-            current_head: (head.marker.registration_id.clone(), head.generation_sha256.clone(), head_read.sha256),
-            source_name: format!("{}.{}.json", reference.marker.registration_id, reference.generation_sha256),
+            reason: if project_absent {
+                "orphaned"
+            } else {
+                "superseded"
+            }
+            .to_owned(),
+            current_head: (
+                head.marker.registration_id.clone(),
+                head.generation_sha256.clone(),
+                head_read.sha256,
+            ),
+            source_name: format!(
+                "{}.{}.json",
+                reference.marker.registration_id, reference.generation_sha256
+            ),
             quarantine_name: String::new(),
             identity: stored_file_identity(&identity(&source.meta)?)?,
             sha256: source.sha256,
@@ -1091,11 +1406,23 @@ fn prune(ops: &Ops, store_root: &str, input: &PruneStoreInput, effects: &mut Eff
     let mut logical_bytes: u128 = 0;
     for archive_sha256 in &input.archive_sha256s {
         if protected_digests.contains(archive_sha256) {
-            return Err(blocked("A requested object remains referenced by a registered project"));
+            return Err(blocked(
+                "A requested object remains referenced by a registered project",
+            ));
         }
-        let verified = verify_object_at(ops, &join(&objects_root, archive_sha256), archive_sha256, None)
-            .map_err(|_| blocked("A requested object is not fully authenticated"))?;
-        let object_logical: u128 = verified.marker.files.iter().map(|file| u128::from(file.byte_size)).sum::<u128>()
+        let verified = verify_object_at(
+            ops,
+            &join(&objects_root, archive_sha256),
+            archive_sha256,
+            None,
+        )
+        .map_err(|_| blocked("A requested object is not fully authenticated"))?;
+        let object_logical: u128 = verified
+            .marker
+            .files
+            .iter()
+            .map(|file| u128::from(file.byte_size))
+            .sum::<u128>()
             + u128::from(verified.marker.archive_byte_size);
         logical_bytes += object_logical;
         object_plans.push(ObjectPlanEntry {
@@ -1110,10 +1437,16 @@ fn prune(ops: &Ops, store_root: &str, input: &PruneStoreInput, effects: &mut Eff
     }
     let token = (effects.token)();
     if !is_token(&token) {
-        return Err(store_fail(StoreErrorCode::StoreInvalidInput, "The prune transaction token is invalid"));
+        return Err(store_fail(
+            StoreErrorCode::StoreInvalidInput,
+            "The prune transaction token is invalid",
+        ));
     }
     for entry in &mut registration_plans {
-        entry.quarantine_name = format!(".{}.{}.prune-{token}.json", entry.registration_id, entry.generation_sha256);
+        entry.quarantine_name = format!(
+            ".{}.{}.prune-{token}.json",
+            entry.registration_id, entry.generation_sha256
+        );
     }
     for entry in &mut object_plans {
         entry.quarantine_name = format!(".{}.prune-{token}", entry.archive_sha256);
@@ -1126,7 +1459,9 @@ fn prune(ops: &Ops, store_root: &str, input: &PruneStoreInput, effects: &mut Eff
             registrations: stored_directory_identity(&registrations_snapshot.target)?,
             store_entries_sha256: directory_names_sha256(&store_names(store_root)?),
             objects_entries_sha256: directory_names_sha256(&read_directory(&objects_root)?),
-            registrations_entries_sha256: directory_names_sha256(&read_directory(&registrations_root)?),
+            registrations_entries_sha256: directory_names_sha256(&read_directory(
+                &registrations_root,
+            )?),
         },
         registrations: registration_plans,
         objects: object_plans,
@@ -1134,8 +1469,18 @@ fn prune(ops: &Ops, store_root: &str, input: &PruneStoreInput, effects: &mut Eff
     let bytes = encode_store_admin_marker(&marker)?;
     let stage_name = format!(".erden.store-admin.stage-{token}.json");
     let stage_path = join(store_root, &stage_name);
-    assert_no_portable_sibling(store_root, &stage_name, false, StoreErrorCode::StoreRepairRequired)?;
-    assert_no_portable_sibling(store_root, STORE_ADMIN_MARKER, false, StoreErrorCode::StoreRepairRequired)?;
+    assert_no_portable_sibling(
+        store_root,
+        &stage_name,
+        false,
+        StoreErrorCode::StoreRepairRequired,
+    )?;
+    assert_no_portable_sibling(
+        store_root,
+        STORE_ADMIN_MARKER,
+        false,
+        StoreErrorCode::StoreRepairRequired,
+    )?;
     let mut stage: Option<(String, Identity)> = None;
     let attempt = (|| -> Outcome<()> {
         stage = Some(write_verified_file(ops, &stage_path, &bytes, 0o444)?);
@@ -1172,7 +1517,9 @@ fn prune(ops: &Ops, store_root: &str, input: &PruneStoreInput, effects: &mut Eff
         _ => false,
     };
     if active_is_ours {
-        return Err(interrupted("The store prune was interrupted and retained authenticated recovery evidence"));
+        return Err(interrupted(
+            "The store prune was interrupted and retained authenticated recovery evidence",
+        ));
     }
     if let Some((stage_sha256, stage_identity)) = &stage
         && lstat_or_null(&stage_path)?.is_some()
@@ -1190,7 +1537,9 @@ fn prune(ops: &Ops, store_root: &str, input: &PruneStoreInput, effects: &mut Eff
         .map_err(|_| interrupted("The losing prune stage could not be retired safely"))?;
     }
     if active.is_some() {
-        return Err(blocked("Another store administration transaction became active"));
+        return Err(blocked(
+            "Another store administration transaction became active",
+        ));
     }
     Err(cause)
 }

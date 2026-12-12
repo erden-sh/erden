@@ -19,7 +19,12 @@ pub enum JsonValue {
 
 /// A JSON object built in Rust, from string keys.
 pub fn object(entries: Vec<(&str, JsonValue)>) -> JsonValue {
-    JsonValue::Object(entries.into_iter().map(|(key, value)| (key.encode_utf16().collect(), value)).collect())
+    JsonValue::Object(
+        entries
+            .into_iter()
+            .map(|(key, value)| (key.encode_utf16().collect(), value))
+            .collect(),
+    )
 }
 
 pub fn string(value: &str) -> JsonValue {
@@ -36,13 +41,20 @@ pub fn strings<S: AsRef<str>>(values: &[S]) -> JsonValue {
 
 /// The canonical array index a key names, if any (`"0"`, `"17"`, below 2^32 - 1).
 fn array_index(key: &[u16]) -> Option<u32> {
-    if key.is_empty() || key.len() > 10 || !key.iter().all(|unit| (b'0' as u16..=b'9' as u16).contains(unit)) {
+    if key.is_empty()
+        || key.len() > 10
+        || !key
+            .iter()
+            .all(|unit| (b'0' as u16..=b'9' as u16).contains(unit))
+    {
         return None;
     }
     if key.len() > 1 && key[0] == b'0' as u16 {
         return None;
     }
-    let value: u64 = key.iter().fold(0, |total, unit| total * 10 + u64::from(unit - b'0' as u16));
+    let value: u64 = key
+        .iter()
+        .fold(0, |total, unit| total * 10 + u64::from(unit - b'0' as u16));
     (value < u64::from(u32::MAX)).then_some(value as u32)
 }
 
@@ -57,7 +69,11 @@ fn ordered(entries: &[(Vec<u16>, JsonValue)]) -> Vec<&(Vec<u16>, JsonValue)> {
         }
     }
     indices.sort_by_key(|(index, _)| *index);
-    indices.into_iter().map(|(_, entry)| entry).chain(names).collect()
+    indices
+        .into_iter()
+        .map(|(_, entry)| entry)
+        .chain(names)
+        .collect()
 }
 
 impl JsonValue {
@@ -95,7 +111,10 @@ impl JsonValue {
             return None;
         };
         let key: Vec<u16> = key.encode_utf16().collect();
-        entries.iter().find(|(name, _)| *name == key).map(|(_, value)| value)
+        entries
+            .iter()
+            .find(|(name, _)| *name == key)
+            .map(|(_, value)| value)
     }
 
     /// Whether this is an object with exactly these own keys.
@@ -196,7 +215,10 @@ fn convert(document: &Document, id: NodeId, depth: usize) -> Option<JsonValue> {
         Node::Number(value) => JsonValue::Number(*value),
         Node::String(units) => JsonValue::String(units.clone()),
         Node::Array(items) => JsonValue::Array(
-            items.iter().map(|item| convert(document, *item, depth + 1)).collect::<Option<_>>()?,
+            items
+                .iter()
+                .map(|item| convert(document, *item, depth + 1))
+                .collect::<Option<_>>()?,
         ),
         Node::Object(entries) => JsonValue::Object(
             entries
@@ -214,7 +236,10 @@ mod tests {
     #[test]
     fn javascript_key_order_and_pretty_print() {
         let value = JsonValue::parse(r#"{"b":1,"2":[],"a":{"x":[1,"y"]},"1":{}}"#).expect("json");
-        assert_eq!(value.stringify(), r#"{"1":{},"2":[],"b":1,"a":{"x":[1,"y"]}}"#);
+        assert_eq!(
+            value.stringify(),
+            r#"{"1":{},"2":[],"b":1,"a":{"x":[1,"y"]}}"#
+        );
         assert_eq!(
             value.stringify_pretty(),
             "{\n  \"1\": {},\n  \"2\": [],\n  \"b\": 1,\n  \"a\": {\n    \"x\": [\n      1,\n      \"y\"\n    ]\n  }\n}"

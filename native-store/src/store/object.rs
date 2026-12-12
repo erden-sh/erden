@@ -4,7 +4,9 @@
 use std::collections::HashSet;
 use std::os::unix::fs::MetadataExt;
 
-use erden_package_format::codec::{CodecLimitOverrides, PACKAGE_CODEC_LIMITS, validate_package_archive};
+use erden_package_format::codec::{
+    CodecLimitOverrides, PACKAGE_CODEC_LIMITS, validate_package_archive,
+};
 use erden_package_format::contract::GENERATED_MANIFEST_PATH;
 use erden_package_format::manifest::decode_canonical_package_manifest;
 
@@ -12,7 +14,8 @@ use super::error::{StoreError, StoreErrorCode};
 use super::fsops::*;
 use super::marker::{
     StoreMarkerFile, StoreObjectMarker, StoreProjectReferenceMarker, decode_store_object_marker,
-    decode_store_project_reference_marker, limits as marker_limits, store_project_reference_generation_sha256,
+    decode_store_project_reference_marker, limits as marker_limits,
+    store_project_reference_generation_sha256,
 };
 use crate::contracts::lock::{LockPackageEdge, LockToolRequirement, LockToolchain};
 use crate::js::{compare_utf16, is_sha256_hex};
@@ -43,7 +46,9 @@ pub struct VerifiedPackageTree {
     pub read_only_directories: bool,
 }
 
-pub(crate) fn manifest_toolchain(toolchain: &erden_package_format::manifest::Toolchain) -> LockToolchain {
+pub(crate) fn manifest_toolchain(
+    toolchain: &erden_package_format::manifest::Toolchain,
+) -> LockToolchain {
     LockToolchain {
         validator: LockToolRequirement {
             version: toolchain.validator.version.clone(),
@@ -56,7 +61,9 @@ pub(crate) fn manifest_toolchain(toolchain: &erden_package_format::manifest::Too
     }
 }
 
-pub(crate) fn manifest_edges(dependencies: &[erden_package_format::manifest::ResolvedDependency]) -> Vec<LockPackageEdge> {
+pub(crate) fn manifest_edges(
+    dependencies: &[erden_package_format::manifest::ResolvedDependency],
+) -> Vec<LockPackageEdge> {
     dependencies
         .iter()
         .map(|edge| LockPackageEdge {
@@ -69,9 +76,17 @@ pub(crate) fn manifest_edges(dependencies: &[erden_package_format::manifest::Res
 }
 
 /// `verifyPackageTree`.
-pub fn verify_package_tree(ops: &Ops, package_root: &str, marker: &StoreObjectMarker, install: bool) -> Outcome<VerifiedPackageTree> {
+pub fn verify_package_tree(
+    ops: &Ops,
+    package_root: &str,
+    marker: &StoreObjectMarker,
+    install: bool,
+) -> Outcome<VerifiedPackageTree> {
     let root_meta = lstat(package_root)?;
-    if !root_meta.is_dir() || root_meta.file_type().is_symlink() || !ops.directory_mode_matches(&root_meta, install) {
+    if !root_meta.is_dir()
+        || root_meta.file_type().is_symlink()
+        || !ops.directory_mode_matches(&root_meta, install)
+    {
         return plain("package root");
     }
     let mut read_only = ops.read_only_install_directory(&root_meta);
@@ -79,23 +94,37 @@ pub fn verify_package_tree(ops: &Ops, package_root: &str, marker: &StoreObjectMa
     let maximum = marker.files.len() + expected_directories.len() + 1;
     let closure = collect_closure(package_root, maximum)?;
     let manifest_path = safe_join(package_root, GENERATED_MANIFEST_PATH)?;
-    let Some(manifest_entry) = closure.get(GENERATED_MANIFEST_PATH).filter(|entry| entry.identity.kind == Kind::File) else {
+    let Some(manifest_entry) = closure
+        .get(GENERATED_MANIFEST_PATH)
+        .filter(|entry| entry.identity.kind == Kind::File)
+    else {
         return plain("manifest entry");
     };
-    let manifest_read =
-        read_file_verified(&manifest_path, None, PACKAGE_CODEC_LIMITS.max_entry_bytes, Some(&manifest_entry.identity))?;
-    if manifest_read.sha256 != marker.manifest_sha256 || !ops.mode_matches(&manifest_read.meta, 0o444) {
+    let manifest_read = read_file_verified(
+        &manifest_path,
+        None,
+        PACKAGE_CODEC_LIMITS.max_entry_bytes,
+        Some(&manifest_entry.identity),
+    )?;
+    if manifest_read.sha256 != marker.manifest_sha256
+        || !ops.mode_matches(&manifest_read.meta, 0o444)
+    {
         return plain("manifest binding");
     }
-    let manifest = decode_canonical_package_manifest(&manifest_read.bytes).map_err(|_| Fail::Plain("manifest decode"))?;
+    let manifest = decode_canonical_package_manifest(&manifest_read.bytes)
+        .map_err(|_| Fail::Plain("manifest decode"))?;
     let files_match = manifest.files.len() == marker.files.len()
-        && manifest.files.iter().zip(&marker.files).all(|(file, expected)| {
-            file.unpaired_surrogate_path.is_none()
-                && file.path == expected.path
-                && file.byte_size == expected.byte_size
-                && file.sha256 == expected.sha256
-                && (if file.executable { 0o755 } else { 0o644 }) == expected.logical_mode
-        });
+        && manifest
+            .files
+            .iter()
+            .zip(&marker.files)
+            .all(|(file, expected)| {
+                file.unpaired_surrogate_path.is_none()
+                    && file.path == expected.path
+                    && file.byte_size == expected.byte_size
+                    && file.sha256 == expected.sha256
+                    && (if file.executable { 0o755 } else { 0o644 }) == expected.logical_mode
+            });
     if manifest.canonical_iri != marker.canonical_iri
         || manifest.version != marker.version
         || manifest_edges(&manifest.dependencies) != marker.dependencies
@@ -104,7 +133,8 @@ pub fn verify_package_tree(ops: &Ops, package_root: &str, marker: &StoreObjectMa
     {
         return plain("package manifest truth");
     }
-    let mut expected_files: HashSet<&str> = marker.files.iter().map(|file| file.path.as_str()).collect();
+    let mut expected_files: HashSet<&str> =
+        marker.files.iter().map(|file| file.path.as_str()).collect();
     expected_files.insert(GENERATED_MANIFEST_PATH);
     if closure.len() != expected_files.len() + expected_directories.len() {
         return plain("package closure size");
@@ -112,7 +142,10 @@ pub fn verify_package_tree(ops: &Ops, package_root: &str, marker: &StoreObjectMa
     let mut directories: Vec<&String> = expected_directories.iter().collect();
     directories.sort_by(|left, right| compare_utf16(left, right));
     for directory in directories {
-        let Some(entry) = closure.get(directory).filter(|entry| entry.identity.kind == Kind::Directory) else {
+        let Some(entry) = closure
+            .get(directory)
+            .filter(|entry| entry.identity.kind == Kind::Directory)
+        else {
             return plain("package directory");
         };
         let meta = lstat(&entry.path)?;
@@ -122,11 +155,23 @@ pub fn verify_package_tree(ops: &Ops, package_root: &str, marker: &StoreObjectMa
         read_only = read_only || ops.read_only_install_directory(&meta);
     }
     for file in &marker.files {
-        let Some(entry) = closure.get(&file.path).filter(|entry| entry.identity.kind == Kind::File) else {
+        let Some(entry) = closure
+            .get(&file.path)
+            .filter(|entry| entry.identity.kind == Kind::File)
+        else {
             return plain("package file");
         };
-        let read = read_file_verified(&entry.path, Some(file.byte_size), file.byte_size, Some(&entry.identity))?;
-        let expected_physical = if file.logical_mode == 0o755 { 0o555 } else { 0o444 };
+        let read = read_file_verified(
+            &entry.path,
+            Some(file.byte_size),
+            file.byte_size,
+            Some(&entry.identity),
+        )?;
+        let expected_physical = if file.logical_mode == 0o755 {
+            0o555
+        } else {
+            0o444
+        };
         if read.sha256 != file.sha256 || !ops.mode_matches(&read.meta, expected_physical) {
             return plain("package file binding");
         }
@@ -163,17 +208,31 @@ pub fn verify_object_at(
     expected: Option<(&str, &str, &[LockPackageEdge], &LockToolchain)>,
 ) -> Outcome<VerifiedObject> {
     let root_meta = lstat(root)?;
-    if !root_meta.is_dir() || root_meta.file_type().is_symlink() || !ops.mode_matches(&root_meta, 0o555) {
+    if !root_meta.is_dir()
+        || root_meta.file_type().is_symlink()
+        || !ops.mode_matches(&root_meta, 0o555)
+    {
         return plain("object root");
     }
-    let names = sorted(read_directory_bounded(root, &mut Budget { entries: 4, name_bytes: 1024 })?);
-    let wanted = sorted(vec![ARCHIVE_FILE.to_owned(), STORE_MARKER.to_owned(), PACKAGE_DIRECTORY.to_owned()]);
+    let names = sorted(read_directory_bounded(
+        root,
+        &mut Budget {
+            entries: 4,
+            name_bytes: 1024,
+        },
+    )?);
+    let wanted = sorted(vec![
+        ARCHIVE_FILE.to_owned(),
+        STORE_MARKER.to_owned(),
+        PACKAGE_DIRECTORY.to_owned(),
+    ]);
     if names != wanted {
         return plain("object closure");
     }
     let marker_path = join(root, STORE_MARKER);
     let marker_identity = identity(&lstat(&marker_path)?)?;
-    let marker_read = read_file_verified(&marker_path, None, 16 * 1024 * 1024, Some(&marker_identity))?;
+    let marker_read =
+        read_file_verified(&marker_path, None, 16 * 1024 * 1024, Some(&marker_identity))?;
     if !ops.mode_matches(&marker_read.meta, 0o444) {
         return plain("marker mode");
     }
@@ -194,7 +253,9 @@ pub fn verify_object_at(
     let archive_path = join(root, ARCHIVE_FILE);
     let archive_identity = identity(&lstat(&archive_path)?)?;
     let bound = |name: &str, captured: &Identity| {
-        initial.get(name).is_some_and(|entry| entry.identity.dev == captured.dev && entry.identity.ino == captured.ino)
+        initial.get(name).is_some_and(|entry| {
+            entry.identity.dev == captured.dev && entry.identity.ino == captured.ino
+        })
     };
     if !bound(STORE_MARKER, &marker_identity) || !bound(ARCHIVE_FILE, &archive_identity) {
         return plain("object closure identity");
@@ -211,12 +272,16 @@ pub fn verify_object_at(
     let validated = validate_package_archive(&archive_read.bytes, &CodecLimitOverrides::default())
         .map_err(|_| Fail::Plain("archive validation"))?;
     let files_match = validated.files.len() == marker.files.len()
-        && validated.files.iter().zip(&marker.files).all(|(file, expected)| {
-            file.file.path == expected.path
-                && file.file.byte_size == expected.byte_size
-                && file.file.sha256 == expected.sha256
-                && file.mode == expected.logical_mode
-        });
+        && validated
+            .files
+            .iter()
+            .zip(&marker.files)
+            .all(|(file, expected)| {
+                file.file.path == expected.path
+                    && file.file.byte_size == expected.byte_size
+                    && file.file.sha256 == expected.sha256
+                    && file.mode == expected.logical_mode
+            });
     if validated.archive_sha256 != marker.archive_sha256
         || validated.manifest_sha256 != marker.manifest_sha256
         || validated.compressed_bytes != marker.archive_byte_size
@@ -289,7 +354,10 @@ fn path_status(path: &str) -> &'static str {
 }
 
 fn is_token(value: &str) -> bool {
-    (16..=128).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    (16..=128).contains(&value.len())
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
 /// `^([0-9a-f]{64})\.([0-9a-f]{64})\.json$`.
@@ -305,7 +373,11 @@ pub fn registration_transaction(name: &str, kind: &str) -> Option<(String, Strin
     let id = rest.get(..64)?;
     let rest = rest.get(64..)?.strip_prefix('.')?;
     let generation = rest.get(..64)?;
-    let token = rest.get(64..)?.strip_prefix('.')?.strip_prefix(kind)?.strip_prefix('-')?;
+    let token = rest
+        .get(64..)?
+        .strip_prefix('.')?
+        .strip_prefix(kind)?
+        .strip_prefix('-')?;
     (is_sha256_hex(id) && is_sha256_hex(generation) && is_token(token))
         .then(|| (id.to_owned(), generation.to_owned(), token.to_owned()))
 }
@@ -362,11 +434,19 @@ pub fn scan_registrations(ops: &Ops, registrations_root: &str) -> Outcome<Regist
             continue;
         }
         let Some((registration_id, generation_sha256)) = registration_final(&name) else {
-            return Err(store_fail(StoreErrorCode::StoreReferenceInvalid, "An unknown registration entry requires repair"));
+            return Err(store_fail(
+                StoreErrorCode::StoreReferenceInvalid,
+                "An unknown registration entry requires repair",
+            ));
         };
         let path = join(registrations_root, &name);
         let verified = (|| -> Outcome<VerifiedProjectReference> {
-            let read = read_file_verified(&path, None, marker_limits::MAX_PROJECT_REFERENCE_BYTES as u64, None)?;
+            let read = read_file_verified(
+                &path,
+                None,
+                marker_limits::MAX_PROJECT_REFERENCE_BYTES as u64,
+                None,
+            )?;
             let marker = decode_store_project_reference_marker(&read.bytes)?;
             if marker.registration_id != registration_id
                 || store_project_reference_generation_sha256(&marker)? != generation_sha256
@@ -393,7 +473,10 @@ pub fn scan_registrations(ops: &Ops, registrations_root: &str) -> Outcome<Regist
     references.sort_by(|left, right| {
         compare_utf16(
             &format!("{}.{}", left.marker.registration_id, left.generation_sha256),
-            &format!("{}.{}", right.marker.registration_id, right.generation_sha256),
+            &format!(
+                "{}.{}",
+                right.marker.registration_id, right.generation_sha256
+            ),
         )
     });
     Ok(RegistrationScan {
@@ -412,10 +495,18 @@ pub struct AdminInspection {
 }
 
 /// `adminInspection`: the administration marker's authenticated bytes; `decode` is `decodeStoreAdminMarker`.
-pub fn admin_inspection(store_root: &str, decode: &dyn Fn(&[u8]) -> Result<(), StoreError>) -> Outcome<Option<AdminInspection>> {
+pub fn admin_inspection(
+    store_root: &str,
+    decode: &dyn Fn(&[u8]) -> Result<(), StoreError>,
+) -> Outcome<Option<AdminInspection>> {
     let path = join(store_root, STORE_ADMIN_MARKER);
     let present = lstat_or_null(&path)?;
-    assert_no_portable_sibling(store_root, STORE_ADMIN_MARKER, present.is_some(), StoreErrorCode::StoreRepairRequired)?;
+    assert_no_portable_sibling(
+        store_root,
+        STORE_ADMIN_MARKER,
+        present.is_some(),
+        StoreErrorCode::StoreRepairRequired,
+    )?;
     if present.is_none() {
         return Ok(None);
     }
@@ -423,10 +514,26 @@ pub fn admin_inspection(store_root: &str, decode: &dyn Fn(&[u8]) -> Result<(), S
     let first = read_file_verified(&path, None, maximum, None)?;
     let captured = identity(&first.meta)?;
     decode(&first.bytes)?;
-    assert_no_portable_sibling(store_root, STORE_ADMIN_MARKER, true, StoreErrorCode::StoreRepairRequired)?;
-    let last = read_file_verified(&path, Some(first.bytes.len() as u64), maximum, Some(&captured))?;
-    if !same_snapshot(&captured, &identity(&last.meta)?) || last.sha256 != first.sha256 || last.bytes != first.bytes {
-        return Err(store_fail(StoreErrorCode::StoreRepairRequired, "The store administration marker changed during inspection"));
+    assert_no_portable_sibling(
+        store_root,
+        STORE_ADMIN_MARKER,
+        true,
+        StoreErrorCode::StoreRepairRequired,
+    )?;
+    let last = read_file_verified(
+        &path,
+        Some(first.bytes.len() as u64),
+        maximum,
+        Some(&captured),
+    )?;
+    if !same_snapshot(&captured, &identity(&last.meta)?)
+        || last.sha256 != first.sha256
+        || last.bytes != first.bytes
+    {
+        return Err(store_fail(
+            StoreErrorCode::StoreRepairRequired,
+            "The store administration marker changed during inspection",
+        ));
     }
     Ok(Some(AdminInspection {
         bytes: last.bytes,
@@ -440,7 +547,13 @@ pub fn scan_store_admin_residues(
     store_root: &str,
     decode: &dyn Fn(&[u8]) -> Result<(), StoreError>,
 ) -> Outcome<(Option<AdminInspection>, Vec<String>)> {
-    let names = sorted(read_directory_bounded(store_root, &mut Budget { entries: 16, name_bytes: 8192 })?);
+    let names = sorted(read_directory_bounded(
+        store_root,
+        &mut Budget {
+            entries: 16,
+            name_bytes: 8192,
+        },
+    )?);
     let mut portable = HashSet::new();
     let mut stages = Vec::new();
     for name in names {
@@ -454,7 +567,10 @@ pub fn scan_store_admin_residues(
             continue;
         }
         if !admin_stage(&name) {
-            return Err(store_fail(StoreErrorCode::StoreRepairRequired, "An unknown store-root entry requires repair"));
+            return Err(store_fail(
+                StoreErrorCode::StoreRepairRequired,
+                "An unknown store-root entry requires repair",
+            ));
         }
         stages.push(name);
     }
@@ -500,7 +616,10 @@ pub struct StoreIndexInspection {
 /// `assertAbsoluteRoot`.
 pub fn assert_absolute_root(value: &str, label: &str) -> Result<String, StoreError> {
     if value.is_empty() || !value.starts_with('/') || value.contains('\0') {
-        return Err(StoreError::new(StoreErrorCode::StoreInvalidInput, format!("{label} must be one absolute filesystem root")));
+        return Err(StoreError::new(
+            StoreErrorCode::StoreInvalidInput,
+            format!("{label} must be one absolute filesystem root"),
+        ));
     }
     Ok(crate::node_path::posix::resolve(&[value]).unwrap_or_else(|| value.to_owned()))
 }
@@ -515,7 +634,11 @@ pub fn inspect_store_index(
     inspect_index(ops, &store_root, decode_admin).map_err(Fail::into_store_error)
 }
 
-fn inspect_index(ops: &Ops, store_root: &str, decode_admin: &dyn Fn(&[u8]) -> Result<(), StoreError>) -> Outcome<StoreIndexInspection> {
+fn inspect_index(
+    ops: &Ops,
+    store_root: &str,
+    decode_admin: &dyn Fn(&[u8]) -> Result<(), StoreError>,
+) -> Outcome<StoreIndexInspection> {
     if lstat_or_null(store_root)?.is_none() {
         return Ok(StoreIndexInspection {
             store: "missing",
@@ -526,7 +649,12 @@ fn inspect_index(ops: &Ops, store_root: &str, decode_admin: &dyn Fn(&[u8]) -> Re
             objects: Vec::new(),
         });
     }
-    let store_snapshot = snapshot_directory_root(ops, store_root, StoreErrorCode::StoreRootUnavailable, Some(0o700))?;
+    let store_snapshot = snapshot_directory_root(
+        ops,
+        store_root,
+        StoreErrorCode::StoreRootUnavailable,
+        Some(0o700),
+    )?;
     let (active, stage_names) = scan_store_admin_residues(store_root, decode_admin)?;
     let registrations_root = join(store_root, REGISTRATIONS_DIRECTORY);
     let registrations_meta = lstat_or_null(&registrations_root)?;
@@ -543,27 +671,46 @@ fn inspect_index(ops: &Ops, store_root: &str, decode_admin: &dyn Fn(&[u8]) -> Re
     };
     let objects_root = join(store_root, "objects");
     let objects_meta = lstat_or_null(&objects_root)?;
-    assert_no_portable_sibling(store_root, "objects", objects_meta.is_some(), StoreErrorCode::StoreRootUnavailable)?;
+    assert_no_portable_sibling(
+        store_root,
+        "objects",
+        objects_meta.is_some(),
+        StoreErrorCode::StoreRootUnavailable,
+    )?;
     let mut objects = Vec::new();
     if objects_meta.is_some() {
-        let objects_snapshot = snapshot_directory_root(ops, &objects_root, StoreErrorCode::StoreRootUnavailable, Some(0o700))?;
+        let objects_snapshot = snapshot_directory_root(
+            ops,
+            &objects_root,
+            StoreErrorCode::StoreRootUnavailable,
+            Some(0o700),
+        )?;
         let names = sorted(read_directory(&objects_root)?);
         if names.len() > limits::MAX_STORE_OBJECTS * 3 {
-            return Err(store_fail(StoreErrorCode::StoreRepairRequired, "The store object index exceeds its closed entry bound"));
+            return Err(store_fail(
+                StoreErrorCode::StoreRepairRequired,
+                "The store object index exceeds its closed entry bound",
+            ));
         }
         let mut busy = std::collections::BTreeSet::new();
         let mut finals = Vec::new();
         let mut portable = HashSet::new();
         for name in names {
             if !portable.insert(portable_name_key(&name)) {
-                return Err(store_fail(StoreErrorCode::StoreRepairRequired, "A portable store-object collision requires repair"));
+                return Err(store_fail(
+                    StoreErrorCode::StoreRepairRequired,
+                    "A portable store-object collision requires repair",
+                ));
             }
             if is_sha256_hex(&name) {
                 finals.push(name);
                 continue;
             }
             let Some((digest, _, _)) = object_transaction(&name) else {
-                return Err(store_fail(StoreErrorCode::StoreRepairRequired, "An unknown store-object entry requires repair"));
+                return Err(store_fail(
+                    StoreErrorCode::StoreRepairRequired,
+                    "An unknown store-object entry requires repair",
+                ));
             };
             busy.insert(digest);
         }
@@ -580,7 +727,12 @@ fn inspect_index(ops: &Ops, store_root: &str, decode_admin: &dyn Fn(&[u8]) -> Re
             }
             match verify_object_at(ops, &join(&objects_root, digest), digest, None) {
                 Ok(verified) => {
-                    let logical: u128 = verified.marker.files.iter().map(|file| u128::from(file.byte_size)).sum::<u128>()
+                    let logical: u128 = verified
+                        .marker
+                        .files
+                        .iter()
+                        .map(|file| u128::from(file.byte_size))
+                        .sum::<u128>()
                         + u128::from(verified.marker.archive_byte_size);
                     objects.push(StoreObjectIndexEntry {
                         archive_sha256: digest.clone(),
@@ -611,7 +763,11 @@ fn inspect_index(ops: &Ops, store_root: &str, decode_admin: &dyn Fn(&[u8]) -> Re
     recheck_directory_root(store_root, &store_snapshot)?;
     Ok(StoreIndexInspection {
         store: "available",
-        transaction: if active.is_none() && stage_names.is_empty() { "idle" } else { "busy" },
+        transaction: if active.is_none() && stage_names.is_empty() {
+            "idle"
+        } else {
+            "busy"
+        },
         registrations,
         corrupt_registration_ids: scan.corrupt_registration_ids,
         busy_registration_ids: scan.busy_registration_ids,

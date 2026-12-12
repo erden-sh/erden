@@ -3,8 +3,7 @@
 use std::cmp::Ordering;
 
 pub use erden_package_format::js::{
-    is_js_space, is_safe_integer, json_string, number_to_string, push_json_escaped, trim,
-    utf16_len,
+    is_js_space, is_safe_integer, json_string, number_to_string, push_json_escaped, trim, utf16_len,
 };
 
 /// `left < right ? -1 : left > right ? 1 : 0` on JavaScript strings: UTF-16 code unit order, which differs from
@@ -59,7 +58,10 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 
 /// `/^[0-9a-f]{64}$/u`.
 pub fn is_sha256_hex(value: &str) -> bool {
-    value.len() == 64 && value.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 #[cfg(test)]

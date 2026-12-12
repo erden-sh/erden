@@ -6,16 +6,20 @@ use std::path::Path;
 
 use erden_store::contracts::lock::schema::decode_lockfile_structure;
 use erden_store::contracts::lock::{
-    LockfileError, ProjectionInput, encode_manifest_dependency_projection, manifest_dependency_projection_sha256,
-    parse_lockfile, serialize_lockfile,
+    LockfileError, ProjectionInput, encode_manifest_dependency_projection,
+    manifest_dependency_projection_sha256, parse_lockfile, serialize_lockfile,
 };
 use erden_store::store::{StoreEnvironment, resolve_default_store_root};
-use erden_store::store_path::{encode_store_path_report, render_store_path_error, render_store_path_report, store_path};
+use erden_store::store_path::{
+    encode_store_path_report, render_store_path_error, render_store_path_report, store_path,
+};
 use erden_store::yaml::Value as YamlValue;
 use serde_json::{Value, json};
 
 fn goldens(name: &str) -> Vec<Value> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/goldens").join(name);
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/goldens")
+        .join(name);
     std::fs::read_to_string(path)
         .expect("golden file")
         .lines()
@@ -24,7 +28,10 @@ fn goldens(name: &str) -> Vec<Value> {
 }
 
 fn unhex(text: &str) -> Vec<u8> {
-    (0..text.len()).step_by(2).map(|i| u8::from_str_radix(&text[i..i + 2], 16).expect("hex")).collect()
+    (0..text.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&text[i..i + 2], 16).expect("hex"))
+        .collect()
 }
 
 fn lock_error(error: &LockfileError) -> Value {
@@ -38,9 +45,12 @@ fn to_yaml_value(value: &Value) -> YamlValue {
         Value::Number(number) => YamlValue::Number(number.as_f64().expect("number")),
         Value::String(text) => YamlValue::String(text.clone()),
         Value::Array(items) => YamlValue::Seq(items.iter().map(to_yaml_value).collect()),
-        Value::Object(entries) => {
-            YamlValue::Map(entries.iter().map(|(key, value)| (key.clone(), to_yaml_value(value))).collect())
-        }
+        Value::Object(entries) => YamlValue::Map(
+            entries
+                .iter()
+                .map(|(key, value)| (key.clone(), to_yaml_value(value)))
+                .collect(),
+        ),
     }
 }
 
@@ -50,7 +60,11 @@ fn report(failures: &[String], total: usize, label: &str) {
         panic!(
             "{label}: {} of {total} cases differ:\n{}",
             failures.len(),
-            shown.iter().map(|s| s.as_str()).collect::<Vec<_>>().join("\n")
+            shown
+                .iter()
+                .map(|s| s.as_str())
+                .collect::<Vec<_>>()
+                .join("\n")
         );
     }
 }
@@ -70,7 +84,10 @@ fn lock_parse() {
             Err(error) => lock_error(&error),
         };
         if actual != case["result"] {
-            failures.push(format!("{}: expected {} got {}", case["label"], case["result"], actual));
+            failures.push(format!(
+                "{}: expected {} got {}",
+                case["label"], case["result"], actual
+            ));
         }
     }
     report(&failures, cases.len(), "parse");
@@ -82,12 +99,16 @@ fn lock_serialize() {
     let mut failures = Vec::new();
     for case in &cases {
         let value = to_yaml_value(&case["input"]);
-        let actual = match decode_lockfile_structure(&value).and_then(|lock| serialize_lockfile(&lock)) {
-            Ok(text) => json!({ "ok": text }),
-            Err(error) => lock_error(&error),
-        };
+        let actual =
+            match decode_lockfile_structure(&value).and_then(|lock| serialize_lockfile(&lock)) {
+                Ok(text) => json!({ "ok": text }),
+                Err(error) => lock_error(&error),
+            };
         if actual != case["result"] {
-            failures.push(format!("{}: expected {} got {}", case["label"], case["result"], actual));
+            failures.push(format!(
+                "{}: expected {} got {}",
+                case["label"], case["result"], actual
+            ));
         }
     }
     report(&failures, cases.len(), "serialize");
@@ -118,7 +139,10 @@ fn projection() {
             Err(error) => lock_error(&error),
         };
         if actual != case["result"] {
-            failures.push(format!("{}: expected {} got {}", case["input"], case["result"], actual));
+            failures.push(format!(
+                "{}: expected {} got {}",
+                case["input"], case["result"], actual
+            ));
         }
     }
     report(&failures, cases.len(), "projection");
@@ -131,14 +155,25 @@ fn store_paths() {
     for case in &cases {
         let environment = &case["environment"];
         let environment = StoreEnvironment {
-            platform: environment["platform"].as_str().expect("platform").to_owned(),
-            local_app_data: environment.get("localAppData").and_then(Value::as_str).map(str::to_owned),
-            xdg_data_home: environment.get("xdgDataHome").and_then(Value::as_str).map(str::to_owned),
+            platform: environment["platform"]
+                .as_str()
+                .expect("platform")
+                .to_owned(),
+            local_app_data: environment
+                .get("localAppData")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            xdg_data_home: environment
+                .get("xdgDataHome")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
             user_home: environment["userHome"].as_str().expect("home").to_owned(),
         };
         let resolved = match resolve_default_store_root(&environment) {
             Ok(root) => json!({ "ok": root }),
-            Err(error) => json!({ "error": { "code": error.code.as_str(), "message": error.message } }),
+            Err(error) => {
+                json!({ "error": { "code": error.code.as_str(), "message": error.message } })
+            }
         };
         let (result, rendered_error) = match store_path(&environment) {
             Ok(report) => (
@@ -154,14 +189,18 @@ fn store_paths() {
                 Value::String(render_store_path_error(&error)),
             ),
         };
-        let actual = json!({ "resolved": resolved, "result": result, "renderedError": rendered_error });
+        let actual =
+            json!({ "resolved": resolved, "result": result, "renderedError": rendered_error });
         let expected = json!({
             "resolved": case["resolved"],
             "result": case["result"],
             "renderedError": case["renderedError"],
         });
         if actual != expected {
-            failures.push(format!("{}: expected {expected} got {actual}", case["environment"]));
+            failures.push(format!(
+                "{}: expected {expected} got {actual}",
+                case["environment"]
+            ));
         }
     }
     report(&failures, cases.len(), "store paths");
