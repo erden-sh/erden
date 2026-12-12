@@ -195,12 +195,12 @@ to 1.6.
   start of the single executable's background job, which runs beside the timed runs.
 - **Flag off**, the front execs the single executable, at the same cost as the single executable alone.
 
-`node bench/cli/diff.mjs` compares the front with the Node.js CLI on 85 cases: version and help spellings, native checks
+`node bench/cli/diff.mjs` compares the front with the Node.js CLI on 88 cases: version and help spellings, native checks
 (pass, fail, two failure codes, warm and cross-warm state, a subdirectory, an explicit directory or `--config`, the
 flag on by default, a manifest that requires this release), the manifest's `futureFlags` (on, off, other flags only,
 and each overridden by the environment; before CLI 0.4.0 both sides refuse such a manifest as `cli-too-old`, and the
 cases expect the Node.js CLI), everything the front must leave to the Node.js CLI (flag off in the environment or the
-manifest, or invalid, no cache directory, text mode, limit variables, file modes,
+manifest, or invalid, no cache directory, text mode, limit variables, `ERDEN_NATIVE_GATE` set, file modes,
 residue, a stale or missing lock, a missing manifest, a symlinked path, manifests outside the front's allowlist, usage
 errors), 15 session cases (first-run notice, `--json` runs before it that keep and send nothing, queued event and
 background job, each opt-out, debug, stored disable, a full queue, and the update notice and check on a terminal), and 4

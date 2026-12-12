@@ -19,7 +19,7 @@
 // native-gate/target/release/erden-gate) and must leave the native gate's state and no legacy entailment cache, so a
 // silent fallback is a failure. The archive tree does not ship erden-gate, so the single executable's flag-on row uses
 // the same --gate; an installed single executable with the flag on falls back to the full check. The front runs the
-// gate in process and needs no --gate.
+// gate in process and gets no ERDEN_NATIVE_GATE, which would leave every check to the Node.js CLI.
 //
 // Telemetry and the update notice are off in every run (DO_NOT_TRACK and the rest, see lib.mjs) unless --telemetry:
 // then every run has telemetry on, a stored state whose notice was shown, and the endpoints set to a closed port on
@@ -132,10 +132,11 @@ const selected =
               return command;
           });
 
-function series(argv, command) {
+function series(argv, command, target) {
     const dirs = scratch('erden-cli-bench-');
     try {
-        const env = environment(dirs.root, { ERDEN_NATIVE_GATE: values.gate, ...command.env });
+        const gate = target === 'rust' ? {} : { ERDEN_NATIVE_GATE: values.gate };
+        const env = environment(dirs.root, { ...gate, ...command.env });
         if (values.telemetry) {
             for (const name of ['DO_NOT_TRACK', 'ERDEN_TELEMETRY_DISABLED', 'ERDEN_NO_UPDATE_NOTIFIER']) {
                 delete env[name];
@@ -208,7 +209,7 @@ for (const command of selected) {
         const label = `on ${values.host}: erden ${command.args.join(' ')}${env}, ${what}; pass fixture copy${session}`;
         let samples;
         try {
-            samples = series(argv, command);
+            samples = series(argv, command, target);
         } catch (error) {
             // A command that does not do its job has no latency: its row is a discard whose description starts with
             // "crash:" and gives the reason.
