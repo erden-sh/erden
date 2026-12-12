@@ -11,6 +11,7 @@ path = "src/lib.rs"
 
 [dependencies]
 erden-package-format = { path = "../native-package-format" }
+libc = "=0.2.191"
 sha2 = "=0.10.9"
 url = "=2.5.8"
 

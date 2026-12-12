@@ -8,11 +8,12 @@
 //   cargo build --example store_probe   # from native-store/
 //   node native-store/scripts/differential-fs.mjs [--probe <path>] [--filter <substring>] [--keep]
 //
-// It writes only under $TMPDIR (default /tmp); it never touches the real Erden store.
+// It writes only under $TMPDIR (default /tmp), plus one scratch directory under /dev/shm for the cross-device
+// materialize case when that tmpfs exists; it never touches the real Erden store.
 
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { promises as fs, constants } from 'node:fs';
+import { promises as fs, constants, createReadStream } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -2129,6 +2130,1024 @@ async function tsPathCase(input) {
     };
 }
 
+// Mutation cases (put, repair, inspectPackage, verifyLockAvailability, materialize, refreshProjectReference): like
+// prune, each fixture is built twice at the same path, the TypeScript runs on the first build and the probe on the
+// second, and both the result and the resulting tree are compared. Even the read-side operations reclaim stale object
+// stages, so they run the same way. `interrupt` first runs the TypeScript with injected filesystem failures (fresh per
+// build) to leave real transaction residue that the compared run then meets.
+function mutationService(overrides = {}) {
+    return project.makeLocalPackageStore(
+        project.makeNodeStoreFileSystemPort({ token: () => TOKEN, ...overrides }, { token: () => TOKEN }),
+    );
+}
+function failingRenames(...failAt) {
+    let calls = 0;
+    return async (...args) => {
+        calls += 1;
+        if (failAt.includes(calls)) {
+            throw Object.assign(new Error('injected rename failure'), { code: 'EIO' });
+        }
+        return await fs.rename(...args);
+    };
+}
+function fixtureOf(base) {
+    const storeRoot = join(base, 'store');
+    const packages = encodedPackages();
+    return {
+        storeRoot,
+        objects: join(storeRoot, 'objects'),
+        a: join(storeRoot, 'objects', packages.a.archiveSha256),
+        b: join(storeRoot, 'objects', packages.b.archiveSha256),
+        aSha: packages.a.archiveSha256,
+        bSha: packages.b.archiveSha256,
+        lock: lockFor(packages),
+        packages,
+    };
+}
+function nodeOf(store, sha) {
+    return store.lock.packages.find((node) => node.archiveSha256 === sha);
+}
+function putInput(store, which, extra = {}) {
+    const encoded = store.packages[which];
+    return {
+        storeRoot: store.storeRoot,
+        expected: nodeOf(store, encoded.archiveSha256),
+        toolchain: store.lock.toolchain,
+        archive: encoded.archiveBytes,
+        ...extra,
+    };
+}
+function hoursAgo() {
+    return new Date(Date.now() - 6 * 60 * 60 * 1000);
+}
+async function stageResidue(objects, name, { stale = false, file = true } = {}) {
+    const path = join(objects, name);
+    await fs.mkdir(path);
+    if (file) {
+        await fs.writeFile(join(path, 'archive.erdenpkg'), 'partial', { mode: 0o600 });
+    }
+    if (stale) {
+        if (file) {
+            await fs.utimes(join(path, 'archive.erdenpkg'), hoursAgo(), hoursAgo());
+        }
+        await fs.utimes(path, hoursAgo(), hoursAgo());
+    }
+    return path;
+}
+function tsMutation(store, op, input) {
+    if (op === 'put' || op === 'repair') {
+        const { archivePath, ...rest } = input;
+        const archive = archivePath === undefined ? rest.archive : createReadStream(archivePath);
+        return op === 'put' ? store.put({ ...rest, archive }) : store.repair({ ...rest, archive });
+    }
+    if (op === 'inspectPackage') {
+        return store.inspect(input);
+    }
+    if (op === 'verifyLockAvailability') {
+        return store.verifyLockAvailability(input);
+    }
+    if (op === 'materialize') {
+        return store.materialize(input);
+    }
+    return store.refreshProjectReference(input);
+}
+function probeRequest(op, input) {
+    const { archive, ...rest } = input;
+    const request = { op, token: TOKEN, ...JSON.parse(JSON.stringify(rest)) };
+    if (archive instanceof Uint8Array && input.archivePath === undefined) {
+        request.archiveHex = Buffer.from(archive).toString('hex');
+    }
+    return request;
+}
+async function tamper(store) {
+    await overwrite(join(store.a, 'package', 'ontology', 'a.ttl'), '<urn:x> <urn:p> <urn:o> .\n');
+}
+
+const putCases = [
+    ['put into a missing store', async (base) => putInput(fixtureOf(base), 'a')],
+    ['put an existing object', async (base) => putInput(await buildStore(base), 'a')],
+    [
+        'put a removed object',
+        async (base) => {
+            const store = await buildStore(base);
+            await removeTree(store.b);
+            return putInput(store, 'b');
+        },
+    ],
+    [
+        'put streamed from a file',
+        async (base) => {
+            const store = fixtureOf(base);
+            const archivePath = join(base, 'a.erdenpkg');
+            await fs.writeFile(archivePath, store.packages.a.archiveBytes);
+            return putInput(store, 'a', { archivePath });
+        },
+    ],
+    [
+        'put with a mismatched existing identity',
+        async (base) => {
+            const store = await buildStore(base);
+            const input = putInput(store, 'b');
+            return { ...input, expected: { ...input.expected, version: '1.0.1' } };
+        },
+    ],
+    [
+        'put with the wrong archive bytes',
+        async (base) => {
+            const store = fixtureOf(base);
+            return { ...putInput(store, 'a'), archive: store.packages.b.archiveBytes };
+        },
+    ],
+    [
+        'put with a corrupt archive',
+        async (base) => {
+            const store = fixtureOf(base);
+            const bytes = Uint8Array.from(store.packages.a.archiveBytes);
+            bytes[Math.floor(bytes.length / 2)] ^= 0xff;
+            return { ...putInput(store, 'a'), archive: bytes };
+        },
+    ],
+    [
+        'put with a truncated archive',
+        async (base) => {
+            const store = fixtureOf(base);
+            return { ...putInput(store, 'a'), archive: store.packages.a.archiveBytes.slice(0, 40) };
+        },
+    ],
+    [
+        'put with a different locked dependency',
+        async (base) => {
+            const store = fixtureOf(base);
+            const input = putInput(store, 'a');
+            return { ...input, expected: { ...input.expected, dependencies: [] } };
+        },
+    ],
+    [
+        'put with a different toolchain',
+        async (base) => {
+            const store = fixtureOf(base);
+            return {
+                ...putInput(store, 'a'),
+                toolchain: { ...TOOLCHAIN, reasoner: { version: '2.0.0', sha256: digest('b') } },
+            };
+        },
+    ],
+    [
+        'put with a malformed digest',
+        async (base) => {
+            const input = putInput(fixtureOf(base), 'a');
+            return { ...input, expected: { ...input.expected, archiveSha256: 'A'.repeat(64) } };
+        },
+    ],
+    ['put with a relative store root', async (base) => ({ ...putInput(fixtureOf(base), 'a'), storeRoot: 'store' })],
+    [
+        'put with a fresh stage',
+        async (base) => {
+            const store = await buildStore(base);
+            await removeTree(store.b);
+            await stageResidue(store.objects, `.${store.bSha}.stage-0123456789abcdef-othr`);
+            return putInput(store, 'b');
+        },
+    ],
+    [
+        'put with a stale stage',
+        async (base) => {
+            const store = await buildStore(base);
+            await removeTree(store.b);
+            await stageResidue(store.objects, `.${store.bSha}.stage-0123456789abcdef-othr`, { stale: true });
+            return putInput(store, 'b');
+        },
+    ],
+    [
+        'put with a symlinked stage',
+        async (base) => {
+            const store = await buildStore(base);
+            await removeTree(store.b);
+            await fs.symlink('/var/empty', join(store.objects, `.${store.bSha}.stage-0123456789abcdef-othr`));
+            return putInput(store, 'b');
+        },
+    ],
+    [
+        'put with a noncanonical stage name',
+        async (base) => {
+            const store = await buildStore(base);
+            await removeTree(store.b);
+            await stageResidue(store.objects, `.${store.bSha}.STAGE-0123456789abcdef-othr`);
+            return putInput(store, 'b');
+        },
+    ],
+    [
+        'put with a quarantined backup',
+        async (base) => {
+            const store = await buildStore(base);
+            await writable(store.objects, async () => {
+                await fs.rename(store.b, join(store.objects, `.${store.bSha}.backup-0123456789abcdef-othr`));
+            });
+            return putInput(store, 'b');
+        },
+    ],
+    [
+        'put over a tampered object',
+        async (base) => {
+            const store = await buildStore(base);
+            await tamper(store);
+            return putInput(store, 'a');
+        },
+    ],
+    [
+        'put with a portable object collision',
+        async (base) => {
+            const store = await buildStore(base);
+            await removeTree(store.b);
+            await fs.mkdir(join(store.objects, store.bSha.toUpperCase()));
+            return putInput(store, 'b');
+        },
+    ],
+    [
+        'put during an administration stage',
+        async (base) => {
+            const store = await buildStore(base);
+            await fs.writeFile(join(store.storeRoot, `.erden.store-admin.stage-${TOKEN}.json`), '{}');
+            return putInput(store, 'a');
+        },
+    ],
+    [
+        'put with an unknown store entry',
+        async (base) => {
+            const store = await buildStore(base);
+            await fs.writeFile(join(store.storeRoot, 'notes.txt'), 'x');
+            return putInput(store, 'a');
+        },
+    ],
+    [
+        'put into a shared store root',
+        async (base) => {
+            const store = fixtureOf(base);
+            await fs.mkdir(store.storeRoot, { mode: 0o755 });
+            await fs.chmod(store.storeRoot, 0o755);
+            return putInput(store, 'a');
+        },
+    ],
+    [
+        'put with a symlinked objects directory',
+        async (base) => {
+            const store = fixtureOf(base);
+            await fs.mkdir(store.storeRoot, { mode: 0o700 });
+            await fs.mkdir(join(base, 'elsewhere'), { mode: 0o700 });
+            await fs.symlink(join(base, 'elsewhere'), store.objects);
+            return putInput(store, 'a');
+        },
+    ],
+    {
+        name: 'put after a failed publication left residue',
+        interrupt: () => ({ rename: failingRenames(1), rm: failingRm(1) }),
+        setup: async (base) => putInput(fixtureOf(base), 'a'),
+    },
+    {
+        name: 'put after a failed publication was rolled back',
+        interrupt: () => ({ rename: failingRenames(1) }),
+        setup: async (base) => putInput(fixtureOf(base), 'a'),
+    },
+]
+    .map((item) => (Array.isArray(item) ? { name: item[0], setup: item[1] } : item))
+    .map((item) => ({ op: 'put', ...item }));
+
+const repairCases = [
+    [
+        'repair a tampered object',
+        async (base) => {
+            const store = await buildStore(base);
+            await tamper(store);
+            return putInput(store, 'a');
+        },
+    ],
+    ['repair a healthy object', async (base) => putInput(await buildStore(base), 'a')],
+    [
+        'repair a healthy object with another identity',
+        async (base) => {
+            const input = putInput(await buildStore(base), 'b');
+            return { ...input, expected: { ...input.expected, version: '1.0.1' } };
+        },
+    ],
+    [
+        'repair a missing object',
+        async (base) => {
+            const store = await buildStore(base);
+            await removeTree(store.b);
+            return putInput(store, 'b');
+        },
+    ],
+    ['repair in a missing store', async (base) => putInput(fixtureOf(base), 'a')],
+    [
+        'repair with the wrong archive bytes',
+        async (base) => {
+            const store = await buildStore(base);
+            await tamper(store);
+            return { ...putInput(store, 'a'), archive: store.packages.b.archiveBytes };
+        },
+    ],
+    [
+        'repair with a corrupt archive',
+        async (base) => {
+            const store = await buildStore(base);
+            await tamper(store);
+            return { ...putInput(store, 'a'), archive: store.packages.a.archiveBytes.slice(0, 64) };
+        },
+    ],
+    [
+        'repair an object with a foreign file',
+        async (base) => {
+            const store = await buildStore(base);
+            await writable(store.b, async () => {
+                await fs.writeFile(join(store.b, 'foreign'), 'x');
+            });
+            return putInput(store, 'b');
+        },
+    ],
+    [
+        'repair an object with a wrong mode',
+        async (base) => {
+            const store = await buildStore(base);
+            await fs.chmod(join(store.b, 'object.json'), 0o644);
+            return putInput(store, 'b');
+        },
+    ],
+    [
+        'repair an object that is a file',
+        async (base) => {
+            const store = await buildStore(base);
+            await removeTree(store.b);
+            await writable(store.objects, async () => {
+                await fs.writeFile(store.b, 'x');
+            });
+            return putInput(store, 'b');
+        },
+    ],
+    [
+        'repair an object that is a symlink',
+        async (base) => {
+            const store = await buildStore(base);
+            await removeTree(store.b);
+            await fs.symlink('/var/empty', store.b);
+            return putInput(store, 'b');
+        },
+    ],
+    [
+        'repair with a fresh stage',
+        async (base) => {
+            const store = await buildStore(base);
+            await tamper(store);
+            await stageResidue(store.objects, `.${store.aSha}.stage-0123456789abcdef-othr`);
+            return putInput(store, 'a');
+        },
+    ],
+    [
+        'repair with a stale stage',
+        async (base) => {
+            const store = await buildStore(base);
+            await tamper(store);
+            await stageResidue(store.objects, `.${store.aSha}.stage-0123456789abcdef-othr`, { stale: true });
+            return putInput(store, 'a');
+        },
+    ],
+    [
+        'repair with a quarantined backup',
+        async (base) => {
+            const store = await buildStore(base);
+            await tamper(store);
+            await stageResidue(store.objects, `.${store.aSha}.backup-0123456789abcdef-othr`, { file: false });
+            return putInput(store, 'a');
+        },
+    ],
+    [
+        'repair with a shared store root',
+        async (base) => {
+            const store = await buildStore(base);
+            await tamper(store);
+            await fs.chmod(store.storeRoot, 0o755);
+            return putInput(store, 'a');
+        },
+    ],
+    [
+        'repair during an administration stage',
+        async (base) => {
+            const store = await buildStore(base);
+            await tamper(store);
+            await fs.writeFile(join(store.storeRoot, `.erden.store-admin.stage-${TOKEN}.json`), '{}');
+            return putInput(store, 'a');
+        },
+    ],
+    {
+        name: 'repair after a failed publication restored the backup',
+        interrupt: () => ({ rename: failingRenames(2) }),
+        setup: async (base) => {
+            const store = await buildStore(base);
+            await tamper(store);
+            return putInput(store, 'a');
+        },
+    },
+    {
+        name: 'repair after a failed restore left residue',
+        interrupt: () => ({ rename: failingRenames(2, 3), rm: failingRm(1) }),
+        setup: async (base) => {
+            const store = await buildStore(base);
+            await tamper(store);
+            return putInput(store, 'a');
+        },
+    },
+    {
+        name: 'repair after a failed quarantine',
+        interrupt: () => ({ rename: failingRenames(1) }),
+        setup: async (base) => {
+            const store = await buildStore(base);
+            await tamper(store);
+            return putInput(store, 'a');
+        },
+    },
+]
+    .map((item) => (Array.isArray(item) ? { name: item[0], setup: item[1] } : item))
+    .map((item) => ({ op: 'repair', ...item }));
+
+function inspectInput(store, sha) {
+    return { storeRoot: store.storeRoot, archiveSha256: sha };
+}
+const inspectPackageCases = [
+    [
+        'inspect an available object',
+        async (base) => {
+            const store = await buildStore(base);
+            return inspectInput(store, store.aSha);
+        },
+    ],
+    ['inspect in a missing store', async (base) => inspectInput(fixtureOf(base), digest('e'))],
+    [
+        'inspect without an objects directory',
+        async (base) => {
+            const store = fixtureOf(base);
+            await fs.mkdir(store.storeRoot, { mode: 0o700 });
+            return inspectInput(store, store.aSha);
+        },
+    ],
+    ['inspect a missing object', async (base) => inspectInput(await buildStore(base), digest('e'))],
+    [
+        'inspect a tampered object',
+        async (base) => {
+            const store = await buildStore(base);
+            await tamper(store);
+            return inspectInput(store, store.aSha);
+        },
+    ],
+    [
+        'inspect a busy object',
+        async (base) => {
+            const store = await buildStore(base);
+            await stageResidue(store.objects, `.${digest('e')}.stage-0123456789abcdef-othr`);
+            return inspectInput(store, digest('e'));
+        },
+    ],
+    [
+        'inspect reclaims a stale stage',
+        async (base) => {
+            const store = await buildStore(base);
+            await stageResidue(store.objects, `.${digest('e')}.stage-0123456789abcdef-othr`, { stale: true });
+            return inspectInput(store, digest('e'));
+        },
+    ],
+    ['inspect with a malformed digest', async (base) => inspectInput(await buildStore(base), 'E'.repeat(64))],
+    ['inspect with a relative root', async () => ({ storeRoot: 'store', archiveSha256: digest('e') })],
+    [
+        'inspect with a shared store root',
+        async (base) => {
+            const store = await buildStore(base);
+            await fs.chmod(store.storeRoot, 0o755);
+            return inspectInput(store, store.aSha);
+        },
+    ],
+    [
+        'inspect with a portable collision',
+        async (base) => {
+            const store = await buildStore(base);
+            await removeTree(store.b);
+            await fs.mkdir(join(store.objects, store.bSha.toUpperCase()));
+            return inspectInput(store, store.bSha);
+        },
+    ],
+    [
+        'inspect an objects symlink',
+        async (base) => {
+            const store = fixtureOf(base);
+            await fs.mkdir(store.storeRoot, { mode: 0o700 });
+            await fs.symlink('/var/empty', store.objects);
+            return inspectInput(store, store.aSha);
+        },
+    ],
+].map(([name, setup]) => ({ name, setup, op: 'inspectPackage' }));
+
+function availabilityInput(store) {
+    return { storeRoot: store.storeRoot, lock: store.lock };
+}
+const availabilityCases = [
+    ['availability of a full store', async (base) => availabilityInput(await buildStore(base))],
+    ['availability in a missing store', async (base) => availabilityInput(fixtureOf(base))],
+    [
+        'availability with a missing object',
+        async (base) => {
+            const store = await buildStore(base);
+            await removeTree(store.b);
+            return availabilityInput(store);
+        },
+    ],
+    [
+        'availability with a corrupt and a busy object',
+        async (base) => {
+            const store = await buildStore(base);
+            await tamper(store);
+            await removeTree(store.b);
+            await stageResidue(store.objects, `.${store.bSha}.stage-0123456789abcdef-othr`);
+            return availabilityInput(store);
+        },
+    ],
+    [
+        'availability with a relative root',
+        async (base) => ({ ...availabilityInput(fixtureOf(base)), storeRoot: 'store' }),
+    ],
+    [
+        'availability with a shared objects directory',
+        async (base) => {
+            const store = await buildStore(base);
+            await fs.chmod(store.objects, 0o755);
+            return availabilityInput(store);
+        },
+    ],
+].map(([name, setup]) => ({ name, setup, op: 'verifyLockAvailability' }));
+
+// A second filesystem (tmpfs) for the cross-device copy case, when the host has one.
+const crossDevice = await fs.mkdtemp('/dev/shm/erden-store-diff-').catch(() => undefined);
+function materializeInput(store, lock = store.lock, projectRoot = store.projects[0].projectRoot) {
+    return { storeRoot: store.storeRoot, projectRoot, lock };
+}
+function renamedLock(store) {
+    return lockFor(store.packages, '@example/renamed');
+}
+async function interruptedBoth(base) {
+    // A stale install whose swap failed after the backup move, with every restore failing too: the authenticated
+    // stage and backup are left, and `.erden` is absent.
+    const store = await buildInstall(base);
+    return materializeInput(store, renamedLock(store));
+}
+async function residueNames(projectRoot) {
+    const names = await fs.readdir(projectRoot);
+    return {
+        stage: names.find((name) => name.startsWith('.erden.stage-')),
+        backup: names.find((name) => name.startsWith('.erden.backup-')),
+    };
+}
+async function setInstallDirectoryModes(installRoot, mode) {
+    async function walk(path) {
+        const stat = await fs.lstat(path);
+        if (!stat.isDirectory()) {
+            return;
+        }
+        for (const name of await fs.readdir(path)) {
+            await walk(join(path, name));
+        }
+        await fs.chmod(path, mode);
+    }
+    await walk(installRoot);
+}
+
+const materializeCases = [
+    ['materialize a fresh project', async (base) => materializeInput(await buildStore(base))],
+    ['materialize a current install', async (base) => materializeInput(await buildInstall(base))],
+    [
+        'materialize over a stale install',
+        async (base) => {
+            const store = await buildInstall(base);
+            return materializeInput(store, renamedLock(store));
+        },
+    ],
+    [
+        'materialize over a read-only legacy install',
+        async (base) => {
+            const store = await buildInstall(base);
+            await setInstallDirectoryModes(store.installRoot, 0o555);
+            return materializeInput(store);
+        },
+    ],
+    [
+        'materialize from a missing store',
+        async (base) => {
+            const store = await buildStore(base);
+            await removeTree(store.storeRoot);
+            return materializeInput(store);
+        },
+    ],
+    [
+        'materialize with a corrupt object',
+        async (base) => {
+            const store = await buildStore(base);
+            await tamper(store);
+            return materializeInput(store);
+        },
+    ],
+    [
+        'materialize with a busy object',
+        async (base) => {
+            const store = await buildStore(base);
+            await removeTree(store.b);
+            await stageResidue(store.objects, `.${store.bSha}.stage-0123456789abcdef-othr`);
+            return materializeInput(store);
+        },
+    ],
+    [
+        'materialize with a missing object',
+        async (base) => {
+            const store = await buildStore(base);
+            await removeTree(store.b);
+            return materializeInput(store);
+        },
+    ],
+    [
+        'materialize during an administration stage',
+        async (base) => {
+            const store = await buildStore(base);
+            await fs.writeFile(join(store.storeRoot, `.erden.store-admin.stage-${TOKEN}.json`), '{}');
+            return materializeInput(store);
+        },
+    ],
+    [
+        'materialize into a missing project',
+        async (base) => {
+            const store = await buildStore(base);
+            return materializeInput(store, store.lock, join(base, 'absent'));
+        },
+    ],
+    [
+        'materialize with a relative project root',
+        async (base) => materializeInput(await buildStore(base), undefined, 'project-0'),
+    ],
+    [
+        'materialize over a tampered install',
+        async (base) => {
+            const store = await buildInstall(base);
+            // Replace the hardlink rather than write through it, so the store object stays intact.
+            await writable(store.layerB, async () => {
+                await fs.rm(join(store.layerB, 'b.ttl'));
+                await fs.writeFile(join(store.layerB, 'b.ttl'), '<urn:x> <urn:p> <urn:o> .\n', { mode: 0o444 });
+            });
+            return materializeInput(store);
+        },
+    ],
+    [
+        'materialize over a symlinked install',
+        async (base) => {
+            const store = await buildStore(base);
+            await fs.symlink('/var/empty', join(store.projects[0].projectRoot, '.erden'));
+            return materializeInput(store);
+        },
+    ],
+    [
+        'materialize with a portable install collision',
+        async (base) => {
+            const store = await buildInstall(base);
+            await fs.mkdir(join(store.projectRoot, '.ERDEN'));
+            return materializeInput(store);
+        },
+    ],
+    [
+        'materialize with an empty interrupted stage',
+        async (base) => {
+            const store = await buildStore(base);
+            await fs.mkdir(join(store.projects[0].projectRoot, `.erden.stage-${TOKEN}`));
+            return materializeInput(store);
+        },
+    ],
+    [
+        'materialize with a noncanonical transaction name',
+        async (base) => {
+            const store = await buildStore(base);
+            await fs.mkdir(join(store.projects[0].projectRoot, `.erden.STAGE-${TOKEN}`));
+            return materializeInput(store);
+        },
+    ],
+    [
+        'materialize with two interrupted stages',
+        async (base) => {
+            const store = await buildStore(base);
+            await fs.mkdir(join(store.projects[0].projectRoot, `.erden.stage-${TOKEN}`));
+            await fs.mkdir(join(store.projects[0].projectRoot, '.erden.stage-0123456789abcdef-othr'));
+            return materializeInput(store);
+        },
+    ],
+    [
+        'materialize with mismatched stage and backup tokens',
+        async (base) => {
+            const store = await buildStore(base);
+            await fs.mkdir(join(store.projects[0].projectRoot, `.erden.stage-${TOKEN}`));
+            await fs.mkdir(join(store.projects[0].projectRoot, '.erden.backup-0123456789abcdef-othr'));
+            return materializeInput(store);
+        },
+    ],
+    {
+        name: 'materialize after a failed publication left residue',
+        interrupt: () => ({ rename: failingRenames(1), rm: failingRm(1) }),
+        setup: async (base) => materializeInput(await buildStore(base)),
+    },
+    {
+        name: 'materialize after a failed swap was rolled back',
+        interrupt: () => ({ rename: failingRenames(2) }),
+        setup: interruptedBoth,
+    },
+    {
+        name: 'materialize after a failed swap and restore kept the stage',
+        interrupt: () => ({ rename: failingRenames(2, 3) }),
+        setup: interruptedBoth,
+    },
+    {
+        name: 'materialize resumes an interrupted stage over its backup',
+        interrupt: () => ({ rename: failingRenames(2, 3, 4) }),
+        setup: interruptedBoth,
+    },
+    {
+        name: 'materialize restores an interrupted backup',
+        interrupt: () => ({ rename: failingRenames(2, 3, 4) }),
+        setup: interruptedBoth,
+        afterInterrupt: async (input) => {
+            const { stage } = await residueNames(input.projectRoot);
+            await removeTree(join(input.projectRoot, stage));
+        },
+    },
+    {
+        name: 'materialize cleans a backup beside a current install',
+        interrupt: () => ({ rename: failingRenames(2, 3, 4) }),
+        setup: interruptedBoth,
+        afterInterrupt: async (input) => {
+            const { stage } = await residueNames(input.projectRoot);
+            await fs.rename(join(input.projectRoot, stage), join(input.projectRoot, '.erden'));
+        },
+    },
+    {
+        name: 'materialize with a tampered interrupted stage',
+        interrupt: () => ({ rename: failingRenames(2, 3, 4) }),
+        setup: interruptedBoth,
+        afterInterrupt: async (input) => {
+            const { stage } = await residueNames(input.projectRoot);
+            await overwrite(join(input.projectRoot, stage, 'install.json'), '{}');
+        },
+    },
+].map((item) => (Array.isArray(item) ? { name: item[0], setup: item[1] } : item));
+if (crossDevice !== undefined) {
+    materializeCases.push({
+        name: 'materialize across filesystems copies',
+        extraRoot: (base) => join(crossDevice, basename(base)),
+        setup: async (base) => {
+            const store = await buildStore(base);
+            const projectRoot = join(crossDevice, basename(base), 'project');
+            await removeTree(dirname(projectRoot));
+            await fs.mkdir(projectRoot, { recursive: true });
+            return materializeInput(store, store.lock, projectRoot);
+        },
+    });
+}
+for (const item of materializeCases) {
+    item.op = 'materialize';
+}
+
+function failingLink(failAt) {
+    let calls = 0;
+    return async (...args) => {
+        calls += 1;
+        if (calls === failAt) {
+            throw Object.assign(new Error('injected link failure'), { code: 'EIO' });
+        }
+        return await fs.link(...args);
+    };
+}
+async function newProject(base, name = 'project-new') {
+    const projectRoot = join(base, name);
+    await fs.mkdir(projectRoot, { recursive: true });
+    const manifestPath = join(projectRoot, 'erden.json');
+    await fs.writeFile(manifestPath, '{}\n');
+    return { projectRoot, manifestPath };
+}
+function refreshInput(store, project, extra = {}) {
+    return {
+        storeRoot: store.storeRoot,
+        projectRoot: project.projectRoot,
+        manifestPath: project.manifestPath,
+        manifestSha256: digest('c'),
+        lock: store.lock,
+        ...extra,
+    };
+}
+async function registeredStore(base) {
+    const store = await buildStore(base);
+    return refreshInput(store, store.projects[0], { lock: renamedLock(store) });
+}
+async function interruptedPrune(base) {
+    const store = await buildStore(base);
+    await fs.rm(store.projects[0].projectRoot, { recursive: true });
+    await run(pruneService({ rm: failingRm(1) }).pruneStore(request(store, [keyOf(store.projects[0])], [])));
+    return store;
+}
+
+const refreshCases = [
+    [
+        'register a new project',
+        async (base) => {
+            const store = await buildStore(base, { registrations: 0 });
+            return refreshInput(store, await newProject(base));
+        },
+    ],
+    ['register into a missing store', async (base) => refreshInput(fixtureOf(base), await newProject(base))],
+    [
+        'refresh an unchanged project',
+        async (base) => {
+            const store = await buildStore(base);
+            return refreshInput(store, store.projects[0]);
+        },
+    ],
+    ['refresh a changed lock', registeredStore],
+    [
+        'refresh a changed manifest digest',
+        async (base) => {
+            const store = await buildStore(base);
+            return refreshInput(store, store.projects[0], { manifestSha256: digest('d') });
+        },
+    ],
+    [
+        'refresh a project through a symlink',
+        async (base) => {
+            const store = await buildStore(base, { registrations: 0 });
+            const project = await newProject(base);
+            await fs.symlink(project.projectRoot, join(base, 'alias'));
+            return refreshInput(store, {
+                projectRoot: join(base, 'alias'),
+                manifestPath: join(base, 'alias', 'erden.json'),
+            });
+        },
+    ],
+    [
+        'refresh a nested manifest',
+        async (base) => {
+            const store = await buildStore(base, { registrations: 0 });
+            const project = await newProject(base);
+            await fs.mkdir(join(project.projectRoot, 'sub'));
+            await fs.writeFile(join(project.projectRoot, 'sub', 'erden.json'), '{}\n');
+            return refreshInput(store, { ...project, manifestPath: join(project.projectRoot, 'sub', 'erden.json') });
+        },
+    ],
+    [
+        'refresh a missing manifest',
+        async (base) => {
+            const store = await buildStore(base, { registrations: 0 });
+            const project = await newProject(base);
+            return refreshInput(store, { ...project, manifestPath: join(project.projectRoot, 'absent.json') });
+        },
+    ],
+    [
+        'refresh with a malformed manifest digest',
+        async (base) => {
+            const store = await buildStore(base);
+            return refreshInput(store, store.projects[0], { manifestSha256: 'C'.repeat(64) });
+        },
+    ],
+    [
+        'refresh with a relative manifest path',
+        async (base) => {
+            const store = await buildStore(base);
+            return refreshInput(store, store.projects[0], { manifestPath: 'erden.json' });
+        },
+    ],
+    [
+        'refresh with a busy registration index',
+        async (base) => {
+            const store = await buildStore(base);
+            await fs.writeFile(join(store.registrations, `.${digest('3')}.${digest('4')}.stage-${TOKEN}.json`), 'x');
+            return refreshInput(store, store.projects[0], { lock: renamedLock(store) });
+        },
+    ],
+    [
+        'refresh with a corrupt registration',
+        async (base) => {
+            const store = await buildStore(base);
+            await fs.chmod(await registrationFile(store), 0o644);
+            return refreshInput(store, store.projects[0]);
+        },
+    ],
+    [
+        'refresh during an interrupted prune',
+        async (base) => {
+            const store = await interruptedPrune(base);
+            return refreshInput(store, await newProject(base));
+        },
+    ],
+    [
+        'refresh with a foreign administration stage',
+        async (base) => {
+            const store = await buildStore(base);
+            await fs.writeFile(join(store.storeRoot, `.erden.store-admin.stage-${TOKEN}.json`), '{}');
+            return refreshInput(store, store.projects[0]);
+        },
+    ],
+    [
+        'refresh with a portable registrations collision',
+        async (base) => {
+            const store = await buildStore(base);
+            await fs.mkdir(join(store.storeRoot, 'REGISTRATIONS'));
+            return refreshInput(store, store.projects[0]);
+        },
+    ],
+    [
+        'refresh with a shared registrations directory',
+        async (base) => {
+            const store = await buildStore(base);
+            await fs.chmod(store.registrations, 0o755);
+            return refreshInput(store, store.projects[0]);
+        },
+    ],
+    {
+        name: 'refresh after the registration link failed',
+        interrupt: () => ({ link: failingLink(2) }),
+        setup: registeredStore,
+    },
+    {
+        name: 'refresh after the administration link failed',
+        interrupt: () => ({ link: failingLink(1) }),
+        setup: registeredStore,
+    },
+    {
+        name: 'refresh after the stage cleanup failed',
+        interrupt: () => ({ rm: failingRm(1) }),
+        setup: registeredStore,
+    },
+    {
+        name: 'refresh after the administration stage cleanup failed',
+        interrupt: () => ({ rm: failingRm(2) }),
+        setup: registeredStore,
+    },
+    {
+        name: 'refresh after the administration marker cleanup failed',
+        interrupt: () => ({ rm: failingRm(3) }),
+        setup: registeredStore,
+    },
+    {
+        name: 'refresh with a tampered interrupted stage',
+        interrupt: () => ({ link: failingLink(2) }),
+        setup: registeredStore,
+        afterInterrupt: async (input) => {
+            const registrations = join(input.storeRoot, 'registrations');
+            const stage = (await fs.readdir(registrations)).find((name) => name.includes('.stage-'));
+            await fs.chmod(join(registrations, stage), 0o644);
+        },
+    },
+    {
+        name: 'refresh with a tampered interrupted destination',
+        interrupt: () => ({ rm: failingRm(1) }),
+        setup: registeredStore,
+        afterInterrupt: async (input) => {
+            const registrations = join(input.storeRoot, 'registrations');
+            const stage = (await fs.readdir(registrations)).find((name) => name.includes('.stage-'));
+            const final = stage.replace(/^\./u, '').replace(/\.stage-[^.]+\.json$/u, '.json');
+            await fs.chmod(join(registrations, final), 0o400);
+        },
+    },
+].map((item) => (Array.isArray(item) ? { name: item[0], setup: item[1] } : item));
+for (const item of refreshCases) {
+    item.op = 'refreshProjectReference';
+}
+
+async function runMutationCase(item, base) {
+    const sides = [];
+    for (const side of ['ts', 'rust']) {
+        await removeTree(base);
+        await fs.mkdir(base, { recursive: true });
+        const input = await item.setup(base);
+        let interrupted;
+        if (item.interrupt) {
+            interrupted = await run(tsMutation(mutationService(item.interrupt()), item.op, input));
+            await item.afterInterrupt?.(input);
+        }
+        const roots = [base, ...(item.extraRoot ? [item.extraRoot(base)] : [])];
+        const before = (await Promise.all(roots.map(treeOf))).flat();
+        const result =
+            side === 'ts'
+                ? await run(tsMutation(mutationService(), item.op, input))
+                : runProbe(probeRequest(item.op, input));
+        const after = (await Promise.all(roots.map(treeOf))).flat();
+        sides.push({ result, interrupted, tree: stableTree(before, after) });
+    }
+    return sides;
+}
+
+function mutationSummary(result) {
+    if (result.error) {
+        return `${result.error.code}: ${result.error.message}`;
+    }
+    const ok = result.ok;
+    return [ok.status, ok.cleanup, ok.strategies && JSON.stringify(ok.strategies)].filter(Boolean).join(' ');
+}
+
 function outcome(result) {
     return result.error ? result.error.code : 'ok';
 }
@@ -2384,9 +3403,45 @@ try {
             console.log(`FAIL path: ${item.name}\n  ts:   ${left.slice(0, 900)}\n  rust: ${right.slice(0, 900)}`);
         }
     }
+    for (const item of [
+        ...putCases,
+        ...repairCases,
+        ...inspectPackageCases,
+        ...availabilityCases,
+        ...materializeCases,
+        ...refreshCases,
+    ]) {
+        if (filter && !item.name.includes(filter)) {
+            continue;
+        }
+        total += 1;
+        const base = join(scratch, `case-${total}`);
+        const [ts, rust] = await runMutationCase(item, base);
+        const left = JSON.stringify(sortKeys(ts.result));
+        const right = JSON.stringify(sortKeys(rust.result));
+        const treeLeft = ts.tree.join('\n');
+        const treeRight = rust.tree.join('\n');
+        if (left === right && treeLeft === treeRight) {
+            const prefix = ts.interrupted ? `[after ${mutationSummary(ts.interrupted)}] ` : '';
+            console.log(`ok   ${item.op}: ${item.name} -> ${prefix}${mutationSummary(ts.result)}`);
+        } else {
+            failures += 1;
+            console.log(`FAIL ${item.op}: ${item.name}\n  ts:   ${left.slice(0, 600)}\n  rust: ${right.slice(0, 600)}`);
+            if (treeLeft !== treeRight) {
+                const onlyTs = ts.tree.filter((line) => !rust.tree.includes(line));
+                const onlyRust = rust.tree.filter((line) => !ts.tree.includes(line));
+                console.log(
+                    `  tree only after ts:   ${onlyTs.join(' | ')}\n  tree only after rust: ${onlyRust.join(' | ')}`,
+                );
+            }
+        }
+    }
 } finally {
     if (!keep) {
         await removeTree(scratch);
+        if (crossDevice !== undefined) {
+            await removeTree(crossDevice);
+        }
     }
 }
 console.log(`${total - failures}/${total} cases agree`);

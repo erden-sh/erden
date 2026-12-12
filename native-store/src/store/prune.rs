@@ -128,7 +128,7 @@ fn same_stored_directory(expected: &DirectoryIdentity, meta: &std::fs::Metadata)
         && meta.mode().to_string() == expected.mode
 }
 
-fn same_renamed_stored_file(expected: &FileIdentity, meta: &std::fs::Metadata) -> bool {
+pub(crate) fn same_renamed_stored_file(expected: &FileIdentity, meta: &std::fs::Metadata) -> bool {
     is_plain_file(meta)
         && meta.dev().to_string() == expected.dev
         && meta.ino().to_string() == expected.ino
@@ -137,7 +137,7 @@ fn same_renamed_stored_file(expected: &FileIdentity, meta: &std::fs::Metadata) -
         && mtime_ns(meta).to_string() == expected.mtime_ns
 }
 
-fn same_stored_file(expected: &FileIdentity, meta: &std::fs::Metadata) -> bool {
+pub(crate) fn same_stored_file(expected: &FileIdentity, meta: &std::fs::Metadata) -> bool {
     same_renamed_stored_file(expected, meta) && ctime_ns(meta).to_string() == expected.ctime_ns
 }
 
@@ -184,7 +184,7 @@ pub fn scan_admin(store_root: &str) -> Outcome<(Option<ActiveAdmin>, Vec<String>
     Ok((active_admin(store_root)?, stages))
 }
 
-fn admin_bytes(marker: &StoreAdminMarker) -> Outcome<Vec<u8>> {
+pub(crate) fn admin_bytes(marker: &StoreAdminMarker) -> Outcome<Vec<u8>> {
     Ok(encode_store_admin_marker(marker)?)
 }
 
@@ -192,7 +192,7 @@ fn admin_bytes(marker: &StoreAdminMarker) -> Outcome<Vec<u8>> {
 // File transactions
 
 /// `removeAuthenticatedFile`.
-fn remove_authenticated_file(
+pub(crate) fn remove_authenticated_file(
     ops: &Ops,
     path: &str,
     expected_identity: &Identity,
@@ -249,7 +249,9 @@ fn remove_authenticated_file(
     Ok(())
 }
 
-fn validate_admin_cleanup(expected: &StoreAdminMarker) -> impl Fn(&[u8]) -> Outcome<()> + '_ {
+pub(crate) fn validate_admin_cleanup(
+    expected: &StoreAdminMarker,
+) -> impl Fn(&[u8]) -> Outcome<()> + '_ {
     move |bytes: &[u8]| {
         let decoded = decode_store_admin_marker(bytes)?;
         if decoded.kind() != expected.kind()

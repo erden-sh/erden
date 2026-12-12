@@ -67,6 +67,92 @@ fn lock_of(request: &Value) -> erden_store::contracts::lock::LockfileV1 {
         .expect("a valid lock")
 }
 
+fn str_of<'a>(value: &'a Value, key: &str) -> &'a str {
+    value[key]
+        .as_str()
+        .unwrap_or_else(|| panic!("{key} must be a string"))
+}
+
+fn tool_of(value: &Value) -> erden_store::contracts::lock::LockToolRequirement {
+    erden_store::contracts::lock::LockToolRequirement {
+        version: str_of(value, "version").to_owned(),
+        sha256: str_of(value, "sha256").to_owned(),
+    }
+}
+
+fn lock_toolchain_of(value: &Value) -> LockToolchain {
+    LockToolchain {
+        validator: tool_of(&value["validator"]),
+        reasoner: tool_of(&value["reasoner"]),
+    }
+}
+
+fn node_of(value: &Value) -> erden_store::contracts::lock::LockPackageNode {
+    erden_store::contracts::lock::LockPackageNode {
+        canonical_iri: str_of(value, "canonicalIri").to_owned(),
+        version: str_of(value, "version").to_owned(),
+        archive_sha256: str_of(value, "archiveSha256").to_owned(),
+        dependencies: value["dependencies"]
+            .as_array()
+            .expect("dependencies")
+            .iter()
+            .map(|edge| erden_store::contracts::lock::LockPackageEdge {
+                requested: str_of(edge, "requested").to_owned(),
+                canonical_iri: str_of(edge, "canonicalIri").to_owned(),
+                version: str_of(edge, "version").to_owned(),
+                archive_sha256: str_of(edge, "archiveSha256").to_owned(),
+            })
+            .collect(),
+    }
+}
+
+fn unhex(text: &str) -> Vec<u8> {
+    (0..text.len())
+        .step_by(2)
+        .map(|index| u8::from_str_radix(&text[index..index + 2], 16).expect("hex"))
+        .collect()
+}
+
+/// `archiveHex` as one byte array, or `archivePath` streamed in 64 KiB chunks.
+fn archive_of(request: &Value) -> erden_store::store::put::ArchiveSource {
+    use erden_store::store::put::ArchiveSource;
+    if let Some(path) = request["archivePath"].as_str() {
+        let bytes = std::fs::read(path).expect("archive file");
+        let chunks: Vec<_> = bytes
+            .chunks(64 * 1024)
+            .map(|chunk| Ok(chunk.to_vec()))
+            .collect();
+        return ArchiveSource::Chunks(Box::new(chunks.into_iter()));
+    }
+    ArchiveSource::Bytes(unhex(str_of(request, "archiveHex")))
+}
+
+fn put_input_of(request: &Value) -> erden_store::store::put::PutPackageInput {
+    erden_store::store::put::PutPackageInput {
+        store_root: str_of(request, "storeRoot").to_owned(),
+        expected: node_of(&request["expected"]),
+        toolchain: lock_toolchain_of(&request["toolchain"]),
+        archive: archive_of(request),
+    }
+}
+
+fn now_ms() -> i128 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("clock")
+        .as_millis() as i128
+}
+
+fn inspection(value: &erden_store::store::txn::PackageInspection) -> Value {
+    json!({
+        "status": value.status,
+        "archiveSha256": value.archive_sha256,
+        "canonicalIri": value.canonical_iri,
+        "version": value.version,
+        "fileCount": value.file_count,
+    })
+}
+
 fn main() {
     let mut input = String::new();
     std::io::stdin().read_to_string(&mut input).expect("stdin");
@@ -227,6 +313,119 @@ fn main() {
                         })).collect::<Vec<_>>(),
                     }, "reads": reads })
                 }
+                Err(failure) => error(&failure),
+            }
+        }
+        "inspectPackage" => match erden_store::store::txn::inspect_package(
+            &ops,
+            str_of(&request, "storeRoot"),
+            str_of(&request, "archiveSha256"),
+            now_ms(),
+        ) {
+            Ok(value) => json!({ "ok": inspection(&value) }),
+            Err(failure) => error(&failure),
+        },
+        "verifyLockAvailability" => match erden_store::store::txn::verify_lock_availability(
+            &ops,
+            str_of(&request, "storeRoot"),
+            &lock_of(&request),
+            now_ms(),
+        ) {
+            Ok(value) => json!({ "ok": {
+                "status": value.status,
+                "packages": value.packages,
+                "missing": value.missing,
+                "corrupt": value.corrupt,
+                "busy": value.busy,
+            }}),
+            Err(failure) => error(&failure),
+        },
+        "put" | "repair" => {
+            let token = str_of(&request, "token").to_owned();
+            let mut next_token = || token.clone();
+            let mut effects = erden_store::store::prune::Effects {
+                token: &mut next_token,
+                now_ms: now_ms(),
+            };
+            let input = put_input_of(&request);
+            if request["op"] == "put" {
+                match erden_store::store::put::put_package(&ops, input, &mut effects) {
+                    Ok(value) => json!({ "ok": {
+                        "status": value.status,
+                        "archiveSha256": value.archive_sha256,
+                        "canonicalIri": value.canonical_iri,
+                        "version": value.version,
+                        "fileCount": value.file_count,
+                    }}),
+                    Err(failure) => error(&failure),
+                }
+            } else {
+                match erden_store::store::put::repair_package(&ops, input, &mut effects) {
+                    Ok(value) => json!({ "ok": {
+                        "status": value.status,
+                        "cleanup": value.cleanup,
+                        "archiveSha256": value.archive_sha256,
+                        "canonicalIri": value.canonical_iri,
+                        "version": value.version,
+                        "fileCount": value.file_count,
+                    }}),
+                    Err(failure) => error(&failure),
+                }
+            }
+        }
+        "materialize" => {
+            let token = str_of(&request, "token").to_owned();
+            let mut next_token = || token.clone();
+            let mut effects = erden_store::store::prune::Effects {
+                token: &mut next_token,
+                now_ms: now_ms(),
+            };
+            let input = erden_store::store::materialize::MaterializeLockInput {
+                store_root: str_of(&request, "storeRoot").to_owned(),
+                project_root: str_of(&request, "projectRoot").to_owned(),
+                lock: lock_of(&request),
+            };
+            match erden_store::store::materialize::materialize(&ops, &input, &mut effects) {
+                Ok(value) => json!({ "ok": {
+                    "status": value.status,
+                    "cleanup": value.cleanup,
+                    "manifestDependencySha256": value.manifest_dependency_sha256,
+                    "packages": value.packages,
+                    "strategies": {
+                        "clone": value.strategies.clone,
+                        "hardlink": value.strategies.hardlink,
+                        "copy": value.strategies.copy,
+                    },
+                }}),
+                Err(failure) => error(&failure),
+            }
+        }
+        "refreshProjectReference" => {
+            let token = str_of(&request, "token").to_owned();
+            let mut next_token = || token.clone();
+            let mut effects = erden_store::store::prune::Effects {
+                token: &mut next_token,
+                now_ms: now_ms(),
+            };
+            let input = erden_store::store::reference::RefreshProjectReferenceInput {
+                store_root: str_of(&request, "storeRoot").to_owned(),
+                project_root: str_of(&request, "projectRoot").to_owned(),
+                manifest_path: str_of(&request, "manifestPath").to_owned(),
+                manifest_sha256: str_of(&request, "manifestSha256").to_owned(),
+                lock: lock_of(&request),
+            };
+            match erden_store::store::reference::refresh_project_reference(
+                &ops,
+                &input,
+                &mut effects,
+            ) {
+                Ok(value) => json!({ "ok": {
+                    "status": value.status,
+                    "registrationId": value.registration_id,
+                    "generationSha256": value.generation_sha256,
+                    "lockSha256": value.lock_sha256,
+                    "packages": value.packages,
+                }}),
                 Err(failure) => error(&failure),
             }
         }
