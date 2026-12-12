@@ -379,6 +379,40 @@ fn main() {
                 }
             }
         }
+        "projectPath" => {
+            use erden_store::project_path::{
+                ProjectPathOptions, encode_project_path_report, project_path,
+                render_project_path_error, render_project_path_report,
+            };
+            let toolchain = toolchain_of(&request);
+            let options = ProjectPathOptions {
+                identifier: request["identifier"]
+                    .as_str()
+                    .expect("identifier")
+                    .to_owned(),
+                from: request
+                    .get("from")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+                manifest_path: request
+                    .get("manifestPath")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+                cwd: request["cwd"].as_str().expect("cwd").to_owned(),
+                tools_version: None,
+            };
+            match project_path(&options, &move || Some(toolchain.clone()), &ops) {
+                Ok(report) => json!({ "ok": {
+                    "json": encode_project_path_report(&report),
+                    "text": render_project_path_report(&report),
+                }}),
+                Err(failure) => json!({ "error": {
+                    "code": failure.code.as_str(),
+                    "message": failure.message,
+                    "text": render_project_path_error(&failure),
+                }}),
+            }
+        }
         other => panic!("unknown op {other}"),
     };
     println!("{result}");

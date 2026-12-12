@@ -1996,6 +1996,139 @@ async function runMaintenanceCase(item, base, op, dryRun) {
     return sides;
 }
 
+// `erden path` cases: a registered project with its closure materialized, then one change.
+async function pathProject(base, { install = true } = {}) {
+    const store = await maintenanceStore(base);
+    const projectRoot = store.roots[0];
+    if (install) {
+        await must(service.materialize({ storeRoot: store.storeRoot, projectRoot, lock: store.lock }));
+    }
+    return { ...store, projectRoot };
+}
+
+const pathCases = [
+    ['alias', async (base) => ({ from: (await pathProject(base)).projectRoot, identifier: '@example/a' })],
+    ['direct IRI', async (base) => ({ from: (await pathProject(base)).projectRoot, identifier: A })],
+    ['transitive IRI', async (base) => ({ from: (await pathProject(base)).projectRoot, identifier: B })],
+    ['unknown alias', async (base) => ({ from: (await pathProject(base)).projectRoot, identifier: '@example/zzz' })],
+    [
+        'unknown IRI',
+        async (base) => ({ from: (await pathProject(base)).projectRoot, identifier: 'https://example.test/zzz' }),
+    ],
+    [
+        'invalid identifier',
+        async (base) => ({ from: (await pathProject(base)).projectRoot, identifier: 'not an identifier' }),
+    ],
+    [
+        'from and manifest path',
+        async (base) => {
+            const store = await pathProject(base);
+            return {
+                from: store.projectRoot,
+                manifestPath: join(store.projectRoot, 'erden.config.json'),
+                identifier: A,
+            };
+        },
+    ],
+    [
+        'manifest path',
+        async (base) => ({
+            manifestPath: join((await pathProject(base)).projectRoot, 'erden.config.json'),
+            identifier: A,
+        }),
+    ],
+    ['cwd discovery', async (base) => ({ cwd: join((await pathProject(base)).projectRoot, 'nested'), identifier: A })],
+    [
+        'not installed',
+        async (base) => ({ from: (await pathProject(base, { install: false })).projectRoot, identifier: A }),
+    ],
+    [
+        'lock missing',
+        async (base) => {
+            const store = await pathProject(base);
+            await fs.rm(join(store.projectRoot, 'erden.lock'));
+            return { from: store.projectRoot, identifier: A };
+        },
+    ],
+    [
+        'lock stale',
+        async (base) => {
+            const store = await pathProject(base);
+            await fs.writeFile(
+                join(store.projectRoot, 'erden.config.json'),
+                contracts.serializeManifestV1(manifestValue({ dependencies: { '@example/a': '^1.1.0' } }), 'json'),
+            );
+            return { from: store.projectRoot, identifier: A };
+        },
+    ],
+    [
+        'manifest invalid',
+        async (base) => {
+            const store = await pathProject(base);
+            await fs.writeFile(join(store.projectRoot, 'erden.config.json'), '{');
+            return { from: store.projectRoot, identifier: A };
+        },
+    ],
+    [
+        'transaction in project',
+        async (base) => {
+            const store = await pathProject(base);
+            await fs.writeFile(join(store.projectRoot, '.erden.dependencies.transaction.json'), '{}');
+            return { from: store.projectRoot, identifier: A };
+        },
+    ],
+    [
+        'install marker removed',
+        async (base) => {
+            const store = await pathProject(base);
+            const marker = join(store.projectRoot, '.erden', 'install.json');
+            await writable(dirname(marker), async () => {
+                await fs.rm(marker, { force: true });
+            });
+            return { from: store.projectRoot, identifier: A };
+        },
+    ],
+    [
+        'install directory replaced by a file',
+        async (base) => {
+            const store = await pathProject(base);
+            await fs.chmod(join(store.projectRoot, '.erden'), 0o755);
+            await fs.rm(join(store.projectRoot, '.erden'), { recursive: true, force: true });
+            await fs.writeFile(join(store.projectRoot, '.erden'), 'x');
+            return { from: store.projectRoot, identifier: A };
+        },
+    ],
+].map(([name, setup]) => ({ name, setup }));
+
+async function tsPathCase(input) {
+    const paths = project.makeProjectPathService(
+        stateService,
+        contracts.makeCurrentToolchainService(() => input.toolchain),
+        { pathForLayer: service.pathForLayer },
+    );
+    const outcome = await run(
+        paths.path({
+            identifier: input.identifier,
+            ...(input.from === undefined ? {} : { from: input.from }),
+            ...(input.manifestPath === undefined ? {} : { manifestPath: input.manifestPath }),
+        }),
+    );
+    if (outcome.ok) {
+        return {
+            ok: {
+                json: project.encodeProjectPathReport(outcome.ok),
+                text: project.renderProjectPathReport(outcome.ok),
+            },
+        };
+    }
+    return {
+        error: {
+            ...outcome.error,
+            text: project.renderProjectPathError({ code: outcome.error.code, message: outcome.error.message }),
+        },
+    };
+}
+
 function outcome(result) {
     return result.error ? result.error.code : 'ok';
 }
@@ -2222,6 +2355,33 @@ try {
                 failures += 1;
                 console.log(`FAIL store: ${name}\n  ts:   ${left.slice(0, 1500)}\n  rust: ${right.slice(0, 1500)}`);
             }
+        }
+    }
+    for (const item of pathCases) {
+        if (filter && !item.name.includes(filter)) {
+            continue;
+        }
+        total += 1;
+        const base = join(scratch, `case-${total}`);
+        await fs.mkdir(base, { recursive: true });
+        const prepared = await item.setup(base);
+        const input = { cwd: prepared.cwd ?? base, toolchain: TOOLCHAIN, ...prepared };
+        const previous = process.cwd();
+        process.chdir(input.cwd);
+        let expected;
+        try {
+            expected = await tsPathCase(input);
+        } finally {
+            process.chdir(previous);
+        }
+        const actual = runProbe({ op: 'projectPath', ...input });
+        const left = JSON.stringify(sortKeys(expected));
+        const right = JSON.stringify(sortKeys(actual));
+        if (left === right) {
+            console.log(`ok   path: ${item.name} -> ${expected.error ? expected.error.code : 'resolved'}`);
+        } else {
+            failures += 1;
+            console.log(`FAIL path: ${item.name}\n  ts:   ${left.slice(0, 900)}\n  rust: ${right.slice(0, 900)}`);
         }
     }
 } finally {
