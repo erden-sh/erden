@@ -811,8 +811,25 @@ fn build_report(
         // preflight then a load. Several files preflight in order, then load in order.
         parsed
     };
+    // The constructs the engine cannot run refuse the SHACL step, as the check does; the rest of
+    // the check still runs and reports.
+    let unsupported = {
+        let texts: Vec<(&str, &str)> = project
+            .shapes_files
+            .iter()
+            .map(|file| Ok((file.name.as_str(), utf8(&file.bytes, &file.name)?)))
+            .collect::<Result<_, Refusal>>()?;
+        crate::shacl_support::report(&shapes, &texts).map_err(Refusal::closed)?
+    };
     // Decided from the shapes alone, so a project refused here does not pay for reasoning first.
-    if reported_shapes(&shapes)
+    if unsupported.is_none() {
+        if let Some(what) = crate::shacl_support::beyond_core(&shapes) {
+            return Err(Refusal::closed(format!(
+                "this gate does not report shapes with {what} as the check does"
+            )));
+        }
+    }
+    if unsupported.is_none() && reported_shapes(&shapes)
         .iter()
         .any(|shape| target_class(&shapes, shape).is_none())
     {
@@ -938,6 +955,19 @@ fn build_report(
     let shacl_at = std::time::Instant::now();
     let shacl = if project.shapes_files.is_empty() {
         None
+    } else if let Some(unsupported) = &unsupported {
+        Some(Section {
+            conforms: false,
+            value: json!({
+                "conforms": false,
+                "counts": {"violation": 0, "warning": 0, "info": 0},
+                "findings": [],
+                "shapes": [],
+                "selfTest": [],
+                "sourceDigests": shape_source_digests(project),
+                "unsupported": unsupported,
+            }),
+        })
     } else {
         Some(validate_shacl(project, &shapes, &data, &focus, &reuse)?)
     };
@@ -1045,7 +1075,13 @@ fn build_report(
             },
             "shacl": {
                 "status": stage_status(shacl.is_some(), shacl_failed),
-                "failureCodes": if shacl_failed { json!(["shacl-conformance"]) } else { json!([]) },
+                "failureCodes": if !shacl_failed {
+                    json!([])
+                } else if unsupported.is_some() {
+                    json!(["shacl-unsupported-construct"])
+                } else {
+                    json!(["shacl-conformance"])
+                },
                 "details": shacl.as_ref().map_or(Value::Null, |section| section.value.clone()),
             },
             "competencyQuestions": {
@@ -3418,7 +3454,7 @@ fn result_path(value: &Value) -> String {
 
 /// The check's quad key of a statement (`quadKey`): each term with its UTF-16 length, a literal
 /// as the JSON of its value, language, datatype and direction, and the default graph.
-fn quad_key(triple: &Triple) -> String {
+pub(crate) fn quad_key(triple: &Triple) -> String {
     fn term(out: &mut String, term: &Object) {
         match term {
             Object::Iri(iri) => out.push_str(&format!("N{}:{iri}", utf16_len(iri))),
