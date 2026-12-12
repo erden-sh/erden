@@ -10,17 +10,25 @@ description = "The native front of the Erden CLI: it answers the commands it has
 name = "erden"
 path = "src/main.rs"
 
+# Every command's port uses these; a port does not edit this file (PORTING.md). License policy: MIT, Apache-2.0,
+# BSD-2/3-Clause, ISC, 0BSD, CC0-1.0, Zlib, Unicode-3.0, CDLA-Permissive-2.0, on every transitive crate's full SPDX
+# expression.
+# TODO(license audit): an HTTP client with a post-quantum TLS stack (X25519MLKEM768) is being chosen separately; until
+# then a port that needs the network hands off. oxigraph (local query) is being spiked separately.
 [dependencies]
+# The .erdenpkg gzip trailer (packages/package-format: stored DEFLATE blocks and ustar, ported by hand).
+crc32fast = "=1.5.6"
+serde = { version = "=1.0.228", features = ["derive"] }
 serde_json = "=1.0.145"
+sha2 = "=0.10.9"
 
 [target.'cfg(unix)'.dependencies]
 libc = "=0.2.191"
 
-# The native gate's engine pins cover linux x64 (glibc) only, and it builds on Unix only. Elsewhere the front answers
-# --version and help and runs the Node.js CLI for every other command.
+# The native gate's engine pins cover linux x64 (glibc) only, and it builds on Unix only. Elsewhere `check` always hands
+# off to the Node.js CLI.
 [target.'cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))'.dependencies]
 erden-gate = { path = "../native-gate" }
-serde = "=1.0.228"
 sha2 = { version = "=0.10.9", features = ["asm"] }
 
 [profile.release]

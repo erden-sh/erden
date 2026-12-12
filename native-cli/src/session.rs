@@ -22,7 +22,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 
-use crate::generated::{
+use crate::generated::telemetry::{
     BACKGROUND_JOB_ARGUMENT, BACKGROUND_LOCK_FILE, CI_VARIABLES, MAXIMUM_QUEUE_BYTES,
     RELEASES_ORIGIN, TELEMETRY_COMMANDS, TELEMETRY_EVENT_SCHEMA, TELEMETRY_NOTICE,
     TELEMETRY_ORIGIN, TELEMETRY_QUEUE_FILE, TELEMETRY_STATE_FILE, UPDATE_CHECK_FILE,
@@ -65,23 +65,6 @@ fn arch() -> &'static str {
         "aarch64" => "arm64",
         other => other,
     }
-}
-
-/// `stateDirectory` of installation.ts.
-pub(crate) fn state_directory() -> Option<PathBuf> {
-    let windows = cfg!(windows);
-    let base = if windows {
-        env("LOCALAPPDATA")
-    } else {
-        match env("XDG_CONFIG_HOME") {
-            Some(base) => Some(base),
-            None => env("HOME").map(|home| format!("{}/.config", home.trim_end_matches('/'))),
-        }
-    }?;
-    if !Path::new(&base).is_absolute() {
-        return None;
-    }
-    Some(Path::new(&base).join(if windows { "Erden" } else { "erden" }))
 }
 
 /// `/^\d+\.\d+\.\d+(?:-rc\.\d+)?$/`, with its parts.
@@ -395,7 +378,7 @@ fn install_method(executable: &Path, version: &str) -> Method {
 /// `beginSession`: decides telemetry for this run and shows the first-run notice.
 pub fn begin(arguments: &[String], version: &'static str) -> Session {
     let command = command_name(arguments);
-    let directory = state_directory();
+    let directory = crate::dirs::state_directory();
     let method = std::env::current_exe()
         .map(|executable| install_method(&executable, version))
         .unwrap_or(Method::Source);

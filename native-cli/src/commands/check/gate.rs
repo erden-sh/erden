@@ -1,4 +1,4 @@
-//! `erden check --json` (with the `nativeGate` future flag on, its default) and `erden check-native --json` in
+//! The native half of `erden check --json` (with the `nativeGate` future flag on, its default) and `erden check-native --json` in
 //! process, for the projects the native gate checks: what the Node.js CLI does when it runs the native gate
 //! (`checkCommand` and `nativeCheckReport` in apps/cli/src/main.ts), with the gate linked instead of spawned. Every
 //! case the CLI would answer otherwise (a setting the gate does not take, the flag off, a project the inspection
@@ -9,20 +9,15 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use crate::generated::NATIVE_GATE_DEFAULT;
-use crate::{CheckArguments, engines, inspect, paths};
+use super::CheckArguments;
+use crate::commands::Answer;
+use crate::generated::flags::NATIVE_GATE_DEFAULT;
+use crate::{engines, inspect, paths};
 
 /// The future flag that makes `erden check` run the native gate (`readFutureFlagSetting` in
 /// packages/project/src/check/native-gate.ts). It is on by default (`NATIVE_GATE_DEFAULT`).
 const FUTURE_FLAGS_ENVIRONMENT: &str = "ERDEN_FUTURE_FLAGS";
 const NATIVE_GATE_FLAG: &str = "nativeGate";
-
-/// What the front prints and the code it exits with.
-pub struct Answer {
-    pub stdout: Vec<u8>,
-    pub stderr: Vec<u8>,
-    pub code: i32,
-}
 
 /// What the front makes of `ERDEN_FUTURE_FLAGS` for `nativeGate`.
 #[derive(Debug, PartialEq, Eq)]
@@ -193,7 +188,7 @@ mod tests {
 
     #[test]
     fn the_environment_wins_then_the_manifest_then_the_default() {
-        assert!(super::NATIVE_GATE_DEFAULT);
+        const { assert!(super::NATIVE_GATE_DEFAULT) };
         assert!(native_gate_on(&EnvironmentFlag::Unset, None));
         assert!(native_gate_on(&EnvironmentFlag::Unset, Some(true)));
         assert!(!native_gate_on(&EnvironmentFlag::Unset, Some(false)));
