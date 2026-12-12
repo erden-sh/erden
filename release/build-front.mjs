@@ -210,8 +210,51 @@ function assertToolchain(versionOutput) {
 
 /** The git trees and blobs of FRONT_EXPORT_PATHS at `commit`: a key that changes whenever the build's input does. */
 export function frontSourceKey(commit) {
-    const ids = FRONT_EXPORT_PATHS.map((path) => `${path} ${git('rev-parse', `${commit}:${path}`)}`);
-    return sha256(`${FRONT_RECORD_SCHEMA}\n${ids.join('\n')}\n`);
+    const ids = [...FRONT_EXPORT_PATHS, ...FRONT_BUILD_DEFINITION_PATHS].map(
+        (path) => `${path} ${git('rev-parse', `${commit}:${path}`)}`,
+    );
+    return sha256(`${FRONT_RECORD_SCHEMA}\n${ids.join('\n')}\n${JSON.stringify(frontBuildDefinition())}\n`);
+}
+
+/**
+ * The scripts that define how a front is built: this one and the engines' qualification scripts it takes the builder
+ * images, toolchain and build environment from. Their git objects are part of the source key, so a change to the
+ * pinned image or toolchain is a new key.
+ */
+export const FRONT_BUILD_DEFINITION_PATHS = Object.freeze([
+    'release/build-front.mjs',
+    'reasoner/qualification/verify-binary-reproducible.mjs',
+    'shacl/qualification/verify-binary-reproducible.mjs',
+]);
+
+/** What this script builds with, as loaded: every target's image, the toolchain, the flags and the epoch. */
+function frontBuildDefinition() {
+    return {
+        targets: Object.fromEntries(
+            FRONT_TARGETS.map((target) => [
+                target,
+                { image: TARGETS[target].image ?? null, rustflags: frontRustflagsRecord(target) },
+            ]),
+        ),
+        toolchain: RUST_TOOLCHAIN,
+        sourceDateEpoch: FRONT_SOURCE_DATE_EPOCH,
+        builderMemory: BUILDER_MEMORY,
+    };
+}
+
+/**
+ * Whether a front build record was made the way this script builds `target` now: the same builder image (none on
+ * macOS), toolchain, flags and source date epoch.
+ */
+export function builtAsDefined(record, target) {
+    const image = Object.hasOwn(TARGETS, target) ? TARGETS[target].image : undefined;
+    return (
+        record.target === target &&
+        record.builderImage === image &&
+        JSON.stringify(record.toolchain) === JSON.stringify(RUST_TOOLCHAIN) &&
+        record.rustflags === frontRustflagsRecord(target) &&
+        String(record.sourceDateEpoch) === FRONT_SOURCE_DATE_EPOCH
+    );
 }
 
 /** The commit's FRONT_EXPORT_PATHS, extracted into `<root>/<label>`; returns that directory. */
@@ -382,7 +425,11 @@ export function testFront({ target, commit = 'HEAD', cache, out }) {
     const recordPath = join(directory, `${target}.json`);
     if (cache !== undefined && existsSync(recordPath) && existsSync(binary)) {
         const record = JSON.parse(readFileSync(recordPath, 'utf8'));
-        if (record.sha256 === sha256(readFileSync(binary)) && record.sourceKey === `sha256:${key}`) {
+        if (
+            record.sha256 === sha256(readFileSync(binary)) &&
+            record.sourceKey === `sha256:${key}` &&
+            builtAsDefined(record, target)
+        ) {
             return { binary, record: recordPath };
         }
     }

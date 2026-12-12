@@ -10,7 +10,10 @@ import { test } from 'node:test';
 import { NOTICE_SETS, cargoLockDigest, noticeSetOf } from '../../native-cli/qualification/generate-notices.mjs';
 import { checkedFront } from '../../release/build-cli-archive.mjs';
 import {
+    FRONT_BUILD_DEFINITION_PATHS,
     FRONT_RECORD_SCHEMA,
+    FRONT_SOURCE_DATE_EPOCH,
+    builtAsDefined,
     FRONT_TARGETS,
     frontRustflagsRecord,
     frontSourceKey,
@@ -22,6 +25,7 @@ import { RELEASE_PLATFORMS, archiveName, shipsFront } from '../../release/lib/pl
 import { singleExecutablePath } from '../../release/lib/sea.mjs';
 import { executables } from '../../release/npm-packages.mjs';
 import { frontsOf, pinDifferences, pinsOf } from '../../release/pins.mjs';
+import { RUST_TOOLCHAIN } from '../../shacl/qualification/verify-binary-reproducible.mjs';
 
 const root = resolve(import.meta.dirname, '..', '..');
 
@@ -116,6 +120,10 @@ test('an archive build takes a front only with its record, of its target, versio
         version: '1.0.0',
         target: 'x86_64-unknown-linux-gnu',
         sourceKey: frontSourceKey(commit),
+        sourceDateEpoch: Number(FRONT_SOURCE_DATE_EPOCH),
+        toolchain: RUST_TOOLCHAIN,
+        builderImage: planFrontBuild('x86_64-unknown-linux-gnu', { platform: 'linux', arch: 'x64' }).image,
+        rustflags: frontRustflagsRecord('x86_64-unknown-linux-gnu'),
         bytes: 6,
         sha256: sha256(Buffer.from('front\n')),
     };
@@ -137,6 +145,27 @@ test('an archive build takes a front only with its record, of its target, versio
         /other sources/u,
     );
     assert.throws(() => checkedFront(values({ ...record, bytes: 7 }), 'linux-x64', '1.0.0', commit));
+    // A front built with another image, toolchain or epoch than this checkout defines is refused, whatever its sources.
+    for (const other of [
+        { builderImage: `rust@sha256:${'0'.repeat(64)}` },
+        { toolchain: { ...RUST_TOOLCHAIN, rustc: '1.97.0' } },
+        { sourceDateEpoch: 1 },
+        { rustflags: '' },
+    ]) {
+        assert.throws(
+            () => checkedFront(values({ ...record, ...other }), 'linux-x64', '1.0.0', commit),
+            /another image, toolchain, flags or epoch/u,
+            JSON.stringify(other),
+        );
+    }
+    assert.equal(builtAsDefined(record, 'x86_64-unknown-linux-gnu'), true);
+    assert.equal(builtAsDefined(record, 'x86_64-unknown-linux-musl'), false);
+    // The source key names the build definition's scripts, not only the exported sources.
+    assert.deepEqual(FRONT_BUILD_DEFINITION_PATHS, [
+        'release/build-front.mjs',
+        'reasoner/qualification/verify-binary-reproducible.mjs',
+        'shacl/qualification/verify-binary-reproducible.mjs',
+    ]);
 });
 
 function buildRecord(platform, front) {

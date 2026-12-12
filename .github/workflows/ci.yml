@@ -48,11 +48,12 @@ jobs:
                   pnpm run reasoner:build:linux
                   echo "ERDEN_REASONER_BIN=$PWD/reasoner/source-build/x86_64-unknown-linux-gnu/erden-reasoner" >> "$GITHUB_ENV"
             # The archive test's native front (bin/erden), one build in the pinned Rust builder image; a restored build
-            # is used only when its record names this commit's sources (release/build-front.mjs).
+            # is used only when its record names this commit's sources and build definition (release/build-front.mjs: the
+            # pinned image, toolchain and flags, from the engines' qualification scripts).
             - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
               with:
                   path: ${{ runner.temp }}/erden-fronts
-                  key: erden-front-x86_64-unknown-linux-gnu-${{ hashFiles('native-cli/**', 'native-gate/**', 'reasoner/erden-reasoner/**', 'reasoner/Cargo.toml', 'shacl/erden-shacl/**', 'shacl/Cargo.toml', 'apps/cli/package.json', 'release/build-front.mjs') }}
+                  key: erden-front-x86_64-unknown-linux-gnu-${{ hashFiles('native-cli/**', 'native-gate/**', 'reasoner/erden-reasoner/**', 'reasoner/Cargo.toml', 'shacl/erden-shacl/**', 'shacl/Cargo.toml', 'apps/cli/package.json', 'release/build-front.mjs', 'reasoner/qualification/verify-binary-reproducible.mjs', 'shacl/qualification/verify-binary-reproducible.mjs') }}
             - run: pnpm run check:distribution:closure
             - run: pnpm run check:workspace
               env:

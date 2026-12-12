@@ -42,7 +42,7 @@ import { parseArgs } from 'node:util';
 import { cargoLockDigest, noticeSetOf } from '../native-cli/qualification/generate-notices.mjs';
 import { warnInJobSummary } from '../scripts/lib/ci-warning.mjs';
 
-import { FRONT_RECORD_SCHEMA, frontSourceKey, frontTargetOf } from './build-front.mjs';
+import { FRONT_RECORD_SCHEMA, builtAsDefined, frontSourceKey, frontTargetOf } from './build-front.mjs';
 import { writeArchives, xzVersion } from './lib/archive.mjs';
 import { normalizeDeployedWorkspace, prepareLockedDeployment } from './lib/deploy.mjs';
 import { copyEngineNotices, writeNpmNotices } from './lib/notices.mjs';
@@ -269,6 +269,11 @@ export function checkedFront(values, platformName, version, commit) {
     if (record.sourceKey !== frontSourceKey(commit)) {
         throw new Error(`${values['front-record']} is of a front built from other sources than ${commit}`);
     }
+    if (!builtAsDefined(record, target)) {
+        throw new Error(
+            `${values['front-record']} is of a front built with another image, toolchain, flags or epoch than release/build-front.mjs defines`,
+        );
+    }
     assertPinned(values.front, record, `The ${target} front`);
     return { binary: resolve(values.front), record };
 }
@@ -287,6 +292,8 @@ function frontSummary(front) {
         sourceCommit: record.sourceCommit,
         sourceKey: record.sourceKey,
         cargoLockDigest: record.cargoLockDigest,
+        // With the sources (sourceCommit), what rebuilds the front byte for byte: release/build-front.mjs.
+        sourceDateEpoch: record.sourceDateEpoch,
         toolchain: record.toolchain,
         ...(record.builderImage === undefined ? {} : { builderImage: record.builderImage }),
         rustflags: record.rustflags,
