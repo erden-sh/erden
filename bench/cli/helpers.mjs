@@ -1,0 +1,81 @@
+// What the differential's case files (bench/cli/cases/*.mjs) share: the fixtures, manifest edits and environments.
+// No side effects on import: bench/cli/diff.mjs, the harness, imports it too.
+import { createHash } from 'node:crypto';
+import {
+    chmodSync,
+    closeSync,
+    openSync,
+    readFileSync,
+    readSync,
+    statSync,
+    utimesSync,
+    writeFileSync,
+    writeSync,
+} from 'node:fs';
+import { join, resolve } from 'node:path';
+
+export const REPO = resolve(import.meta.dirname, '../..');
+export const FIXTURES = join(REPO, 'bench/latency/fixtures');
+
+export function sha256(text) {
+    return createHash('sha256').update(text).digest('hex');
+}
+
+/** A lock for `manifest` as install writes it, from the pass fixture's lock: the identity lines and their digest. */
+export function lockFor(canonicalIri, alias) {
+    const template = readFileSync(join(FIXTURES, 'pass/erden.lock'), 'utf8');
+    const projection = `${JSON.stringify({ canonicalIri, alias, registryOrigin: null, dependencies: [] })}\n`;
+    return template
+        .replace(/manifestDependencySha256: ".*"/u, `manifestDependencySha256: "${sha256(projection)}"`)
+        .replace(/ {2}canonicalIri: ".*"/u, `  canonicalIri: ${JSON.stringify(canonicalIri)}`)
+        .replace(/ {2}alias: ".*"/u, `  alias: ${JSON.stringify(alias)}`);
+}
+
+export function editManifest(project, edit) {
+    const path = join(project, 'erden.config.json');
+    const manifest = JSON.parse(readFileSync(path, 'utf8'));
+    edit(manifest);
+    writeFileSync(path, `${JSON.stringify(manifest, null, 4)}\n`);
+    writeFileSync(join(project, 'erden.lock'), lockFor(manifest.canonicalIri, manifest.alias));
+    chmodSync(path, 0o644);
+    chmodSync(join(project, 'erden.lock'), 0o644);
+}
+
+/** Flips one byte in the middle of `path` and sets its times back: same size, same mtime (to the microsecond). */
+export function alterInPlace(path) {
+    const stat = statSync(path);
+    const offset = Math.floor(stat.size / 2);
+    const fd = openSync(path, 'r+');
+    const byte = Buffer.alloc(1);
+    readSync(fd, byte, 0, 1, offset);
+    byte[0] ^= 0xff;
+    writeSync(fd, byte, 0, 1, offset);
+    closeSync(fd);
+    utimesSync(path, stat.atime, stat.mtime);
+}
+
+export const FLAG = { ERDEN_FUTURE_FLAGS: 'nativeGate' };
+export const FLAG_OFF = { ERDEN_FUTURE_FLAGS: 'nativeGate=false' };
+
+/**
+ * The CLI version both sides are built as, and whether it reads the manifest's futureFlags
+ * (`MANIFEST_FIELD_SINCE.futureFlags`, 0.4.0). An older CLI refuses a manifest with futureFlags as cli-too-old, so the
+ * manifest flag cases are the Node.js CLI's until the release that reads the field.
+ */
+export const CLI_VERSION = JSON.parse(readFileSync(join(REPO, 'apps/cli/package.json'), 'utf8')).version;
+export const READS_FUTURE_FLAGS = (() => {
+    const [major, minor] = CLI_VERSION.split('.').map(Number);
+    return major > 0 || minor >= 4;
+})();
+export const WHEN_READ = READS_FUTURE_FLAGS ? 'native' : 'node';
+
+/** A manifest edit that sets `futureFlags` (and the `requires.cli` it needs, unless `requires` is null). */
+export function futureFlags(flags, requires = '0.4.0') {
+    return (project) =>
+        editManifest(project, (manifest) => {
+            if (requires !== null) {
+                manifest.requires = { cli: requires };
+            }
+            manifest.futureFlags = flags;
+        });
+}
