@@ -2,20 +2,11 @@
     "schemaVersion": 1,
     "canonicalIri": "https://example.invalid/erden/latency-gate/pass",
     "alias": "@example/latency-gate-pass",
-    "ownedIriPrefixes": [
-        "https://example.invalid/erden/latency-gate/pass#"
-    ],
+    "ownedIriPrefixes": ["https://example.invalid/erden/latency-gate/pass#"],
     "description": "Two competency questions and no title.",
     "sources": {
-        "ontology": [
-            "ontology.ttl"
-        ],
-        "shapes": [
-            "shapes.ttl"
-        ],
-        "competencyQuestions": [
-            "question.rq",
-            "b.rq"
-        ]
+        "ontology": ["ontology.ttl"],
+        "shapes": ["shapes.ttl"],
+        "competencyQuestions": ["question.rq", "b.rq"]
     }
 }

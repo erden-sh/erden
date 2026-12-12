@@ -2,17 +2,11 @@
     "schemaVersion": 1,
     "canonicalIri": "https://example.invalid/erden/latency-gate/pass",
     "alias": "@example/latency-gate-pass",
-    "ownedIriPrefixes": [
-        "https://example.invalid/erden/latency-gate/pass#"
-    ],
+    "ownedIriPrefixes": ["https://example.invalid/erden/latency-gate/pass#"],
     "title": "Latency gate, conforming code graph",
     "description": "No shapes: the SHACL stage is skipped.",
     "sources": {
-        "ontology": [
-            "ontology.ttl"
-        ],
-        "competencyQuestions": [
-            "question.rq"
-        ]
+        "ontology": ["ontology.ttl"],
+        "competencyQuestions": ["question.rq"]
     }
 }
