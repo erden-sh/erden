@@ -144,7 +144,8 @@ function verify(run, dirs, native) {
 
 function series(argv, native) {
     const dirs = scratch('erden-cli-phases-');
-    const flags = { ERDEN_NATIVE_GATE: values.gate, ...(native ? { ERDEN_FUTURE_FLAGS: 'nativeGate' } : {}) };
+    // Explicit both ways: the flag is on by default from Erden 0.4.0.
+    const flags = { ERDEN_NATIVE_GATE: values.gate, ERDEN_FUTURE_FLAGS: native ? 'nativeGate' : 'nativeGate=false' };
     const out = join(dirs.root, 'out');
     const err = join(dirs.root, 'err');
     const phase = join(dirs.root, 'phase.json');

@@ -261,11 +261,21 @@ export type ManifestRequiresV1 = typeof ManifestRequiresV1.Type;
 const FUTURE_FLAG_NAME_PATTERN = /^[a-z][A-Za-z0-9]*$/u;
 
 /**
- * The future flags this release of Erden knows. `nativeGate`: `erden check` decides with the native gate. A flag opts
- * a project into behavior that is planned to become the default; it changes no check result and no package identity.
+ * The future flags this release of Erden knows. `nativeGate`: `erden check` decides with the native gate. A flag
+ * switches behavior that is planned to become, or has become, the default; it changes no check result and no package
+ * identity.
  */
 export const KNOWN_FUTURE_FLAGS = Object.freeze(['nativeGate'] as const);
 export type KnownFutureFlag = (typeof KNOWN_FUTURE_FLAGS)[number];
+
+/**
+ * Each known flag's value when neither `ERDEN_FUTURE_FLAGS` nor the manifest sets it. A flag starts off (an opt-in)
+ * and turns on here in the release that makes its behavior the default; it then stays settable to false (an opt-out)
+ * until the old behavior is removed. `nativeGate` is on from Erden 0.4.0.
+ */
+export const FUTURE_FLAG_DEFAULTS: Readonly<Record<KnownFutureFlag, boolean>> = Object.freeze({
+    nativeGate: true,
+});
 
 /** Whether a string has the shape of a future flag name, such as `nativeGate`. */
 export function isFutureFlagName(value: string): boolean {
@@ -350,9 +360,9 @@ export interface ManifestV1 {
     readonly futureFlags?: Readonly<Record<string, boolean>>;
 }
 
-/** Whether the manifest turns a known future flag on. */
+/** Whether a known future flag is on for this manifest: its own setting, else the flag's default. */
 export function isFutureFlagEnabled(manifest: ManifestV1, flag: KnownFutureFlag): boolean {
-    return manifest.futureFlags?.[flag] === true;
+    return manifest.futureFlags?.[flag] ?? FUTURE_FLAG_DEFAULTS[flag];
 }
 
 /** The future flags the manifest sets that this release of Erden does not know, sorted. */
