@@ -308,7 +308,9 @@ fn try_slice_reuse(
     let mut stdout = String::from_utf8(cached.stdout).ok()?;
     // The first use of an undeclared annotation property is a line and column, which an edit
     // that leaves the statements alone can still move.
-    if stdout.contains("\"undeclaredAnnotationProperties\"") {
+    if stdout.contains("\"undeclaredAnnotationProperties\"")
+        || stdout.contains("\"consistency\":\"inconsistent\"")
+    {
         return None;
     }
     if !stdout.contains(&index.input_digest) || !stdout.contains(&index.request_id) {
@@ -899,6 +901,19 @@ fn build_report(
         });
     }
     ph("br_reasoner");
+    if inconsistent(&answer) {
+        return inconsistent_report(&Inconsistent {
+            project,
+            answer: &answer,
+            set: &set,
+            ontology: &ontology,
+            files: &ontology_files,
+            graph: &graph,
+            prepared: &prepared,
+            undeclared,
+            warnings,
+        });
+    }
     let reason_us = reason_at.elapsed().as_micros();
     let _ = reason_us;
     let (deleted, added, had_asserted) = match &edit {
@@ -1686,6 +1701,28 @@ fn classify(set: &AxiomSet) -> Result<Value, Refusal> {
     let bytes = erden_reasoner::run(wire.as_bytes()).map_err(Refusal::closed)?;
     let answer: Value = serde_json::from_slice(&bytes)
         .map_err(|_| Refusal::closed("the reasoner answer is not JSON"))?;
+    if inconsistent(&answer) {
+        let mut checked = answer.clone();
+        checked["result"]["consistency"] = json!("consistent");
+        let empty = |key: &str| {
+            answer["result"][key]
+                .as_array()
+                .is_none_or(|items| items.is_empty())
+        };
+        if !answer_usable(&checked, set) {
+            return Err(Refusal::integrity(
+                "the in-process reasoner is not the qualified calculus",
+            ));
+        }
+        // Diagnostics cite axioms by their ids, which are content ids already; an inference or a
+        // lemma would need the check's renaming first.
+        if !empty("inferred") || !empty("lemmas") {
+            return Err(Refusal::closed(
+                "this gate does not report an inconsistency proved through inferences",
+            ));
+        }
+        return Ok(answer);
+    }
     if answer["result"]["outcome"] != "decided" || answer["result"]["consistency"] != "consistent" {
         return Err(Refusal::closed(format!(
             "the reasoner did not decide a consistent ontology ({})",
@@ -1700,6 +1737,11 @@ fn classify(set: &AxiomSet) -> Result<Value, Refusal> {
     let mut answer = answer;
     crate::closure::stable_ids(&mut answer).map_err(Refusal::closed)?;
     Ok(answer)
+}
+
+/// The reasoner decided that the ontology contradicts itself.
+fn inconsistent(answer: &Value) -> bool {
+    answer["result"]["outcome"] == "decided" && answer["result"]["consistency"] == "inconsistent"
 }
 
 fn maintained_answer(set: &AxiomSet, hierarchy: &str, statements: Vec<Value>) -> Value {
@@ -2849,6 +2891,245 @@ fn inferred_triples(answer: &Value) -> Result<Vec<Triple>, Refusal> {
         });
     }
     Ok(triples)
+}
+
+struct Inconsistent<'a> {
+    project: &'a Project,
+    answer: &'a Value,
+    set: &'a AxiomSet,
+    ontology: &'a [Triple],
+    files: &'a [&'a str],
+    graph: &'a str,
+    prepared: &'a [Question],
+    undeclared: Option<Value>,
+    warnings: Vec<Value>,
+}
+
+/// The check's report for an ontology the reasoner proved inconsistent: the reasoner's
+/// diagnostics, located at the statements of their axioms, the later stages not run, and the
+/// competency questions run over the asserted statements as advice.
+fn inconsistent_report(input: &Inconsistent<'_>) -> Result<Value, Refusal> {
+    const CAUSE: &str = "global-inconsistency";
+    let project = input.project;
+    let answer = input.answer;
+    let diagnostics = located_diagnostics(input)?;
+    let mut warnings = input.warnings.clone();
+    for item in answer["result"]["diagnostics"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+    {
+        if item["severity"] == "warning" {
+            warnings.push(json!({
+                "stage": "reasoning",
+                "code": item["code"],
+                "message": item["message"],
+            }));
+        }
+    }
+    let mut by_key: BTreeMap<String, Value> = BTreeMap::new();
+    for item in warnings {
+        let key = format!(
+            "{}\u{0}{}\u{0}{}",
+            item["stage"].as_str().unwrap_or(""),
+            item["code"].as_str().unwrap_or(""),
+            item["message"].as_str().unwrap_or("")
+        );
+        by_key.insert(key, item);
+    }
+    let mut warnings: Vec<(String, Value)> = by_key.into_iter().collect();
+    warnings.sort_by(|left, right| cmp_utf16(&left.0, &right.0));
+    let warnings: Vec<Value> = warnings.into_iter().map(|(_, value)| value).collect();
+    let tool = json!({
+        "adapterDigest": answer["tool"]["adapterDigest"],
+        "calculusDigest": answer["tool"]["calculusDigest"],
+        "executableDigest": REASONER_PIN,
+        "name": "erden-reasoner",
+        "version": REASONER_VERSION,
+    });
+    let not_run = json!({"status": "not-run", "failureCodes": [], "details": null});
+    let mut report = json!({
+        "schema": "erden.check-report/v1",
+        "manifest": {
+            "schemaVersion": 1,
+            "file": "erden.config.json",
+            "canonicalIri": project.canonical_iri,
+            "alias": project.alias,
+            "title": project.title.clone(),
+        },
+        "sources": {
+            "selectors": selectors(project),
+            "files": files(project, input.graph),
+            "citationRoots": citation_roots(project),
+        },
+        "reasoning": {
+            "protocolVersion": 1,
+            "outcome": "decided",
+            "negativeOutcome": Value::Null,
+            "consistency": "inconsistent",
+            "requestId": input.set.request_id,
+            "inputDigest": answer["inputDigest"],
+            "profile": {"id": PROFILE_ID, "digest": PROFILE_DIGEST},
+            "tool": tool,
+            "diagnostics": diagnostics,
+            "inferred": [],
+            "unsatisfiableClasses": [],
+            "inferredStatementCount": 0,
+            "materializedStatementCount": 0,
+            "limits": {
+                "maxWallTimeMs": MAX_WALL_MS,
+                "maxInputAxioms": MAX_AXIOMS,
+                "maxInferences": MAX_INFERENCES,
+                "maxRequestBytes": MAX_REQUEST_BYTES,
+            },
+            "inputAxiomCount": input.set.axioms.len(),
+        },
+        "stages": {
+            "sources": {
+                "status": "passed",
+                "failureCodes": [],
+                "ontologyFiles": project.ontology_files.len(),
+                "shapeFiles": project.shapes_files.len(),
+                "competencyQuestionFiles": project.question_files.len(),
+            },
+            "reasoning": {"status": "failed", "failureCodes": [CAUSE]},
+            "core": {"status": "not-run", "failureCodes": [], "borrowedTerms": null, "propertyDomainRange": null},
+            "shacl": not_run,
+            "competencyQuestions": not_run,
+            "citations": not_run,
+        },
+        "warnings": warnings,
+        "outcome": "failed",
+    });
+    if let Some(section) = competency(project, input.prepared, input.ontology, input.ontology.len()) {
+        let mut value = section.value;
+        if let Some(questions) = value["questions"].as_array_mut() {
+            for (question, prepared) in questions.iter_mut().zip(input.prepared) {
+                if !prepared.asserted {
+                    question["regime"] = json!("asserted");
+                    question["entailmentUnavailable"] = json!(CAUSE);
+                }
+            }
+        }
+        value["regime"] = json!("asserted");
+        value["entailmentUnavailable"] = json!(CAUSE);
+        report["advisoryCompetencyQuestions"] = value;
+    }
+    if let Some(items) = &input.undeclared {
+        report["undeclaredAnnotationProperties"] = items.clone();
+    }
+    Ok(report)
+}
+
+/// The reasoner's diagnostics as the report lists them, each with the positions of the statements
+/// its axioms were read from: per statement, the first file in code-point order that asserts it.
+fn located_diagnostics(input: &Inconsistent<'_>) -> Result<Vec<Value>, Refusal> {
+    let items = input.answer["result"]["diagnostics"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    // axiom id -> statement key -> files asserting it
+    let mut roots: HashMap<&str, BTreeMap<String, BTreeSet<&str>>> = HashMap::new();
+    for ((triple, id), file) in input
+        .ontology
+        .iter()
+        .zip(&input.set.ids_in_order)
+        .zip(input.files)
+    {
+        if !id.is_empty() {
+            roots.entry(id.as_str())
+                .or_default()
+                .entry(quad_key(triple))
+                .or_default()
+                .insert(file);
+        }
+    }
+    let mut located: HashMap<&str, HashMap<String, crate::turtle::Position>> = HashMap::new();
+    let mut by_key: BTreeMap<String, Value> = BTreeMap::new();
+    for item in items {
+        let mut ids: Vec<String> = item["axiomIds"]
+            .as_array()
+            .map(|list| {
+                list.iter()
+                    .filter_map(|id| id.as_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default();
+        ids.sort_by(|left, right| cmp_utf16(left, right));
+        ids.dedup();
+        let mut locations: Vec<(String, u32, u32)> = Vec::new();
+        for id in &ids {
+            let Some(statements) = roots.get(id.as_str()) else {
+                continue;
+            };
+            for (key, files) in statements {
+                let Some(chosen) = files.iter().next().copied() else {
+                    continue;
+                };
+                if !located.contains_key(chosen) {
+                    let file = input
+                        .project
+                        .ontology_files
+                        .iter()
+                        .find(|file| file.name == chosen)
+                        .ok_or_else(|| Refusal::closed("a diagnostic's file is not loaded"))?;
+                    if !file.name.ends_with(".ttl") {
+                        return Err(Refusal::closed(
+                            "this gate locates reasoner diagnostics in Turtle only",
+                        ));
+                    }
+                    let text = utf8(&file.bytes, &file.name)?;
+                    let statements = crate::turtle::locate(
+                        text,
+                        crate::turtle::Options {
+                            base: Some(&input.project.canonical_iri),
+                            labels: crate::turtle::Labels::Source(""),
+                        },
+                    )
+                    .map_err(|error| Refusal::closed(error.message))?;
+                    let mut positions = HashMap::new();
+                    for (triple, position) in statements {
+                        positions.entry(quad_key(&triple)).or_insert(position);
+                    }
+                    located.insert(chosen, positions);
+                }
+                if let Some(position) = located[chosen].get(key) {
+                    locations.push((chosen.to_owned(), position.line, position.column));
+                }
+            }
+        }
+        locations.sort_by(|left, right| {
+            cmp_utf16(&left.0, &right.0)
+                .then(left.1.cmp(&right.1))
+                .then(left.2.cmp(&right.2))
+        });
+        locations.dedup();
+        let severity = item["severity"].as_str().unwrap_or("");
+        let code = item["code"].as_str().unwrap_or("");
+        let message = item["message"].as_str().unwrap_or("");
+        let mut value = json!({
+            "severity": severity,
+            "code": code,
+            "message": message,
+            "axiomIds": ids,
+        });
+        if !locations.is_empty() {
+            value["locations"] = Value::Array(
+                locations
+                    .into_iter()
+                    .map(|(file, line, column)| json!({"file": file, "line": line, "column": column}))
+                    .collect(),
+            );
+        }
+        let key = format!(
+            "{severity}\u{0}{code}\u{0}{message}\u{0}{}",
+            serde_json::to_string(&value["axiomIds"]).unwrap_or_default()
+        );
+        by_key.insert(key, value);
+    }
+    let mut entries: Vec<(String, Value)> = by_key.into_iter().collect();
+    entries.sort_by(|left, right| cmp_utf16(&left.0, &right.0));
+    Ok(entries.into_iter().map(|(_, value)| value).collect())
 }
 
 /// The report's unsatisfiable classes: premises sorted and unique, one entry per distinct value,
