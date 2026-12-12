@@ -13,9 +13,7 @@ use std::rc::Rc;
 
 use serde_json::{Value, json};
 
-#[cfg(test)]
-use crate::canonical::canonical_sha256;
-use crate::canonical::{canonical, cmp_utf16, push_string, sha256_hex};
+use crate::canonical::{canonical, canonical_sha256, cmp_utf16, push_string, sha256_hex};
 
 const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
 const RDFS_SUBCLASS: &str = "http://www.w3.org/2000/01/rdf-schema#subClassOf";
@@ -682,6 +680,124 @@ fn object_key(object: &Value) -> String {
         object["datatype"].as_str().unwrap_or(""),
         object["language"].as_str().unwrap_or("")
     )
+}
+
+/// Content ids for a reasoner answer, as the check gives them (`withStableInferenceIds`): each
+/// inference is named after its statement, rule and renamed premises, depth first, and its
+/// justification digest is recomputed; an unsatisfiable class with a renamed premise gets the
+/// engine's digest over the renamed premises. The engine numbers its inferences in the order it
+/// found them. An answer with lemmas or diagnostics, which the gate does not report, is refused.
+pub fn stable_ids(answer: &mut Value) -> Result<(), String> {
+    let result = &mut answer["result"];
+    let none = |key: &str| {
+        result[key]
+            .as_array()
+            .is_none_or(|items| items.is_empty())
+    };
+    if !none("lemmas") || !none("diagnostics") {
+        return Err("this gate does not report reasoner lemmas or diagnostics".to_owned());
+    }
+    let items = result["inferred"].as_array().cloned().unwrap_or_default();
+    let by_id: HashMap<&str, &Value> = items
+        .iter()
+        .filter_map(|item| Some((item["id"].as_str()?, item)))
+        .collect();
+    let premises_of = |item: &Value| -> Vec<String> {
+        item["provenance"]["premiseIds"]
+            .as_array()
+            .map(|list| {
+                list.iter()
+                    .filter_map(|id| id.as_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let mut renamed: HashMap<String, String> = HashMap::new();
+    let mut tails: HashMap<String, String> = HashMap::new();
+    let rename_all = |ids: &[String], renamed: &HashMap<String, String>| -> Vec<String> {
+        let mut out: Vec<String> = ids
+            .iter()
+            .map(|id| renamed.get(id).cloned().unwrap_or_else(|| id.clone()))
+            .collect();
+        out.sort_by(|left, right| cmp_utf16(left, right));
+        out.dedup();
+        out
+    };
+    let mut open: HashSet<String> = HashSet::new();
+    for root in items.iter().filter_map(|item| item["id"].as_str()) {
+        let mut stack: Vec<(String, bool)> = vec![(root.to_owned(), false)];
+        while let Some((id, expanded)) = stack.pop() {
+            if renamed.contains_key(&id) {
+                continue;
+            }
+            let Some(item) = by_id.get(id.as_str()) else {
+                continue;
+            };
+            if expanded {
+                let premises = rename_all(&premises_of(item), &renamed);
+                let premise_refs: Vec<&str> = premises.iter().map(String::as_str).collect();
+                let tail = id_tail(
+                    &canonical(&item["object"]),
+                    &canonical(&item["predicate"]),
+                    &premise_refs,
+                    item["provenance"]["rule"].as_str().unwrap_or(""),
+                    &canonical(&item["subject"]),
+                );
+                renamed.insert(id.clone(), format!("inferred:{}", sha256_hex(tail.as_bytes())));
+                tails.insert(id.clone(), tail);
+                open.remove(&id);
+                continue;
+            }
+            if !open.insert(id.clone()) {
+                return Err(format!("the proof of {id} cites itself"));
+            }
+            stack.push((id.clone(), true));
+            for premise in premises_of(item) {
+                if by_id.contains_key(premise.as_str()) && !renamed.contains_key(&premise) {
+                    stack.push((premise, false));
+                }
+            }
+        }
+    }
+    let mut seen = HashSet::new();
+    let mut inferred = Vec::with_capacity(items.len());
+    for item in &items {
+        let old = item["id"].as_str().unwrap_or("");
+        let (Some(id), Some(tail)) = (renamed.get(old), tails.get(old)) else {
+            return Err("a reasoner inference has no id".to_owned());
+        };
+        if !seen.insert(id.clone()) {
+            return Err("two proof steps of one answer have the same content id".to_owned());
+        }
+        let mut next = item.clone();
+        next["id"] = Value::String(id.clone());
+        next["provenance"]["premiseIds"] = json!(rename_all(&premises_of(item), &renamed));
+        next["provenance"]["justificationDigest"] = Value::String(justification_text(id, tail));
+        inferred.push(next);
+    }
+    result["inferred"] = Value::Array(inferred);
+    if let Some(classes) = result["unsatisfiableClasses"].as_array_mut() {
+        for item in classes {
+            let premises: Vec<String> = item["premiseIds"]
+                .as_array()
+                .map(|list| {
+                    list.iter()
+                        .filter_map(|id| id.as_str().map(str::to_owned))
+                        .collect()
+                })
+                .unwrap_or_default();
+            if !premises.iter().any(|id| renamed.contains_key(id)) {
+                continue;
+            }
+            let premises = rename_all(&premises, &renamed);
+            item["justificationDigest"] = Value::String(canonical_sha256(&json!({
+                "classIri": item["classIri"],
+                "premiseIds": premises,
+            })));
+            item["premiseIds"] = json!(premises);
+        }
+    }
+    Ok(())
 }
 
 /// The canonical JSON of an inference id's document, from `"object"` on, with its trailing LF:

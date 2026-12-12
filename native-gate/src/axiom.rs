@@ -14,6 +14,8 @@ use crate::closure::ClosureAxiom;
 use crate::turtle::{Object, RDF_TYPE, Triple};
 
 const RDFS_SUBCLASS: &str = "http://www.w3.org/2000/01/rdf-schema#subClassOf";
+const OWL_EQUIVALENT_CLASS: &str = "http://www.w3.org/2002/07/owl#equivalentClass";
+const OWL_DISJOINT_WITH: &str = "http://www.w3.org/2002/07/owl#disjointWith";
 const RDFS_DOMAIN: &str = "http://www.w3.org/2000/01/rdf-schema#domain";
 const RDFS_RANGE: &str = "http://www.w3.org/2000/01/rdf-schema#range";
 const RDFS_LABEL: &str = "http://www.w3.org/2000/01/rdf-schema#label";
@@ -55,6 +57,11 @@ pub enum Axiom {
         subject: String,
         object: String,
     },
+    /// `EquivalentClasses` or `DisjointClasses` of two named classes, in the check's order.
+    ClassRelation {
+        kind: &'static str,
+        classes: [String; 2],
+    },
     /// An annotation: an IRI value (`lexical` is the IRI, `datatype` empty) or a string literal.
     AnnotationAssertion {
         property: String,
@@ -72,6 +79,7 @@ impl Axiom {
             Self::Declaration { iri, .. } => vec![iri],
             Self::ClassAssertion { class, individual } => vec![class, individual],
             Self::SubClassOf { sub, sup } => vec![sub, sup],
+            Self::ClassRelation { classes, .. } => vec![&classes[0], &classes[1]],
             Self::PropertyDomain {
                 property, domain, ..
             } => vec![property, domain],
@@ -159,6 +167,22 @@ impl Axiom {
                 head(out);
                 field(out, "individual", individual);
                 out.push_str("\"kind\":\"ClassAssertion\",");
+                provenance(out);
+            }
+            Self::ClassRelation { kind, classes } => {
+                out.push_str("\"classes\":[");
+                for (index, iri) in classes.iter().enumerate() {
+                    if index > 0 {
+                        out.push(',');
+                    }
+                    out.push_str("{\"iri\":");
+                    push_string(out, iri);
+                    out.push_str(",\"kind\":\"NamedClass\"}");
+                }
+                out.push_str("],");
+                out.push_str(GRAPH);
+                head(out);
+                field(out, "kind", kind);
                 provenance(out);
             }
             Self::SubClassOf { sub, sup } => {
@@ -316,6 +340,22 @@ impl Axiom {
                 sup: iri(&triple.object, "a superclass")?,
             });
         }
+        if predicate == OWL_EQUIVALENT_CLASS || predicate == OWL_DISJOINT_WITH {
+            let mut classes = [
+                iri(&triple.subject, "an equivalent or disjoint class")?,
+                iri(&triple.object, "an equivalent or disjoint class")?,
+            ];
+            // The check orders the classes by their expression key, the JSON of a named class.
+            classes.sort_by_key(|iri| serde_json::to_string(iri).unwrap_or_default());
+            return Ok(Self::ClassRelation {
+                kind: if predicate == OWL_EQUIVALENT_CLASS {
+                    "EquivalentClasses"
+                } else {
+                    "DisjointClasses"
+                },
+                classes,
+            });
+        }
         if predicate == RDFS_DOMAIN {
             let property = iri(&triple.subject, "a domain")?;
             let kind = kinds
@@ -419,6 +459,7 @@ impl Axiom {
             Self::Declaration { .. } => "Declaration",
             Self::ClassAssertion { .. } => "ClassAssertion",
             Self::SubClassOf { .. } => "SubClassOf",
+            Self::ClassRelation { kind, .. } => kind,
             Self::PropertyDomain { .. } => "PropertyDomain",
             Self::PropertyRange { .. } => "PropertyRange",
             Self::DataPropertyAssertion { .. } => "DataPropertyAssertion",
@@ -448,6 +489,14 @@ impl Axiom {
                 "graph": graph,
                 "subClass": {"kind": "NamedClass", "iri": sub},
                 "superClass": {"kind": "NamedClass", "iri": sup},
+            }),
+            Self::ClassRelation { kind, classes } => json!({
+                "kind": kind,
+                "graph": graph,
+                "classes": [
+                    {"kind": "NamedClass", "iri": classes[0]},
+                    {"kind": "NamedClass", "iri": classes[1]},
+                ],
             }),
             Self::PropertyDomain {
                 property,
@@ -597,6 +646,8 @@ impl ClosureAxiom for Ax {
     fn maintained(&self) -> bool {
         match &self.axiom {
             Axiom::PropertyRange { kind, .. } => kind == "ObjectProperty" || kind == "DataProperty",
+            // The local rules do not reason over equivalence or disjointness: the reasoner does.
+            Axiom::ClassRelation { .. } => false,
             _ => true,
         }
     }

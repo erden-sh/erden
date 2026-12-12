@@ -985,6 +985,14 @@ fn build_report(
     }
     let citations = crate::citations::validate(ontology, &data, &project.citation_roots);
     warnings.extend(citations.warnings.iter().cloned());
+    let unsatisfiable = unsatisfiable_values(&answer, "root:ontology:0000", project);
+    for item in &unsatisfiable {
+        warnings.push(json!({
+            "stage": "reasoning",
+            "code": "unsatisfiable-class",
+            "message": format!("{} is unsatisfiable", item["classIri"].as_str().unwrap_or("")),
+        }));
+    }
     // The report's warnings are ordered by stage, code and message.
     warnings.sort_by(|left, right| {
         let key = |item: &Value| {
@@ -1046,7 +1054,7 @@ fn build_report(
             "tool": tool,
             "diagnostics": [],
             "inferred": Value::Null,
-            "unsatisfiableClasses": [],
+            "unsatisfiableClasses": unsatisfiable,
             "completeness": COMPLETENESS,
             "inferredStatementCount": inferred_count,
             "materializedStatementCount": materialized,
@@ -1689,6 +1697,8 @@ fn classify(set: &AxiomSet) -> Result<Value, Refusal> {
             "the in-process reasoner is not the qualified calculus",
         ));
     }
+    let mut answer = answer;
+    crate::closure::stable_ids(&mut answer).map_err(Refusal::closed)?;
     Ok(answer)
 }
 
@@ -2839,6 +2849,70 @@ fn inferred_triples(answer: &Value) -> Result<Vec<Triple>, Refusal> {
         });
     }
     Ok(triples)
+}
+
+/// The report's unsatisfiable classes: premises sorted and unique, one entry per distinct value,
+/// ordered by the check's key.
+fn unsatisfiable_values(answer: &Value, source_id: &str, project: &Project) -> Vec<Value> {
+    let mut by_key: BTreeMap<String, Value> = BTreeMap::new();
+    for item in answer["result"]["unsatisfiableClasses"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+    {
+        let mut premises: Vec<String> = item["premiseIds"]
+            .as_array()
+            .map(|list| {
+                list.iter()
+                    .filter_map(|id| id.as_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default();
+        premises.sort_by(|left, right| cmp_utf16(left, right));
+        premises.dedup();
+        let sources: Vec<&str> = if premises.is_empty() { vec![] } else { vec![source_id] };
+        let owners = if premises.is_empty() { json!([]) } else { json!([owner_value(project)]) };
+        let class = item["classIri"].as_str().unwrap_or("");
+        let digest = item["justificationDigest"].as_str().unwrap_or("");
+        let key = format!(
+            "{class}\u{0}{digest}\u{0}{}\u{0}{}\u{0}{}",
+            serde_json::to_string(&premises).unwrap_or_default(),
+            serde_json::to_string(&sources).unwrap_or_default(),
+            canonical_js(&owners),
+        );
+        by_key.insert(
+            key,
+            json!({
+                "classIri": class,
+                "premiseIds": premises,
+                "contributingSourceIds": sources,
+                "contributingOwners": owners,
+                "justificationDigest": digest,
+            }),
+        );
+    }
+    let mut entries: Vec<(String, Value)> = by_key.into_iter().collect();
+    entries.sort_by(|left, right| cmp_utf16(&left.0, &right.0));
+    entries.into_iter().map(|(_, value)| value).collect()
+}
+
+/// `JSON.stringify` of an owner list as the check builds it: role, canonicalIri, ownedIriPrefixes.
+fn canonical_js(owners: &Value) -> String {
+    let items: Vec<String> = owners
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+        .iter()
+        .map(|owner| {
+            format!(
+                "{{\"role\":{},\"canonicalIri\":{},\"ownedIriPrefixes\":{}}}",
+                serde_json::to_string(&owner["role"]).unwrap_or_default(),
+                serde_json::to_string(&owner["canonicalIri"]).unwrap_or_default(),
+                serde_json::to_string(&owner["ownedIriPrefixes"]).unwrap_or_default(),
+            )
+        })
+        .collect();
+    format!("[{}]", items.join(","))
 }
 
 fn inferred_values(answer: &Value, source_id: &str, project: &Project) -> Result<Value, Refusal> {
