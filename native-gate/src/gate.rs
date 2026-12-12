@@ -767,6 +767,13 @@ fn build_report(
         // preflight then a load. Several files preflight in order, then load in order.
         parsed
     };
+    // Decided from the shapes alone, so a project refused here does not pay for reasoning first.
+    if reported_shapes(&shapes)
+        .iter()
+        .any(|shape| target_class(&shapes, shape).is_none())
+    {
+        return Err(Refusal::closed("a reported shape has no class target"));
+    }
     let kinds = property_kinds(ontology.iter())?;
     ph("p_kinds");
     let asserted_counts = occurrences(ontology.iter());
