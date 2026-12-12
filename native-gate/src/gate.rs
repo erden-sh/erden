@@ -278,7 +278,7 @@ fn try_slice_reuse(
             .iter()
             .find(|file| &file.name == name)?;
         let text = utf8(&file.bytes, &file.name).ok()?;
-        let triples = parse_named(&file.name, text, &mut blanks).ok()?;
+        let triples = parse_named(&file.name, text, &project.canonical_iri, &mut blanks).ok()?;
         if triples
             .iter()
             .any(|triple| is_blank(&triple.subject) || is_blank(&triple.object))
@@ -2437,7 +2437,7 @@ fn load_ontology_files<'a>(
         }
         parsed_files += 1;
         let text = utf8(&file.bytes, &file.name)?;
-        let parsed = parse_named(&file.name, text, blanks)?;
+        let parsed = parse_named(&file.name, text, &project.canonical_iri, blanks)?;
         if parsed
             .iter()
             .any(|triple| is_blank(&triple.subject) || is_blank(&triple.object))
@@ -2461,11 +2461,24 @@ fn load_ontology_files<'a>(
     })
 }
 
-fn parse_named(name: &str, text: &str, blanks: &mut u32) -> Result<Vec<Triple>, Refusal> {
+/// One ontology file's statements. Relative IRIs in Turtle resolve against the project's canonical
+/// IRI, the base the check parses its sources with.
+fn parse_named(
+    name: &str,
+    text: &str,
+    base: &str,
+    blanks: &mut u32,
+) -> Result<Vec<Triple>, Refusal> {
     let parsed = if name.ends_with(".rdf") || name.ends_with(".owl") {
         crate::rdfxml::parse(text, blanks)
     } else if name.ends_with(".ttl") {
-        parse(text, blanks)
+        crate::turtle::parse_with(
+            text,
+            crate::turtle::Options {
+                base: Some(base),
+                labels: crate::turtle::Labels::Counter(blanks),
+            },
+        )
     } else {
         return Err(Refusal::closed(
             "this gate reads .ttl, .rdf, and .owl ontology files",
@@ -3244,7 +3257,7 @@ fn finding(
         "shape": shape,
         "shapeSourceIds": ["root:shapes:0000"],
         "shapeOwners": [owner_value(project)],
-        "value": Value::Null,
+        "value": finding_value(&result["value"])?,
         "component": result["sourceConstraintComponent"],
         "sourceShape": source,
     }))
@@ -3293,14 +3306,63 @@ fn result_path(value: &Value) -> String {
     String::new()
 }
 
+/// The order the check's report gives findings: severity, focus, path, shape and message, then
+/// value, component and source shape. The source ids and owners are the same for every finding here.
 fn finding_key(value: &Value) -> String {
     format!(
-        "{}\u{0}{}\u{0}{}\u{0}{}",
+        "{}\u{0}{}\u{0}{}\u{0}{}\u{0}{}\u{0}\u{0}{}\u{0}{}\u{0}{}",
         value["severity"].as_str().unwrap_or(""),
         value["focus"].as_str().unwrap_or(""),
         value["path"].as_str().unwrap_or(""),
+        value["shape"].as_str().unwrap_or(""),
         value["message"].as_str().unwrap_or(""),
+        value["value"].as_str().unwrap_or(""),
+        value["component"].as_str().unwrap_or(""),
+        value["sourceShape"].as_str().unwrap_or(""),
     )
+}
+
+/// A finding's value node as the check writes it (`shaclTermText`): `<iri>`, or a literal in quotes
+/// with `"`, `\\`, LF and CR escaped and its language or non-string datatype. A blank value node
+/// is labeled by the engine's own parse, which this gate does not reproduce, so it refuses.
+fn finding_value(term: &Value) -> Result<Value, Refusal> {
+    if term.is_null() {
+        return Ok(Value::Null);
+    }
+    let text = term["value"].as_str().unwrap_or("");
+    match term["termType"].as_str() {
+        Some("NamedNode") => Ok(Value::String(format!("<{text}>"))),
+        Some("Literal") => {
+            let mut escaped = String::with_capacity(text.len() + 2);
+            escaped.push('"');
+            for character in text.chars() {
+                match character {
+                    '\n' => escaped.push_str("\\n"),
+                    '\r' => escaped.push_str("\\r"),
+                    '"' | '\\' => {
+                        escaped.push('\\');
+                        escaped.push(character);
+                    }
+                    other => escaped.push(other),
+                }
+            }
+            escaped.push('"');
+            let language = term["language"].as_str().unwrap_or("");
+            let datatype = term["datatype"].as_str().unwrap_or("");
+            if !language.is_empty() {
+                escaped.push('@');
+                escaped.push_str(language);
+            } else if !datatype.is_empty() && datatype != "http://www.w3.org/2001/XMLSchema#string" {
+                escaped.push_str("^^<");
+                escaped.push_str(datatype);
+                escaped.push('>');
+            }
+            Ok(Value::String(escaped))
+        }
+        _ => Err(Refusal::closed(
+            "this gate does not report a blank value node of a shape result",
+        )),
+    }
 }
 
 fn local_name(iri: &str) -> String {
