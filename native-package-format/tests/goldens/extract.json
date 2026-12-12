@@ -5,6 +5,7 @@
    "name": "fresh",
    "destination": "pkg"
   },
+  "scenario": null,
   "result": {
    "ok": {
     "archiveSha256": "1245bdd8c93c1caabcab2fb246cff5ef149717efa151adf15ffd9e8d7b366152",
@@ -57,6 +58,7 @@
    "name": "fresh",
    "destination": "pkg"
   },
+  "scenario": null,
   "result": {
    "ok": {
     "archiveSha256": "9935560446b759eb90fff31b3c3366d3d02d5cbb52865be6261b5c2d95a3a656",
@@ -186,6 +188,7 @@
    "name": "fresh",
    "destination": "pkg"
   },
+  "scenario": null,
   "result": {
    "ok": {
     "archiveSha256": "fbd956a3428534b84577a2d9c40f9c3113f20c8cd64dc0b9f1146cbbc6499721",
@@ -252,6 +255,7 @@
    "name": "fresh",
    "destination": "pkg"
   },
+  "scenario": null,
   "result": {
    "ok": {
     "archiveSha256": "695c4fd927f5af309ffe63ec91992f006a188302d4c3ffcd7e1936e2be5d1910",
@@ -381,6 +385,7 @@
    "name": "fresh",
    "destination": "pkg"
   },
+  "scenario": null,
   "result": {
    "error": {
     "code": "link-entry",
@@ -397,6 +402,7 @@
    "name": "fresh",
    "destination": "pkg"
   },
+  "scenario": null,
   "result": {
    "error": {
     "code": "traversal-path",
@@ -413,6 +419,7 @@
    "name": "fresh",
    "destination": "pkg"
   },
+  "scenario": null,
   "result": {
    "error": {
     "code": "case-conflict",
@@ -429,6 +436,7 @@
    "name": "fresh",
    "destination": "pkg"
   },
+  "scenario": null,
   "result": {
    "error": {
     "code": "conflicting-path",
@@ -445,6 +453,7 @@
    "name": "fresh",
    "destination": "pkg"
   },
+  "scenario": null,
   "result": {
    "error": {
     "code": "invalid-header",
@@ -461,6 +470,7 @@
    "name": "fresh",
    "destination": "pkg"
   },
+  "scenario": null,
   "result": {
    "error": {
     "code": "manifest-integrity",
@@ -477,6 +487,7 @@
    "name": "fresh",
    "destination": "pkg"
   },
+  "scenario": null,
   "result": {
    "error": {
     "code": "manifest-integrity",
@@ -493,6 +504,7 @@
    "name": "fresh",
    "destination": "pkg"
   },
+  "scenario": null,
   "result": {
    "error": {
     "code": "manifest-integrity",
@@ -509,6 +521,7 @@
    "name": "fresh",
    "destination": "pkg"
   },
+  "scenario": null,
   "result": {
    "error": {
     "code": "manifest-integrity",
@@ -525,6 +538,7 @@
    "name": "fresh",
    "destination": "pkg"
   },
+  "scenario": null,
   "result": {
    "error": {
     "code": "gzip-profile",
@@ -541,6 +555,7 @@
    "name": "fresh",
    "destination": "pkg"
   },
+  "scenario": null,
   "result": {
    "error": {
     "code": "gzip-profile",
@@ -557,6 +572,7 @@
    "name": "fresh",
    "destination": "pkg"
   },
+  "scenario": null,
   "result": {
    "error": {
     "code": "missing-manifest",
@@ -579,6 +595,7 @@
     ]
    ]
   },
+  "scenario": null,
   "result": {
    "error": {
     "code": "destination-conflict",
@@ -605,6 +622,7 @@
     ]
    ]
   },
+  "scenario": null,
   "result": {
    "error": {
     "code": "destination-conflict",
@@ -631,6 +649,7 @@
     ]
    ]
   },
+  "scenario": null,
   "result": {
    "error": {
     "code": "destination-conflict",
@@ -657,6 +676,7 @@
     ]
    ]
   },
+  "scenario": null,
   "result": {
    "error": {
     "code": "destination-conflict",
@@ -688,6 +708,7 @@
     ]
    ]
   },
+  "scenario": null,
   "result": {
    "error": {
     "code": "destination-unsafe",
@@ -710,6 +731,7 @@
    "name": "missing-parent",
    "destination": "missing/pkg"
   },
+  "scenario": null,
   "result": {
    "error": {
     "code": "destination-unsafe",
@@ -736,6 +758,7 @@
     ]
    ]
   },
+  "scenario": null,
   "result": {
    "ok": {
     "archiveSha256": "9935560446b759eb90fff31b3c3366d3d02d5cbb52865be6261b5c2d95a3a656",
@@ -875,6 +898,7 @@
     ]
    ]
   },
+  "scenario": null,
   "result": {
    "error": {
     "code": "destination-conflict",
@@ -895,6 +919,7 @@
    "name": "unicode-destination",
    "destination": "paquet-été"
   },
+  "scenario": null,
   "result": {
    "ok": {
     "archiveSha256": "9935560446b759eb90fff31b3c3366d3d02d5cbb52865be6261b5c2d95a3a656",
@@ -1034,6 +1059,7 @@
     ]
    ]
   },
+  "scenario": null,
   "result": {
    "error": {
     "code": "link-entry",
@@ -1047,6 +1073,676 @@
   "parentAfter": [
    "a",
    "a/b"
+  ]
+ },
+ {
+  "archive": "valid-nested",
+  "setup": {
+   "name": "fresh",
+   "destination": "pkg"
+  },
+  "scenario": {
+   "name": "token-unsafe",
+   "faults": [
+    {
+     "op": "token",
+     "value": "short"
+    }
+   ]
+  },
+  "result": {
+   "error": {
+    "code": "destination-unsafe",
+    "message": "The filesystem did not provide a safe extraction transaction token"
+   }
+  },
+  "tree": null,
+  "parentBefore": [],
+  "parentAfter": []
+ },
+ {
+  "archive": "valid-nested",
+  "setup": {
+   "name": "fresh",
+   "destination": "pkg"
+  },
+  "scenario": {
+   "name": "enforce-off",
+   "enforcePosixModes": false,
+   "faults": []
+  },
+  "result": {
+   "ok": {
+    "archiveSha256": "9935560446b759eb90fff31b3c3366d3d02d5cbb52865be6261b5c2d95a3a656",
+    "manifestSha256": "02930a6593ec866065577947f420c332f5d7c2f83334063e38f90dfec615e7d7",
+    "compressedBytes": 10775,
+    "decompressedBytes": 10752,
+    "manifestHex": "7b0a202022666f726d617456657273696f6e223a20312c0a20202261726368697665526f6f74223a20227061636b6167652f222c0a20202267656e6572617465644d616e696665737450617468223a20222e657264656e2f7061636b6167652d6d616e69666573742e6a736f6e222c0a20202263616e6f6e6963616c497269223a202268747470733a2f2f6578616d706c652e6f72672f6f6e746f6c6f676965732f64656d6f222c0a20202276657273696f6e223a2022312e302e30222c0a202022646570656e64656e63696573223a205b5d2c0a202022746f6f6c636861696e223a207b0a202020202276616c696461746f72223a207b0a2020202020202276657273696f6e223a2022322e312e30222c0a20202020202022736861323536223a202266383261663332313630626335333131326361313138616262663537666136666564343765623930323931613164316439326634333861653265643734656636220a202020207d2c0a2020202022726561736f6e6572223a207b0a2020202020202276657273696f6e223a2022302e392e34222c0a20202020202022736861323536223a202237613336376465343663623635653465313661343433303563373936353137336234333062346631366130313731633733306337656334323231363038616533220a202020207d0a20207d2c0a20202266696c6573223a205b0a202020207b0a2020202020202270617468223a2022524541444d452e6d64222c0a202020202020226279746553697a65223a20372c0a20202020202022736861323536223a202233316361366336316361336663633534303239613632626430383234343862383837313862393133643234653139353739343936396464326431323362393930222c0a2020202020202265786563757461626c65223a2066616c73650a202020207d2c0a202020207b0a2020202020202270617468223a202262696e2f72756e2e7368222c0a202020202020226279746553697a65223a2031302c0a20202020202022736861323536223a202261383037366433643238643231653032303132623230656166376462663735343039613632373731333434333930323566323832653336386533333035616266222c0a2020202020202265786563757461626c65223a20747275650a202020207d2c0a202020207b0a2020202020202270617468223a2022646f6e6ec3a965732fc3a974c3a92e74746c222c0a202020202020226279746553697a65223a20322c0a20202020202022736861323536223a202236376164386634316137626230613138633435663365666438663661333262646364383332626366386633663265623434303036633033643533303736653138222c0a2020202020202265786563757461626c65223a2066616c73650a202020207d2c0a202020207b0a2020202020202270617468223a20227372632f612f622f632e74746c222c0a202020202020226279746553697a65223a20312c0a20202020202022736861323536223a202232653764326330336139353037616532363565636635623533353638383561353333393361323032396432343133393439393732363561316132356165666336222c0a2020202020202265786563757461626c65223a2066616c73650a202020207d0a20205d0a7d0a",
+    "files": [
+     [
+      "README.md",
+      7,
+      "31ca6c61ca3fcc54029a62bd082448b88718b913d24e195794969dd2d123b990",
+      false,
+      420
+     ],
+     [
+      "bin/run.sh",
+      10,
+      "a8076d3d28d21e02012b20eaf7dbf75409a6277134439025f282e368e3305abf",
+      true,
+      493
+     ],
+     [
+      "données/été.ttl",
+      2,
+      "67ad8f41a7bb0a18c45f3efd8f6a32bdcd832bcf8f3f2eb44006c03d53076e18",
+      false,
+      420
+     ],
+     [
+      "src/a/b/c.ttl",
+      1,
+      "2e7d2c03a9507ae265ecf5b5356885a53393a2029d241394997265a1a25aefc6",
+      false,
+      420
+     ]
+    ]
+   }
+  },
+  "tree": [
+   [
+    ".erden",
+    "directory",
+    493,
+    null
+   ],
+   [
+    ".erden/package-manifest.json",
+    "file",
+    420,
+    "02930a6593ec866065577947f420c332f5d7c2f83334063e38f90dfec615e7d7"
+   ],
+   [
+    "README.md",
+    "file",
+    420,
+    "31ca6c61ca3fcc54029a62bd082448b88718b913d24e195794969dd2d123b990"
+   ],
+   [
+    "bin",
+    "directory",
+    493,
+    null
+   ],
+   [
+    "bin/run.sh",
+    "file",
+    493,
+    "a8076d3d28d21e02012b20eaf7dbf75409a6277134439025f282e368e3305abf"
+   ],
+   [
+    "données",
+    "directory",
+    493,
+    null
+   ],
+   [
+    "données/été.ttl",
+    "file",
+    420,
+    "67ad8f41a7bb0a18c45f3efd8f6a32bdcd832bcf8f3f2eb44006c03d53076e18"
+   ],
+   [
+    "src",
+    "directory",
+    493,
+    null
+   ],
+   [
+    "src/a",
+    "directory",
+    493,
+    null
+   ],
+   [
+    "src/a/b",
+    "directory",
+    493,
+    null
+   ],
+   [
+    "src/a/b/c.ttl",
+    "file",
+    420,
+    "2e7d2c03a9507ae265ecf5b5356885a53393a2029d241394997265a1a25aefc6"
+   ]
+  ],
+  "parentBefore": [],
+  "parentAfter": [
+   "pkg",
+   "pkg/.erden",
+   "pkg/.erden/package-manifest.json",
+   "pkg/README.md",
+   "pkg/bin",
+   "pkg/bin/run.sh",
+   "pkg/données",
+   "pkg/données/été.ttl",
+   "pkg/src",
+   "pkg/src/a",
+   "pkg/src/a/b",
+   "pkg/src/a/b/c.ttl"
+  ]
+ },
+ {
+  "archive": "valid-nested",
+  "setup": {
+   "name": "fresh",
+   "destination": "pkg"
+  },
+  "scenario": {
+   "name": "realpath-fails",
+   "faults": [
+    {
+     "op": "realpath",
+     "call": 1,
+     "action": "throw"
+    }
+   ]
+  },
+  "result": {
+   "error": {
+    "code": "destination-unsafe",
+    "message": "The extraction parent is unavailable"
+   }
+  },
+  "tree": null,
+  "parentBefore": [],
+  "parentAfter": []
+ },
+ {
+  "archive": "valid-nested",
+  "setup": {
+   "name": "fresh",
+   "destination": "pkg"
+  },
+  "scenario": {
+   "name": "first-rename-fails",
+   "faults": [
+    {
+     "op": "rename",
+     "call": 1,
+     "action": "throw"
+    }
+   ]
+  },
+  "result": {
+   "error": {
+    "code": "extraction-io",
+    "message": "Package extraction could not complete"
+   }
+  },
+  "tree": null,
+  "parentBefore": [],
+  "parentAfter": []
+ },
+ {
+  "archive": "valid-nested",
+  "setup": {
+   "name": "fresh",
+   "destination": "pkg"
+  },
+  "scenario": {
+   "name": "manifest-rename-fails",
+   "faults": [
+    {
+     "op": "rename",
+     "call": 5,
+     "action": "throw"
+    }
+   ]
+  },
+  "result": {
+   "error": {
+    "code": "extraction-io",
+    "message": "Package extraction could not complete"
+   }
+  },
+  "tree": null,
+  "parentBefore": [],
+  "parentAfter": []
+ },
+ {
+  "archive": "valid-nested",
+  "setup": {
+   "name": "fresh",
+   "destination": "pkg"
+  },
+  "scenario": {
+   "name": "third-chmod-fails",
+   "faults": [
+    {
+     "op": "chmod",
+     "call": 3,
+     "action": "throw"
+    }
+   ]
+  },
+  "result": {
+   "error": {
+    "code": "extraction-io",
+    "message": "Package extraction could not finalize a staged file"
+   }
+  },
+  "tree": null,
+  "parentBefore": [],
+  "parentAfter": []
+ },
+ {
+  "archive": "valid-nested",
+  "setup": {
+   "name": "fresh",
+   "destination": "pkg"
+  },
+  "scenario": {
+   "name": "sixth-chmod-fails",
+   "faults": [
+    {
+     "op": "chmod",
+     "call": 6,
+     "action": "throw"
+    }
+   ]
+  },
+  "result": {
+   "error": {
+    "code": "extraction-io",
+    "message": "Package extraction could not finalize a staged file"
+   }
+  },
+  "tree": null,
+  "parentBefore": [],
+  "parentAfter": []
+ },
+ {
+  "archive": "valid-nested",
+  "setup": {
+   "name": "fresh",
+   "destination": "pkg"
+  },
+  "scenario": {
+   "name": "write-no-progress",
+   "faults": [
+    {
+     "op": "write",
+     "call": 1,
+     "action": "zero"
+    }
+   ]
+  },
+  "result": {
+   "error": {
+    "code": "extraction-io",
+    "message": "The package extraction file write made no progress"
+   }
+  },
+  "tree": null,
+  "parentBefore": [],
+  "parentAfter": []
+ },
+ {
+  "archive": "valid-nested",
+  "setup": {
+   "name": "fresh",
+   "destination": "pkg"
+  },
+  "scenario": {
+   "name": "second-sync-fails",
+   "faults": [
+    {
+     "op": "sync",
+     "call": 2,
+     "action": "throw"
+    }
+   ]
+  },
+  "result": {
+   "error": {
+    "code": "extraction-io",
+    "message": "Package extraction could not finalize a staged file"
+   }
+  },
+  "tree": null,
+  "parentBefore": [],
+  "parentAfter": []
+ },
+ {
+  "archive": "valid-nested",
+  "setup": {
+   "name": "fresh",
+   "destination": "pkg"
+  },
+  "scenario": {
+   "name": "staging-mkdir-race",
+   "faults": [
+    {
+     "op": "mkdir",
+     "call": 1,
+     "action": "after"
+    }
+   ]
+  },
+  "result": {
+   "error": {
+    "code": "extraction-rollback-unsafe",
+    "message": "An extraction path appeared without a captured invocation ownership identity"
+   }
+  },
+  "tree": null,
+  "parentBefore": [],
+  "parentAfter": [
+   ".pkg.erden-extract-<token>"
+  ]
+ },
+ {
+  "archive": "valid-nested",
+  "setup": {
+   "name": "fresh",
+   "destination": "pkg"
+  },
+  "scenario": {
+   "name": "target-mkdir-race",
+   "faults": [
+    {
+     "op": "mkdir",
+     "call": 5,
+     "action": "after"
+    }
+   ]
+  },
+  "result": {
+   "error": {
+    "code": "extraction-rollback-unsafe",
+    "message": "Package extraction stopped because invocation-owned cleanup could not be proven safe"
+   }
+  },
+  "tree": null,
+  "parentBefore": [],
+  "parentAfter": [
+   ".pkg.erden-extract-<token>",
+   ".pkg.erden-extract-<token>/src"
+  ]
+ },
+ {
+  "archive": "valid-nested",
+  "setup": {
+   "name": "fresh",
+   "destination": "pkg"
+  },
+  "scenario": {
+   "name": "fourth-readdir-fails",
+   "faults": [
+    {
+     "op": "readdir",
+     "call": 4,
+     "action": "throw"
+    }
+   ]
+  },
+  "result": {
+   "error": {
+    "code": "destination-unsafe",
+    "message": "The extraction parent cannot be inspected"
+   }
+  },
+  "tree": null,
+  "parentBefore": [],
+  "parentAfter": []
+ },
+ {
+  "archive": "valid-nested",
+  "setup": {
+   "name": "fresh",
+   "destination": "pkg"
+  },
+  "scenario": {
+   "name": "late-readdir-fails",
+   "faults": [
+    {
+     "op": "readdir",
+     "call": 9,
+     "action": "throw"
+    }
+   ]
+  },
+  "result": {
+   "error": {
+    "code": "destination-unsafe",
+    "message": "The extraction parent cannot be inspected"
+   }
+  },
+  "tree": null,
+  "parentBefore": [],
+  "parentAfter": []
+ },
+ {
+  "archive": "valid-nested",
+  "setup": {
+   "name": "fresh",
+   "destination": "pkg"
+  },
+  "scenario": {
+   "name": "lstat-fails-mid",
+   "faults": [
+    {
+     "op": "lstat",
+     "call": 12,
+     "action": "throw"
+    }
+   ]
+  },
+  "result": {
+   "error": {
+    "code": "extraction-io",
+    "message": "A staged package file changed while it was written"
+   }
+  },
+  "tree": null,
+  "parentBefore": [],
+  "parentAfter": []
+ },
+ {
+  "archive": "valid-nested",
+  "setup": {
+   "name": "fresh",
+   "destination": "pkg"
+  },
+  "scenario": {
+   "name": "lstat-fails-late",
+   "faults": [
+    {
+     "op": "lstat",
+     "call": 60,
+     "action": "throw"
+    }
+   ]
+  },
+  "result": {
+   "error": {
+    "code": "extraction-rollback-unsafe",
+    "message": "The reserved extraction ancestry changed before directory creation"
+   }
+  },
+  "tree": null,
+  "parentBefore": [],
+  "parentAfter": []
+ },
+ {
+  "archive": "valid-nested",
+  "setup": {
+   "name": "fresh",
+   "destination": "pkg"
+  },
+  "scenario": {
+   "name": "open-fails",
+   "faults": [
+    {
+     "op": "open",
+     "call": 2,
+     "action": "throw"
+    }
+   ]
+  },
+  "result": {
+   "error": {
+    "code": "extraction-io",
+    "message": "A staged package file changed while it was written"
+   }
+  },
+  "tree": null,
+  "parentBefore": [],
+  "parentAfter": []
+ },
+ {
+  "archive": "valid-nested",
+  "setup": {
+   "name": "fresh",
+   "destination": "pkg"
+  },
+  "scenario": {
+   "name": "stat-fails",
+   "faults": [
+    {
+     "op": "stat",
+     "call": 3,
+     "action": "throw"
+    }
+   ]
+  },
+  "result": {
+   "error": {
+    "code": "extraction-io",
+    "message": "A staged package file changed while it was written"
+   }
+  },
+  "tree": null,
+  "parentBefore": [],
+  "parentAfter": []
+ },
+ {
+  "archive": "valid-nested",
+  "setup": {
+   "name": "fresh",
+   "destination": "pkg"
+  },
+  "scenario": {
+   "name": "read-fails",
+   "faults": [
+    {
+     "op": "read",
+     "call": 1,
+     "action": "throw"
+    }
+   ]
+  },
+  "result": {
+   "error": {
+    "code": "extraction-io",
+    "message": "A staged package file changed while it was written"
+   }
+  },
+  "tree": null,
+  "parentBefore": [],
+  "parentAfter": []
+ },
+ {
+  "archive": "valid-nested",
+  "setup": {
+   "name": "fresh",
+   "destination": "pkg"
+  },
+  "scenario": {
+   "name": "rename-and-rm-fail",
+   "faults": [
+    {
+     "op": "rename",
+     "call": 2,
+     "action": "throw"
+    },
+    {
+     "op": "rm",
+     "call": "all",
+     "action": "throw"
+    }
+   ]
+  },
+  "result": {
+   "error": {
+    "code": "extraction-rollback-unsafe",
+    "message": "Package extraction stopped because invocation-owned cleanup could not be proven safe"
+   }
+  },
+  "tree": null,
+  "parentBefore": [],
+  "parentAfter": [
+   ".pkg.erden-extract-<token>",
+   ".pkg.erden-extract-<token>/bin",
+   ".pkg.erden-extract-<token>/bin/run.sh",
+   ".pkg.erden-extract-<token>/données",
+   ".pkg.erden-extract-<token>/données/été.ttl",
+   ".pkg.erden-extract-<token>/src",
+   ".pkg.erden-extract-<token>/src/a",
+   ".pkg.erden-extract-<token>/src/a/b",
+   ".pkg.erden-extract-<token>/src/a/b/c.ttl",
+   ".pkg.erden-manifest-<token>",
+   "pkg",
+   "pkg/README.md"
+  ]
+ },
+ {
+  "archive": "valid-nested",
+  "setup": {
+   "name": "fresh",
+   "destination": "pkg"
+  },
+  "scenario": {
+   "name": "rename-and-rmdir-fail",
+   "faults": [
+    {
+     "op": "rename",
+     "call": 5,
+     "action": "throw"
+    },
+    {
+     "op": "rmdir",
+     "call": "all",
+     "action": "throw"
+    }
+   ]
+  },
+  "result": {
+   "error": {
+    "code": "extraction-rollback-unsafe",
+    "message": "Package extraction stopped because invocation-owned cleanup could not be proven safe"
+   }
+  },
+  "tree": null,
+  "parentBefore": [],
+  "parentAfter": [
+   ".pkg.erden-extract-<token>",
+   ".pkg.erden-extract-<token>/.erden",
+   ".pkg.erden-extract-<token>/bin",
+   ".pkg.erden-extract-<token>/données",
+   ".pkg.erden-extract-<token>/src",
+   ".pkg.erden-extract-<token>/src/a",
+   ".pkg.erden-extract-<token>/src/a/b",
+   "pkg",
+   "pkg/.erden",
+   "pkg/bin",
+   "pkg/données",
+   "pkg/src",
+   "pkg/src/a",
+   "pkg/src/a/b"
   ]
  }
 ]

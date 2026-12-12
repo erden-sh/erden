@@ -1294,6 +1294,76 @@ const extractionArchives = [
     'missing-manifest',
 ];
 
+/**
+ * Injected filesystem faults, counted per operation name in call order (`open` counts both read and exclusive opens),
+ * so the Rust run must make the same calls in the same order to fail at the same step.
+ */
+const faultScenarios = [
+    { name: 'token-unsafe', faults: [{ op: 'token', value: 'short' }] },
+    { name: 'enforce-off', enforcePosixModes: false, faults: [] },
+    { name: 'realpath-fails', faults: [{ op: 'realpath', call: 1, action: 'throw' }] },
+    { name: 'first-rename-fails', faults: [{ op: 'rename', call: 1, action: 'throw' }] },
+    { name: 'manifest-rename-fails', faults: [{ op: 'rename', call: 5, action: 'throw' }] },
+    { name: 'third-chmod-fails', faults: [{ op: 'chmod', call: 3, action: 'throw' }] },
+    { name: 'sixth-chmod-fails', faults: [{ op: 'chmod', call: 6, action: 'throw' }] },
+    { name: 'write-no-progress', faults: [{ op: 'write', call: 1, action: 'zero' }] },
+    { name: 'second-sync-fails', faults: [{ op: 'sync', call: 2, action: 'throw' }] },
+    { name: 'staging-mkdir-race', faults: [{ op: 'mkdir', call: 1, action: 'after' }] },
+    { name: 'target-mkdir-race', faults: [{ op: 'mkdir', call: 5, action: 'after' }] },
+    { name: 'fourth-readdir-fails', faults: [{ op: 'readdir', call: 4, action: 'throw' }] },
+    { name: 'late-readdir-fails', faults: [{ op: 'readdir', call: 9, action: 'throw' }] },
+    { name: 'lstat-fails-mid', faults: [{ op: 'lstat', call: 12, action: 'throw' }] },
+    { name: 'lstat-fails-late', faults: [{ op: 'lstat', call: 60, action: 'throw' }] },
+    { name: 'open-fails', faults: [{ op: 'open', call: 2, action: 'throw' }] },
+    { name: 'stat-fails', faults: [{ op: 'stat', call: 3, action: 'throw' }] },
+    { name: 'read-fails', faults: [{ op: 'read', call: 1, action: 'throw' }] },
+    {
+        name: 'rename-and-rm-fail',
+        faults: [
+            { op: 'rename', call: 2, action: 'throw' },
+            { op: 'rm', call: 'all', action: 'throw' },
+        ],
+    },
+    {
+        name: 'rename-and-rmdir-fail',
+        faults: [
+            { op: 'rename', call: 5, action: 'throw' },
+            { op: 'rmdir', call: 'all', action: 'throw' },
+        ],
+    },
+];
+
+function faultOperations(scenario) {
+    const node = pf.makeNodePackageExtractionOperations();
+    const counts = new Map();
+    const overrides = {};
+    if (scenario.enforcePosixModes !== undefined) overrides.enforcePosixModes = scenario.enforcePosixModes;
+    for (const fault of scenario.faults) {
+        if (fault.op === 'token') {
+            overrides.token = () => fault.value;
+        }
+    }
+    const names = ['lstat', 'mkdir', 'open', 'read', 'write', 'stat', 'sync', 'readdir', 'realpath', 'rename', 'rm', 'rmdir', 'chmod'];
+    for (const name of names) {
+        const original = node[name];
+        overrides[name] = async (...args) => {
+            // lstat calls are counted from the parent's realpath on, so the count does not depend on how deep the
+            // temporary directory is.
+            if (name === 'lstat' && !counts.has('realpath')) return await original(...args);
+            const call = (counts.get(name) ?? 0) + 1;
+            counts.set(name, call);
+            const fault = scenario.faults.find((candidate) => candidate.op === name && (candidate.call === 'all' || candidate.call === call));
+            if (fault === undefined) return await original(...args);
+            const injected = Object.assign(new Error(`injected ${name} failure`), { code: 'EIO' });
+            if (fault.action === 'throw') throw injected;
+            if (fault.action === 'zero') return { bytesWritten: 0 };
+            await original(...args);
+            throw Object.assign(new Error(`injected ${name} race`), { code: 'EEXIST' });
+        };
+    }
+    return pf.makeNodePackageExtractionOperations(overrides);
+}
+
 function makeSetup(parent, setup) {
     for (const [kind, path, target] of setup.before ?? []) {
         const full = join(parent, path);
@@ -1312,6 +1382,7 @@ async function captureExtract(archives) {
         for (const name of extractionArchives) runs.push({ archive: name, setup: extractionSetups[0] });
         for (const setup of extractionSetups.slice(1)) runs.push({ archive: 'valid-nested', setup });
         runs.push({ archive: 'tar-symlink', setup: extractionSetups.find(({ name }) => name === 'nested-parent') });
+        for (const scenario of faultScenarios) runs.push({ archive: 'valid-nested', setup: extractionSetups[0], scenario });
         let index = 0;
         for (const run of runs) {
             const parent = join(base, String(index));
@@ -1324,7 +1395,11 @@ async function captureExtract(archives) {
             let result;
             try {
                 const exit = await Effect.runPromiseExit(
-                    pf.extractPackageArchive(Uint8Array.from(byName.get(run.archive)), { destination: run.setup.destination }),
+                    pf.extractPackageArchive(
+                        Uint8Array.from(byName.get(run.archive)),
+                        { destination: run.setup.destination },
+                        run.scenario === undefined ? undefined : faultOperations(run.scenario),
+                    ),
                 );
                 result = Exit.isSuccess(exit)
                     ? { ok: summarizeValidated(exit.value) }
@@ -1337,6 +1412,7 @@ async function captureExtract(archives) {
             out.push({
                 archive: run.archive,
                 setup: run.setup,
+                scenario: run.scenario ?? null,
                 result,
                 tree,
                 parentBefore: before,
@@ -1376,6 +1452,96 @@ function captureLocations() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// Sweeps: every code point through the Unicode-dependent rules, and seeded random globs and ranges
+
+/** Per 4096-code-point block, the SHA-256 of each rule's answers, one line per code point. */
+function captureCodePoints() {
+    const blocks = [];
+    for (let start = 0; start < 0x110000; start += 0x1000) {
+        const keys = [];
+        const nfc = [];
+        const paths = [];
+        for (let cp = start; cp < start + 0x1000; cp += 1) {
+            if (cp >= 0xd800 && cp <= 0xdfff) continue;
+            const character = String.fromCodePoint(cp);
+            keys.push(pf.portablePathCollisionKey(character));
+            nfc.push(`${character}\u0301`.normalize('NFC'));
+            const normalized = attempt(() => pf.normalizePackagePath(`a${character}b/${character}`));
+            paths.push('ok' in normalized ? normalized.ok : normalized.error.code);
+        }
+        blocks.push({
+            start,
+            keys: sha(encoder.encode(keys.join('\n'))),
+            nfc: sha(encoder.encode(nfc.join('\n'))),
+            paths: sha(encoder.encode(paths.join('\n'))),
+        });
+    }
+    return blocks;
+}
+
+function seeded(seed) {
+    let value = seed >>> 0;
+    return (limit) => {
+        value = (Math.imul(value, 1103515245) + 12345) >>> 0;
+        return (value >>> 8) % limit;
+    };
+}
+
+function randomStrings(seed, alphabet, count, maxTokens) {
+    const next = seeded(seed);
+    const out = [];
+    for (let index = 0; index < count; index += 1) {
+        const length = 1 + next(maxTokens);
+        let value = '';
+        for (let token = 0; token < length; token += 1) value += alphabet[next(alphabet.length)];
+        out.push(value);
+    }
+    return out;
+}
+
+const globAlphabet = ['a', 'b', '-', '!', '^', ']', '[', '\\', '*', '?', '/', 'é', ' ', '#', '.'];
+const globQueries = ['a', 'b', '-', 'ab', 'a/b', '[', '\\', ']', 'é', 'a-b', '!', '^', 'x/a', 'a/b/c', '.a', 'a ', '#', 'b/a'];
+const rangeAlphabet = ['1', '0', '2', '.', 'x', '*', '^', '~', '>', '<', '=', '-', ' ', '||', '+', 'a', 'v', '1.2.3', ' - ', '0.0', 'X', 'b.1'];
+const rangeVersions = ['0.0.0', '0.0.1', '0.1.0', '1.0.0', '1.2.3', '1.2.3-a', '1.2.3-a.1', '1.2.4-0', '2.0.0', '2.0.0-b.1', '10.0.0'];
+
+function answers(fn) {
+    try {
+        return fn();
+    } catch (error) {
+        return `error:${error?.code ?? error?.name}`;
+    }
+}
+
+function captureSweeps() {
+    const globs = randomStrings(11, globAlphabet, 3000, 7);
+    const ranges = randomStrings(23, rangeAlphabet, 4000, 7);
+    return {
+        codePoints: captureCodePoints(),
+        globQueries,
+        globs: globs.map((glob) => ({
+            glob,
+            git: answers(() => {
+                const rules = pf.makeGitIgnoreRules(encoder.encode(glob));
+                return globQueries
+                    .flatMap((path) => [rules.match(path, false), rules.match(path, true)])
+                    .map((value) => (value === undefined ? 'n' : value ? '1' : '0'))
+                    .join('');
+            }),
+            package: answers(() => {
+                const policy = pf.makePackageIgnorePolicy({ erdenIgnore: encoder.encode(glob) });
+                return globQueries.map((path) => (policy.isIgnored(path) ? '1' : '0')).join('');
+            }),
+        })),
+        rangeVersions,
+        ranges: ranges.map((range) => ({
+            range,
+            supported: pf.isSupportedRange(range),
+            satisfies: rangeVersions.map((version) => (pf.satisfiesRange(version, range) ? '1' : '0')).join(''),
+        })),
+    };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 
 const archives = buildArchives();
 const goldens = {
@@ -1387,6 +1553,7 @@ const goldens = {
     'limits.json': await captureLimits(archives),
     'extract.json': await captureExtract(archives),
     'location.json': captureLocations(),
+    'sweeps.json': captureSweeps(),
 };
 
 let stale = 0;

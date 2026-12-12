@@ -782,12 +782,27 @@ fn extraction() {
                 _ => std::os::unix::fs::symlink(s(&step[2]), &target).expect("symlink"),
             }
         }
-        let ops = InDirectory(parent.to_string_lossy().into_owned());
+        let directory = parent.to_string_lossy().into_owned();
+        let plain = InDirectory(directory.clone());
+        let faulty = FaultOps {
+            directory,
+            scenario: case["scenario"].clone(),
+            counts: Default::default(),
+        };
+        let ops: &dyn ExtractionOps = if case["scenario"].is_null() {
+            &plain
+        } else {
+            &faulty
+        };
+        let label = match case["scenario"].get("name") {
+            Some(name) => format!("{label} with {}", s(name)),
+            None => label,
+        };
         let options = ExtractOptions {
             destination: s(&setup["destination"]).to_owned(),
             ..Default::default()
         };
-        let result = extract_package_archive_with(std::iter::once(Ok(bytes)), &options, &ops);
+        let result = extract_package_archive_with(std::iter::once(Ok(bytes)), &options, ops);
         let actual = result.as_ref().map_or_else(codec_error, summarize);
         m.eq(format!("extract {label}"), &actual, &case["result"]);
         if result.is_ok() {
@@ -842,6 +857,249 @@ fn locations() {
             format!("location {}", case["pieces"]),
             &actual,
             &case["result"],
+        );
+    }
+    m.finish();
+}
+
+/// Injected faults, counted per operation name in call order exactly as `scripts/capture-goldens.mjs` counts them.
+struct FaultOps {
+    directory: String,
+    scenario: Value,
+    counts: std::cell::RefCell<std::collections::HashMap<&'static str, u64>>,
+}
+
+enum Injected {
+    None,
+    Throw,
+    Zero,
+    After,
+}
+
+impl FaultOps {
+    fn hit(&self, name: &'static str) -> Injected {
+        let mut counts = self.counts.borrow_mut();
+        if name == "lstat" && !counts.contains_key("realpath") {
+            return Injected::None;
+        }
+        let call = {
+            let entry = counts.entry(name).or_insert(0);
+            *entry += 1;
+            *entry
+        };
+        let fault = self.scenario["faults"]
+            .as_array()
+            .expect("faults")
+            .iter()
+            .find(|fault| {
+                fault["op"] == name
+                    && (fault["call"] == "all" || fault["call"].as_u64() == Some(call))
+            });
+        match fault.map(|fault| s(&fault["action"])) {
+            None => Injected::None,
+            Some("throw") => Injected::Throw,
+            Some("zero") => Injected::Zero,
+            Some(_) => Injected::After,
+        }
+    }
+
+    fn run<T>(
+        &self,
+        name: &'static str,
+        operation: impl FnOnce() -> std::io::Result<T>,
+    ) -> std::io::Result<T> {
+        match self.hit(name) {
+            Injected::None | Injected::Zero => operation(),
+            Injected::Throw => Err(std::io::Error::other(format!("injected {name} failure"))),
+            Injected::After => {
+                operation()?;
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::AlreadyExists,
+                    format!("injected {name} race"),
+                ))
+            }
+        }
+    }
+}
+
+impl ExtractionOps for FaultOps {
+    fn lstat(&self, path: &str) -> std::io::Result<Stat> {
+        self.run("lstat", || NodeOps.lstat(path))
+    }
+    fn mkdir(&self, path: &str, mode: u32) -> std::io::Result<()> {
+        self.run("mkdir", || NodeOps.mkdir(path, mode))
+    }
+    fn open_read(&self, path: &str) -> std::io::Result<std::fs::File> {
+        self.run("open", || NodeOps.open_read(path))
+    }
+    fn open_exclusive(&self, path: &str, mode: u32) -> std::io::Result<std::fs::File> {
+        self.run("open", || NodeOps.open_exclusive(path, mode))
+    }
+    fn fstat(&self, file: &std::fs::File) -> std::io::Result<Stat> {
+        self.run("stat", || NodeOps.fstat(file))
+    }
+    fn read_at(
+        &self,
+        file: &std::fs::File,
+        buffer: &mut [u8],
+        position: u64,
+    ) -> std::io::Result<usize> {
+        self.run("read", || NodeOps.read_at(file, buffer, position))
+    }
+    fn write(&self, file: &mut std::fs::File, bytes: &[u8]) -> std::io::Result<usize> {
+        match self.hit("write") {
+            Injected::Zero => Ok(0),
+            Injected::Throw => Err(std::io::Error::other("injected write failure")),
+            _ => NodeOps.write(file, bytes),
+        }
+    }
+    fn sync(&self, file: &std::fs::File) -> std::io::Result<()> {
+        self.run("sync", || NodeOps.sync(file))
+    }
+    fn readdir(&self, path: &str) -> std::io::Result<Vec<String>> {
+        self.run("readdir", || NodeOps.readdir(path))
+    }
+    fn realpath(&self, path: &str) -> std::io::Result<String> {
+        self.run("realpath", || NodeOps.realpath(path))
+    }
+    fn rename(&self, from: &str, to: &str) -> std::io::Result<()> {
+        self.run("rename", || NodeOps.rename(from, to))
+    }
+    fn rm(&self, path: &str) -> std::io::Result<()> {
+        self.run("rm", || NodeOps.rm(path))
+    }
+    fn rmdir(&self, path: &str) -> std::io::Result<()> {
+        self.run("rmdir", || NodeOps.rmdir(path))
+    }
+    fn chmod(&self, path: &str, mode: u32) -> std::io::Result<()> {
+        self.run("chmod", || NodeOps.chmod(path, mode))
+    }
+    fn enforce_posix_modes(&self) -> bool {
+        self.scenario["enforcePosixModes"].as_bool().unwrap_or(true)
+    }
+    fn token(&self) -> String {
+        let token = self.scenario["faults"]
+            .as_array()
+            .expect("faults")
+            .iter()
+            .find(|fault| fault["op"] == "token");
+        token.map_or_else(|| NodeOps.token(), |fault| s(&fault["value"]).to_owned())
+    }
+    fn cwd(&self) -> std::io::Result<String> {
+        Ok(self.directory.clone())
+    }
+}
+
+fn block_hash(lines: &[String]) -> String {
+    sha(lines.join("\n").as_bytes())
+}
+
+#[test]
+fn unicode_sweep() {
+    let golden = goldens("sweeps.json");
+    let mut m = Mismatches::new("code point sweep");
+    for block in golden["codePoints"].as_array().expect("blocks") {
+        let start = block["start"].as_u64().expect("start") as u32;
+        let (mut keys, mut nfc, mut paths) = (Vec::new(), Vec::new(), Vec::new());
+        for cp in start..start + 0x1000 {
+            let Some(character) = char::from_u32(cp) else {
+                continue;
+            };
+            keys.push(portable_path_collision_key(&character.to_string()));
+            nfc.push(erden_package_format::js::nfc(&format!("{character}\u{301}")).into_owned());
+            paths.push(
+                match normalize_package_path(&format!("a{character}b/{character}")) {
+                    Ok(path) => path,
+                    Err(error) => error.code.as_str().to_owned(),
+                },
+            );
+        }
+        let label = format!("block U+{start:04X}");
+        m.eq(
+            format!("{label} collision keys"),
+            &json!(block_hash(&keys)),
+            &block["keys"],
+        );
+        m.eq(
+            format!("{label} NFC"),
+            &json!(block_hash(&nfc)),
+            &block["nfc"],
+        );
+        m.eq(
+            format!("{label} normalizePackagePath"),
+            &json!(block_hash(&paths)),
+            &block["paths"],
+        );
+    }
+    m.finish();
+}
+
+#[test]
+fn random_globs_and_ranges() {
+    let golden = goldens("sweeps.json");
+    let mut m = Mismatches::new("random sweep");
+    let queries: Vec<&str> = golden["globQueries"]
+        .as_array()
+        .expect("queries")
+        .iter()
+        .map(s)
+        .collect();
+    for case in golden["globs"].as_array().expect("globs") {
+        let glob = s(&case["glob"]);
+        let git = match GitIgnoreRules::new(glob.as_bytes()) {
+            Ok(rules) => queries
+                .iter()
+                .flat_map(|path| [rules.matches(path, false), rules.matches(path, true)])
+                .map(|value| match value {
+                    None => 'n',
+                    Some(true) => '1',
+                    Some(false) => '0',
+                })
+                .collect::<String>(),
+            Err(GitIgnoreError::Fixture(error)) => format!("error:{}", error.code.as_str()),
+            Err(GitIgnoreError::Regex(_)) => "error:SyntaxError".to_owned(),
+        };
+        m.eq(format!("git glob {glob:?}"), &json!(git), &case["git"]);
+        let package = match PackageIgnorePolicy::new(Some(glob.as_bytes()), None) {
+            Ok(policy) => queries
+                .iter()
+                .map(|path| if policy.is_ignored(path) { '1' } else { '0' })
+                .collect::<String>(),
+            Err(error) => format!("error:{}", error.code.as_str()),
+        };
+        m.eq(
+            format!("package glob {glob:?}"),
+            &json!(package),
+            &case["package"],
+        );
+    }
+    let versions: Vec<&str> = golden["rangeVersions"]
+        .as_array()
+        .expect("versions")
+        .iter()
+        .map(s)
+        .collect();
+    for case in golden["ranges"].as_array().expect("ranges") {
+        let range = s(&case["range"]);
+        m.eq(
+            format!("supported {range:?}"),
+            &json!(is_supported_range(range)),
+            &case["supported"],
+        );
+        let satisfies: String = versions
+            .iter()
+            .map(|version| {
+                if satisfies_range(version, range) {
+                    '1'
+                } else {
+                    '0'
+                }
+            })
+            .collect();
+        m.eq(
+            format!("satisfies {range:?}"),
+            &json!(satisfies),
+            &case["satisfies"],
         );
     }
     m.finish();
