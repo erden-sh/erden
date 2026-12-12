@@ -9,6 +9,7 @@
 // UTF-8 (lone surrogates) are written as UTF-16 code unit arrays; every output string is passed through UTF-8 the
 // way Node.js writes it to a stream (a lone surrogate becomes U+FFFD).
 
+import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -27,7 +28,8 @@ process.cwd = () => CWD;
 
 const utf8 = (value) => Buffer.from(value, 'utf8').toString('utf8');
 const wellFormed = (value) => value.isWellFormed();
-const encodeText = (text) => (wellFormed(text) ? { text } : { units: Array.from(text, (_, i) => text.charCodeAt(i)) });
+const encodeText = (text) =>
+    wellFormed(text) ? { text } : { units: Array.from({ length: text.length }, (_, i) => text.charCodeAt(i)) };
 
 function generator(seed) {
     let state = seed >>> 0;
@@ -365,8 +367,440 @@ function serializeCases() {
     return cases;
 }
 
-// TOML and YAML corpora are appended as their ports land.
-const golden = { cwd: CWD, parse: jsonCases(), serialize: serializeCases() };
+// ---------------------------------------------------------------------------------------------------------------
+// TOML
+
+const BARE_KEY = /^[A-Za-z0-9_-]+$/u;
+
+function tomlValue(value) {
+    if (typeof value === 'string') {
+        return JSON.stringify(value);
+    }
+    if (typeof value === 'number') {
+        return Object.is(value, -0) ? '-0.0' : String(value);
+    }
+    if (typeof value === 'boolean') {
+        return String(value);
+    }
+    if (Array.isArray(value)) {
+        return `[${value.map(tomlValue).join(', ')}]`;
+    }
+    if (value === null) {
+        throw new Error('TOML has no null');
+    }
+    return `{ ${Object.entries(value)
+        .map(([key, child]) => `${JSON.stringify(key)} = ${tomlValue(child)}`)
+        .join(', ')} }`;
+}
+
+// A manifest value as TOML: inline (every key quoted, objects inline) or with [table] headers and bare keys.
+function toToml(value, headers) {
+    const key = (name) => (headers && BARE_KEY.test(name) ? name : JSON.stringify(name));
+    const lines = [];
+    const tables = [];
+    for (const [name, child] of Object.entries(value)) {
+        if (headers && child !== null && typeof child === 'object' && !Array.isArray(child)) {
+            tables.push([name, child]);
+        } else {
+            lines.push(`${key(name)} = ${tomlValue(child)}`);
+        }
+    }
+    for (const [name, child] of tables) {
+        lines.push('', `[${key(name)}]`);
+        for (const [inner, grandchild] of Object.entries(child)) {
+            lines.push(`${key(inner)} = ${tomlValue(grandchild)}`);
+        }
+    }
+    return `${lines.join('\n')}\n`;
+}
+
+// A case that touches Object.prototype members runs in its own process: @iarna/toml mutates the shared built-in
+// functions it reaches, which would leak into later cases.
+function isolatedParseCase(label, filePath, text, tools = null) {
+    const child = spawnSync(process.execPath, [fileURLToPath(import.meta.url), '--isolated'], {
+        input: JSON.stringify({ label, filePath, text, tools }),
+        encoding: 'utf8',
+    });
+    if (child.status !== 0) {
+        throw new Error(`isolated case ${label} failed: ${child.stderr}`);
+    }
+    return JSON.parse(child.stdout);
+}
+
+const TOML_FILE = '/project/erden.config.toml';
+const TOML_HEAD = 'schemaVersion = 1\ncanonicalIri = "urn:x:y"\nalias = "@x/y"\nownedIriPrefixes = ["urn:x:"]\n';
+const TOML_TAIL = '[sources]\nontology = ["a.ttl"]\n';
+const TOML_MINIMAL = `${TOML_HEAD}${TOML_TAIL}`;
+
+function tomlRawTexts(text) {
+    const head = TOML_HEAD;
+    const tail = TOML_TAIL;
+    const minimal = TOML_MINIMAL;
+    const titled = (value) => `title = ${value}\n${minimal}`;
+    const tq = "'''";
+    return [
+        ['bom', `\ufeff${text}`],
+        ['double-bom', `\ufeff\ufeff${text}`],
+        ['empty', ''],
+        ['whitespace', ' \n\t \n'],
+        ['comment-only', '# x\n'],
+        ['comment-eof', `${minimal}# tail`],
+        ['crlf', text.replaceAll('\n', '\r\n')],
+        ['crlf-unknown-late', `${text.replaceAll('\n', '\r\n')}\r\n[extra]\r\nx = 1\r\n`],
+        ['cr-only', text.replaceAll('\n', '\r')],
+        ['cr-mid-line', `a = 1\rb = 2\n${minimal}`],
+        ['duplicate-key', text.replace('title = "Acme ontology"', 'title = "Acme ontology"\ntitle = "Again"')],
+        ['duplicate-table', `${text}\n[sources]\n`],
+        ['duplicate-nested', text.replace('cli = "0.4.0"', 'cli = "0.4.0"\ncli = "0.4.0"')],
+        ['duplicate-indented', `${minimal}  title = "a"\n    title = "b"\n`],
+        ['duplicate-crlf', `${minimal}title = "a"\r\ntitle = "b"\r\n`],
+        ['dotted-redefine', `a = 1\na.b = 2\n${minimal}`],
+        ['dotted-then-table', `${minimal}[x]\na.b = 1\n[x.a]\nc = 2\n`],
+        ['table-twice', `${minimal}[x]\nb = 1\n[x]\n`],
+        ['array-of-tables', `${minimal}[[x]]\na = 1\n[[x]]\na = 2\n[x.b]\nc = 1\n`],
+        ['array-of-tables-dup', `${minimal}[[x]]\na = 1\n[x]\n`],
+        ['extend-inline-array', `x = [1]\n${minimal}[[x]]\n`],
+        ['extend-inline-array-dotted', `x = [1]\n${minimal}[[x.y]]\n`],
+        ['extend-inline-table', `x = { a = 1 }\n${minimal}[[x.y]]\n`],
+        ['redefine-inline-table', `x = { a = 1 }\n${minimal}[x.b]\n`],
+        ['list-over-scalar', `x = 1\n${minimal}[[x]]\n`],
+        ['list-dotted-over-scalar', `x = 1\n${minimal}[[x.y]]\n`],
+        ['table-dotted-over-scalar', `x = 1\n${minimal}[x.y]\n`],
+        ['header-spaces', `${head}[ sources ]\nontology = ["a.ttl"]\nextra = 1\n`],
+        ['header-dotted-spaces', `${head}[ sources . deep ]\nx = 1\n${tail}`],
+        ['header-comment', `${head}[sources] # c\nontology = ["a.ttl"]\n`],
+        ['header-garbage', `${head}[sources] x\n`],
+        ['header-unclosed', `${head}[sources\n`],
+        ['header-empty', `${head}[]\n`],
+        ['header-quoted', `${head}["sources"]\nontology = ["a.ttl"]\n"ex\\"tra" = 1\n`],
+        ['list-header-unclosed', `${head}[[x]\n`],
+        ['list-header-garbage', `${head}[[x]] y\n`],
+        ['unterminated-string', `${head}title = "abc\n${tail}`],
+        ['unterminated-string-eof', `${minimal}title = "abc`],
+        ['unterminated-literal-eof', `${minimal}title = 'abc`],
+        ['unterminated-multiline', `${minimal}title = """abc\n`],
+        ['unterminated-multiline-literal', `${minimal}title = ${tq}abc\n`],
+        ['missing-equals', `title "x"\n${minimal}`],
+        ['missing-value', `title =\n${minimal}`],
+        ['missing-value-eof', `${minimal}title =`],
+        ['key-eof', `${minimal}title`],
+        ['dot-eof', `${minimal}title.`],
+        ['empty-bare-key', ` = 1\n${minimal}`],
+        ['empty-dotted-part', `a. = 1\n${minimal}`],
+        ['unknown-char', `@x = 1\n${minimal}`],
+        ['unknown-char-astral', `\u{1d4b3} = 1\n${minimal}`],
+        ['unknown-char-latin', `\u00e9 = 1\n${minimal}`],
+        ['astral-in-string', titled('"a \u{1d4b3} b"')],
+        ['astral-then-error', `title = "\u{1d4b3}\u{1d4b3}" x\n${minimal}`],
+        ['astral-comment-then-error', `# \u{1d4b3}\u{1d4b3}\n@\n${minimal}`],
+        ['escape-unknown', titled('"a\\qb"')],
+        ['escape-short-unicode', titled('"\\u12"')],
+        ['escape-unicode-bad-hex', titled('"\\u12G4"')],
+        ['escape-surrogate', titled('"\\uD800"')],
+        ['escape-big', titled('"\\U00110000"')],
+        ['escape-huge', titled('"\\UFFFFFFFF"')],
+        ['escape-astral', titled('"\\U0001F600"')],
+        ['escape-all', titled('"\\b\\t\\n\\f\\r\\"\\\\ \\u00e9"')],
+        ['escape-eof', `${minimal}title = "\\`],
+        ['control-in-string', titled('"a\u0001b"')],
+        ['del-in-string', titled('"a\u007fb"')],
+        ['tab-in-string', titled('"a\tb"')],
+        ['nul-in-literal', titled("'a\u0000b'")],
+        ['control-in-multiline', titled('"""a\u0002b"""')],
+        ['cr-in-string', titled('"a\rb"')],
+        ['literal', titled("'C:\\path'")],
+        ['literal-multiline', titled(`${tq}\nline one\nit's ''two''\n${tq}`)],
+        ['literal-multiline-quotes', titled(`${tq}a${tq}'`)],
+        ['multiline', titled('"""\nline one\nline two"""')],
+        ['multiline-quotes', titled('"""a""b"""""')],
+        ['multiline-line-ending-backslash', titled('"""a \\\n    b"""')],
+        ['multiline-backslash-space', titled('"""a \\   \n  b"""')],
+        ['multiline-backslash-bad', titled('"""a \\ x"""')],
+        ['multiline-crlf', titled('"""\r\na\r\nb"""')],
+        ['empty-string', titled('""')],
+        ['empty-literal', titled("''")],
+        ['string-then-garbage', titled('"a" b')],
+        ['string-then-comment', titled('"a" # b')],
+        ['redefine-word-near-error', `title = "please redefine me"\nx = @\n${minimal}`],
+        ['duplicate-word-near-error', `description = "a Duplicate"\n@\n${minimal}`],
+        ['long-s-near-error', `title = "already exi\u017fts"\n@\n${minimal}`],
+        ['already-defined-in-key', `"already defined" = 1\nx = \n${minimal}`],
+        ['integer-keys', `${minimal}[citationRoots]\n"10" = "a"\n"2" = "b"\nz = "c"\n"01" = "d"\n4294967295 = "e"\n4294967294 = "f"\n`],
+        ['proto-key', `"__proto__" = 1\n${minimal}`],
+        ['proto-table', `${minimal}[__proto__]\nx = 1\n`],
+        ['proto-cite', `${minimal}[citationRoots]\n__proto__ = "p"\n`],
+        ['proto-dotted', `__proto__.x = 1\n${minimal}`],
+        ['proto-twice', `__proto__.x = 1\n__proto__.y = 2\n${minimal}`],
+        ['dotted-keys', `${head}sources.ontology = ["a.ttl"]\nsources.shapes = ["s"]\n`],
+        ['dotted-spaces', `${head}sources . ontology = ["a.ttl"]\n`],
+        ['dotted-quoted', `${head}"sources"."ontology" = ["a.ttl"]\n'sources'.shapes = ["s"]\n`],
+        ['quoted-dot-key', `"a.b" = 1\n${minimal}`],
+        ['empty-quoted-key', `"" = 1\n${minimal}`],
+        ['tabs', `schemaVersion\t=\t1\t\ncanonicalIri = "urn:x:y"\nalias = "@x/y"\nownedIriPrefixes = ["urn:x:"]\n${tail}`],
+        ['trailing-garbage', `${minimal}x = 1 y\n`],
+        ['two-values', `x = 1 2\n${minimal}`],
+        ['value-then-eof-no-newline', minimal.trimEnd()],
+        ['inline-table', `${head}sources = { ontology = ["a.ttl"], shapes = ["s"] }\n`],
+        ['inline-table-trailing-comma', `${head}sources = { ontology = ["a.ttl"], }\n`],
+        ['inline-table-empty', `${head}sources = {}\n`],
+        ['inline-table-dotted', `${head}x = { a.b = 1, a.c = 2 }\n${tail}`],
+        ['inline-table-dup', `${head}x = { a = 1, a = 2 }\n${tail}`],
+        ['inline-table-newline', `${head}x = { a = 1\n}\n${tail}`],
+        ['inline-table-comment', `${head}x = { a = 1 # c\n}\n${tail}`],
+        ['inline-table-unclosed', `${head}x = { a = 1`],
+        ['inline-table-bad-sep', `${head}x = { a = 1; b = 2 }\n${tail}`],
+        ['inline-table-nested', `${head}x = { a = { b = { c = [1, 2] } } }\n${tail}`],
+        ['inline-array-mixed', titled('[1, "a"]')],
+        ['inline-array-int-float', titled('[1, 2.0]')],
+        ['inline-array-int-inf', titled('[1, inf]')],
+        ['inline-array-nested-mixed', titled('[[1], ["a"]]')],
+        ['inline-array-tables', titled('[{a = 1}, {b = "x"}]')],
+        ['inline-array-dates', titled('[1979-05-27, 1979-05-27T07:32:00Z]')],
+        ['inline-array-bools', titled('[true, false]')],
+        ['inline-array-empty', titled('[]')],
+        ['inline-array-trailing-comma', `${head.replace('["urn:x:"]', '["urn:x:",]')}${tail}`],
+        ['inline-array-double-comma', `${head.replace('["urn:x:"]', '["urn:x:",,]')}${tail}`],
+        ['inline-array-leading-comma', `${head.replace('["urn:x:"]', '[,"urn:x:"]')}${tail}`],
+        ['inline-array-no-comma', `${head.replace('["urn:x:"]', '["urn:x:" "urn:y:"]')}${tail}`],
+        ['inline-array-multiline', `${head.replace('["urn:x:"]', '[\n  "urn:x:", # one\n  "urn:y:",\n]')}${tail}`],
+        ['inline-array-unclosed', `${minimal}x = [1, 2`],
+        ['inline-array-comment-eof', `${minimal}x = [1, # c`],
+        [
+            'integers',
+            `a = 1_000\nb = 0x1F\nc = 0o17\nd = 0b101\ne = -0\nf = +0\ng = +17\nh = 9007199254740991\ni = 9007199254740992\nj = 99999999999999999999\nk = -99999999999999999999\nl = 0xFFFFFFFFFFFFFFFFFF\nm = 0x_1\n${minimal}`,
+        ],
+        ['integers-valid', `a = 1_000\nb = 0x1F\nc = 0o17\nd = 0b101\ne = -0\nf = +0\ng = +17\nh = 9007199254740991\ni = 9007199254740992\nj = 99999999999999999999\nk = -99999999999999999999\nl = 0xFFFFFFFFFFFFFFFFFF\n${minimal}`],
+        ['integer-double-underscore', `a = 1__0\n${minimal}`],
+        ['integer-trailing-underscore', `a = 1_\n${minimal}`],
+        ['integer-leading-zero', `a = 01\n${minimal}`],
+        ['integer-double-zero', `a = 00\n${minimal}`],
+        ['integer-bad-binary', `a = 0b2\n${minimal}`],
+        ['integer-empty-hex', `a = 0x\n${minimal}`],
+        ['integer-signed-hex', `a = +0x1\n${minimal}`],
+        ['integer-sign-only', `a = +\n${minimal}`],
+        ['integer-sign-garbage', `a = -x\n${minimal}`],
+        ['floats', `a = 1.5\nb = 1e5\nc = 1E5\nd = 1e+5\ne = -1.5e-3\nf = 1_0.5\ng = inf\nh = +inf\ni = -inf\nj = nan\nk = -nan\nl = 0.0\nm = -0.0\nn = 1e400\n${minimal}`],
+        ['float-dot-eof', `a = 1.\n${minimal}`],
+        ['float-dot-letter', `a = 1.x\n${minimal}`],
+        ['float-exp-bad', `a = 1e\n${minimal}`],
+        ['float-exp-sign-bad', `a = 1e+x\n${minimal}`],
+        ['float-dot-exp', `a = 1.e5\n${minimal}`],
+        ['float-leading-dot', `a = .5\n${minimal}`],
+        ['infinity-word', `a = infinity\n${minimal}`],
+        ['inf-bad', `a = ix\n${minimal}`],
+        ['nan-bad', `a = nax\n${minimal}`],
+        ['booleans', `a = true\nb = false\n${minimal}`],
+        ['boolean-capital', `a = True\n${minimal}`],
+        ['boolean-short', `a = tru\n${minimal}`],
+        ['boolean-long', `a = falsy\n${minimal}`],
+        ['date', titled('1979-05-27')],
+        ['date-unknown-field', `when = 1979-05-27\n${minimal}`],
+        ['date-time-z', titled('1979-05-27T07:32:00Z')],
+        ['date-time-offset', titled('1979-05-27T07:32:00.999-07:00')],
+        ['date-time-space', titled('1979-05-27 07:32:00')],
+        ['date-space-comment', titled('1979-05-27 # c')],
+        ['date-space-garbage', titled('1979-05-27 x')],
+        ['date-time-floating', titled('1979-05-27T07:32:00')],
+        ['date-time-floating-fraction', titled('1979-05-27T07:32:00.5')],
+        ['time', titled('07:32:00')],
+        ['time-fraction', titled('07:32:00.5')],
+        ['time-then-newline', `when = 07:32:00\n${minimal}`],
+        ['time-short', titled('07:32')],
+        ['time-bad-hour', titled('7:32:00')],
+        ['time-three-digit-hour', titled('007:32:00')],
+        ['time-fraction-empty', titled('07:32:00. ')],
+        ['date-bad-month', titled('2021-13-01')],
+        ['date-feb-31', titled('2021-02-31')],
+        ['date-long-day', titled('2021-01-001')],
+        ['date-long-month', titled('2021-001-01')],
+        ['date-long-month-bad', titled('2021-123-01')],
+        ['date-zero-day', titled('2021-01-00')],
+        ['date-time-25', titled('2021-01-01T25:00:00Z')],
+        ['date-time-24', titled('2021-01-01T24:00:00Z')],
+        ['date-time-long-day', titled('2021-01-001T00:00:00Z')],
+        ['date-short-year', titled('123-01-01')],
+        ['date-short-month', titled('1979-5-27')],
+        ['date-short-day', titled('1979-05-7')],
+        ['date-short-hour', titled('1979-05-27T7:32:00Z')],
+        ['date-time-minute-short', titled('1979-05-27T07:3:00Z')],
+        ['date-time-second-short', titled('1979-05-27T07:32:0Z')],
+        ['date-fraction-empty', titled('1979-05-27T07:32:00.Z')],
+        ['date-zone-short', titled('1979-05-27T07:32:00+7:00')],
+        ['date-zone-no-colon', titled('1979-05-27T07:32:00+0700')],
+        ['date-zone-bad-minute', titled('1979-05-27T07:32:00+07:0x')],
+        ['date-zone-range', titled('1979-05-27T07:32:00+24:00')],
+        ['date-garbage', titled('1979-05-27x')],
+        ['date-time-garbage', titled('1979-05-27T07:32:00x')],
+        ['date-year-letter', titled('19x9-05-27')],
+        ['date-zero-year', titled('0000-01-01')],
+        ['date-from-zero', titled('0979-05-27')],
+        ['date-from-zero-short', titled('09-05-27')],
+        ['date-from-zero-letter', titled('09x')],
+        ['big-schema-version', minimal.replace('schemaVersion = 1', 'schemaVersion = 99999999999999999999')],
+        ['float-schema-version', minimal.replace('schemaVersion = 1', 'schemaVersion = 1.0')],
+        ['inf-schema-version', minimal.replace('schemaVersion = 1', 'schemaVersion = inf')],
+        ['big-title', titled('99999999999999999999')],
+        ['big-cite', `${minimal}[citationRoots]\na = 99999999999999999999\n`],
+        ['big-flag', `${minimal}[requires]\ncli = "0.4.0"\n[futureFlags]\nnativeGate = 99999999999999999999\n`],
+        ['big-unknown', `foo = 99999999999999999999\n${minimal}`],
+        ['date-flag', `${minimal}[requires]\ncli = "0.4.0"\n[futureFlags]\nnativeGate = 1979-05-27\n`],
+        ['schema-key', `"$schema" = "https://erden.dev/schemas/manifest/v1.json"\n${minimal}`],
+        ['unknown-nested', `${minimal}extra = 1\n[requires]\ncli = "0.4.0"\nextra = 2\n[lint]\nrule = 1\n`],
+        ['unknown-suggestion', `aliass = 1\nsorces = 2\n${minimal}`],
+        ['deep-array-1000', `x = ${'['.repeat(1000)}${']'.repeat(1000)}\n${minimal}`],
+        ['deep-array-20000', `x = ${'['.repeat(20000)}${']'.repeat(20000)}\n${minimal}`],
+        ['deep-inline-table-1000', `x = ${'{a='.repeat(1000)}1${'}'.repeat(1000)}\n${minimal}`],
+        ['deep-inline-table-20000', `x = ${'{a='.repeat(20000)}1${'}'.repeat(20000)}\n${minimal}`],
+        ['deep-header-500', `${minimal}[${Array.from({ length: 500 }, () => 'a').join('.')}]\nx = 1\n`],
+        ['deep-dotted-500', `${Array.from({ length: 500 }, () => 'a').join('.')} = 1\n${minimal}`],
+        ['deep-unclosed', `x = ${'['.repeat(1000)}`],
+        ['huge-sources', `${head}[sources]\nontology = [${Array.from({ length: 5000 }, (_, i) => `"src/file-${i}.ttl"`).join(', ')}]\n`],
+        ['huge-string', titled(JSON.stringify('x'.repeat(100_000)))],
+        ['huge-bad', `${head}[sources]\nontology = [${Array.from({ length: 500 }, (_, i) => (i % 2 ? '""' : `"ok${i}"`)).join(', ')}]\n`],
+        ['many-lines-error', `${'# filler\n'.repeat(120)}@\n${minimal}`],
+        ['line-width-boundary', `${'# filler\n'.repeat(8)}@\n${minimal}`],
+    ];
+}
+
+const TOML_PROTOTYPE_TEXTS = [
+    ['ctor-table', `${TOML_MINIMAL}[constructor]\nx = 1\n`],
+    ['ctor-dotted', `constructor.x = 1\n${TOML_MINIMAL}`],
+    ['tostring-dotted', `toString.y = 1\n${TOML_MINIMAL}`],
+    ['tostring-own-name', `${TOML_MINIMAL}[toString]\nname = 1\n`],
+    ['tostring-call', `${TOML_MINIMAL}[toString]\ncall = 1\n`],
+    ['ctor-own-keys', `${TOML_MINIMAL}[constructor]\nkeys = 1\n`],
+    ['tostring-caller', `toString.caller = 1\n${TOML_MINIMAL}`],
+    ['tostring-arguments', `toString.arguments.x = 1\n${TOML_MINIMAL}`],
+    ['hasown-call', `hasOwnProperty.call = 1\nb = 2\n${TOML_MINIMAL}`],
+    ['hasown-call-dotted', `hasOwnProperty.call.x = 1\nb = 2\n${TOML_MINIMAL}`],
+    ['shared-call', `toString.call.x = 1\nvalueOf.call.x = 2\n${TOML_MINIMAL}`],
+    ['function-tostring', `toString.toString.x = 1\n${TOML_MINIMAL}`],
+    ['function-ctor', `valueOf.constructor.y = 1\n${TOML_MINIMAL}`],
+    ['inline-tostring', `a = { toString.x = 1 }\n${TOML_MINIMAL}`],
+    ['cite-tostring', `${TOML_MINIMAL}[citationRoots]\ntoString.z = "a"\n`],
+    ['tostring-proto', `toString.__proto__ = 1\n${TOML_MINIMAL}`],
+    ['tostring-final', `toString = 1\n${TOML_MINIMAL}`],
+    ['tostring-final-then-dotted', `toString = 1\ntoString.x = 2\n${TOML_MINIMAL}`],
+    ['tostring-table-twice', `${TOML_MINIMAL}[toString]\n[toString]\n`],
+    ['tostring-list', `${TOML_MINIMAL}[[toString]]\nx = 1\n`],
+    ['tostring-header-dotted', `${TOML_MINIMAL}[toString.x]\ny = 1\n`],
+    ['tostring-dotted-then-header', `toString.x = 1\n${TOML_MINIMAL}[toString.y]\n`],
+    ['flags-valueof', `${TOML_MINIMAL}[requires]\ncli = "0.4.0"\n[futureFlags]\nvalueOf.x = true\n`],
+];
+
+function tomlCases() {
+    const cases = [];
+    const file = TOML_FILE;
+    for (const { label, value } of valueVariants()) {
+        if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+            continue;
+        }
+        for (const headers of [false, true]) {
+            let text;
+            try {
+                text = toToml(value, headers);
+            } catch {
+                continue;
+            }
+            cases.push(parseCase(`toml${headers ? '-tables' : ''}/${label}`, file, text));
+        }
+    }
+    const text = contracts.serializeManifestV1(BASE, 'toml');
+    for (const tools of ['0.3.5', '0.4.0', '0.5.0', '0.4.0-rc.1']) {
+        cases.push(parseCase(`toml-tools-${tools}/base`, file, text, tools));
+        cases.push(parseCase(`toml-tools-${tools}/new-cli`, file, text.replace('cli = "0.4.0"', 'cli = "1.0.0"'), tools));
+        cases.push(parseCase(`toml-tools-${tools}/unknown`, file, `foo = 1\n${text.replace('cli = "0.4.0"', 'cli = "0.9.0"')}`, tools));
+    }
+    for (const [name, value] of tomlRawTexts(text)) {
+        cases.push(parseCase(`raw-toml/${name}`, file, value));
+    }
+    for (const [name, value] of TOML_PROTOTYPE_TEXTS) {
+        cases.push(isolatedParseCase(`proto-toml/${name}`, file, value));
+    }
+    for (let end = 0; end < text.length; end += 3) {
+        cases.push(parseCase(`toml-truncate/${end}`, file, text.slice(0, end)));
+    }
+    const next = generator(0x70a1);
+    const alphabet = ' \n\t="\'[]{}.,#\\0aZu-e:_+T';
+    for (let index = 0; index < 500; index += 1) {
+        const chars = [...text];
+        const flips = 1 + (next() % 3);
+        for (let flip = 0; flip < flips; flip += 1) {
+            chars[next() % chars.length] = alphabet[next() % alphabet.length];
+        }
+        cases.push(parseCase(`toml-flip/${index}`, file, chars.join('')));
+    }
+    for (const [name, path] of [
+        ['explicit-toml', '/p/manifest.toml'],
+        ['relative', 'sub/erden.config.toml'],
+    ]) {
+        cases.push(parseCase(`toml-path/${name}`, path, text));
+    }
+    return cases;
+}
+
+// `!isNaN(new Date(text))` over the shapes @iarna/toml's date constructors receive.
+function dateCases() {
+    const out = [];
+    const add = (text) => out.push([text, !Number.isNaN(new Date(text).getTime())]);
+    const months = ['00', '01', '02', '12', '13', '001', '012', '013', '0001', '00012'];
+    const days = ['00', '01', '28', '29', '30', '31', '32', '001', '031', '032', '0031', '000001'];
+    for (const year of ['0000', '0001', '0009', '0012', '0013', '0049', '0050', '0999', '1979', '9999']) {
+        for (const month of months) {
+            for (const day of days) {
+                add(`${year}-${month}-${day}`);
+            }
+        }
+    }
+    for (const year of ['0000', '0001', '0012', '1979']) {
+        for (const month of months) {
+            for (const day of days) {
+                add(`${year}-${month}-${day}T12:30:45Z`);
+            }
+        }
+    }
+    const hours = ['00', '09', '23', '24', '25', '99', '000', '009', '023', '0009'];
+    const minutes = ['00', '59', '60', '99'];
+    const fractions = ['', '.0', '.000', '.0000', '.0001', '.5', '.999', '.123456789'];
+    const zones = ['Z', '+00:00', '-00:00', '+23:59', '-23:59', '+24:00', '+23:60', '+99:99'];
+    for (const hour of hours) {
+        for (const minute of minutes) {
+            for (const second of minutes) {
+                for (const fraction of fractions) {
+                    add(`2021-02-28T${hour}:${minute}:${second}${fraction}Z`);
+                    add(`0000-01-01T${hour}:${minute}:${second}${fraction}Z`);
+                }
+            }
+        }
+    }
+    for (const hour of ['00', '23', '24', '25']) {
+        for (const fraction of fractions) {
+            for (const zone of zones) {
+                add(`1979-05-27T${hour}:00:00${fraction}${zone}`);
+            }
+        }
+    }
+    for (const day of ['29', '30', '31']) {
+        add(`2021-02-${day}T00:00:00Z`);
+        add(`2020-02-${day}T00:00:00+01:00`);
+        add(`2021-04-${day}T23:59:59.999-07:00`);
+    }
+    return out;
+}
+
+if (process.argv[2] === '--isolated') {
+    const input = JSON.parse(readFileSync(0, 'utf8'));
+    process.stdout.write(JSON.stringify(parseCase(input.label, input.filePath, input.text, input.tools)));
+    process.exit(0);
+}
+
+// The YAML corpus is appended when its port lands.
+const golden = {
+    cwd: CWD,
+    parse: [...jsonCases(), ...tomlCases()],
+    serialize: serializeCases(),
+    dates: dateCases(),
+};
 process.cwd = realCwd;
 const output = `${JSON.stringify(golden)}\n`;
 if (check) {
@@ -381,5 +815,7 @@ if (check) {
     console.log('goldens are current');
 } else {
     writeFileSync(goldenPath, output);
-    console.log(`wrote ${golden.parse.length} parse cases and ${golden.serialize.length} serialize cases`);
+    console.log(
+        `wrote ${golden.parse.length} parse cases, ${golden.serialize.length} serialize cases and ${golden.dates.length} date cases`,
+    );
 }

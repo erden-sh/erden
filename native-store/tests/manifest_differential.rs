@@ -7,6 +7,7 @@ use std::path::Path;
 use erden_store::contracts::manifest::jsonc;
 use erden_store::contracts::manifest::parsers::LoadedManifestV1;
 use erden_store::contracts::manifest::serializers::{manifest_to_js, serialize_manifest_value};
+use erden_store::contracts::manifest::toml::date_is_valid;
 use erden_store::contracts::manifest::value::{JsObject, JsValue, js, json_stringify};
 use erden_store::contracts::manifest::{
     ManifestParseError, ManifestSerializationFormat, ManifestTextError, PathText,
@@ -106,7 +107,7 @@ fn case_text(case: &Value) -> String {
 
 /// Formats not yet ported are skipped and counted.
 fn implemented(file_path: &str) -> bool {
-    !(file_path.ends_with(".toml") || file_path.ends_with(".yml") || file_path.ends_with(".yaml"))
+    !(file_path.ends_with(".yml") || file_path.ends_with(".yaml"))
 }
 
 #[test]
@@ -189,6 +190,25 @@ fn serialize_manifest_matches() {
                 truncate(&case["result"].to_string()),
                 truncate(&actual.to_string())
             ));
+        }
+    }
+    assert!(
+        mismatches.is_empty(),
+        "{} mismatches:\n{}",
+        mismatches.len(),
+        mismatches.join("\n")
+    );
+}
+
+#[test]
+fn toml_date_validity_matches_v8() {
+    let golden = golden();
+    let mut mismatches = Vec::new();
+    for case in golden["dates"].as_array().expect("dates") {
+        let text = case[0].as_str().expect("date text");
+        let expected = case[1].as_bool().expect("validity");
+        if date_is_valid(text) != expected {
+            mismatches.push(format!("{text}: expected {expected}"));
         }
     }
     assert!(
