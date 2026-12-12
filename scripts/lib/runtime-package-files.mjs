@@ -92,6 +92,7 @@ export const RUNTIME_DIST_FILES = new Map([
                 'term-outside-owned-prefix',
                 'transitive-dependency-use',
                 'undeclared-prefix',
+                'unknown-future-flag',
                 'unknown-rule',
                 'unused-dependency',
                 'unused-prefix',

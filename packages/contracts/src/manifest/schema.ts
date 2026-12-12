@@ -2,7 +2,7 @@ import { Schema } from 'effect';
 
 import { isSupportedRange } from '@erden/package-format';
 
-import { MANIFEST_JSON_SCHEMA_URL, MANIFEST_SCHEMA_VERSION } from './constants.js';
+import { compareCodePoints, MANIFEST_JSON_SCHEMA_URL, MANIFEST_SCHEMA_VERSION } from './constants.js';
 import { isRegistryOrigin } from './registry-origin.js';
 import { EXACT_TOOLS_VERSION_PATTERN, isExactToolsVersion } from './requires.js';
 
@@ -258,6 +258,44 @@ export const ManifestRequiresV1 = Schema.Struct({
 });
 export type ManifestRequiresV1 = typeof ManifestRequiresV1.Type;
 
+const FUTURE_FLAG_NAME_PATTERN = /^[a-z][A-Za-z0-9]*$/u;
+
+/**
+ * The future flags this release of Erden knows. `nativeGate`: `erden check` decides with the native gate. A flag opts
+ * a project into behavior that is planned to become the default; it changes no check result and no package identity.
+ */
+export const KNOWN_FUTURE_FLAGS = Object.freeze(['nativeGate'] as const);
+export type KnownFutureFlag = (typeof KNOWN_FUTURE_FLAGS)[number];
+
+/** Whether a string has the shape of a future flag name, such as `nativeGate`. */
+export function isFutureFlagName(value: string): boolean {
+    return FUTURE_FLAG_NAME_PATTERN.test(value);
+}
+
+/** Whether this release of Erden knows a future flag. */
+export function isKnownFutureFlag(value: string): value is KnownFutureFlag {
+    return (KNOWN_FUTURE_FLAGS as ReadonlyArray<string>).includes(value);
+}
+
+export const FutureFlagName = Schema.String.check(
+    Schema.makeFilter(isFutureFlagName, {
+        expected: 'a future flag name such as nativeGate',
+        toJsonSchema: () => ({ pattern: FUTURE_FLAG_NAME_PATTERN.source }),
+    }),
+);
+export type FutureFlagName = typeof FutureFlagName.Type;
+
+/**
+ * Opt-ins to behavior planned to become the default, by flag name. The schema checks the shape of a name, not that
+ * the flag exists: the linter reports a name it does not know (`erden/unknown-future-flag`), so a manifest that sets
+ * a newer release's flag still parses when an older release reads it.
+ */
+export const ManifestFutureFlagsV1 = Schema.Record(FutureFlagName, Schema.Boolean).annotate({
+    description:
+        'Opt-ins to behavior planned to become the default, by flag name, each true or false. nativeGate: erden check decides with the native gate. Flags change no check result and no package identity; a name this release does not know is reported by erden/unknown-future-flag.',
+});
+export type ManifestFutureFlagsV1 = typeof ManifestFutureFlagsV1.Type;
+
 export const RawManifestV1 = Schema.Struct({
     $schema: Schema.optionalKey(Schema.Literal(MANIFEST_JSON_SCHEMA_URL)),
     schemaVersion: Schema.Literal(MANIFEST_SCHEMA_VERSION).check(Schema.isInt()),
@@ -274,6 +312,7 @@ export const RawManifestV1 = Schema.Struct({
     citationRoots: Schema.optionalKey(Schema.Record(CitationRootName, ManifestPath)),
     dependencies: Schema.optionalKey(Schema.Record(DependencyIdentifier, SemverRange)),
     lint: Schema.optionalKey(ManifestLintV1),
+    futureFlags: Schema.optionalKey(ManifestFutureFlagsV1),
 }).annotate({
     title: 'Erden project manifest v1',
     description: 'The strict, format-neutral schema for erden.config.* project manifests.',
@@ -307,6 +346,22 @@ export interface ManifestV1 {
         readonly rules: Readonly<Record<string, LintSeverityV1>>;
         readonly allowedImports?: Readonly<Record<string, string>>;
     };
+    /** Present only when the manifest sets at least one flag; sorted by name. */
+    readonly futureFlags?: Readonly<Record<string, boolean>>;
+}
+
+/** Whether the manifest turns a known future flag on. */
+export function isFutureFlagEnabled(manifest: ManifestV1, flag: KnownFutureFlag): boolean {
+    return manifest.futureFlags?.[flag] === true;
+}
+
+/** The future flags the manifest sets that this release of Erden does not know, sorted. */
+export function unknownFutureFlags(manifest: ManifestV1): ReadonlyArray<string> {
+    return Object.freeze(
+        Object.keys(manifest.futureFlags ?? {})
+            .filter((name) => !isKnownFutureFlag(name))
+            .sort(compareCodePoints),
+    );
 }
 
 /**
@@ -336,7 +391,7 @@ export function generateManifestJsonSchema(): object {
         citationRoots.additionalProperties = false;
     }
     const lint = properties?.lint?.properties as Record<string, Record<string, unknown>> | undefined;
-    for (const map of [lint?.rules, lint?.allowedImports]) {
+    for (const map of [lint?.rules, lint?.allowedImports, properties?.futureFlags]) {
         if (map !== undefined) {
             map.additionalProperties = false;
         }

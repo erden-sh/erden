@@ -35,6 +35,7 @@ import {
     isAbsoluteIri,
     isCanonicalOntologyIri,
     isCitationRootName,
+    isFutureFlagName,
     isLintRuleName,
     isScopedAlias,
     normalizeRegistryOrigin,
@@ -78,6 +79,7 @@ const ROOT_FIELDS = [
     'citationRoots',
     'dependencies',
     'description',
+    'futureFlags',
     'lint',
     'outsideProfile',
     'provides',
@@ -735,6 +737,38 @@ function lintRuleDiagnostics(
     return diagnostics;
 }
 
+function futureFlagDiagnostics(
+    value: unknown,
+    locations: ReadonlyMap<string, SourceLocation>,
+    fallback: SourceLocation,
+): ReadonlyArray<ManifestDiagnostic> {
+    if (!isRecord(value) || !isRecord(value.futureFlags)) {
+        return [];
+    }
+    const diagnostics: ManifestDiagnostic[] = [];
+    const flags = value.futureFlags;
+    for (const flag of Object.keys(flags).sort(compareCodePoints)) {
+        const path = ['futureFlags', flag];
+        if (!isFutureFlagName(flag)) {
+            diagnostics.push({
+                code: 'validation',
+                message:
+                    'Future flag names start with a lowercase ASCII letter followed by ASCII letters and digits, like nativeGate',
+                path,
+                location: locationForPath(locations, path, fallback),
+            });
+        } else if (typeof flags[flag] !== 'boolean') {
+            diagnostics.push({
+                code: 'validation',
+                message: 'A future flag is true or false',
+                path,
+                location: locationForPath(locations, path, fallback),
+            });
+        }
+    }
+    return diagnostics;
+}
+
 interface FlatSchemaIssue {
     readonly path: ReadonlyArray<string | number>;
     readonly message: string;
@@ -793,6 +827,17 @@ function frozenDataRecord(entries: Iterable<readonly [string, string]>): Readonl
     return Object.freeze(Object.fromEntries(entries));
 }
 
+function sortedFlags(input: Readonly<Record<string, boolean>>): Readonly<Record<string, boolean>> {
+    const entries: Array<readonly [string, boolean]> = [];
+    for (const key of Object.keys(input).sort(compareCodePoints)) {
+        const value = input[key];
+        if (value !== undefined) {
+            entries.push([key, value]);
+        }
+    }
+    return Object.freeze(Object.fromEntries(entries));
+}
+
 function sortedRecord(input: Readonly<Record<string, string>> | undefined): Readonly<Record<string, string>> {
     const entries: Array<readonly [string, string]> = [];
     for (const key of Object.keys(input ?? {}).sort(compareCodePoints)) {
@@ -835,6 +880,9 @@ function normalizeManifest(raw: RawManifestV1Type): ManifestV1 {
                           : { allowedImports: sortedRecord(raw.lint?.allowedImports) }),
                   }),
               }),
+        ...(raw.futureFlags === undefined || Object.keys(raw.futureFlags).length === 0
+            ? {}
+            : { futureFlags: sortedFlags(raw.futureFlags) }),
     };
     return Object.freeze(manifest);
 }
@@ -856,6 +904,7 @@ function validateAndNormalizeManifest(
         ...dependencyIdentifierDiagnostics(value, locations, fallback),
         ...citationRootNameDiagnostics(value, locations, fallback),
         ...lintRuleDiagnostics(value, locations, fallback),
+        ...futureFlagDiagnostics(value, locations, fallback),
     ];
     if (preliminary.length > 0) {
         throw new ManifestParseError(preliminary);

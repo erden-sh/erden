@@ -324,6 +324,16 @@
       },
       "additionalProperties": false,
       "description": "Packaging lint settings for erden lint and publication: per-rule severity overrides, keyed by rule name."
+    },
+    "futureFlags": {
+      "type": "object",
+      "patternProperties": {
+        "^[a-z][A-Za-z0-9]*$": {
+          "type": "boolean"
+        }
+      },
+      "description": "Opt-ins to behavior planned to become the default, by flag name, each true or false. nativeGate: erden check decides with the native gate. Flags change no check result and no package identity; a name this release does not know is reported by erden/unknown-future-flag.",
+      "additionalProperties": false
     }
   },
   "required": [

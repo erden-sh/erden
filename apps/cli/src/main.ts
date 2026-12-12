@@ -112,6 +112,7 @@ import {
     NATIVE_GATE_MANIFEST,
     nativeGateProject,
     nativeGateUnsupportedSettings,
+    projectFutureFlags,
     readFutureFlag,
     runNativeGate,
     type NativeGateLookup,
@@ -238,8 +239,10 @@ Packaging lint (lint):
 
 Native gate (experimental):
   erden check-native checks with the native gate (erden-gate); ERDEN_NATIVE_GATE names it, else a source checkout's
-  release build is used. ERDEN_FUTURE_FLAGS=nativeGate makes erden check use it where it can, and run the full check
-  (with one note on standard error) where it cannot. An engine integrity refusal is never retried.
+  release build is used. The nativeGate future flag makes erden check use it where it can, and run the full check
+  (with one note on standard error) where it cannot. An engine integrity refusal is never retried. Turn the flag on
+  in the manifest with "futureFlags": { "nativeGate": true } (CLI 0.4.0 and newer), or for one run with
+  ERDEN_FUTURE_FLAGS=nativeGate; ERDEN_FUTURE_FLAGS=nativeGate=false turns it off whatever the manifest says.
 
 Reasoner limits (check):
   ERDEN_REASONER_MAX_WALL_TIME_MS, ERDEN_REASONER_MAX_INPUT_AXIOMS, ERDEN_REASONER_MAX_INFERENCES, and
@@ -825,18 +828,23 @@ async function checkCommand(
     }
     const limits = reasonerLimits(runtime);
     const environment = runtime.environment?.() ?? {};
+    const cwd = runtime.cwd();
+    const from = positional[0] === undefined ? cwd : resolve(cwd, positional[0]);
+    const manifestPath = config === undefined ? undefined : resolve(cwd, config);
     let native: boolean;
     try {
-        native = command === 'check-native' || readFutureFlag('nativeGate', { environment });
+        native =
+            command === 'check-native' ||
+            readFutureFlag('nativeGate', {
+                environment,
+                manifest: () => projectFutureFlags(from, manifestPath),
+            });
     } catch (cause) {
         throw new CliUsageError(
             cause instanceof FutureFlagSettingError ? cause.message : 'a future flag setting is invalid',
         );
     }
     try {
-        const cwd = runtime.cwd();
-        const from = positional[0] === undefined ? cwd : resolve(cwd, positional[0]);
-        const manifestPath = config === undefined ? undefined : resolve(cwd, config);
         let report: CheckProjectReport | undefined;
         if (native) {
             const outcome = await nativeCheckReport(runtime, environment, limits, from, manifestPath);
