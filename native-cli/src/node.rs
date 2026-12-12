@@ -5,11 +5,10 @@
 //! Where the Node.js CLI is, first match:
 //! 1. `ERDEN_NODE_CLI`: an absolute path to its entry script (`.js`, `.mjs`, `.cjs`, run with `node` from `PATH`) or
 //!    to a single executable;
-//! 2. a source checkout: `apps/cli/dist/bin.js` in a directory at or above the front's executable, run with `node`;
-//! 3. release seam: `<root>/lib/erden-node` beside the front's `<root>/bin/erden`, the release single executable
-//!    renamed once the front takes `bin/erden`. No archive has that layout yet (release/ is unchanged). Before it
-//!    does, the installation probe of apps/cli/src/installation.ts must move here: it classifies an install from its
-//!    own executable path, `<root>/bin/erden`, which would then be this front.
+//! 2. a release: `<root>/lib/erden-node` beside the front's `<root>/bin/erden`, the release single executable renamed
+//!    once the front takes `bin/erden`. A release front never looks further (`locate_from`), and
+//!    apps/cli/src/installation.ts classifies that single executable as the release install it is part of;
+//! 3. a source checkout: `apps/cli/dist/bin.js` in a directory at or above the front's executable, run with `node`.
 
 use std::ffi::{OsStr, OsString};
 use std::io::Write;
@@ -19,6 +18,7 @@ use std::process::Command;
 /// The variable that names the Node.js CLI.
 pub const NODE_CLI_ENVIRONMENT: &str = "ERDEN_NODE_CLI";
 
+#[derive(Debug, PartialEq, Eq)]
 enum NodeCli {
     /// An entry script, run as `node <script> ...`.
     Script(PathBuf),
@@ -48,27 +48,37 @@ fn locate() -> Result<NodeCli, String> {
     let executable = std::env::current_exe()
         .and_then(std::fs::canonicalize)
         .map_err(|error| format!("the front could not find its own executable ({error})"))?;
+    locate_from(&executable).ok_or_else(|| {
+        format!(
+            "the Node.js CLI was not found; set {NODE_CLI_ENVIRONMENT} to its bin.js or single executable"
+        )
+    })
+}
+
+/// The Node.js CLI of the front at `executable` (its real path). A release front, `<root>/bin/erden` with
+/// `<root>/lib/erden-node` beside it, runs that single executable and never looks above its root: a release installed
+/// inside a project (an npm dependency under `node_modules`) must not run a checkout's `apps/cli/dist/bin.js` that the
+/// project happens to hold. Any other front is a checkout's build and runs the checkout's bin.js.
+fn locate_from(executable: &Path) -> Option<NodeCli> {
+    if let Some(root) = crate::installation::release_root(
+        executable,
+        cfg!(windows),
+        cfg!(any(windows, target_os = "macos")),
+    ) {
+        return Some(NodeCli::Executable(crate::installation::release_node(
+            root,
+            cfg!(windows),
+        )));
+    }
     let mut directory = executable.parent();
     while let Some(current) = directory {
         let bin = current.join("apps/cli/dist/bin.js");
         if bin.is_file() {
-            return Ok(NodeCli::Script(bin));
+            return Some(NodeCli::Script(bin));
         }
         directory = current.parent();
     }
-    if let Some(release) = release_node_cli(&executable) {
-        return Ok(NodeCli::Executable(release));
-    }
-    Err(format!(
-        "the Node.js CLI was not found; set {NODE_CLI_ENVIRONMENT} to its bin.js or single executable"
-    ))
-}
-
-/// `<root>/lib/erden-node` for a front at `<root>/bin/erden`, when it exists.
-fn release_node_cli(executable: &Path) -> Option<PathBuf> {
-    let candidate =
-        crate::installation::release_node(executable.parent()?.parent()?, cfg!(windows));
-    candidate.is_file().then_some(candidate)
+    None
 }
 
 fn command(cli: &NodeCli, arguments: &[OsString]) -> Command {
@@ -150,5 +160,56 @@ pub fn run(arguments: &[OsString]) -> i32 {
             Ok(status) => status.code().unwrap_or(3),
             Err(error) => could_not_start(&format!("the Node.js CLI did not start ({error})")),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::Path;
+
+    use super::{NodeCli, locate_from};
+
+    fn file(path: &Path) {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, b"").unwrap();
+    }
+
+    /// A release front inside a checkout-like tree (an npm dependency of a project that has its own
+    /// apps/cli/dist/bin.js) runs its own single executable; a front without one beside it is a checkout's build.
+    #[test]
+    fn a_release_front_runs_its_own_single_executable() {
+        let base = std::env::temp_dir().join(format!("erden-front-locate-{}", std::process::id()));
+        let checkout = base.join("project");
+        file(&checkout.join("apps/cli/dist/bin.js"));
+        let root = checkout.join("node_modules/@erden-sh/cli-linux-x64");
+        let front = root.join(if cfg!(windows) {
+            "bin/erden.exe"
+        } else {
+            "bin/erden"
+        });
+        file(&front);
+        let node = root.join(if cfg!(windows) {
+            "lib/erden-node.exe"
+        } else {
+            "lib/erden-node"
+        });
+        file(&node);
+        assert_eq!(locate_from(&front), Some(NodeCli::Executable(node.clone())));
+
+        // Without the single executable beside it, the same front is a checkout's build.
+        fs::remove_file(&node).unwrap();
+        assert_eq!(
+            locate_from(&front),
+            Some(NodeCli::Script(checkout.join("apps/cli/dist/bin.js")))
+        );
+        // A checkout's build (native-cli/target/release/erden) runs the checkout's bin.js.
+        let built = checkout.join("native-cli/target/release/erden");
+        file(&built);
+        assert_eq!(
+            locate_from(&built),
+            Some(NodeCli::Script(checkout.join("apps/cli/dist/bin.js")))
+        );
+        fs::remove_dir_all(&base).unwrap();
     }
 }
