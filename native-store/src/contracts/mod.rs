@@ -3,3 +3,4 @@
 pub mod identity;
 pub mod lock;
 pub mod manifest;
+pub mod registry_release_index;

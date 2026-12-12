@@ -7,6 +7,7 @@
 //! fixture stores and projects.
 
 pub mod contracts;
+pub mod dependencies;
 pub mod js;
 pub mod jsonv;
 pub mod node_path;
