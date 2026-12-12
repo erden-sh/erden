@@ -32,7 +32,7 @@ import {
     writeFileSync,
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, posix, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import {
@@ -170,7 +170,8 @@ export function planFrontBuild(target, host, paths = {}, sourceDateEpoch = FRONT
             '--bin',
             'erden',
             '--manifest-path',
-            join(exportRoot, 'native-cli', 'Cargo.toml'),
+            // A front builds on macOS or Linux only: the plan's paths are POSIX whatever host plans it.
+            posix.join(exportRoot, 'native-cli', 'Cargo.toml'),
         ],
         rustflagsRecord: REMAP_RECORD,
         binaryRelativePath,
