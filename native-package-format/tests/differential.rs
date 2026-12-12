@@ -651,8 +651,11 @@ impl ExtractionOps for InDirectory {
     fn rmdir(&self, path: &str) -> std::io::Result<()> {
         NodeOps.rmdir(path)
     }
-    fn chmod(&self, path: &str, mode: u32) -> std::io::Result<()> {
-        NodeOps.chmod(path, mode)
+    fn open_directory(&self, path: &str) -> std::io::Result<(std::fs::File, Stat)> {
+        NodeOps.open_directory(path)
+    }
+    fn fchmod(&self, file: &std::fs::File, mode: u32) -> std::io::Result<()> {
+        NodeOps.fchmod(file, mode)
     }
     fn token(&self) -> String {
         NodeOps.token()
@@ -782,12 +785,21 @@ fn extraction() {
                 _ => std::os::unix::fs::symlink(s(&step[2]), &target).expect("symlink"),
             }
         }
+        let victim = parent.join("victim");
+        if !case["victimMode"].is_null() {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::write(&victim, "victim").expect("victim");
+            std::fs::set_permissions(&victim, std::fs::Permissions::from_mode(0o640))
+                .expect("victim mode");
+        }
         let directory = parent.to_string_lossy().into_owned();
         let plain = InDirectory(directory.clone());
         let faulty = FaultOps {
             directory,
             scenario: case["scenario"].clone(),
             counts: Default::default(),
+            pending: Default::default(),
+            swapped: Default::default(),
         };
         let ops: &dyn ExtractionOps = if case["scenario"].is_null() {
             &plain
@@ -822,6 +834,18 @@ fn extraction() {
             &json!(after),
             &case["parentAfter"],
         );
+        if !case["victimMode"].is_null() {
+            // A deliberate divergence: the TypeScript's path-based chmod follows the swapped-in symlink and changes
+            // the victim's mode (recorded in `victimMode`); the Rust port sets modes only through verified handles,
+            // so the victim keeps 0640.
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::symlink_metadata(&victim)
+                .expect("victim")
+                .permissions()
+                .mode()
+                & 0o7777;
+            m.eq(format!("victim mode {label}"), &json!(mode), &json!(0o640));
+        }
     }
     let _ = std::fs::remove_dir_all(&base);
     m.finish();
@@ -867,16 +891,45 @@ struct FaultOps {
     directory: String,
     scenario: Value,
     counts: std::cell::RefCell<std::collections::HashMap<&'static str, u64>>,
+    /// The path whose mode is set next (a directory being opened, or the file opened exclusively last).
+    pending: std::cell::RefCell<Option<String>>,
+    /// The chmod call whose swap already happened.
+    swapped: std::cell::Cell<u64>,
+}
+
+/// The capture script's `swap`: the path becomes a symlink to the parent's `victim` file.
+fn swap_for_symlink(path: &str, directory: &str) {
+    std::fs::rename(path, format!("{path}.moved")).expect("swap rename");
+    std::os::unix::fs::symlink(Path::new(directory).join("victim"), path).expect("swap symlink");
 }
 
 enum Injected {
     None,
     Throw,
     Zero,
+    Swap,
     After,
 }
 
 impl FaultOps {
+    /// Performs the swap due at the next chmod call, once, on `path`.
+    fn swap_before_chmod(&self, path: &str) {
+        let next = self.counts.borrow().get("chmod").copied().unwrap_or(0) + 1;
+        let due = self.scenario["faults"]
+            .as_array()
+            .expect("faults")
+            .iter()
+            .any(|fault| {
+                fault["op"] == "chmod"
+                    && fault["action"] == "swap"
+                    && fault["call"].as_u64() == Some(next)
+            });
+        if due && self.swapped.get() != next {
+            self.swapped.set(next);
+            swap_for_symlink(path, &self.directory);
+        }
+    }
+
     fn hit(&self, name: &'static str) -> Injected {
         let mut counts = self.counts.borrow_mut();
         if name == "lstat" && !counts.contains_key("realpath") {
@@ -899,6 +952,7 @@ impl FaultOps {
             None => Injected::None,
             Some("throw") => Injected::Throw,
             Some("zero") => Injected::Zero,
+            Some("swap") => Injected::Swap,
             Some(_) => Injected::After,
         }
     }
@@ -909,7 +963,7 @@ impl FaultOps {
         operation: impl FnOnce() -> std::io::Result<T>,
     ) -> std::io::Result<T> {
         match self.hit(name) {
-            Injected::None | Injected::Zero => operation(),
+            Injected::None | Injected::Zero | Injected::Swap => operation(),
             Injected::Throw => Err(std::io::Error::other(format!("injected {name} failure"))),
             Injected::After => {
                 operation()?;
@@ -933,6 +987,7 @@ impl ExtractionOps for FaultOps {
         self.run("open", || NodeOps.open_read(path))
     }
     fn open_exclusive(&self, path: &str, mode: u32) -> std::io::Result<std::fs::File> {
+        *self.pending.borrow_mut() = Some(path.to_owned());
         self.run("open", || NodeOps.open_exclusive(path, mode))
     }
     fn fstat(&self, file: &std::fs::File) -> std::io::Result<Stat> {
@@ -971,8 +1026,17 @@ impl ExtractionOps for FaultOps {
     fn rmdir(&self, path: &str) -> std::io::Result<()> {
         self.run("rmdir", || NodeOps.rmdir(path))
     }
-    fn chmod(&self, path: &str, mode: u32) -> std::io::Result<()> {
-        self.run("chmod", || NodeOps.chmod(path, mode))
+    fn open_directory(&self, path: &str) -> std::io::Result<(std::fs::File, Stat)> {
+        // Not a TypeScript operation, so not counted; a swap due at the next chmod happens before the open.
+        self.swap_before_chmod(path);
+        *self.pending.borrow_mut() = Some(path.to_owned());
+        NodeOps.open_directory(path)
+    }
+    fn fchmod(&self, file: &std::fs::File, mode: u32) -> std::io::Result<()> {
+        if let Some(path) = self.pending.borrow_mut().take() {
+            self.swap_before_chmod(&path);
+        }
+        self.run("chmod", || NodeOps.fchmod(file, mode))
     }
     fn enforce_posix_modes(&self) -> bool {
         self.scenario["enforcePosixModes"].as_bool().unwrap_or(true)
@@ -1018,7 +1082,7 @@ fn unicode_sweep() {
         m.eq(
             format!("{label} collision keys"),
             &json!(block_hash(&keys)),
-            &block["keys"],
+            &block["collision"],
         );
         m.eq(
             format!("{label} NFC"),
@@ -1034,18 +1098,44 @@ fn unicode_sweep() {
     m.finish();
 }
 
+/// `randomStrings` of the capture script: the same LCG, drawn as `(value >>> 8) % limit`.
+fn random_strings(sweep: &Value) -> Vec<String> {
+    let alphabet: Vec<&str> = sweep["alphabet"]
+        .as_array()
+        .expect("alphabet")
+        .iter()
+        .map(s)
+        .collect();
+    let mut value = sweep["seed"].as_u64().expect("seed") as u32;
+    let mut next = |limit: usize| {
+        value = value.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        (value >> 8) as usize % limit
+    };
+    let max_tokens = sweep["maxTokens"].as_u64().expect("maxTokens") as usize;
+    (0..sweep["count"].as_u64().expect("count"))
+        .map(|_| {
+            let length = 1 + next(max_tokens);
+            (0..length)
+                .map(|_| alphabet[next(alphabet.len())])
+                .collect()
+        })
+        .collect()
+}
+
 #[test]
 fn random_globs_and_ranges() {
     let golden = goldens("sweeps.json");
     let mut m = Mismatches::new("random sweep");
+    let globs = random_strings(&golden["globSweep"]);
+    let ranges = random_strings(&golden["rangeSweep"]);
     let queries: Vec<&str> = golden["globQueries"]
         .as_array()
         .expect("queries")
         .iter()
         .map(s)
         .collect();
-    for case in golden["globs"].as_array().expect("globs") {
-        let glob = s(&case["glob"]);
+    for (glob, case) in globs.iter().zip(golden["globs"].as_array().expect("globs")) {
+        let glob = glob.as_str();
         let git = match GitIgnoreRules::new(glob.as_bytes()) {
             Ok(rules) => queries
                 .iter()
@@ -1079,8 +1169,11 @@ fn random_globs_and_ranges() {
         .iter()
         .map(s)
         .collect();
-    for case in golden["ranges"].as_array().expect("ranges") {
-        let range = s(&case["range"]);
+    for (range, case) in ranges
+        .iter()
+        .zip(golden["ranges"].as_array().expect("ranges"))
+    {
+        let range = range.as_str();
         m.eq(
             format!("supported {range:?}"),
             &json!(is_supported_range(range)),

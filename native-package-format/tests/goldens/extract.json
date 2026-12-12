@@ -6,6 +6,7 @@
    "destination": "pkg"
   },
   "scenario": null,
+  "victimMode": null,
   "result": {
    "ok": {
     "archiveSha256": "1245bdd8c93c1caabcab2fb246cff5ef149717efa151adf15ffd9e8d7b366152",
@@ -59,6 +60,7 @@
    "destination": "pkg"
   },
   "scenario": null,
+  "victimMode": null,
   "result": {
    "ok": {
     "archiveSha256": "9935560446b759eb90fff31b3c3366d3d02d5cbb52865be6261b5c2d95a3a656",
@@ -189,6 +191,7 @@
    "destination": "pkg"
   },
   "scenario": null,
+  "victimMode": null,
   "result": {
    "ok": {
     "archiveSha256": "fbd956a3428534b84577a2d9c40f9c3113f20c8cd64dc0b9f1146cbbc6499721",
@@ -256,6 +259,7 @@
    "destination": "pkg"
   },
   "scenario": null,
+  "victimMode": null,
   "result": {
    "ok": {
     "archiveSha256": "695c4fd927f5af309ffe63ec91992f006a188302d4c3ffcd7e1936e2be5d1910",
@@ -386,6 +390,7 @@
    "destination": "pkg"
   },
   "scenario": null,
+  "victimMode": null,
   "result": {
    "error": {
     "code": "link-entry",
@@ -403,6 +408,7 @@
    "destination": "pkg"
   },
   "scenario": null,
+  "victimMode": null,
   "result": {
    "error": {
     "code": "traversal-path",
@@ -420,6 +426,7 @@
    "destination": "pkg"
   },
   "scenario": null,
+  "victimMode": null,
   "result": {
    "error": {
     "code": "case-conflict",
@@ -437,6 +444,7 @@
    "destination": "pkg"
   },
   "scenario": null,
+  "victimMode": null,
   "result": {
    "error": {
     "code": "conflicting-path",
@@ -454,6 +462,7 @@
    "destination": "pkg"
   },
   "scenario": null,
+  "victimMode": null,
   "result": {
    "error": {
     "code": "invalid-header",
@@ -471,6 +480,7 @@
    "destination": "pkg"
   },
   "scenario": null,
+  "victimMode": null,
   "result": {
    "error": {
     "code": "manifest-integrity",
@@ -488,6 +498,7 @@
    "destination": "pkg"
   },
   "scenario": null,
+  "victimMode": null,
   "result": {
    "error": {
     "code": "manifest-integrity",
@@ -505,6 +516,7 @@
    "destination": "pkg"
   },
   "scenario": null,
+  "victimMode": null,
   "result": {
    "error": {
     "code": "manifest-integrity",
@@ -522,6 +534,7 @@
    "destination": "pkg"
   },
   "scenario": null,
+  "victimMode": null,
   "result": {
    "error": {
     "code": "manifest-integrity",
@@ -539,6 +552,7 @@
    "destination": "pkg"
   },
   "scenario": null,
+  "victimMode": null,
   "result": {
    "error": {
     "code": "gzip-profile",
@@ -556,6 +570,7 @@
    "destination": "pkg"
   },
   "scenario": null,
+  "victimMode": null,
   "result": {
    "error": {
     "code": "gzip-profile",
@@ -573,6 +588,7 @@
    "destination": "pkg"
   },
   "scenario": null,
+  "victimMode": null,
   "result": {
    "error": {
     "code": "missing-manifest",
@@ -596,6 +612,7 @@
    ]
   },
   "scenario": null,
+  "victimMode": null,
   "result": {
    "error": {
     "code": "destination-conflict",
@@ -623,6 +640,7 @@
    ]
   },
   "scenario": null,
+  "victimMode": null,
   "result": {
    "error": {
     "code": "destination-conflict",
@@ -650,6 +668,7 @@
    ]
   },
   "scenario": null,
+  "victimMode": null,
   "result": {
    "error": {
     "code": "destination-conflict",
@@ -677,6 +696,7 @@
    ]
   },
   "scenario": null,
+  "victimMode": null,
   "result": {
    "error": {
     "code": "destination-conflict",
@@ -709,6 +729,7 @@
    ]
   },
   "scenario": null,
+  "victimMode": null,
   "result": {
    "error": {
     "code": "destination-unsafe",
@@ -732,6 +753,7 @@
    "destination": "missing/pkg"
   },
   "scenario": null,
+  "victimMode": null,
   "result": {
    "error": {
     "code": "destination-unsafe",
@@ -759,6 +781,7 @@
    ]
   },
   "scenario": null,
+  "victimMode": null,
   "result": {
    "ok": {
     "archiveSha256": "9935560446b759eb90fff31b3c3366d3d02d5cbb52865be6261b5c2d95a3a656",
@@ -899,6 +922,7 @@
    ]
   },
   "scenario": null,
+  "victimMode": null,
   "result": {
    "error": {
     "code": "destination-conflict",
@@ -920,6 +944,7 @@
    "destination": "paquet-été"
   },
   "scenario": null,
+  "victimMode": null,
   "result": {
    "ok": {
     "archiveSha256": "9935560446b759eb90fff31b3c3366d3d02d5cbb52865be6261b5c2d95a3a656",
@@ -1060,6 +1085,7 @@
    ]
   },
   "scenario": null,
+  "victimMode": null,
   "result": {
    "error": {
     "code": "link-entry",
@@ -1082,6 +1108,140 @@
    "destination": "pkg"
   },
   "scenario": {
+   "name": "swap-staging-root",
+   "faults": [
+    {
+     "op": "chmod",
+     "call": 1,
+     "action": "swap"
+    }
+   ]
+  },
+  "victimMode": 448,
+  "result": {
+   "error": {
+    "code": "extraction-rollback-unsafe",
+    "message": "Package extraction stopped because invocation-owned cleanup could not be proven safe"
+   }
+  },
+  "tree": null,
+  "parentBefore": [
+   "victim"
+  ],
+  "parentAfter": [
+   ".pkg.erden-extract-<token>",
+   ".pkg.erden-extract-<token>.moved",
+   "victim"
+  ]
+ },
+ {
+  "archive": "valid-nested",
+  "setup": {
+   "name": "fresh",
+   "destination": "pkg"
+  },
+  "scenario": {
+   "name": "swap-staged-file",
+   "faults": [
+    {
+     "op": "chmod",
+     "call": 4,
+     "action": "swap"
+    }
+   ]
+  },
+  "victimMode": 420,
+  "result": {
+   "error": {
+    "code": "extraction-rollback-unsafe",
+    "message": "Package extraction stopped because invocation-owned cleanup could not be proven safe"
+   }
+  },
+  "tree": null,
+  "parentBefore": [
+   "victim"
+  ],
+  "parentAfter": [
+   ".pkg.erden-extract-<token>",
+   ".pkg.erden-extract-<token>/README.md",
+   ".pkg.erden-extract-<token>/README.md.moved",
+   "victim"
+  ]
+ },
+ {
+  "archive": "valid-nested",
+  "setup": {
+   "name": "fresh",
+   "destination": "pkg"
+  },
+  "scenario": {
+   "name": "swap-target-root",
+   "faults": [
+    {
+     "op": "chmod",
+     "call": 13,
+     "action": "swap"
+    }
+   ]
+  },
+  "victimMode": 493,
+  "result": {
+   "error": {
+    "code": "extraction-rollback-unsafe",
+    "message": "Package extraction stopped because invocation-owned cleanup could not be proven safe"
+   }
+  },
+  "tree": null,
+  "parentBefore": [
+   "victim"
+  ],
+  "parentAfter": [
+   "pkg",
+   "pkg.moved",
+   "victim"
+  ]
+ },
+ {
+  "archive": "valid-nested",
+  "setup": {
+   "name": "fresh",
+   "destination": "pkg"
+  },
+  "scenario": {
+   "name": "swap-target-directory",
+   "faults": [
+    {
+     "op": "chmod",
+     "call": 16,
+     "action": "swap"
+    }
+   ]
+  },
+  "victimMode": 493,
+  "result": {
+   "error": {
+    "code": "extraction-rollback-unsafe",
+    "message": "Package extraction stopped because invocation-owned cleanup could not be proven safe"
+   }
+  },
+  "tree": null,
+  "parentBefore": [
+   "victim"
+  ],
+  "parentAfter": [
+   "pkg",
+   "pkg/données",
+   "pkg/données.moved",
+   "victim"
+  ]
+ },
+ {
+  "archive": "valid-nested",
+  "setup": {
+   "name": "fresh",
+   "destination": "pkg"
+  },
+  "scenario": {
    "name": "token-unsafe",
    "faults": [
     {
@@ -1090,6 +1250,7 @@
     }
    ]
   },
+  "victimMode": null,
   "result": {
    "error": {
     "code": "destination-unsafe",
@@ -1111,6 +1272,7 @@
    "enforcePosixModes": false,
    "faults": []
   },
+  "victimMode": null,
   "result": {
    "ok": {
     "archiveSha256": "9935560446b759eb90fff31b3c3366d3d02d5cbb52865be6261b5c2d95a3a656",
@@ -1250,6 +1412,7 @@
     }
    ]
   },
+  "victimMode": null,
   "result": {
    "error": {
     "code": "destination-unsafe",
@@ -1276,6 +1439,7 @@
     }
    ]
   },
+  "victimMode": null,
   "result": {
    "error": {
     "code": "extraction-io",
@@ -1302,6 +1466,7 @@
     }
    ]
   },
+  "victimMode": null,
   "result": {
    "error": {
     "code": "extraction-io",
@@ -1328,6 +1493,7 @@
     }
    ]
   },
+  "victimMode": null,
   "result": {
    "error": {
     "code": "extraction-io",
@@ -1354,6 +1520,7 @@
     }
    ]
   },
+  "victimMode": null,
   "result": {
    "error": {
     "code": "extraction-io",
@@ -1380,6 +1547,7 @@
     }
    ]
   },
+  "victimMode": null,
   "result": {
    "error": {
     "code": "extraction-io",
@@ -1406,6 +1574,7 @@
     }
    ]
   },
+  "victimMode": null,
   "result": {
    "error": {
     "code": "extraction-io",
@@ -1432,6 +1601,7 @@
     }
    ]
   },
+  "victimMode": null,
   "result": {
    "error": {
     "code": "extraction-rollback-unsafe",
@@ -1460,6 +1630,7 @@
     }
    ]
   },
+  "victimMode": null,
   "result": {
    "error": {
     "code": "extraction-rollback-unsafe",
@@ -1489,6 +1660,7 @@
     }
    ]
   },
+  "victimMode": null,
   "result": {
    "error": {
     "code": "destination-unsafe",
@@ -1515,6 +1687,7 @@
     }
    ]
   },
+  "victimMode": null,
   "result": {
    "error": {
     "code": "destination-unsafe",
@@ -1541,6 +1714,7 @@
     }
    ]
   },
+  "victimMode": null,
   "result": {
    "error": {
     "code": "extraction-io",
@@ -1567,6 +1741,7 @@
     }
    ]
   },
+  "victimMode": null,
   "result": {
    "error": {
     "code": "extraction-rollback-unsafe",
@@ -1593,6 +1768,7 @@
     }
    ]
   },
+  "victimMode": null,
   "result": {
    "error": {
     "code": "extraction-io",
@@ -1619,6 +1795,7 @@
     }
    ]
   },
+  "victimMode": null,
   "result": {
    "error": {
     "code": "extraction-io",
@@ -1645,6 +1822,7 @@
     }
    ]
   },
+  "victimMode": null,
   "result": {
    "error": {
     "code": "extraction-io",
@@ -1676,6 +1854,7 @@
     }
    ]
   },
+  "victimMode": null,
   "result": {
    "error": {
     "code": "extraction-rollback-unsafe",
@@ -1720,6 +1899,7 @@
     }
    ]
   },
+  "victimMode": null,
   "result": {
    "error": {
     "code": "extraction-rollback-unsafe",

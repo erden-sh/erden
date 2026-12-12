@@ -10,7 +10,18 @@
 // backslashes, control characters and modes survive exactly.
 
 import { createHash } from 'node:crypto';
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, lstatSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+    chmodSync,
+    mkdtempSync,
+    mkdirSync,
+    readFileSync,
+    readdirSync,
+    renameSync,
+    lstatSync,
+    rmSync,
+    symlinkSync,
+    writeFileSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -28,9 +39,15 @@ const check = process.argv.includes('--check');
 const goldensDir = join(crateRoot, 'tests/goldens');
 
 const encoder = new TextEncoder();
-const hex = (bytes) => Buffer.from(bytes).toString('hex');
-const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
-const digest = (label) => sha(encoder.encode(label));
+function hex(bytes) {
+    return Buffer.from(bytes).toString('hex');
+}
+function sha(bytes) {
+    return createHash('sha256').update(bytes).digest('hex');
+}
+function digest(label) {
+    return sha(encoder.encode(label));
+}
 
 function failure(error) {
     if (error && typeof error === 'object' && 'code' in error && typeof error.code === 'string') {
@@ -120,21 +137,75 @@ const pathInputs = [
     'A\u030a',
 ];
 
-const collisionKeyInputs = ['Σ', 'ς', 'σ', 'ΣΑΣ', 'ß', 'SS', 'İ', 'i\u0307', 'ﬃ', 'Å', '\u212b', 'A\u030a', 'Ǆ', 'ǅ', 'ǆ', 'ꭰ', 'Ꭰ'];
+const collisionKeyInputs = [
+    'Σ',
+    'ς',
+    'σ',
+    'ΣΑΣ',
+    'ß',
+    'SS',
+    'İ',
+    'i\u0307',
+    'ﬃ',
+    'Å',
+    '\u212b',
+    'A\u030a',
+    'Ǆ',
+    'ǅ',
+    'ǆ',
+    'ꭰ',
+    'Ꭰ',
+];
 
 const conflictSets = [
-    [['a', 'file'], ['b', 'file']],
-    [['a', 'file'], ['a', 'file']],
-    [['A', 'file'], ['a', 'file']],
-    [['caf\u00e9', 'file'], ['cafe\u0301', 'file']],
-    [['Σ.txt', 'file'], ['ς.txt', 'file']],
-    [['ß.txt', 'file'], ['SS.txt', 'file']],
-    [['İ.txt', 'file'], ['i\u0307.txt', 'file']],
-    [['a', 'file'], ['a/b', 'file']],
-    [['a/b', 'file'], ['a', 'file']],
-    [['a', 'directory'], ['a/b', 'file']],
-    [['x/Y/z', 'file'], ['x/y', 'directory']],
-    [['\u212b', 'file'], ['\u00c5', 'file']],
+    [
+        ['a', 'file'],
+        ['b', 'file'],
+    ],
+    [
+        ['a', 'file'],
+        ['a', 'file'],
+    ],
+    [
+        ['A', 'file'],
+        ['a', 'file'],
+    ],
+    [
+        ['caf\u00e9', 'file'],
+        ['cafe\u0301', 'file'],
+    ],
+    [
+        ['Σ.txt', 'file'],
+        ['ς.txt', 'file'],
+    ],
+    [
+        ['ß.txt', 'file'],
+        ['SS.txt', 'file'],
+    ],
+    [
+        ['İ.txt', 'file'],
+        ['i\u0307.txt', 'file'],
+    ],
+    [
+        ['a', 'file'],
+        ['a/b', 'file'],
+    ],
+    [
+        ['a/b', 'file'],
+        ['a', 'file'],
+    ],
+    [
+        ['a', 'directory'],
+        ['a/b', 'file'],
+    ],
+    [
+        ['x/Y/z', 'file'],
+        ['x/y', 'directory'],
+    ],
+    [
+        ['\u212b', 'file'],
+        ['\u00c5', 'file'],
+    ],
 ];
 
 function capturePaths() {
@@ -238,8 +309,12 @@ function capturePackageIgnore() {
         const erden = ignoreBytes(testCase.erdenIgnore, testCase.erdenIgnoreHex);
         const git = ignoreBytes(testCase.gitIgnore, testCase.gitIgnoreHex);
         const input = {};
-        if (erden !== undefined) input.erdenIgnore = erden;
-        if (git !== undefined) input.gitIgnore = git;
+        if (erden !== undefined) {
+            input.erdenIgnore = erden;
+        }
+        if (git !== undefined) {
+            input.gitIgnore = git;
+        }
         const result = attempt(() => {
             const policy = pf.makePackageIgnorePolicy(input);
             return {
@@ -504,7 +579,9 @@ function baseInput(files, overrides = {}) {
     };
 }
 
-const text = (path, body, executable = false) => ({ path, bytes: encoder.encode(body), executable });
+function text(path, body, executable = false) {
+    return { path, bytes: encoder.encode(body), executable };
+}
 
 /** Deterministic bytes (a 32-bit LCG's high bytes); goldens record `{ length, seed }` instead of the bytes. */
 function generated(path, length, seed, executable = false) {
@@ -521,12 +598,14 @@ function bigBytes(length, seed) {
     return bytes;
 }
 
-const dep = (canonicalIri, version, requested) => ({
-    canonicalIri,
-    version,
-    requested,
-    archiveSha256: digest(`${canonicalIri}@${version}`),
-});
+function dep(canonicalIri, version, requested) {
+    return {
+        canonicalIri,
+        version,
+        requested,
+        archiveSha256: digest(`${canonicalIri}@${version}`),
+    };
+}
 
 const longPath = `${'a'.repeat(60)}/${'b'.repeat(60)}/${'c'.repeat(50)}.ttl`;
 
@@ -632,7 +711,9 @@ const encodeCases = [
     },
     {
         name: 'many-files',
-        input: baseInput(Array.from({ length: 60 }, (_, i) => text(`f/${String(60 - i).padStart(3, '0')}.ttl`, `${i}`))),
+        input: baseInput(
+            Array.from({ length: 60 }, (_, i) => text(`f/${String(60 - i).padStart(3, '0')}.ttl`, `${i}`)),
+        ),
     },
     {
         name: 'dependencies-sorted',
@@ -654,17 +735,37 @@ const encodeCases = [
     {
         name: 'dependency-duplicate',
         input: baseInput([], {
-            dependencies: [dep('https://example.org/x', '1.0.0', '1.0.0'), dep('https://example.org/x', '1.1.0', '^1.0.0')],
+            dependencies: [
+                dep('https://example.org/x', '1.0.0', '1.0.0'),
+                dep('https://example.org/x', '1.1.0', '^1.0.0'),
+            ],
         }),
     },
-    { name: 'dependency-unsatisfied', input: baseInput([], { dependencies: [dep('https://example.org/x', '2.0.0', '^1.0.0')] }) },
-    { name: 'dependency-prerelease-star', input: baseInput([], { dependencies: [dep('https://example.org/x', '1.0.0-rc.1', '*')] }) },
-    { name: 'dependency-bad-range', input: baseInput([], { dependencies: [dep('https://example.org/x', '1.0.0', 'not a range')] }) },
-    { name: 'dependency-padded-range', input: baseInput([], { dependencies: [dep('https://example.org/x', '1.0.0', ' 1.0.0')] }) },
-    { name: 'dependency-build-range', input: baseInput([], { dependencies: [dep('https://example.org/x', '1.0.0+erden.1', '^1.0.0+erden.1')] }) },
+    {
+        name: 'dependency-unsatisfied',
+        input: baseInput([], { dependencies: [dep('https://example.org/x', '2.0.0', '^1.0.0')] }),
+    },
+    {
+        name: 'dependency-prerelease-star',
+        input: baseInput([], { dependencies: [dep('https://example.org/x', '1.0.0-rc.1', '*')] }),
+    },
+    {
+        name: 'dependency-bad-range',
+        input: baseInput([], { dependencies: [dep('https://example.org/x', '1.0.0', 'not a range')] }),
+    },
+    {
+        name: 'dependency-padded-range',
+        input: baseInput([], { dependencies: [dep('https://example.org/x', '1.0.0', ' 1.0.0')] }),
+    },
+    {
+        name: 'dependency-build-range',
+        input: baseInput([], { dependencies: [dep('https://example.org/x', '1.0.0+erden.1', '^1.0.0+erden.1')] }),
+    },
     {
         name: 'dependency-bad-digest',
-        input: baseInput([], { dependencies: [{ ...dep('https://example.org/x', '1.0.0', '1.0.0'), archiveSha256: 'ABC' }] }),
+        input: baseInput([], {
+            dependencies: [{ ...dep('https://example.org/x', '1.0.0', '1.0.0'), archiveSha256: 'ABC' }],
+        }),
     },
     { name: 'version-prerelease', input: baseInput([], { version: '1.0.0-alpha.1' }) },
     { name: 'version-build', input: baseInput([], { version: '1.0.0+erden.4' }) },
@@ -673,7 +774,10 @@ const encodeCases = [
     { name: 'version-unsafe-integer', input: baseInput([], { version: '9007199254740992.0.0' }) },
     { name: 'version-empty', input: baseInput([], { version: '' }) },
     { name: 'tool-version-invalid', input: baseInput([], { validator: { version: '2.1', sha256: digest('v') } }) },
-    { name: 'tool-digest-uppercase', input: baseInput([], { reasoner: { version: '1.0.0', sha256: digest('r').toUpperCase() } }) },
+    {
+        name: 'tool-digest-uppercase',
+        input: baseInput([], { reasoner: { version: '1.0.0', sha256: digest('r').toUpperCase() } }),
+    },
     ...[
         'https://EXAMPLE.org/x',
         'https://Example.Org:8443/x?q=1#f',
@@ -793,7 +897,9 @@ function gunzipStored(archive) {
         const length = archive[offset + 1] | (archive[offset + 2] << 8);
         parts.push(archive.subarray(offset + 5, offset + 5 + length));
         offset += 5 + length;
-        if (final) break;
+        if (final) {
+            break;
+        }
     }
     return Buffer.concat(parts);
 }
@@ -805,7 +911,9 @@ function gzipStoredWith(tar, blockSize, emptyBlock = false) {
     for (let offset = 0; offset < tar.length; offset += blockSize) {
         pieces.push(tar.subarray(offset, Math.min(tar.length, offset + blockSize)));
     }
-    if (emptyBlock) pieces.splice(1, 0, new Uint8Array());
+    if (emptyBlock) {
+        pieces.splice(1, 0, new Uint8Array());
+    }
     pieces.forEach((piece, index) => {
         const final = index === pieces.length - 1 ? 1 : 0;
         const complement = ~piece.length & 0xffff;
@@ -832,7 +940,9 @@ function patchHeader(tar, blockIndex, patches) {
     }
     copy.fill(0x20, start + 148, start + 156);
     let sum = 0;
-    for (let i = 0; i < 512; i += 1) sum += copy[start + i];
+    for (let i = 0; i < 512; i += 1) {
+        sum += copy[start + i];
+    }
     Buffer.from(sum.toString(8).padStart(6, '0')).copy(copy, start + 148);
     copy[start + 154] = 0;
     copy[start + 155] = 0x20;
@@ -844,21 +954,25 @@ function headerIndexOf(tar, archivePath) {
         const name = tar.subarray(offset, offset + 100);
         const end = name.indexOf(0);
         const value = Buffer.from(name.subarray(0, end === -1 ? 100 : end)).toString('utf8');
-        if (value === archivePath) return offset / 512;
+        if (value === archivePath) {
+            return offset / 512;
+        }
     }
     throw new Error(`no header ${archivePath}`);
 }
 
-const manifestFor = (files) => ({
-    formatVersion: 1,
-    archiveRoot: 'package/',
-    generatedManifestPath: '.erden/package-manifest.json',
-    canonicalIri: 'https://example.org/ontologies/demo',
-    version: '1.0.0',
-    dependencies: [],
-    toolchain: { validator, reasoner },
-    files,
-});
+function manifestFor(files) {
+    return {
+        formatVersion: 1,
+        archiveRoot: 'package/',
+        generatedManifestPath: '.erden/package-manifest.json',
+        canonicalIri: 'https://example.org/ontologies/demo',
+        version: '1.0.0',
+        dependencies: [],
+        toolchain: { validator, reasoner },
+        files,
+    };
+}
 
 function unsafeWithManifest(entries, manifestText, unsorted = false) {
     const manifestBytes = typeof manifestText === 'string' ? encoder.encode(manifestText) : manifestText;
@@ -873,7 +987,9 @@ function unsafeWithManifest(entries, manifestText, unsorted = false) {
     );
 }
 
-const canonical = (manifest) => `${JSON.stringify(manifest, null, 2)}\n`;
+function canonical(manifest) {
+    return `${JSON.stringify(manifest, null, 2)}\n`;
+}
 
 function buildArchives() {
     const minimal = encodeOk([text('ontology.ttl', 'ttl\n')]);
@@ -938,14 +1054,26 @@ function buildArchives() {
                 return copy;
             })(),
         },
-        { name: 'tar-symlink', bytes: unsafeWithManifest([{ path: 'package/link', typeFlag: '2', linkTarget: '/etc/passwd' }], '{}') },
-        { name: 'tar-hardlink', bytes: unsafeWithManifest([{ path: 'package/hard', typeFlag: '1', linkTarget: 'package/x' }], '{}') },
+        {
+            name: 'tar-symlink',
+            bytes: unsafeWithManifest([{ path: 'package/link', typeFlag: '2', linkTarget: '/etc/passwd' }], '{}'),
+        },
+        {
+            name: 'tar-hardlink',
+            bytes: unsafeWithManifest([{ path: 'package/hard', typeFlag: '1', linkTarget: 'package/x' }], '{}'),
+        },
         { name: 'tar-char-device', bytes: unsafeWithManifest([{ path: 'package/tty', typeFlag: '3' }], '{}') },
         { name: 'tar-block-device', bytes: unsafeWithManifest([{ path: 'package/sda', typeFlag: '4' }], '{}') },
         { name: 'tar-fifo', bytes: unsafeWithManifest([{ path: 'package/fifo', typeFlag: '6' }], '{}') },
-        { name: 'tar-pax', bytes: unsafeWithManifest([{ path: 'package/pax', typeFlag: 'x', bytes: '20 path=evil\n' }], '{}') },
+        {
+            name: 'tar-pax',
+            bytes: unsafeWithManifest([{ path: 'package/pax', typeFlag: 'x', bytes: '20 path=evil\n' }], '{}'),
+        },
         { name: 'tar-pax-global', bytes: unsafeWithManifest([{ path: 'package/g', typeFlag: 'g' }], '{}') },
-        { name: 'tar-gnu-longname', bytes: unsafeWithManifest([{ path: 'package/L', typeFlag: 'L', bytes: 'x' }], '{}') },
+        {
+            name: 'tar-gnu-longname',
+            bytes: unsafeWithManifest([{ path: 'package/L', typeFlag: 'L', bytes: 'x' }], '{}'),
+        },
         { name: 'tar-contiguous', bytes: unsafeWithManifest([{ path: 'package/c', typeFlag: '7' }], '{}') },
         { name: 'tar-nul-typeflag', bytes: unsafeWithManifest([{ path: 'package/n', typeFlag: '' }], '{}') },
         { name: 'tar-link-target-on-file', bytes: unsafeWithManifest([{ path: 'package/f', linkTarget: 'x' }], '{}') },
@@ -958,27 +1086,70 @@ function buildArchives() {
         { name: 'tar-backslash', bytes: unsafeWithManifest([{ path: 'package/a\\b', bytes: 'x' }], '{}') },
         {
             name: 'tar-duplicate',
-            bytes: unsafeWithManifest([{ path: 'package/x', bytes: 'a' }, { path: 'package/x', bytes: 'b' }], '{}'),
+            bytes: unsafeWithManifest(
+                [
+                    { path: 'package/x', bytes: 'a' },
+                    { path: 'package/x', bytes: 'b' },
+                ],
+                '{}',
+            ),
         },
         {
             name: 'tar-case-conflict',
-            bytes: unsafeWithManifest([{ path: 'package/X', bytes: 'a' }, { path: 'package/x', bytes: 'b' }], '{}'),
+            bytes: unsafeWithManifest(
+                [
+                    { path: 'package/X', bytes: 'a' },
+                    { path: 'package/x', bytes: 'b' },
+                ],
+                '{}',
+            ),
         },
         {
             name: 'tar-file-then-descendant',
-            bytes: unsafeWithManifest([{ path: 'package/a', bytes: 'a' }, { path: 'package/a/b', bytes: 'b' }], '{}'),
+            bytes: unsafeWithManifest(
+                [
+                    { path: 'package/a', bytes: 'a' },
+                    { path: 'package/a/b', bytes: 'b' },
+                ],
+                '{}',
+            ),
         },
         {
             name: 'tar-unsorted',
-            bytes: unsafeWithManifest([{ path: 'package/b', bytes: 'b' }, { path: 'package/a', bytes: 'a' }], '{}', true),
+            bytes: unsafeWithManifest(
+                [
+                    { path: 'package/b', bytes: 'b' },
+                    { path: 'package/a', bytes: 'a' },
+                ],
+                '{}',
+                true,
+            ),
         },
-        { name: 'tar-dir-mode-0700', bytes: unsafeWithManifest([{ path: 'package/d/', typeFlag: '5', mode: 0o700 }], '{}') },
-        { name: 'tar-dir-no-slash', bytes: unsafeWithManifest([{ path: 'package/d', typeFlag: '5', mode: 0o755 }], '{}') },
-        { name: 'tar-dir-with-size', bytes: unsafeWithManifest([{ path: 'package/d/', typeFlag: '5', mode: 0o755, bytes: 'x' }], '{}') },
-        { name: 'tar-file-mode-0777', bytes: unsafeWithManifest([{ path: 'package/f', bytes: 'x', mode: 0o777 }], '{}') },
+        {
+            name: 'tar-dir-mode-0700',
+            bytes: unsafeWithManifest([{ path: 'package/d/', typeFlag: '5', mode: 0o700 }], '{}'),
+        },
+        {
+            name: 'tar-dir-no-slash',
+            bytes: unsafeWithManifest([{ path: 'package/d', typeFlag: '5', mode: 0o755 }], '{}'),
+        },
+        {
+            name: 'tar-dir-with-size',
+            bytes: unsafeWithManifest([{ path: 'package/d/', typeFlag: '5', mode: 0o755, bytes: 'x' }], '{}'),
+        },
+        {
+            name: 'tar-file-mode-0777',
+            bytes: unsafeWithManifest([{ path: 'package/f', bytes: 'x', mode: 0o777 }], '{}'),
+        },
         { name: 'tar-file-setuid', bytes: unsafeWithManifest([{ path: 'package/f', bytes: 'x', mode: 0o4755 }], '{}') },
-        { name: 'tar-declared-larger', bytes: unsafeWithManifest([{ path: 'package/f', bytes: 'x', declaredSize: 2000 }], '{}') },
-        { name: 'tar-declared-huge', bytes: unsafeWithManifest([{ path: 'package/f', bytes: 'x', declaredSize: 70 * 1024 * 1024 }], '{}') },
+        {
+            name: 'tar-declared-larger',
+            bytes: unsafeWithManifest([{ path: 'package/f', bytes: 'x', declaredSize: 2000 }], '{}'),
+        },
+        {
+            name: 'tar-declared-huge',
+            bytes: unsafeWithManifest([{ path: 'package/f', bytes: 'x', declaredSize: 70 * 1024 * 1024 }], '{}'),
+        },
         { name: 'tar-mtime', bytes: regzip(patchHeader(minimalTar, fileBlock, [[136, '00000000001\0']])) },
         { name: 'tar-uid', bytes: regzip(patchHeader(minimalTar, fileBlock, [[108, '0001750\0']])) },
         { name: 'tar-uname', bytes: regzip(patchHeader(minimalTar, fileBlock, [[265, 'root']])) },
@@ -1021,23 +1192,39 @@ function buildArchives() {
         {
             name: 'tar-prefix-not-canonical',
             bytes: (() => {
-                const tar = gunzipStored(encodeOk([text(`${'a'.repeat(40)}/${'b'.repeat(40)}/${'c'.repeat(30)}`, 'long')]));
+                const tar = gunzipStored(
+                    encodeOk([text(`${'a'.repeat(40)}/${'b'.repeat(40)}/${'c'.repeat(30)}`, 'long')]),
+                );
                 const block = headerIndexOf(tar, 'c'.repeat(30));
                 const name = Buffer.alloc(100);
                 Buffer.from(`${'b'.repeat(40)}/${'c'.repeat(30)}`).copy(name);
                 const prefix = Buffer.alloc(155);
                 Buffer.from(`package/${'a'.repeat(40)}`).copy(prefix);
-                return regzip(patchHeader(tar, block, [[0, name], [345, prefix]]));
+                return regzip(
+                    patchHeader(tar, block, [
+                        [0, name],
+                        [345, prefix],
+                    ]),
+                );
             })(),
         },
-        { name: 'missing-manifest', bytes: pf.encodeUnsafeTarGzipFixture([{ path: 'package/', typeFlag: '5', mode: 0o755 }]) },
+        {
+            name: 'missing-manifest',
+            bytes: pf.encodeUnsafeTarGzipFixture([{ path: 'package/', typeFlag: '5', mode: 0o755 }]),
+        },
         {
             name: 'manifest-canonical-minimal',
-            bytes: unsafeWithManifest([{ path: 'package/ontology.ttl', bytes: 'ttl\n' }], canonical(manifestFor(oneFile))),
+            bytes: unsafeWithManifest(
+                [{ path: 'package/ontology.ttl', bytes: 'ttl\n' }],
+                canonical(manifestFor(oneFile)),
+            ),
         },
         {
             name: 'manifest-compact-json',
-            bytes: unsafeWithManifest([{ path: 'package/ontology.ttl', bytes: 'ttl\n' }], JSON.stringify(manifestFor(oneFile))),
+            bytes: unsafeWithManifest(
+                [{ path: 'package/ontology.ttl', bytes: 'ttl\n' }],
+                JSON.stringify(manifestFor(oneFile)),
+            ),
         },
         {
             name: 'manifest-bom',
@@ -1046,32 +1233,55 @@ function buildArchives() {
                 `\ufeff${canonical({ ...manifestFor(oneFile), formatVersion: 2 })}`,
             ),
         },
-        { name: 'manifest-format-2', bytes: unsafeWithManifest([], canonical({ ...manifestFor([]), formatVersion: 2 })) },
-        { name: 'manifest-format-string', bytes: unsafeWithManifest([], canonical({ ...manifestFor([]), formatVersion: '1' })) },
-        { name: 'manifest-format-missing', bytes: unsafeWithManifest([], canonical({ ...manifestFor([]), formatVersion: undefined })) },
+        {
+            name: 'manifest-format-2',
+            bytes: unsafeWithManifest([], canonical({ ...manifestFor([]), formatVersion: 2 })),
+        },
+        {
+            name: 'manifest-format-string',
+            bytes: unsafeWithManifest([], canonical({ ...manifestFor([]), formatVersion: '1' })),
+        },
+        {
+            name: 'manifest-format-missing',
+            bytes: unsafeWithManifest([], canonical({ ...manifestFor([]), formatVersion: undefined })),
+        },
         {
             name: 'manifest-duplicate-key-last-wins',
-            bytes: unsafeWithManifest([], canonical(manifestFor([])).replace('"formatVersion": 1', '"formatVersion": 2, "formatVersion": 1')),
+            bytes: unsafeWithManifest(
+                [],
+                canonical(manifestFor([])).replace('"formatVersion": 1', '"formatVersion": 2, "formatVersion": 1'),
+            ),
         },
         {
             name: 'manifest-duplicate-key-format-2-last',
-            bytes: unsafeWithManifest([], canonical(manifestFor([])).replace('"formatVersion": 1', '"formatVersion": 1, "formatVersion": 2')),
+            bytes: unsafeWithManifest(
+                [],
+                canonical(manifestFor([])).replace('"formatVersion": 1', '"formatVersion": 1, "formatVersion": 2'),
+            ),
         },
         { name: 'manifest-extra-field', bytes: unsafeWithManifest([], canonical({ ...manifestFor([]), extra: true })) },
         { name: 'manifest-not-json', bytes: unsafeWithManifest([], 'not json') },
         { name: 'manifest-invalid-utf8', bytes: unsafeWithManifest([], Uint8Array.of(0x7b, 0xff, 0x7d)) },
-        { name: 'manifest-deep-nesting', bytes: unsafeWithManifest([], `{"formatVersion":2,"x":${'['.repeat(5000)}${']'.repeat(5000)}}`) },
+        {
+            name: 'manifest-deep-nesting',
+            bytes: unsafeWithManifest([], `{"formatVersion":2,"x":${'['.repeat(5000)}${']'.repeat(5000)}}`),
+        },
         {
             name: 'manifest-lone-surrogate-path',
             bytes: unsafeWithManifest(
                 [],
-                canonical(manifestFor([{ path: 'a\ud800', byteSize: 0, sha256: sha(new Uint8Array()), executable: false }])),
+                canonical(
+                    manifestFor([{ path: 'a\ud800', byteSize: 0, sha256: sha(new Uint8Array()), executable: false }]),
+                ),
             ),
         },
         {
             name: 'manifest-unsorted-files',
             bytes: unsafeWithManifest(
-                [{ path: 'package/a', bytes: '' }, { path: 'package/b', bytes: '' }],
+                [
+                    { path: 'package/a', bytes: '' },
+                    { path: 'package/b', bytes: '' },
+                ],
                 canonical(
                     manifestFor([
                         { path: 'b', byteSize: 0, sha256: sha(new Uint8Array()), executable: false },
@@ -1097,14 +1307,20 @@ function buildArchives() {
         {
             name: 'manifest-unmanifested-file',
             bytes: unsafeWithManifest(
-                [{ path: 'package/extra.ttl', bytes: 'x' }, { path: 'package/ontology.ttl', bytes: 'ttl\n' }],
+                [
+                    { path: 'package/extra.ttl', bytes: 'x' },
+                    { path: 'package/ontology.ttl', bytes: 'ttl\n' },
+                ],
                 canonical(manifestFor(oneFile)),
             ),
         },
         {
             name: 'manifest-extra-directory',
             bytes: unsafeWithManifest(
-                [{ path: 'package/empty/', typeFlag: '5', mode: 0o755 }, { path: 'package/ontology.ttl', bytes: 'ttl\n' }],
+                [
+                    { path: 'package/empty/', typeFlag: '5', mode: 0o755 },
+                    { path: 'package/ontology.ttl', bytes: 'ttl\n' },
+                ],
                 canonical(manifestFor(oneFile)),
             ),
         },
@@ -1134,10 +1350,9 @@ function buildArchives() {
             name: 'manifest-negative-zero-size',
             bytes: unsafeWithManifest(
                 [{ path: 'package/a', bytes: '' }],
-                canonical(manifestFor([{ path: 'a', byteSize: 0, sha256: sha(new Uint8Array()), executable: false }])).replace(
-                    '"byteSize": 0',
-                    '"byteSize": -0',
-                ),
+                canonical(
+                    manifestFor([{ path: 'a', byteSize: 0, sha256: sha(new Uint8Array()), executable: false }]),
+                ).replace('"byteSize": 0', '"byteSize": -0'),
             ),
         },
     ];
@@ -1159,12 +1374,16 @@ const limitCases = [
 
 function chunked(bytes, size) {
     const chunks = [];
-    for (let offset = 0; offset < bytes.length; offset += size) chunks.push(Uint8Array.from(bytes.subarray(offset, offset + size)));
+    for (let offset = 0; offset < bytes.length; offset += size) {
+        chunks.push(Uint8Array.from(bytes.subarray(offset, offset + size)));
+    }
     return chunks;
 }
 
 async function* iterate(chunks) {
-    for (const chunk of chunks) yield chunk;
+    for (const chunk of chunks) {
+        yield chunk;
+    }
 }
 
 function summarizeValidated(validated) {
@@ -1186,7 +1405,9 @@ async function validateWithTrace(source, limits) {
         writeFile: async (path, bytes, offset) => void trace.push(['w', path, bytes.length, offset]),
         endFile: async (path, size, digestValue) => void trace.push(['e', path, size, digestValue]),
     };
-    const result = await attemptAsync(async () => summarizeValidated(await pf.validatePackageArchiveStream(source, limits, sink)));
+    const result = await attemptAsync(async () =>
+        summarizeValidated(await pf.validatePackageArchiveStream(source, limits, sink)),
+    );
     return { result, trace };
 }
 
@@ -1243,7 +1464,7 @@ async function captureLimits(archives) {
 
 function listTree(root) {
     const entries = [];
-    const walk = (directory, prefix) => {
+    function walk(directory, prefix) {
         for (const name of readdirSync(directory).sort()) {
             const path = join(directory, name);
             const logical = prefix === '' ? name : `${prefix}/${name}`;
@@ -1257,7 +1478,7 @@ function listTree(root) {
                 entries.push([logical, 'other', stats.mode & 0o7777, null]);
             }
         }
-    };
+    }
     walk(root, '');
     return entries;
 }
@@ -1268,9 +1489,23 @@ const extractionSetups = [
     { name: 'exists-file', destination: 'pkg', before: [['file', 'pkg']] },
     { name: 'case-twin', destination: 'pkg', before: [['dir', 'PKG']] },
     { name: 'nfd-twin', destination: 'caf\u00e9', before: [['dir', 'cafe\u0301']] },
-    { name: 'symlinked-parent', destination: 'link/pkg', before: [['dir', 'real'], ['symlink', 'link', 'real']] },
+    {
+        name: 'symlinked-parent',
+        destination: 'link/pkg',
+        before: [
+            ['dir', 'real'],
+            ['symlink', 'link', 'real'],
+        ],
+    },
     { name: 'missing-parent', destination: 'missing/pkg' },
-    { name: 'nested-parent', destination: 'a/b/pkg', before: [['dir', 'a'], ['dir', 'a/b']] },
+    {
+        name: 'nested-parent',
+        destination: 'a/b/pkg',
+        before: [
+            ['dir', 'a'],
+            ['dir', 'a/b'],
+        ],
+    },
     { name: 'dot-destination', destination: 'x/..', before: [['dir', 'x']] },
     { name: 'unicode-destination', destination: 'paquet-été' },
 ];
@@ -1299,6 +1534,12 @@ const extractionArchives = [
  * so the Rust run must make the same calls in the same order to fail at the same step.
  */
 const faultScenarios = [
+    // A path swapped for a symlink to a victim file right before its mode is set: the staging root (chmod 1), a staged
+    // file (4), the renamed target root (13) and a target directory (16).
+    { name: 'swap-staging-root', faults: [{ op: 'chmod', call: 1, action: 'swap' }] },
+    { name: 'swap-staged-file', faults: [{ op: 'chmod', call: 4, action: 'swap' }] },
+    { name: 'swap-target-root', faults: [{ op: 'chmod', call: 13, action: 'swap' }] },
+    { name: 'swap-target-directory', faults: [{ op: 'chmod', call: 16, action: 'swap' }] },
     { name: 'token-unsafe', faults: [{ op: 'token', value: 'short' }] },
     { name: 'enforce-off', enforcePosixModes: false, faults: [] },
     { name: 'realpath-fails', faults: [{ op: 'realpath', call: 1, action: 'throw' }] },
@@ -1337,26 +1578,60 @@ function faultOperations(scenario) {
     const node = pf.makeNodePackageExtractionOperations();
     const counts = new Map();
     const overrides = {};
-    if (scenario.enforcePosixModes !== undefined) overrides.enforcePosixModes = scenario.enforcePosixModes;
+    if (scenario.enforcePosixModes !== undefined) {
+        overrides.enforcePosixModes = scenario.enforcePosixModes;
+    }
     for (const fault of scenario.faults) {
         if (fault.op === 'token') {
             overrides.token = () => fault.value;
         }
     }
-    const names = ['lstat', 'mkdir', 'open', 'read', 'write', 'stat', 'sync', 'readdir', 'realpath', 'rename', 'rm', 'rmdir', 'chmod'];
+    const names = [
+        'lstat',
+        'mkdir',
+        'open',
+        'read',
+        'write',
+        'stat',
+        'sync',
+        'readdir',
+        'realpath',
+        'rename',
+        'rm',
+        'rmdir',
+        'chmod',
+    ];
     for (const name of names) {
         const original = node[name];
         overrides[name] = async (...args) => {
             // lstat calls are counted from the parent's realpath on, so the count does not depend on how deep the
             // temporary directory is.
-            if (name === 'lstat' && !counts.has('realpath')) return await original(...args);
+            if (name === 'lstat' && !counts.has('realpath')) {
+                return await original(...args);
+            }
             const call = (counts.get(name) ?? 0) + 1;
             counts.set(name, call);
-            const fault = scenario.faults.find((candidate) => candidate.op === name && (candidate.call === 'all' || candidate.call === call));
-            if (fault === undefined) return await original(...args);
+            const fault = scenario.faults.find(
+                (candidate) => candidate.op === name && (candidate.call === 'all' || candidate.call === call),
+            );
+            if (fault === undefined) {
+                return await original(...args);
+            }
             const injected = Object.assign(new Error(`injected ${name} failure`), { code: 'EIO' });
-            if (fault.action === 'throw') throw injected;
-            if (fault.action === 'zero') return { bytesWritten: 0 };
+            if (fault.action === 'throw') {
+                throw injected;
+            }
+            if (fault.action === 'zero') {
+                return { bytesWritten: 0 };
+            }
+            if (fault.action === 'swap') {
+                // An attacker with write access to the parent swaps the path for a symlink to a victim file just before
+                // its mode is set; `victimMode` in the golden records whether the victim's mode changed.
+                const [path] = args;
+                renameSync(path, `${path}.moved`);
+                symlinkSync(resolve('victim'), path);
+                return await original(...args);
+            }
             await original(...args);
             throw Object.assign(new Error(`injected ${name} race`), { code: 'EEXIST' });
         };
@@ -1367,9 +1642,13 @@ function faultOperations(scenario) {
 function makeSetup(parent, setup) {
     for (const [kind, path, target] of setup.before ?? []) {
         const full = join(parent, path);
-        if (kind === 'dir') mkdirSync(full);
-        else if (kind === 'file') writeFileSync(full, 'x');
-        else symlinkSync(target, full);
+        if (kind === 'dir') {
+            mkdirSync(full);
+        } else if (kind === 'file') {
+            writeFileSync(full, 'x');
+        } else {
+            symlinkSync(target, full);
+        }
     }
 }
 
@@ -1379,16 +1658,27 @@ async function captureExtract(archives) {
     const out = [];
     try {
         const runs = [];
-        for (const name of extractionArchives) runs.push({ archive: name, setup: extractionSetups[0] });
-        for (const setup of extractionSetups.slice(1)) runs.push({ archive: 'valid-nested', setup });
+        for (const name of extractionArchives) {
+            runs.push({ archive: name, setup: extractionSetups[0] });
+        }
+        for (const setup of extractionSetups.slice(1)) {
+            runs.push({ archive: 'valid-nested', setup });
+        }
         runs.push({ archive: 'tar-symlink', setup: extractionSetups.find(({ name }) => name === 'nested-parent') });
-        for (const scenario of faultScenarios) runs.push({ archive: 'valid-nested', setup: extractionSetups[0], scenario });
+        for (const scenario of faultScenarios) {
+            runs.push({ archive: 'valid-nested', setup: extractionSetups[0], scenario });
+        }
         let index = 0;
         for (const run of runs) {
             const parent = join(base, String(index));
             index += 1;
             mkdirSync(parent);
             makeSetup(parent, run.setup);
+            const swaps = run.scenario?.faults.some((fault) => fault.action === 'swap') ?? false;
+            if (swaps) {
+                writeFileSync(join(parent, 'victim'), 'victim');
+                chmodSync(join(parent, 'victim'), 0o640);
+            }
             const before = readdirSync(parent).sort();
             const previous = process.cwd();
             process.chdir(parent);
@@ -1413,10 +1703,13 @@ async function captureExtract(archives) {
                 archive: run.archive,
                 setup: run.setup,
                 scenario: run.scenario ?? null,
+                victimMode: swaps ? lstatSync(join(parent, 'victim')).mode & 0o7777 : null,
                 result,
                 tree,
                 parentBefore: before,
-                parentAfter: listTree(parent).map(([path]) => path.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/u, '<token>')),
+                parentAfter: listTree(parent).map(([path]) =>
+                    path.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/u, '<token>'),
+                ),
             });
         }
     } finally {
@@ -1432,20 +1725,49 @@ function captureLocations() {
     const sequences = [
         [],
         [[100, 10]],
-        [[100, 10], [110, 5]],
-        [[100, 10], [115, 20]],
-        [[100, 10], [125, 20]],
-        [[100, 10], [112, 20]],
-        [[100, 10], [100, 20]],
-        [[100, 65535], [65640, 65535], [131180, 65535], [196720, 3]],
-        [[100, 0], [100, 5]],
+        [
+            [100, 10],
+            [110, 5],
+        ],
+        [
+            [100, 10],
+            [115, 20],
+        ],
+        [
+            [100, 10],
+            [125, 20],
+        ],
+        [
+            [100, 10],
+            [112, 20],
+        ],
+        [
+            [100, 10],
+            [100, 20],
+        ],
+        [
+            [100, 65535],
+            [65640, 65535],
+            [131180, 65535],
+            [196720, 3],
+        ],
+        [
+            [100, 0],
+            [100, 5],
+        ],
     ];
     return sequences.map((pieces) => {
         const result = attempt(() => {
             const builder = new pf.PackageFileLocationBuilder();
-            for (const [offset, length] of pieces) builder.add(offset, length);
+            for (const [offset, length] of pieces) {
+                builder.add(offset, length);
+            }
             const location = builder.finish();
-            return { offset: location.offset, runs: location.runs.map(([bytes, count]) => [bytes, count]), span: pf.packageFileSpan(location) };
+            return {
+                offset: location.offset,
+                runs: location.runs.map(([bytes, count]) => [bytes, count]),
+                span: pf.packageFileSpan(location),
+            };
         });
         return { pieces, result };
     });
@@ -1462,7 +1784,9 @@ function captureCodePoints() {
         const nfc = [];
         const paths = [];
         for (let cp = start; cp < start + 0x1000; cp += 1) {
-            if (cp >= 0xd800 && cp <= 0xdfff) continue;
+            if (cp >= 0xd800 && cp <= 0xdfff) {
+                continue;
+            }
             const character = String.fromCodePoint(cp);
             keys.push(pf.portablePathCollisionKey(character));
             nfc.push(`${character}\u0301`.normalize('NFC'));
@@ -1471,7 +1795,7 @@ function captureCodePoints() {
         }
         blocks.push({
             start,
-            keys: sha(encoder.encode(keys.join('\n'))),
+            collision: sha(encoder.encode(keys.join('\n'))),
             nfc: sha(encoder.encode(nfc.join('\n'))),
             paths: sha(encoder.encode(paths.join('\n'))),
         });
@@ -1493,16 +1817,72 @@ function randomStrings(seed, alphabet, count, maxTokens) {
     for (let index = 0; index < count; index += 1) {
         const length = 1 + next(maxTokens);
         let value = '';
-        for (let token = 0; token < length; token += 1) value += alphabet[next(alphabet.length)];
+        for (let token = 0; token < length; token += 1) {
+            value += alphabet[next(alphabet.length)];
+        }
         out.push(value);
     }
     return out;
 }
 
 const globAlphabet = ['a', 'b', '-', '!', '^', ']', '[', '\\', '*', '?', '/', 'é', ' ', '#', '.'];
-const globQueries = ['a', 'b', '-', 'ab', 'a/b', '[', '\\', ']', 'é', 'a-b', '!', '^', 'x/a', 'a/b/c', '.a', 'a ', '#', 'b/a'];
-const rangeAlphabet = ['1', '0', '2', '.', 'x', '*', '^', '~', '>', '<', '=', '-', ' ', '||', '+', 'a', 'v', '1.2.3', ' - ', '0.0', 'X', 'b.1'];
-const rangeVersions = ['0.0.0', '0.0.1', '0.1.0', '1.0.0', '1.2.3', '1.2.3-a', '1.2.3-a.1', '1.2.4-0', '2.0.0', '2.0.0-b.1', '10.0.0'];
+const globQueries = [
+    'a',
+    'b',
+    '-',
+    'ab',
+    'a/b',
+    '[',
+    '\\',
+    ']',
+    'é',
+    'a-b',
+    '!',
+    '^',
+    'x/a',
+    'a/b/c',
+    '.a',
+    'a ',
+    '#',
+    'b/a',
+];
+const rangeAlphabet = [
+    '1',
+    '0',
+    '2',
+    '.',
+    'x',
+    '*',
+    '^',
+    '~',
+    '>',
+    '<',
+    '=',
+    '-',
+    ' ',
+    '||',
+    '+',
+    'a',
+    'v',
+    '1.2.3',
+    ' - ',
+    '0.0',
+    'X',
+    'b.1',
+];
+const rangeVersions = [
+    '0.0.0',
+    '0.0.1',
+    '0.1.0',
+    '1.0.0',
+    '1.2.3',
+    '1.2.3-a',
+    '1.2.3-a.1',
+    '1.2.4-0',
+    '2.0.0',
+    '2.0.0-b.1',
+    '10.0.0',
+];
 
 function answers(fn) {
     try {
@@ -1512,19 +1892,31 @@ function answers(fn) {
     }
 }
 
+/**
+ * The random globs and ranges are stored as their generator (seed, alphabet, count, token bound), not as literals,
+ * so the golden holds no random-looking strings for the secret scanners; the Rust test regenerates them.
+ */
+const globSweep = { seed: 11, alphabet: globAlphabet, count: 3000, maxTokens: 7 };
+const rangeSweep = { seed: 23, alphabet: rangeAlphabet, count: 4000, maxTokens: 7 };
+
 function captureSweeps() {
-    const globs = randomStrings(11, globAlphabet, 3000, 7);
-    const ranges = randomStrings(23, rangeAlphabet, 4000, 7);
+    const globs = randomStrings(globSweep.seed, globSweep.alphabet, globSweep.count, globSweep.maxTokens);
+    const ranges = randomStrings(rangeSweep.seed, rangeSweep.alphabet, rangeSweep.count, rangeSweep.maxTokens);
     return {
         codePoints: captureCodePoints(),
         globQueries,
+        globSweep,
         globs: globs.map((glob) => ({
-            glob,
             git: answers(() => {
                 const rules = pf.makeGitIgnoreRules(encoder.encode(glob));
                 return globQueries
                     .flatMap((path) => [rules.match(path, false), rules.match(path, true)])
-                    .map((value) => (value === undefined ? 'n' : value ? '1' : '0'))
+                    .map((value) => {
+                        if (value === undefined) {
+                            return 'n';
+                        }
+                        return value ? '1' : '0';
+                    })
                     .join('');
             }),
             package: answers(() => {
@@ -1533,8 +1925,8 @@ function captureSweeps() {
             }),
         })),
         rangeVersions,
+        rangeSweep,
         ranges: ranges.map((range) => ({
-            range,
             supported: pf.isSupportedRange(range),
             satisfies: rangeVersions.map((version) => (pf.satisfiesRange(version, range) ? '1' : '0')).join(''),
         })),
