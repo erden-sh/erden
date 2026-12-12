@@ -12,7 +12,7 @@
 
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { promises as fs, constants } from 'node:fs';
+import { promises as fs, constants, createReadStream } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -84,7 +84,13 @@ function lockFor(packages, rootAlias = '@example/root') {
         }),
         root,
         directDependencies: [
-            { identifier: '@example/a', requested: '^1.0.0', canonicalIri: A, version: '1.0.0', archiveSha256: a.archiveSha256 },
+            {
+                identifier: '@example/a',
+                requested: '^1.0.0',
+                canonicalIri: A,
+                version: '1.0.0',
+                archiveSha256: a.archiveSha256,
+            },
         ],
         aliasMappings: [{ alias: '@example/a', canonicalIri: A }],
         packages: [
@@ -132,7 +138,13 @@ async function buildStore(base, { registrations = 1 } = {}) {
         const manifestPath = join(projectRoot, 'erden.json');
         await fs.writeFile(manifestPath, '{}\n');
         const refreshed = await must(
-            service.refreshProjectReference({ storeRoot, projectRoot, manifestPath, manifestSha256: digest('c'), lock }),
+            service.refreshProjectReference({
+                storeRoot,
+                projectRoot,
+                manifestPath,
+                manifestSha256: digest('c'),
+                lock,
+            }),
         );
         projects.push({ projectRoot, manifestPath, ...refreshed });
     }
@@ -169,7 +181,9 @@ async function overwrite(path, bytes) {
 }
 
 async function registrationFile(store) {
-    const names = (await fs.readdir(store.registrations)).filter((name) => /^[0-9a-f]{64}\.[0-9a-f]{64}\.json$/u.test(name));
+    const names = (await fs.readdir(store.registrations)).filter((name) =>
+        /^[0-9a-f]{64}\.[0-9a-f]{64}\.json$/u.test(name),
+    );
     return join(store.registrations, names[0]);
 }
 
@@ -265,7 +279,9 @@ const inspectCases = [
         'extra package file',
         async (base) => {
             const store = await buildStore(base);
-            await writable(join(store.a, 'package'), async () => fs.writeFile(join(store.a, 'package', 'extra.ttl'), 'x'));
+            await writable(join(store.a, 'package'), async () =>
+                fs.writeFile(join(store.a, 'package', 'extra.ttl'), 'x'),
+            );
             return store.storeRoot;
         },
     ],
@@ -437,9 +453,20 @@ const inspectCases = [
                 finalName: `${id}.${generation}.json`,
                 registrationId: id,
                 generationSha256: generation,
-                stageIdentity: { dev: '1', ino: '2', mode: '33060', size: '10', mtimeNs: '-5', ctimeNs: '7', kind: 'file' },
+                stageIdentity: {
+                    dev: '1',
+                    ino: '2',
+                    mode: '33060',
+                    size: '10',
+                    mtimeNs: '-5',
+                    ctimeNs: '7',
+                    kind: 'file',
+                },
             };
-            await fs.writeFile(join(store.storeRoot, '.erden.store-admin.transaction.json'), `${JSON.stringify(marker, null, 2)}\n`);
+            await fs.writeFile(
+                join(store.storeRoot, '.erden.store-admin.transaction.json'),
+                `${JSON.stringify(marker, null, 2)}\n`,
+            );
             return store.storeRoot;
         },
     ],
@@ -456,9 +483,20 @@ const inspectCases = [
                 finalName: `${id}.${id}.json`,
                 registrationId: id,
                 generationSha256: id,
-                stageIdentity: { dev: '1', ino: '2', mode: '33060', size: '10', mtimeNs: '5', ctimeNs: '7', kind: 'file' },
+                stageIdentity: {
+                    dev: '1',
+                    ino: '2',
+                    mode: '33060',
+                    size: '10',
+                    mtimeNs: '5',
+                    ctimeNs: '7',
+                    kind: 'file',
+                },
             };
-            await fs.writeFile(join(store.storeRoot, '.erden.store-admin.transaction.json'), `${JSON.stringify(marker, null, 2)}\n`);
+            await fs.writeFile(
+                join(store.storeRoot, '.erden.store-admin.transaction.json'),
+                `${JSON.stringify(marker, null, 2)}\n`,
+            );
             return store.storeRoot;
         },
     ],
@@ -474,7 +512,10 @@ const inspectCases = [
         'admin marker prune shape',
         async (base) => {
             const store = await buildStore(base);
-            await fs.writeFile(join(store.storeRoot, '.erden.store-admin.transaction.json'), '{\n  "kind": "prune"\n}\n');
+            await fs.writeFile(
+                join(store.storeRoot, '.erden.store-admin.transaction.json'),
+                '{\n  "kind": "prune"\n}\n',
+            );
             return store.storeRoot;
         },
     ],
@@ -601,10 +642,7 @@ const inspectCases = [
             return join(base, 'store');
         },
     ],
-    [
-        'relative store root',
-        async () => 'relative/store',
-    ],
+    ['relative store root', async () => 'relative/store'],
     [
         'store root with dot segments',
         async (base) => {
@@ -622,13 +660,14 @@ const inspectCases = [
     ],
 ];
 
-
 // Prune cases build their store twice at the same path (once per implementation), so inode-bound plans and
 // interrupted markers stay real. Each setup returns the prune request; `interrupt` makes the TypeScript leave an
 // interrupted prune behind first (its nth `rm` fails), which the compared run then resumes.
 const pruneToken = '0123456789abcdef-prune';
 function pruneService(overrides = {}) {
-    return project.makeLocalPackageStore(project.makeNodeStoreFileSystemPort({ token: () => pruneToken, ...overrides }));
+    return project.makeLocalPackageStore(
+        project.makeNodeStoreFileSystemPort({ token: () => pruneToken, ...overrides }),
+    );
 }
 function failingRm(failAt) {
     let calls = 0;
@@ -651,14 +690,14 @@ function failingRename(failAt) {
     };
 }
 function keyOf(project) {
-    return ({ registrationId: project.registrationId, generationSha256: project.generationSha256 });
+    return { registrationId: project.registrationId, generationSha256: project.generationSha256 };
 }
 function request(store, registrationGenerations, archiveSha256s) {
-    return ({
+    return {
         storeRoot: store.storeRoot,
         registrationGenerations,
         archiveSha256s,
-    });
+    };
 }
 function sortedDigests(digests) {
     return [...digests].sort();
@@ -686,7 +725,10 @@ async function orphanAll(base) {
 }
 
 const pruneCases = [
-    ['empty request on a missing store', async (base) => ({ storeRoot: join(base, 'none'), registrationGenerations: [], archiveSha256s: [] })],
+    [
+        'empty request on a missing store',
+        async (base) => ({ storeRoot: join(base, 'none'), registrationGenerations: [], archiveSha256s: [] }),
+    ],
     [
         'request on a missing store',
         async (base) => ({ storeRoot: join(base, 'none'), registrationGenerations: [], archiveSha256s: [digest('a')] }),
@@ -754,10 +796,7 @@ const pruneCases = [
             return request(store, [], ['A'.repeat(64)]);
         },
     ],
-    [
-        'relative store root',
-        async () => ({ storeRoot: 'store', registrationGenerations: [], archiveSha256s: [] }),
-    ],
+    ['relative store root', async () => ({ storeRoot: 'store', registrationGenerations: [], archiveSha256s: [] })],
     [
         'corrupt requested object',
         async (base) => {
@@ -908,7 +947,9 @@ async function treeOf(root) {
             }
         } else {
             const bytes = (stat.mode & 0o400) === 0o400 ? await fs.readFile(path) : Buffer.alloc(0);
-            out.push(`${relative} ${mode} ${stat.size} ${createHash('sha256').update(bytes).digest('hex').slice(0, 16)}`);
+            out.push(
+                `${relative} ${mode} ${stat.size} ${createHash('sha256').update(bytes).digest('hex').slice(0, 16)}`,
+            );
         }
     }
     await walk(root, '');
@@ -1165,7 +1206,14 @@ const installCases = [
 function closureReads(lock) {
     const reads = [];
     for (const node of lock.packages) {
-        for (const path of ['.erden/package-manifest.json', 'b.ttl', 'ontology/a.ttl', 'bin/check', 'ontology', 'x/../b.ttl']) {
+        for (const path of [
+            '.erden/package-manifest.json',
+            'b.ttl',
+            'ontology/a.ttl',
+            'bin/check',
+            'ontology',
+            'x/../b.ttl',
+        ]) {
             reads.push({ canonicalIri: node.canonicalIri, path });
         }
     }
@@ -1215,6 +1263,586 @@ function rustInstallCase(input) {
         ),
         closure: runProbe({ op: 'resolveInstalledClosure', reads: closureReads(input.lock), ...base }),
     };
+}
+
+// Mutation cases (put, repair, inspectPackage, verifyLockAvailability, materialize, refreshProjectReference): like
+// prune, each fixture is built twice at the same path, the TypeScript runs on the first build and the probe on the
+// second, and both the result and the resulting tree are compared. Even the read-side operations reclaim stale object
+// stages, so they run the same way. `interrupt` first runs the TypeScript with injected filesystem failures (fresh per
+// build) to leave real transaction residue that the compared run then meets.
+function mutationService(overrides = {}) {
+    return project.makeLocalPackageStore(
+        project.makeNodeStoreFileSystemPort({ token: () => TOKEN, ...overrides }, { token: () => TOKEN }),
+    );
+}
+function failingRenames(...failAt) {
+    let calls = 0;
+    return async (...args) => {
+        calls += 1;
+        if (failAt.includes(calls)) {
+            throw Object.assign(new Error('injected rename failure'), { code: 'EIO' });
+        }
+        return await fs.rename(...args);
+    };
+}
+function fixtureOf(base) {
+    const storeRoot = join(base, 'store');
+    const packages = encodedPackages();
+    return {
+        storeRoot,
+        objects: join(storeRoot, 'objects'),
+        a: join(storeRoot, 'objects', packages.a.archiveSha256),
+        b: join(storeRoot, 'objects', packages.b.archiveSha256),
+        aSha: packages.a.archiveSha256,
+        bSha: packages.b.archiveSha256,
+        lock: lockFor(packages),
+        packages,
+    };
+}
+function nodeOf(store, sha) {
+    return store.lock.packages.find((node) => node.archiveSha256 === sha);
+}
+function putInput(store, which, extra = {}) {
+    const encoded = store.packages[which];
+    return {
+        storeRoot: store.storeRoot,
+        expected: nodeOf(store, encoded.archiveSha256),
+        toolchain: store.lock.toolchain,
+        archive: encoded.archiveBytes,
+        ...extra,
+    };
+}
+function past() {
+    return new Date(Date.now() - 6 * 60 * 60 * 1000);
+}
+async function stageResidue(objects, name, { stale = false, file = true } = {}) {
+    const path = join(objects, name);
+    await fs.mkdir(path);
+    if (file) {
+        await fs.writeFile(join(path, 'archive.erdenpkg'), 'partial', { mode: 0o600 });
+    }
+    if (stale) {
+        if (file) {
+            await fs.utimes(join(path, 'archive.erdenpkg'), past(), past());
+        }
+        await fs.utimes(path, past(), past());
+    }
+    return path;
+}
+function tsMutation(store, op, input) {
+    if (op === 'put' || op === 'repair') {
+        const { archivePath, ...rest } = input;
+        const archive = archivePath === undefined ? rest.archive : createReadStream(archivePath);
+        return op === 'put' ? store.put({ ...rest, archive }) : store.repair({ ...rest, archive });
+    }
+    if (op === 'inspectPackage') {
+        return store.inspect(input);
+    }
+    if (op === 'verifyLockAvailability') {
+        return store.verifyLockAvailability(input);
+    }
+    if (op === 'materialize') {
+        return store.materialize(input);
+    }
+    return store.refreshProjectReference(input);
+}
+function probeRequest(op, input) {
+    const { archive, ...rest } = input;
+    const request = { op, token: TOKEN, ...JSON.parse(JSON.stringify(rest)) };
+    if (archive instanceof Uint8Array && input.archivePath === undefined) {
+        request.archiveHex = Buffer.from(archive).toString('hex');
+    }
+    return request;
+}
+async function tamper(store) {
+    await overwrite(join(store.a, 'package', 'ontology', 'a.ttl'), '<urn:x> <urn:p> <urn:o> .\n');
+}
+
+const putCases = [
+    ['put into a missing store', async (base) => putInput(fixtureOf(base), 'a')],
+    ['put an existing object', async (base) => putInput(await buildStore(base), 'a')],
+    [
+        'put a removed object',
+        async (base) => {
+            const store = await buildStore(base);
+            await removeTree(store.b);
+            return putInput(store, 'b');
+        },
+    ],
+    [
+        'put streamed from a file',
+        async (base) => {
+            const store = fixtureOf(base);
+            const archivePath = join(base, 'a.erdenpkg');
+            await fs.writeFile(archivePath, store.packages.a.archiveBytes);
+            return putInput(store, 'a', { archivePath });
+        },
+    ],
+    [
+        'put with a mismatched existing identity',
+        async (base) => {
+            const store = await buildStore(base);
+            const input = putInput(store, 'b');
+            return { ...input, expected: { ...input.expected, version: '1.0.1' } };
+        },
+    ],
+    [
+        'put with the wrong archive bytes',
+        async (base) => {
+            const store = fixtureOf(base);
+            return { ...putInput(store, 'a'), archive: store.packages.b.archiveBytes };
+        },
+    ],
+    [
+        'put with a corrupt archive',
+        async (base) => {
+            const store = fixtureOf(base);
+            const bytes = Uint8Array.from(store.packages.a.archiveBytes);
+            bytes[Math.floor(bytes.length / 2)] ^= 0xff;
+            return { ...putInput(store, 'a'), archive: bytes };
+        },
+    ],
+    [
+        'put with a truncated archive',
+        async (base) => {
+            const store = fixtureOf(base);
+            return { ...putInput(store, 'a'), archive: store.packages.a.archiveBytes.slice(0, 40) };
+        },
+    ],
+    [
+        'put with a different locked dependency',
+        async (base) => {
+            const store = fixtureOf(base);
+            const input = putInput(store, 'a');
+            return { ...input, expected: { ...input.expected, dependencies: [] } };
+        },
+    ],
+    [
+        'put with a different toolchain',
+        async (base) => {
+            const store = fixtureOf(base);
+            return {
+                ...putInput(store, 'a'),
+                toolchain: { ...TOOLCHAIN, reasoner: { version: '2.0.0', sha256: digest('b') } },
+            };
+        },
+    ],
+    [
+        'put with a malformed digest',
+        async (base) => {
+            const input = putInput(fixtureOf(base), 'a');
+            return { ...input, expected: { ...input.expected, archiveSha256: 'A'.repeat(64) } };
+        },
+    ],
+    ['put with a relative store root', async (base) => ({ ...putInput(fixtureOf(base), 'a'), storeRoot: 'store' })],
+    [
+        'put with a fresh stage',
+        async (base) => {
+            const store = await buildStore(base);
+            await removeTree(store.b);
+            await stageResidue(store.objects, `.${store.bSha}.stage-0123456789abcdef-othr`);
+            return putInput(store, 'b');
+        },
+    ],
+    [
+        'put with a stale stage',
+        async (base) => {
+            const store = await buildStore(base);
+            await removeTree(store.b);
+            await stageResidue(store.objects, `.${store.bSha}.stage-0123456789abcdef-othr`, { stale: true });
+            return putInput(store, 'b');
+        },
+    ],
+    [
+        'put with a symlinked stage',
+        async (base) => {
+            const store = await buildStore(base);
+            await removeTree(store.b);
+            await fs.symlink('/var/empty', join(store.objects, `.${store.bSha}.stage-0123456789abcdef-othr`));
+            return putInput(store, 'b');
+        },
+    ],
+    [
+        'put with a noncanonical stage name',
+        async (base) => {
+            const store = await buildStore(base);
+            await removeTree(store.b);
+            await stageResidue(store.objects, `.${store.bSha}.STAGE-0123456789abcdef-othr`);
+            return putInput(store, 'b');
+        },
+    ],
+    [
+        'put with a quarantined backup',
+        async (base) => {
+            const store = await buildStore(base);
+            await writable(store.objects, async () => {
+                await fs.rename(store.b, join(store.objects, `.${store.bSha}.backup-0123456789abcdef-othr`));
+            });
+            return putInput(store, 'b');
+        },
+    ],
+    [
+        'put over a tampered object',
+        async (base) => {
+            const store = await buildStore(base);
+            await tamper(store);
+            return putInput(store, 'a');
+        },
+    ],
+    [
+        'put with a portable object collision',
+        async (base) => {
+            const store = await buildStore(base);
+            await removeTree(store.b);
+            await fs.mkdir(join(store.objects, store.bSha.toUpperCase()));
+            return putInput(store, 'b');
+        },
+    ],
+    [
+        'put during an administration stage',
+        async (base) => {
+            const store = await buildStore(base);
+            await fs.writeFile(join(store.storeRoot, `.erden.store-admin.stage-${TOKEN}.json`), '{}');
+            return putInput(store, 'a');
+        },
+    ],
+    [
+        'put with an unknown store entry',
+        async (base) => {
+            const store = await buildStore(base);
+            await fs.writeFile(join(store.storeRoot, 'notes.txt'), 'x');
+            return putInput(store, 'a');
+        },
+    ],
+    [
+        'put into a shared store root',
+        async (base) => {
+            const store = fixtureOf(base);
+            await fs.mkdir(store.storeRoot, { mode: 0o755 });
+            await fs.chmod(store.storeRoot, 0o755);
+            return putInput(store, 'a');
+        },
+    ],
+    [
+        'put with a symlinked objects directory',
+        async (base) => {
+            const store = fixtureOf(base);
+            await fs.mkdir(store.storeRoot, { mode: 0o700 });
+            await fs.mkdir(join(base, 'elsewhere'), { mode: 0o700 });
+            await fs.symlink(join(base, 'elsewhere'), store.objects);
+            return putInput(store, 'a');
+        },
+    ],
+    {
+        name: 'put after a failed publication left residue',
+        interrupt: () => ({ rename: failingRenames(1), rm: failingRm(1) }),
+        setup: async (base) => putInput(fixtureOf(base), 'a'),
+    },
+    {
+        name: 'put after a failed publication was rolled back',
+        interrupt: () => ({ rename: failingRenames(1) }),
+        setup: async (base) => putInput(fixtureOf(base), 'a'),
+    },
+]
+    .map((item) => (Array.isArray(item) ? { name: item[0], setup: item[1] } : item))
+    .map((item) => ({ op: 'put', ...item }));
+
+const repairCases = [
+    [
+        'repair a tampered object',
+        async (base) => {
+            const store = await buildStore(base);
+            await tamper(store);
+            return putInput(store, 'a');
+        },
+    ],
+    ['repair a healthy object', async (base) => putInput(await buildStore(base), 'a')],
+    [
+        'repair a healthy object with another identity',
+        async (base) => {
+            const input = putInput(await buildStore(base), 'b');
+            return { ...input, expected: { ...input.expected, version: '1.0.1' } };
+        },
+    ],
+    [
+        'repair a missing object',
+        async (base) => {
+            const store = await buildStore(base);
+            await removeTree(store.b);
+            return putInput(store, 'b');
+        },
+    ],
+    ['repair in a missing store', async (base) => putInput(fixtureOf(base), 'a')],
+    [
+        'repair with the wrong archive bytes',
+        async (base) => {
+            const store = await buildStore(base);
+            await tamper(store);
+            return { ...putInput(store, 'a'), archive: store.packages.b.archiveBytes };
+        },
+    ],
+    [
+        'repair with a corrupt archive',
+        async (base) => {
+            const store = await buildStore(base);
+            await tamper(store);
+            return { ...putInput(store, 'a'), archive: store.packages.a.archiveBytes.slice(0, 64) };
+        },
+    ],
+    [
+        'repair an object with a foreign file',
+        async (base) => {
+            const store = await buildStore(base);
+            await writable(store.b, async () => {
+                await fs.writeFile(join(store.b, 'foreign'), 'x');
+            });
+            return putInput(store, 'b');
+        },
+    ],
+    [
+        'repair an object with a wrong mode',
+        async (base) => {
+            const store = await buildStore(base);
+            await fs.chmod(join(store.b, 'object.json'), 0o644);
+            return putInput(store, 'b');
+        },
+    ],
+    [
+        'repair an object that is a file',
+        async (base) => {
+            const store = await buildStore(base);
+            await removeTree(store.b);
+            await writable(store.objects, async () => {
+                await fs.writeFile(store.b, 'x');
+            });
+            return putInput(store, 'b');
+        },
+    ],
+    [
+        'repair an object that is a symlink',
+        async (base) => {
+            const store = await buildStore(base);
+            await removeTree(store.b);
+            await fs.symlink('/var/empty', store.b);
+            return putInput(store, 'b');
+        },
+    ],
+    [
+        'repair with a fresh stage',
+        async (base) => {
+            const store = await buildStore(base);
+            await tamper(store);
+            await stageResidue(store.objects, `.${store.aSha}.stage-0123456789abcdef-othr`);
+            return putInput(store, 'a');
+        },
+    ],
+    [
+        'repair with a stale stage',
+        async (base) => {
+            const store = await buildStore(base);
+            await tamper(store);
+            await stageResidue(store.objects, `.${store.aSha}.stage-0123456789abcdef-othr`, { stale: true });
+            return putInput(store, 'a');
+        },
+    ],
+    [
+        'repair with a quarantined backup',
+        async (base) => {
+            const store = await buildStore(base);
+            await tamper(store);
+            await stageResidue(store.objects, `.${store.aSha}.backup-0123456789abcdef-othr`, { file: false });
+            return putInput(store, 'a');
+        },
+    ],
+    [
+        'repair with a shared store root',
+        async (base) => {
+            const store = await buildStore(base);
+            await tamper(store);
+            await fs.chmod(store.storeRoot, 0o755);
+            return putInput(store, 'a');
+        },
+    ],
+    [
+        'repair during an administration stage',
+        async (base) => {
+            const store = await buildStore(base);
+            await tamper(store);
+            await fs.writeFile(join(store.storeRoot, `.erden.store-admin.stage-${TOKEN}.json`), '{}');
+            return putInput(store, 'a');
+        },
+    ],
+    {
+        name: 'repair after a failed publication restored the backup',
+        interrupt: () => ({ rename: failingRenames(2) }),
+        setup: async (base) => {
+            const store = await buildStore(base);
+            await tamper(store);
+            return putInput(store, 'a');
+        },
+    },
+    {
+        name: 'repair after a failed restore left residue',
+        interrupt: () => ({ rename: failingRenames(2, 3), rm: failingRm(1) }),
+        setup: async (base) => {
+            const store = await buildStore(base);
+            await tamper(store);
+            return putInput(store, 'a');
+        },
+    },
+    {
+        name: 'repair after a failed quarantine',
+        interrupt: () => ({ rename: failingRenames(1) }),
+        setup: async (base) => {
+            const store = await buildStore(base);
+            await tamper(store);
+            return putInput(store, 'a');
+        },
+    },
+]
+    .map((item) => (Array.isArray(item) ? { name: item[0], setup: item[1] } : item))
+    .map((item) => ({ op: 'repair', ...item }));
+
+function inspectInput(store, sha) {
+    return { storeRoot: store.storeRoot, archiveSha256: sha };
+}
+const inspectPackageCases = [
+    [
+        'inspect an available object',
+        async (base) => {
+            const store = await buildStore(base);
+            return inspectInput(store, store.aSha);
+        },
+    ],
+    ['inspect in a missing store', async (base) => inspectInput(fixtureOf(base), digest('e'))],
+    [
+        'inspect without an objects directory',
+        async (base) => {
+            const store = fixtureOf(base);
+            await fs.mkdir(store.storeRoot, { mode: 0o700 });
+            return inspectInput(store, store.aSha);
+        },
+    ],
+    ['inspect a missing object', async (base) => inspectInput(await buildStore(base), digest('e'))],
+    [
+        'inspect a tampered object',
+        async (base) => {
+            const store = await buildStore(base);
+            await tamper(store);
+            return inspectInput(store, store.aSha);
+        },
+    ],
+    [
+        'inspect a busy object',
+        async (base) => {
+            const store = await buildStore(base);
+            await stageResidue(store.objects, `.${digest('e')}.stage-0123456789abcdef-othr`);
+            return inspectInput(store, digest('e'));
+        },
+    ],
+    [
+        'inspect reclaims a stale stage',
+        async (base) => {
+            const store = await buildStore(base);
+            await stageResidue(store.objects, `.${digest('e')}.stage-0123456789abcdef-othr`, { stale: true });
+            return inspectInput(store, digest('e'));
+        },
+    ],
+    ['inspect with a malformed digest', async (base) => inspectInput(await buildStore(base), 'E'.repeat(64))],
+    ['inspect with a relative root', async () => ({ storeRoot: 'store', archiveSha256: digest('e') })],
+    [
+        'inspect with a shared store root',
+        async (base) => {
+            const store = await buildStore(base);
+            await fs.chmod(store.storeRoot, 0o755);
+            return inspectInput(store, store.aSha);
+        },
+    ],
+    [
+        'inspect with a portable collision',
+        async (base) => {
+            const store = await buildStore(base);
+            await removeTree(store.b);
+            await fs.mkdir(join(store.objects, store.bSha.toUpperCase()));
+            return inspectInput(store, store.bSha);
+        },
+    ],
+    [
+        'inspect an objects symlink',
+        async (base) => {
+            const store = fixtureOf(base);
+            await fs.mkdir(store.storeRoot, { mode: 0o700 });
+            await fs.symlink('/var/empty', store.objects);
+            return inspectInput(store, store.aSha);
+        },
+    ],
+].map(([name, setup]) => ({ name, setup, op: 'inspectPackage' }));
+
+function availabilityInput(store) {
+    return { storeRoot: store.storeRoot, lock: store.lock };
+}
+const availabilityCases = [
+    ['availability of a full store', async (base) => availabilityInput(await buildStore(base))],
+    ['availability in a missing store', async (base) => availabilityInput(fixtureOf(base))],
+    [
+        'availability with a missing object',
+        async (base) => {
+            const store = await buildStore(base);
+            await removeTree(store.b);
+            return availabilityInput(store);
+        },
+    ],
+    [
+        'availability with a corrupt and a busy object',
+        async (base) => {
+            const store = await buildStore(base);
+            await tamper(store);
+            await removeTree(store.b);
+            await stageResidue(store.objects, `.${store.bSha}.stage-0123456789abcdef-othr`);
+            return availabilityInput(store);
+        },
+    ],
+    [
+        'availability with a relative root',
+        async (base) => ({ ...availabilityInput(fixtureOf(base)), storeRoot: 'store' }),
+    ],
+    [
+        'availability with a shared objects directory',
+        async (base) => {
+            const store = await buildStore(base);
+            await fs.chmod(store.objects, 0o755);
+            return availabilityInput(store);
+        },
+    ],
+].map(([name, setup]) => ({ name, setup, op: 'verifyLockAvailability' }));
+
+async function runMutationCase(item, base) {
+    const sides = [];
+    for (const side of ['ts', 'rust']) {
+        await removeTree(base);
+        await fs.mkdir(base, { recursive: true });
+        const input = await item.setup(base);
+        let interrupted;
+        if (item.interrupt) {
+            interrupted = await run(tsMutation(mutationService(item.interrupt()), item.op, input));
+            await item.afterInterrupt?.(input);
+        }
+        const before = await treeOf(base);
+        const result =
+            side === 'ts'
+                ? await run(tsMutation(mutationService(), item.op, input))
+                : runProbe(probeRequest(item.op, input));
+        sides.push({ result, interrupted, tree: stableTree(before, await treeOf(base)) });
+    }
+    return sides;
+}
+
+function mutationSummary(result) {
+    if (result.error) {
+        return `${result.error.code}: ${result.error.message}`;
+    }
+    const ok = result.ok;
+    return [ok.status, ok.cleanup, ok.strategies && JSON.stringify(ok.strategies)].filter(Boolean).join(' ');
 }
 
 function sortKeys(value) {
@@ -1268,85 +1896,117 @@ const scratch = await fs.mkdtemp(join(process.env.TMPDIR ?? tmpdir(), 'erden-sto
 let failures = 0;
 let total = 0;
 try {
-for (const [name, build] of inspectCases) {
-    if (filter && !name.includes(filter)) {
-        continue;
-    }
-    total += 1;
-    const base = join(scratch, `case-${total}`);
-    await fs.mkdir(base, { recursive: true });
-    const built = await build(base);
-    const storeRoot = typeof built === 'string' ? built : built.storeRoot;
-    const expected = await run(service.inspectStoreIndex({ storeRoot }));
-    const actual = runProbe({ op: 'inspectStoreIndex', storeRoot });
-    const left = JSON.stringify(sortKeys(expected));
-    const right = JSON.stringify(sortKeys(actual));
-    if (left === right) {
-        const summary = expected.error
-            ? expected.error.code
-            : `${expected.ok.store}/${expected.ok.transaction} objects=${expected.ok.objects.map((o) => o.status).join(',')}` +
-              ` registrations=${expected.ok.registrations.length} corrupt=${expected.ok.corruptRegistrationIds.length}` +
-              ` busy=${expected.ok.busyRegistrationIds.length}`;
-        console.log(`ok   inspect: ${name} -> ${summary}`);
-    } else {
-        failures += 1;
-        console.log(`FAIL inspect: ${name}\n  ts:   ${left.slice(0, 600)}\n  rust: ${right.slice(0, 600)}`);
-    }
-}
-for (const item of pruneCases) {
-    if (filter && !item.name.includes(filter)) {
-        continue;
-    }
-    total += 1;
-    const base = join(scratch, `case-${total}`);
-    const [ts, rust] = await runPruneCase(item, base);
-    const left = JSON.stringify(sortKeys(ts.result));
-    const right = JSON.stringify(sortKeys(rust.result));
-    const treeLeft = ts.tree.join('\n');
-    const treeRight = rust.tree.join('\n');
-    if (left === right && treeLeft === treeRight) {
-        const summary = ts.result.error
-            ? `${ts.result.error.code}: ${ts.result.error.message}`
-            : `${ts.result.ok.status} registrations=${ts.result.ok.registrations} objects=${ts.result.ok.objects}`;
-        console.log(`ok   prune: ${item.name} -> ${summary}`);
-    } else {
-        failures += 1;
-        console.log(`FAIL prune: ${item.name}\n  ts:   ${left.slice(0, 600)}\n  rust: ${right.slice(0, 600)}`);
-        if (treeLeft !== treeRight) {
-            const onlyTs = ts.tree.filter((line) => !rust.tree.includes(line));
-            const onlyRust = rust.tree.filter((line) => !ts.tree.includes(line));
-            console.log(`  tree only after ts:   ${onlyTs.join(' | ')}\n  tree only after rust: ${onlyRust.join(' | ')}`);
+    for (const [name, build] of inspectCases) {
+        if (filter && !name.includes(filter)) {
+            continue;
+        }
+        total += 1;
+        const base = join(scratch, `case-${total}`);
+        await fs.mkdir(base, { recursive: true });
+        const built = await build(base);
+        const storeRoot = typeof built === 'string' ? built : built.storeRoot;
+        const expected = await run(service.inspectStoreIndex({ storeRoot }));
+        const actual = runProbe({ op: 'inspectStoreIndex', storeRoot });
+        const left = JSON.stringify(sortKeys(expected));
+        const right = JSON.stringify(sortKeys(actual));
+        if (left === right) {
+            const summary = expected.error
+                ? expected.error.code
+                : `${expected.ok.store}/${expected.ok.transaction} objects=${expected.ok.objects.map((o) => o.status).join(',')}` +
+                  ` registrations=${expected.ok.registrations.length} corrupt=${expected.ok.corruptRegistrationIds.length}` +
+                  ` busy=${expected.ok.busyRegistrationIds.length}`;
+            console.log(`ok   inspect: ${name} -> ${summary}`);
+        } else {
+            failures += 1;
+            console.log(`FAIL inspect: ${name}\n  ts:   ${left.slice(0, 600)}\n  rust: ${right.slice(0, 600)}`);
         }
     }
-}
-for (const item of installCases) {
-    if (filter && !item.name.includes(filter)) {
-        continue;
-    }
-    total += 1;
-    const base = join(scratch, `case-${total}`);
-    await fs.mkdir(base, { recursive: true });
-    const input = await item.setup(base);
-    const expected = await tsInstallCase(input);
-    const actual = rustInstallCase(input);
-    const left = JSON.stringify(sortKeys(expected));
-    const right = JSON.stringify(sortKeys(actual));
-    if (left === right) {
-        const outcome = (result) => (result.error ? result.error.code : 'ok');
-        console.log(
-            `ok   install: ${item.name} -> ${expected.inspect.ok?.status ?? outcome(expected.inspect)}, closure ${outcome(expected.closure)}`,
-        );
-    } else {
-        failures += 1;
-        for (const key of ['inspect', 'paths', 'closure']) {
-            const l = JSON.stringify(sortKeys(expected[key]));
-            const r = JSON.stringify(sortKeys(actual[key]));
-            if (l !== r) {
-                console.log(`FAIL install: ${item.name} [${key}]\n  ts:   ${l.slice(0, 900)}\n  rust: ${r.slice(0, 900)}`);
+    for (const item of pruneCases) {
+        if (filter && !item.name.includes(filter)) {
+            continue;
+        }
+        total += 1;
+        const base = join(scratch, `case-${total}`);
+        const [ts, rust] = await runPruneCase(item, base);
+        const left = JSON.stringify(sortKeys(ts.result));
+        const right = JSON.stringify(sortKeys(rust.result));
+        const treeLeft = ts.tree.join('\n');
+        const treeRight = rust.tree.join('\n');
+        if (left === right && treeLeft === treeRight) {
+            const summary = ts.result.error
+                ? `${ts.result.error.code}: ${ts.result.error.message}`
+                : `${ts.result.ok.status} registrations=${ts.result.ok.registrations} objects=${ts.result.ok.objects}`;
+            console.log(`ok   prune: ${item.name} -> ${summary}`);
+        } else {
+            failures += 1;
+            console.log(`FAIL prune: ${item.name}\n  ts:   ${left.slice(0, 600)}\n  rust: ${right.slice(0, 600)}`);
+            if (treeLeft !== treeRight) {
+                const onlyTs = ts.tree.filter((line) => !rust.tree.includes(line));
+                const onlyRust = rust.tree.filter((line) => !ts.tree.includes(line));
+                console.log(
+                    `  tree only after ts:   ${onlyTs.join(' | ')}\n  tree only after rust: ${onlyRust.join(' | ')}`,
+                );
             }
         }
     }
-}
+    for (const item of installCases) {
+        if (filter && !item.name.includes(filter)) {
+            continue;
+        }
+        total += 1;
+        const base = join(scratch, `case-${total}`);
+        await fs.mkdir(base, { recursive: true });
+        const input = await item.setup(base);
+        const expected = await tsInstallCase(input);
+        const actual = rustInstallCase(input);
+        const left = JSON.stringify(sortKeys(expected));
+        const right = JSON.stringify(sortKeys(actual));
+        if (left === right) {
+            function outcome(result) {
+                return result.error ? result.error.code : 'ok';
+            }
+            console.log(
+                `ok   install: ${item.name} -> ${expected.inspect.ok?.status ?? outcome(expected.inspect)}, closure ${outcome(expected.closure)}`,
+            );
+        } else {
+            failures += 1;
+            for (const key of ['inspect', 'paths', 'closure']) {
+                const l = JSON.stringify(sortKeys(expected[key]));
+                const r = JSON.stringify(sortKeys(actual[key]));
+                if (l !== r) {
+                    console.log(
+                        `FAIL install: ${item.name} [${key}]\n  ts:   ${l.slice(0, 900)}\n  rust: ${r.slice(0, 900)}`,
+                    );
+                }
+            }
+        }
+    }
+    for (const item of [...putCases, ...repairCases, ...inspectPackageCases, ...availabilityCases]) {
+        if (filter && !item.name.includes(filter)) {
+            continue;
+        }
+        total += 1;
+        const base = join(scratch, `case-${total}`);
+        const [ts, rust] = await runMutationCase(item, base);
+        const left = JSON.stringify(sortKeys(ts.result));
+        const right = JSON.stringify(sortKeys(rust.result));
+        const treeLeft = ts.tree.join('\n');
+        const treeRight = rust.tree.join('\n');
+        if (left === right && treeLeft === treeRight) {
+            const prefix = ts.interrupted ? `[after ${mutationSummary(ts.interrupted)}] ` : '';
+            console.log(`ok   ${item.op}: ${item.name} -> ${prefix}${mutationSummary(ts.result)}`);
+        } else {
+            failures += 1;
+            console.log(`FAIL ${item.op}: ${item.name}\n  ts:   ${left.slice(0, 600)}\n  rust: ${right.slice(0, 600)}`);
+            if (treeLeft !== treeRight) {
+                const onlyTs = ts.tree.filter((line) => !rust.tree.includes(line));
+                const onlyRust = rust.tree.filter((line) => !ts.tree.includes(line));
+                console.log(
+                    `  tree only after ts:   ${onlyTs.join(' | ')}\n  tree only after rust: ${onlyRust.join(' | ')}`,
+                );
+            }
+        }
+    }
 } finally {
     if (!keep) {
         await removeTree(scratch);

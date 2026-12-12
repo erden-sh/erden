@@ -13,6 +13,10 @@ pub mod marker;
 pub mod object;
 #[cfg(unix)]
 pub mod prune;
+#[cfg(unix)]
+pub mod put;
+#[cfg(unix)]
+pub mod txn;
 
 pub use environment::{StoreEnvironment, current_store_environment, resolve_default_store_root};
 pub use error::{StoreError, StoreErrorCode};
