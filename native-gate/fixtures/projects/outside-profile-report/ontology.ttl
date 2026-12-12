@@ -64,3 +64,5 @@ gate:checkToken a gate:Function ;
     owl:versionInfo "2"@en .
 gate:checkToken owl:deprecated true ;
     rdfs:isDefinedBy <https://example.invalid/erden/latency-gate/spec> .
+gate:signIn owl:sameAs gate:login .
+gate:login owl:differentFrom gate:checkToken .

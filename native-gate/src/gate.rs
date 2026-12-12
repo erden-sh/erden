@@ -4066,6 +4066,13 @@ fn unreasoned_section(
             .ok_or_else(|| Refusal::closed("this gate does not explain this unreasoned statement"))?;
         let (owl, description) = if *construct == "owl:imports" {
             ("Import", format!("Import({object})"))
+        } else if *construct == "owl:sameAs" || *construct == "owl:differentFrom" {
+            let name = if *construct == "owl:sameAs" {
+                "SameIndividual"
+            } else {
+                "DifferentIndividuals"
+            };
+            (name, format!("{name}({} {object})", explained_iri(subject)))
         } else if ontologies.contains(subject) {
             (
                 "Annotation",

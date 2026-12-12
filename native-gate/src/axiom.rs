@@ -858,7 +858,8 @@ pub fn reserved(iri: &str) -> bool {
 
 /// The partition group and construct of a statement the check lists, in `outsideProfile: report`
 /// mode, instead of reasoning over it: ontology-header and deprecation annotations with an IRI or
-/// literal value, and `owl:imports` of an IRI. Other statements outside the profile are refused.
+/// literal value, and `owl:imports`, `owl:sameAs` and `owl:differentFrom` of an IRI. Other
+/// statements outside the profile are refused.
 pub fn reported(triple: &Triple) -> Option<(&'static str, &'static str)> {
     if !matches!(triple.subject, Object::Iri(_)) {
         return None;
@@ -872,6 +873,13 @@ pub fn reported(triple: &Triple) -> Option<(&'static str, &'static str)> {
         "http://www.w3.org/2000/01/rdf-schema#isDefinedBy" => "rdfs:isDefinedBy",
         "http://www.w3.org/2002/07/owl#imports" => {
             return matches!(triple.object, Object::Iri(_)).then_some(("unreasoned", "owl:imports"));
+        }
+        "http://www.w3.org/2002/07/owl#sameAs" => {
+            return matches!(triple.object, Object::Iri(_)).then_some(("unreasoned", "owl:sameAs"));
+        }
+        "http://www.w3.org/2002/07/owl#differentFrom" => {
+            return matches!(triple.object, Object::Iri(_))
+                .then_some(("unreasoned", "owl:differentFrom"));
         }
         _ => return None,
     };
