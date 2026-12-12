@@ -1,25 +1,44 @@
 // Runs an unpacked CLI archive as a user would: `den help` must print what `erden help` does, `erden doctor` must report both engines verified against their pins
 // (installed platform packages, self-tests passed), `erden init` must create a project, and `erden check`,
 // `erden query` (the local SPARQL engine, whose Worker loads its module from lib/) and `erden pack` must pass on a copy
-// of examples/erden-demo. Everything runs with a temporary home, so nothing is
+// of examples/erden-demo. Everything runs with a temporary home (and cache), so nothing is
 // written into the archive tree or the user's directories.
+//
+// On Unix `bin/erden` is the native front and `lib/erden-node` the single executable: the front's `help` and
+// `--version` must be the single executable's, byte for byte. Where the front runs the native check (linux-x64), it
+// must answer `erden check --json` on a project the native check takes (`nativeFixture`) itself, with the Node.js CLI
+// out of reach, and print what the single executable prints for it, with the nativeGate flag and without it (the
+// default).
 import { spawnSync } from 'node:child_process';
 import { cpSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-function erden(root, args, home, cwd, name = 'erden') {
+/** The future flag that turns the native check on (native-cli/src/check.rs). */
+const NATIVE_CHECK_FLAGS = 'nativeGate=true';
+
+function erden(root, args, home, cwd, name = 'erden', extra = {}) {
     const windows = process.platform === 'win32';
-    // DO_NOT_TRACK: a smoke run never sends telemetry.
+    // DO_NOT_TRACK: a smoke run never sends telemetry. XDG_CACHE_HOME: the native check's cache stays in the home.
     const env = {
         ...process.env,
         HOME: home,
         USERPROFILE: home,
         XDG_CONFIG_HOME: join(home, '.config'),
+        XDG_CACHE_HOME: join(home, '.cache'),
         DO_NOT_TRACK: '1',
+        ...extra,
     };
     delete env.ERDEN_REASONER_BIN;
-    // erden is the single executable (erden.exe on Windows); den runs it (den.cmd on Windows, through cmd.exe).
+    delete env.ERDEN_NODE_CLI;
+    if (extra.ERDEN_NODE_CLI !== undefined) {
+        env.ERDEN_NODE_CLI = extra.ERDEN_NODE_CLI;
+    }
+    if (extra.ERDEN_FUTURE_FLAGS === undefined) {
+        delete env.ERDEN_FUTURE_FLAGS;
+    }
+    // erden is the front (the single executable erden.exe on Windows), erden-node the single executable on Unix, and den
+    // runs erden (den.cmd on Windows, through cmd.exe).
     const child =
         windows && name === 'den'
             ? spawnSync(
@@ -34,7 +53,7 @@ function erden(root, args, home, cwd, name = 'erden') {
                       windowsVerbatimArguments: true,
                   },
               )
-            : spawnSync(join(root, 'bin', windows ? 'erden.exe' : name), args, {
+            : spawnSync(join(root, name === 'erden-node' ? 'lib' : 'bin', windows ? 'erden.exe' : name), args, {
                   cwd,
                   encoding: 'utf8',
                   env,
@@ -47,7 +66,7 @@ function erden(root, args, home, cwd, name = 'erden') {
 }
 
 /** The smoke run's summary; throws on the first failure. */
-export function smokeTest(root, demo) {
+export function smokeTest(root, demo, { nativeFixture } = {}) {
     // The native real path: on Windows it expands an 8.3 short name in the temporary directory, which `erden init`
     // refuses as an aliased parent.
     const temporary = mkdtempSync(join(realpathSync.native(tmpdir()), 'erden-release-smoke-'));
@@ -58,6 +77,7 @@ export function smokeTest(root, demo) {
         if (erden(root, ['help'], home, temporary, 'den') !== help) {
             throw new Error('den and erden did not execute the same CLI');
         }
+        const front = process.platform === 'win32' ? undefined : frontSmoke(root, home, temporary, help, nativeFixture);
         const doctor = JSON.parse(erden(root, ['doctor', '--json'], home, temporary));
         for (const [name, engine] of [
             ['reasoner', doctor.reasoner],
@@ -87,10 +107,58 @@ export function smokeTest(root, demo) {
             check: 'passed',
             query: { triples: count },
             pack: 'passed',
+            ...(front === undefined ? {} : { frontChecks: front }),
         };
     } finally {
         rmSync(temporary, { recursive: true, force: true, maxRetries: 5 });
     }
+}
+
+/**
+ * The front's checks (Unix): its help and version are the single executable's, and with `nativeFixture` it answers the
+ * native check itself (ERDEN_NODE_CLI names a path that does not exist, so a run handed to Node.js would fail) with
+ * the single executable's report.
+ */
+function frontSmoke(root, home, directory, help, nativeFixture) {
+    if (erden(root, ['help'], home, directory, 'erden-node') !== help) {
+        throw new Error("bin/erden help is not the single executable's help");
+    }
+    const version = erden(root, ['--version'], home, directory);
+    if (erden(root, ['--version'], home, directory, 'erden-node') !== version) {
+        throw new Error("bin/erden --version is not the single executable's version");
+    }
+    if (nativeFixture === undefined) {
+        return { help: 'matches', version: 'matches' };
+    }
+    const project = join(directory, 'native-check');
+    cpSync(nativeFixture, project, { recursive: true });
+    const flags = { ERDEN_FUTURE_FLAGS: NATIVE_CHECK_FLAGS };
+    const native = erden(root, ['check', project, '--json'], home, directory, 'erden', {
+        ...flags,
+        ERDEN_NODE_CLI: join(directory, 'no-node-cli'),
+    });
+    const node = erden(root, ['check', project, '--json'], home, directory, 'erden-node', flags);
+    if (native !== node) {
+        throw new Error(
+            `The front's native check printed ${native.slice(0, 2000)}, the single executable ${node.slice(0, 2000)}`,
+        );
+    }
+    // A second run: the engines' recorded verification (no hash) and the native check's cache.
+    const warm = erden(root, ['check', project, '--json'], home, directory, 'erden', {
+        ...flags,
+        ERDEN_NODE_CLI: join(directory, 'no-node-cli'),
+    });
+    if (warm !== native) {
+        throw new Error('A second native check printed another report');
+    }
+    // The shipped default: no flag set, the native check is on, and the front answers it with the same report.
+    const byDefault = erden(root, ['check', project, '--json'], home, directory, 'erden', {
+        ERDEN_NODE_CLI: join(directory, 'no-node-cli'),
+    });
+    if (byDefault !== native) {
+        throw new Error("The front's default check did not print the native check's report");
+    }
+    return { help: 'matches', version: 'matches', nativeCheck: 'matches', defaultCheck: 'native' };
 }
 
 /** The query the smoke runs: every triple of the project, counted. */

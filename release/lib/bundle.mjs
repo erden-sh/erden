@@ -8,7 +8,8 @@
 // with createRequire (oxigraph's WebAssembly is hashed from disk; n3 and rdf-canonize are imported by path inside a
 // Worker), and the local query engine its Worker's module, which runs as a file of its own. Each such
 // `import.meta.url` becomes the URL of the same file under `<root>/lib/`, where `<root>` is the directory above the
-// executable's `bin/`. The modules that do this are listed (SIDECAR_URL_MODULES), so a new one
+// executable's own directory: `bin/` for `bin\erden.exe` (Windows), `lib/` for `lib/erden-node` (Unix, where the native
+// front is `bin/erden`). The modules that do this are listed (SIDECAR_URL_MODULES), so a new one
 // fails the build until it is reviewed. The sidecar tree (sidecarFiles) holds exactly what those modules read.
 import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -36,7 +37,7 @@ export const SIDECAR_URL_MODULES = Object.freeze([
  */
 const EXTERNAL = Object.freeze(['msgpackr-extract']);
 
-/** Prepended to the bundle: the archive root (`bin/..`) and the URL of a path under `lib/`. */
+/** Prepended to the bundle: the archive root (the directory above the executable's) and the URL of a path under `lib/`. */
 const BANNER = `"use strict";
 var __erdenPath = require("node:path");
 var __erdenRoot = __erdenPath.dirname(__erdenPath.dirname(__filename));

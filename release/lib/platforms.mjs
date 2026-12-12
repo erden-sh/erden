@@ -62,6 +62,18 @@ export const RELEASE_PLATFORMS = Object.freeze({
     }),
 });
 
+/**
+ * Whether a release platform ships the native front (native-cli/) as `bin/erden`, with its single executable at
+ * `lib/erden-node`: every Unix platform. Windows keeps its single executable as `bin\\erden.exe`.
+ */
+export function shipsFront(platform) {
+    const definition = RELEASE_PLATFORMS[platform];
+    if (definition === undefined) {
+        throw new Error(`${platform} is not a release platform`);
+    }
+    return definition.os !== 'win32';
+}
+
 /** The C library of this Linux host as the release platforms name it: 'musl', or undefined for glibc and others. */
 export function hostLibc() {
     if (process.platform !== 'linux') {

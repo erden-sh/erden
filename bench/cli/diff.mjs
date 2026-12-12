@@ -4,12 +4,14 @@
 // standard error, the exit code, the project files (names, modes, bytes) and the entries written to the home, cache
 // and config directories. Every case must be identical.
 //
-//   node bench/cli/diff.mjs [--front native-cli/target/release/erden] [--gate native-gate/target/release/erden-gate]
-//                           [--only <name>]...   (repeatable, one exact case name each)
+//   node bench/cli/diff.mjs [--front native-cli/target/release/erden] [--only <name>]...
+//                           (--only is repeatable, one exact case name each)
 //
 // The Node.js CLI is `node apps/cli/dist/bin.js` (build it first); the front runs it for what it does not answer, with
-// ERDEN_NODE_CLI naming the same bin.js. The Node.js CLI gets ERDEN_NATIVE_GATE (--gate), so that with the nativeGate
-// flag on it runs the gate as a subprocess where the front runs it in process. A preload (NODE_OPTIONS) marks every run
+// ERDEN_NODE_CLI naming the same bin.js. The Node.js CLI finds this checkout's gate build
+// (native-gate/target/release/erden-gate, build it first) by itself, so that with the nativeGate flag on it runs the
+// gate as a subprocess where the front runs it in process. ERDEN_NATIVE_GATE is set only by the cases that test it: the
+// front leaves every check to the Node.js CLI when it is set. A preload (NODE_OPTIONS) marks every run
 // in which Node.js started, so each case also states whether the front answered it itself (`native`) or ran the
 // Node.js CLI (`node`), and the expectation is checked.
 //
@@ -49,13 +51,13 @@ const FIXTURES = join(REPO, 'bench/latency/fixtures');
 const { values } = parseArgs({
     options: {
         front: { type: 'string', default: join(REPO, 'native-cli/target/release/erden') },
-        gate: { type: 'string', default: join(REPO, 'native-gate/target/release/erden-gate') },
         // Repeatable, one exact case name each, so a name may contain commas.
         only: { type: 'string', multiple: true },
         scratch: { type: 'string', default: join(process.env.TMPDIR ?? '/tmp', 'erden-front-diff') },
     },
 });
-for (const path of [values.front, values.gate, BIN]) {
+const GATE = join(REPO, 'native-gate/target/release/erden-gate');
+for (const path of [values.front, GATE, BIN]) {
     if (!existsSync(path)) {
         throw new Error(`${path} does not exist; build it first`);
     }
@@ -124,7 +126,6 @@ function environment(root, extra) {
         ERDEN_NO_UPDATE_NOTIFIER: '1',
         LANG: 'C.UTF-8',
         LC_ALL: 'C.UTF-8',
-        ERDEN_NATIVE_GATE: values.gate,
         ERDEN_NODE_CLI: BIN,
         NODE_OPTIONS: `--require=${MARKER}`,
         ERDEN_DIFF_MARK: join(root, 'node-ran'),
@@ -481,6 +482,26 @@ const CASES = [
         name: 'check without a cache directory',
         args: ['check', '--json'],
         env: { ...FLAG, XDG_CACHE_HOME: 'relative-cache' },
+        expect: 'node',
+    },
+    // ERDEN_NATIVE_GATE, whatever it names (an empty value included), leaves the check to the Node.js CLI, which runs
+    // the gate it names or reports it unavailable.
+    {
+        name: 'check with ERDEN_NATIVE_GATE',
+        args: ['check', '--json'],
+        env: { ...FLAG, ERDEN_NATIVE_GATE: GATE },
+        expect: 'node',
+    },
+    {
+        name: 'check-native with ERDEN_NATIVE_GATE naming no file',
+        args: ['check-native', '--json'],
+        env: { ERDEN_NATIVE_GATE: '/nonexistent/erden-gate' },
+        expect: 'node',
+    },
+    {
+        name: 'check with ERDEN_NATIVE_GATE empty',
+        args: ['check', '--json'],
+        env: { ...FLAG, ERDEN_NATIVE_GATE: '' },
         expect: 'node',
     },
     {

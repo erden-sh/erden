@@ -77,14 +77,15 @@ class Erden < Formula
 
   depends_on arch: :arm64 if OS.mac?
 
-  # The engines check their own SHA-256 before every run, and bin/erden carries the CLI inside its Node.js, so nothing
-  # in the archive may be stripped or rewritten.
+  # The engines check their own SHA-256 before every run, and the single executable (lib/erden-node, which the native
+  # front bin/erden runs) carries the CLI inside its Node.js, so nothing in the archive may be stripped or rewritten.
   skip_clean "libexec"
 
   def install
     libexec.install Dir["*"]
     bin.install_symlink libexec/"bin/erden", libexec/"bin/den"
-    # \`erden completions\` exists in every single-executable archive (no lib/dist) and in the others that ship it.
+    # \`erden completions\` exists in every single-executable archive (no lib/dist; the front hands it to the single
+    # executable) and in the others that ship it.
     if !(libexec/"lib/dist").exist? || (libexec/"lib/dist/completions.js").exist?
       generate_completions_from_executable(bin/"erden", "completions")
     end

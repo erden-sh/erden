@@ -1,5 +1,6 @@
 // The npm packages of a release, built from its archives: one package per release platform, @erden-sh/cli-<platform>,
-// holding that archive's whole tree (bin/erden, the lib/ sidecar it reads, the license files) byte for byte, and the
+// holding that archive's whole tree (bin/erden, on Unix the native front with the single executable at lib/erden-node,
+// the lib/ sidecar the CLI reads, the license files) byte for byte, and the
 // package @erden-sh/cli, which holds only a launcher (release/npm/launcher.cjs) for `erden` and `den` and names every
 // platform package as an exact optional dependency. npm, pnpm and Yarn install only the platform package whose `os`,
 // `cpu` and `libc` match the machine; the launcher runs its executable.
@@ -201,9 +202,15 @@ function extract(archive, into, top) {
     return join(into, top);
 }
 
-/** The executables of a platform's tree, which must stay executable in its package. */
-function executables(platform) {
-    return RELEASE_PLATFORMS[platform].os === 'win32' ? [] : ['bin/den', 'bin/erden'];
+/**
+ * The executables of a platform's tree, which must stay executable in its package: on Unix `bin/erden` and `den`, and
+ * where the pins name a native front (bin/erden), the single executable it runs, `lib/erden-node`.
+ */
+export function executables(platform, pins) {
+    if (RELEASE_PLATFORMS[platform].os === 'win32') {
+        return [];
+    }
+    return ['bin/den', 'bin/erden', ...(pins.fronts?.[platform] === undefined ? [] : ['lib/erden-node'])];
 }
 
 /** Copies `tree` into `target` file by file, keeping each file's executable bits. */
@@ -313,7 +320,7 @@ export function buildNpmPackages({ assets, version, out, packInto, pinsRoot = ro
                     throw new Error(`${pin.file} has its own ${own}`);
                 }
             }
-            for (const file of executables(platform)) {
+            for (const file of executables(platform, pins)) {
                 if (!archiveFiles.includes(file)) {
                     throw new Error(`${pin.file} has no ${file}`);
                 }
@@ -326,7 +333,7 @@ export function buildNpmPackages({ assets, version, out, packInto, pinsRoot = ro
             writeFileSync(join(directory, 'README.md'), platformReadme(version, platform));
             const expected = new Map(archiveFiles.map((file) => [file, digest(join(tree, ...file.split('/')))]));
             rmSync(join(work, platform), { recursive: true, force: true });
-            packages.push({ name, platform, directory, expected, executable: executables(platform) });
+            packages.push({ name, platform, directory, expected, executable: executables(platform, pins) });
         }
 
         const directory = join(out, MAIN_PACKAGE.slice(`${NPM_SCOPE}/`.length));
