@@ -9,24 +9,28 @@ use serde::de::{self, Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::generated::EMPTY_LOCK_TAIL;
+use crate::generated::{EMPTY_LOCK_TAIL, FUTURE_FLAGS_SINCE};
 use crate::hex;
 
 const SCHEMA_URL: &str = "https://erden.dev/schemas/manifest/v1.json";
 /// `LOCKFILE_LIMITS.maxScalarBytes`: the canonical IRI and alias are lock scalars.
 const MAX_LOCK_SCALAR_BYTES: usize = 1_024;
 
-/// What the lock check needs from an accepted manifest.
+/// What the lock check and the check need from an accepted manifest.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Identity {
     pub canonical_iri: String,
     pub alias: String,
+    /// `futureFlags.nativeGate`, when the manifest sets it.
+    pub native_gate: Option<bool>,
 }
 
 /// The identity of a manifest the front takes, or None for any other manifest. The manifest is JSON (no byte order
 /// mark, no duplicate key) with these fields only: `$schema` (the v1 URL), `schemaVersion` 1, `canonicalIri`,
-/// `alias`, `ownedIriPrefixes`, `title`, `description`, `sources` and an empty `dependencies`.
-pub fn accepted(bytes: &[u8]) -> Option<Identity> {
+/// `alias`, `ownedIriPrefixes`, `title`, `description`, `sources`, an empty `dependencies`, `requires` and
+/// `futureFlags`. `cli_version` is the CLI's own version, which `requires.cli` may not exceed (the CLI refuses that
+/// manifest as `cli-too-old`).
+pub fn accepted(bytes: &[u8], cli_version: &str) -> Option<Identity> {
     let text = std::str::from_utf8(bytes).ok()?;
     if text.starts_with('\u{feff}') {
         return None;
@@ -45,6 +49,8 @@ pub fn accepted(bytes: &[u8]) -> Option<Identity> {
                 | "description"
                 | "sources"
                 | "dependencies"
+                | "requires"
+                | "futureFlags"
         ) {
             return None;
         }
@@ -108,10 +114,73 @@ pub fn accepted(bytes: &[u8]) -> Option<Identity> {
     {
         return None;
     }
+    // `requires` is exactly `{ "cli": "<x.y.z>" }`, a release no newer than this CLI. A prerelease or build suffix,
+    // or any other shape, is the Node.js CLI's to judge.
+    let required = match object.get("requires") {
+        None => None,
+        Some(requires) => {
+            let requires = requires.as_object()?;
+            if requires.len() != 1 {
+                return None;
+            }
+            let required = plain_version(requires.get("cli")?.as_str()?)?;
+            if required > plain_version(cli_version)? {
+                return None;
+            }
+            Some(required)
+        }
+    };
+    // `futureFlags` maps names of the contract's shape to booleans, and needs a manifest that requires the release
+    // that reads it (or the CLI refuses it as `requires-too-low`). A name this release does not know is accepted, as
+    // the CLI accepts it; only `erden lint` reports it.
+    let mut native_gate = None;
+    if let Some(flags) = object.get("futureFlags") {
+        let flags = flags.as_object()?;
+        let since = plain_version(FUTURE_FLAGS_SINCE)?;
+        if required.is_none_or(|required| required < since) {
+            return None;
+        }
+        for (name, value) in flags {
+            if !future_flag_name(name) {
+                return None;
+            }
+            let value = value.as_bool()?;
+            if name == "nativeGate" {
+                native_gate = Some(value);
+            }
+        }
+    }
     Some(Identity {
         canonical_iri: canonical_iri.to_owned(),
         alias: alias.to_owned(),
+        native_gate,
     })
+}
+
+/// `x.y.z` with no leading zeros and nothing after it, as (major, minor, patch); None for any other text, including
+/// a semantic version with a prerelease or build part.
+fn plain_version(text: &str) -> Option<(u64, u64, u64)> {
+    let mut parts = text.split('.');
+    let mut number = || {
+        let part = parts.next()?;
+        if part.is_empty()
+            || part.len() > 15
+            || !part.bytes().all(|byte| byte.is_ascii_digit())
+            || (part.len() > 1 && part.starts_with('0'))
+        {
+            return None;
+        }
+        part.parse::<u64>().ok()
+    };
+    let version = (number()?, number()?, number()?);
+    parts.next().is_none().then_some(version)
+}
+
+/// `^[a-z][A-Za-z0-9]*$`, the contract's future flag name.
+fn future_flag_name(name: &str) -> bool {
+    let mut bytes = name.bytes();
+    bytes.next().is_some_and(|first| first.is_ascii_lowercase())
+        && bytes.all(|byte| byte.is_ascii_alphanumeric())
 }
 
 /// The canonical erden.lock of a project without dependencies, as `erden install` writes it for this toolchain. A
@@ -291,7 +360,11 @@ impl<'de> Visitor<'de> for StrictVisitor {
 
 #[cfg(test)]
 mod tests {
-    use super::{Identity, accepted, canonical_iri_shape, empty_lock, scoped_alias};
+    use super::{Identity, accepted, canonical_iri_shape, empty_lock, plain_version, scoped_alias};
+
+    /// The release on main before the one that reads `futureFlags`, and that release.
+    const BEFORE: &str = "0.3.0";
+    const SINCE: &str = "0.4.0";
 
     const PASS: &str = r#"{
     "schemaVersion": 1,
@@ -304,13 +377,16 @@ mod tests {
 
     #[test]
     fn accepts_the_bench_manifest() {
-        assert_eq!(
-            accepted(PASS.as_bytes()),
-            Some(Identity {
-                canonical_iri: "https://example.invalid/erden/latency-gate/pass".to_owned(),
-                alias: "@example/latency-gate-pass".to_owned(),
-            })
-        );
+        for version in [BEFORE, SINCE] {
+            assert_eq!(
+                accepted(PASS.as_bytes(), version),
+                Some(Identity {
+                    canonical_iri: "https://example.invalid/erden/latency-gate/pass".to_owned(),
+                    alias: "@example/latency-gate-pass".to_owned(),
+                    native_gate: None,
+                })
+            );
+        }
     }
 
     #[test]
@@ -334,7 +410,7 @@ mod tests {
             ),
             PASS.replacen(
                 "\"title\"",
-                "\"requires\": {\"cli\": \"0.3.0\"}, \"title\"",
+                "\"requires\": {\"cli\": \"0.3.1\"}, \"title\"",
                 1,
             ),
             PASS.replacen("Latency gate,", " Latency gate,", 1),
@@ -349,15 +425,127 @@ mod tests {
             ),
         ];
         for case in cases {
-            assert_eq!(accepted(case.as_bytes()), None, "{case}");
+            assert_eq!(accepted(case.as_bytes(), BEFORE), None, "{case}");
         }
         assert!(
             accepted(
                 PASS.replacen("\"title\"", "\"dependencies\": {}, \"title\"", 1)
-                    .as_bytes()
+                    .as_bytes(),
+                BEFORE
             )
             .is_some()
         );
+    }
+
+    /// PASS with `extra` (JSON members and a trailing comma) before its title.
+    fn with(extra: &str) -> String {
+        PASS.replacen("\"title\"", &format!("{extra} \"title\""), 1)
+    }
+
+    fn flag(manifest: &str, version: &str) -> Option<Option<bool>> {
+        accepted(manifest.as_bytes(), version).map(|identity| identity.native_gate)
+    }
+
+    #[test]
+    fn requires_a_release_no_newer_than_this_cli() {
+        for (required, version, taken) in [
+            ("0.3.0", BEFORE, true),
+            ("0.2.9", BEFORE, true),
+            ("0.4.0", BEFORE, false),
+            ("0.3.0", SINCE, true),
+            ("0.4.0", SINCE, true),
+            ("0.4.1", SINCE, false),
+            ("1.0.0", SINCE, false),
+        ] {
+            let manifest = with(&format!("\"requires\": {{\"cli\": \"{required}\"}},"));
+            assert_eq!(
+                flag(&manifest, version).is_some(),
+                taken,
+                "{required} on {version}"
+            );
+        }
+        // Shapes the CLI may accept or refuse; the Node.js CLI judges them.
+        for requires in [
+            "{\"cli\": \"0.3.0-rc.1\"}",
+            "{\"cli\": \"0.3.0+build\"}",
+            "{\"cli\": \"00.3.0\"}",
+            "{\"cli\": \"0.3\"}",
+            "{\"cli\": \"0.3.0.0\"}",
+            "{\"cli\": \" 0.3.0\"}",
+            "{\"cli\": 3}",
+            "{}",
+            "{\"cli\": \"0.3.0\", \"node\": \"26\"}",
+            "\"0.3.0\"",
+            "null",
+        ] {
+            let manifest = with(&format!("\"requires\": {requires},"));
+            assert_eq!(flag(&manifest, SINCE), None, "{requires}");
+        }
+        // A CLI version the front cannot compare sends every manifest with `requires` on.
+        assert_eq!(
+            flag(&with("\"requires\": {\"cli\": \"0.3.0\"},"), "0.4.0-rc.1"),
+            None
+        );
+        assert_eq!(plain_version("10.20.30"), Some((10, 20, 30)));
+        assert_eq!(
+            plain_version("0.10.0").unwrap() > plain_version("0.9.0").unwrap(),
+            true
+        );
+    }
+
+    #[test]
+    fn reads_future_flags_only_from_a_manifest_that_requires_the_release_that_reads_them() {
+        let requires = |version: &str| format!("\"requires\": {{\"cli\": \"{version}\"}},");
+        let on = with(&format!(
+            "{} \"futureFlags\": {{\"nativeGate\": true}},",
+            requires(SINCE)
+        ));
+        let off = with(&format!(
+            "{} \"futureFlags\": {{\"nativeGate\": false}},",
+            requires(SINCE)
+        ));
+        let others = with(&format!(
+            "{} \"futureFlags\": {{\"laterFlag\": true, \"x2\": false}},",
+            requires(SINCE)
+        ));
+        let empty = with(&format!("{} \"futureFlags\": {{}},", requires(SINCE)));
+        // The release that reads futureFlags: the manifest's setting, or none.
+        assert_eq!(flag(&on, SINCE), Some(Some(true)));
+        assert_eq!(flag(&off, SINCE), Some(Some(false)));
+        assert_eq!(flag(&others, SINCE), Some(None));
+        assert_eq!(flag(&empty, SINCE), Some(None));
+        // The release before it refuses the manifest as cli-too-old: the Node.js CLI's.
+        for manifest in [&on, &off, &others, &empty] {
+            assert_eq!(flag(manifest, BEFORE), None, "{manifest}");
+        }
+        // requires-too-low: futureFlags without requires, or with an older one.
+        for manifest in [
+            with("\"futureFlags\": {\"nativeGate\": false},"),
+            with("\"futureFlags\": {},"),
+            with(&format!(
+                "{} \"futureFlags\": {{\"nativeGate\": false}},",
+                requires("0.3.0")
+            )),
+        ] {
+            assert_eq!(flag(&manifest, SINCE), None, "{manifest}");
+        }
+        // Names and values the contract refuses.
+        for flags in [
+            "{\"nativeGate\": \"false\"}",
+            "{\"nativeGate\": 0}",
+            "{\"nativeGate\": null}",
+            "{\"NativeGate\": false}",
+            "{\"native-gate\": false}",
+            "{\"1flag\": true}",
+            "{\"\": true}",
+            "{\"nativeGaté\": true}",
+            "{\"nativeGate\": false, \"nativeGate\": true}",
+            "[]",
+            "true",
+        ] {
+            let manifest = with(&format!("{} \"futureFlags\": {flags},", requires(SINCE)));
+            assert_eq!(flag(&manifest, SINCE), None, "{flags}");
+        }
     }
 
     #[test]
@@ -409,7 +597,7 @@ mod tests {
             let directory = root.join("bench/latency/fixtures").join(name);
             let manifest = std::fs::read(directory.join("erden.config.json")).unwrap();
             let lock = std::fs::read(directory.join("erden.lock")).unwrap();
-            let identity = accepted(&manifest).expect(name);
+            let identity = accepted(&manifest, crate::CLI_VERSION).expect(name);
             assert_eq!(
                 String::from_utf8(empty_lock(&identity)).unwrap(),
                 String::from_utf8(lock).unwrap()

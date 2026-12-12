@@ -131,10 +131,10 @@ while telemetry is off) so that turning it back on does not count you as a new i
 ID. The server keeps an install ID for 35 days at most, as above; to have it deleted sooner, open an issue at
 <https://github.com/erden-sh/erden/issues> with the ID `erden telemetry status` shows.
 
-The same directory holds `engines/` once you have run the native check (the `nativeGate` future flag): the engine
-binaries it has verified against their pins, so that a later run need not hash them again. It is used only by the
-native check, which also keeps a proof cache in `$XDG_CACHE_HOME/erden-native-gate/` (`~/.cache/erden-native-gate/`).
-Neither holds anything about you or is sent anywhere, and both are safe to delete.
+The same directory holds `engines/` once `erden check` has run by the native gate (the default where it applies):
+the engine binaries it has verified against their pins, so that a later run need not hash them again. It is used only
+by the native check, which also keeps a proof cache in `$XDG_CACHE_HOME/erden-native-gate/`
+(`~/.cache/erden-native-gate/`). Neither holds anything about you or is sent anywhere, and both are safe to delete.
 
 ## Update checks
 

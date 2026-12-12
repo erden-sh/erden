@@ -332,11 +332,19 @@ fn canonical_mode(file: &AuthenticatedFile) -> bool {
     file.identity.mode & 0o7777 == 0o644
 }
 
-/// `nativeGateProject`: the project root the native gate checks, or None when the TypeScript inspection would refuse
-/// the project or find it unsupported (another manifest name, a missing or stale lock, dependencies), or when this
-/// port does not decide it. `from` is the resolved project directory (or the working directory) and `explicit` the
-/// resolved `--config`, both absolute.
-pub fn native_gate_project(from: &str, explicit: Option<&str>) -> Option<String> {
+/// A project the native gate checks.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Project {
+    pub root: String,
+    /// The manifest's `futureFlags.nativeGate`, when it sets it.
+    pub native_gate: Option<bool>,
+}
+
+/// `nativeGateProject`: the project the native gate checks, or None when the TypeScript inspection would refuse the
+/// project or find it unsupported (another manifest name, a missing or stale lock, dependencies), or when this port
+/// does not decide it. `from` is the resolved project directory (or the working directory) and `explicit` the resolved
+/// `--config`, both absolute.
+pub fn native_gate_project(from: &str, explicit: Option<&str>) -> Option<Project> {
     if from.contains('\0') || explicit.is_some_and(|path| path.contains('\0')) {
         return None;
     }
@@ -352,7 +360,7 @@ pub fn native_gate_project(from: &str, explicit: Option<&str>) -> Option<String>
     if !canonical_mode(&manifest_file) {
         return None;
     }
-    let identity = manifest::accepted(&manifest_file.bytes)?;
+    let identity = manifest::accepted(&manifest_file.bytes, crate::CLI_VERSION)?;
     if !canonical_entry(&root, LOCK_NAME, false)? {
         return None;
     }
@@ -372,7 +380,10 @@ pub fn native_gate_project(from: &str, explicit: Option<&str>) -> Option<String>
     }
     recheck_root(&snapshot)?;
     no_residues(&root)?;
-    Some(root)
+    Some(Project {
+        root,
+        native_gate: identity.native_gate,
+    })
 }
 
 #[cfg(test)]
@@ -416,7 +427,10 @@ mod tests {
         let root = scratch("cases");
         let project = root.join("project");
         fixture(&project);
-        let expected = Some(text(&project));
+        let expected = Some(super::Project {
+            root: text(&project),
+            native_gate: None,
+        });
         assert_eq!(native_gate_project(&text(&project), None), expected);
         // From a directory below the project, and from a path that does not exist yet.
         fs::create_dir(project.join("sub")).unwrap();

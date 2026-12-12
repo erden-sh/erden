@@ -3,8 +3,9 @@
 //!
 //! - `--version`, `-V`, `version`: the CLI version;
 //! - `help`, `--help`, `-h`, or no arguments: the CLI help;
-//! - `check --json` with the `nativeGate` future flag on, and `check-native --json`, for the projects the native gate
-//!   checks (linux x64, glibc): the native gate's report, in process (src/check.rs).
+//! - `check --json` with the `nativeGate` future flag on (its default; `ERDEN_FUTURE_FLAGS` or the manifest's
+//!   `futureFlags` turn it off), and `check-native --json`, for the projects the native gate checks (linux x64,
+//!   glibc): the native gate's report, in process (src/check.rs).
 //!
 //! Around the commands it answers it runs the CLI's telemetry and update-notice session (src/session.rs), as the
 //! Node.js CLI does around every command.

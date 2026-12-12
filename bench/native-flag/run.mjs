@@ -3,8 +3,9 @@
 //   node bench/native-flag/run.mjs [--n 100] [--cold 5] [--record]
 //
 // The CLI is `node apps/cli/dist/bin.js` (build it first), or ERDEN_BENCH_COMMAND (argv split on spaces). The native
-// gate is native-gate/target/release/erden-gate, or ERDEN_NATIVE_GATE. The flag is turned on with ERDEN_FUTURE_FLAGS,
-// which wins over the manifest's futureFlags, so the fixture's manifest stays as it is (and readable by CLI 0.3.x).
+// gate is native-gate/target/release/erden-gate, or ERDEN_NATIVE_GATE. The flag (on by default from Erden 0.4.0) is
+// set on or off with ERDEN_FUTURE_FLAGS, which wins over the manifest's futureFlags, so the fixture's manifest stays as
+// it is (and readable by CLI 0.3.x).
 //
 // Series, each N runs after 2 discarded warmups, every run a fresh process sharing one scratch cache:
 // - warm: the latency pass fixture, unchanged between calls;
@@ -110,7 +111,8 @@ function environment(dirs, on) {
         LANG: 'C.UTF-8',
         LC_ALL: 'C.UTF-8',
         ERDEN_NATIVE_GATE: gate,
-        ...(on ? { ERDEN_FUTURE_FLAGS: 'nativeGate' } : {}),
+        // Explicit both ways: the flag is on by default from Erden 0.4.0.
+        ERDEN_FUTURE_FLAGS: on ? 'nativeGate' : 'nativeGate=false',
     };
 }
 

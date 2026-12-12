@@ -5,9 +5,10 @@
 // - native-gate/src/recovery_catalog.rs: every entry of the recovery catalog
 //   (packages/contracts/src/recovery/catalog.ts), as the JSON `errorRecovery` gives it, for the `erden.error/v1` line a
 //   failed check writes. The CLI version is left as a placeholder the Rust side fills in.
-// - native-cli/src/generated.rs: `CLI_HELP` (apps/cli/src/main.ts), and the SHA-256 of each linux-x64-gnu engine
-//   package's package.json and metadata.json, which the front holds the installed packages to as the engine resolvers
-//   check their contents.
+// - native-cli/src/generated.rs: `CLI_HELP` (apps/cli/src/main.ts), the nativeGate flag's default and the release that
+//   reads the manifest's futureFlags (packages/contracts), and the SHA-256 of each linux-x64-gnu engine package's
+//   package.json and metadata.json, which the front holds the installed packages to as the engine resolvers check
+//   their contents.
 //
 //   node scripts/generate-native-cli.mjs [--check]
 //
@@ -122,6 +123,11 @@ pub const ${constant}: EnginePackage = EnginePackage {
     if (!sample.startsWith('lockfileVersion: 1\nregistryOrigin: null\nmanifestDependencySha256: ') || tail === sample) {
         throw new Error('the canonical empty lock no longer has the layout the front renders');
     }
+    const nativeGateDefault = contracts.FUTURE_FLAG_DEFAULTS.nativeGate;
+    const futureFlagsSince = contracts.MANIFEST_FIELD_SINCE.futureFlags;
+    if (typeof nativeGateDefault !== 'boolean' || !/^\d+\.\d+\.\d+$/u.test(futureFlagsSince ?? '')) {
+        throw new Error('the nativeGate default or the futureFlags release is not one the front reads');
+    }
     const generated = `${HEADER}
 //! What the front takes from the TypeScript CLI: its help text and the engine packages it resolves.
 
@@ -142,6 +148,13 @@ pub const TELEMETRY_QUEUE_FILE: &str = ${rustRaw(session.TELEMETRY_QUEUE_FILE)};
 pub const BACKGROUND_LOCK_FILE: &str = ${rustRaw(session.BACKGROUND_LOCK_FILE)};
 pub const MAXIMUM_QUEUE_BYTES: u64 = ${String(session.MAXIMUM_QUEUE_BYTES)};
 pub const BACKGROUND_JOB_ARGUMENT: &str = ${rustRaw(session.BACKGROUND_JOB_ARGUMENT)};
+
+/// \`FUTURE_FLAG_DEFAULTS.nativeGate\` of packages/contracts/src/manifest/schema.ts: whether \`erden check\` runs the
+/// native gate when neither ERDEN_FUTURE_FLAGS nor the manifest sets the flag.
+pub const NATIVE_GATE_DEFAULT: bool = ${String(nativeGateDefault)};
+/// \`MANIFEST_FIELD_SINCE.futureFlags\` of packages/contracts/src/manifest/requires.ts: the \`requires.cli\` a manifest
+/// with \`futureFlags\` must declare at least.
+pub const FUTURE_FLAGS_SINCE: &str = ${rustRaw(futureFlagsSince)};
 
 /// The canonical erden.lock of a project without dependencies, from its \`directDependencies\` line to the end. The
 /// lines before it are \`lockfileVersion: 1\`, \`registryOrigin: null\`, the manifest dependency digest and the root.

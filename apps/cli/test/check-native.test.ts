@@ -126,9 +126,21 @@ function blankLabels(text: string): string {
 }
 
 const ABSENT = '/nonexistent/erden-gate';
+/** The flag turned off: the legacy check, whatever gate this checkout has built. */
+const LEGACY = Object.freeze({ ERDEN_FUTURE_FLAGS: 'nativeGate=false' });
 
 describe('erden check and the nativeGate future flag', () => {
     it('runs the legacy check when the flag is off', async () => {
+        const root = project('pass');
+        const captured = capture(root, { ...LEGACY, ERDEN_NATIVE_GATE: BUILT_GATE });
+        expect(await runCli(['check', 'project', '--offline', '--json'], captured.runtime)).toBe(CLI_EXIT.success);
+        expect(captured.gateRuns).toEqual([]);
+        expect(captured.stderr).toEqual([]);
+        expect(captured.stdout).toHaveLength(1);
+        expect(JSON.parse(captured.stdout[0] as string)).toMatchObject({ outcome: 'passed' });
+    });
+
+    it('runs the legacy check without a note when the flag is on by default and the gate is absent', async () => {
         const root = project('pass');
         const captured = capture(root, { ERDEN_NATIVE_GATE: ABSENT });
         expect(await runCli(['check', 'project', '--offline', '--json'], captured.runtime)).toBe(CLI_EXIT.success);
@@ -138,7 +150,7 @@ describe('erden check and the nativeGate future flag', () => {
         expect(JSON.parse(captured.stdout[0] as string)).toMatchObject({ outcome: 'passed' });
     });
 
-    it('runs the legacy check with one note on standard error when the gate is absent', async () => {
+    it('runs the legacy check with one note on standard error when the flag is set and the gate is absent', async () => {
         const root = project('pass');
         const captured = capture(root, { ERDEN_FUTURE_FLAGS: 'nativeGate', ERDEN_NATIVE_GATE: ABSENT });
         expect(await runCli(['check', 'project', '--offline', '--json'], captured.runtime)).toBe(CLI_EXIT.success);
@@ -173,6 +185,54 @@ describe('erden check and the nativeGate future flag', () => {
             expect(captured.stderr[0]).toMatch(NOTE);
             expect(captured.stderr[0]).toContain('this gate does not check package dependencies');
             expect(JSON.parse(captured.stdout[0] as string)).toMatchObject({ outcome: 'passed' });
+        });
+
+        it('falls back without a note under the default when the gate refuses the project as unsupported', async () => {
+            const root = project('pass');
+            const gate = fakeGate(3, 'this gate does not check package dependencies [NATIVE_GATE_UNSUPPORTED]');
+            const captured = capture(root, { ERDEN_NATIVE_GATE: gate });
+            expect(await runCli(['check', 'project', '--offline', '--json'], captured.runtime)).toBe(CLI_EXIT.success);
+            expect(captured.gateRuns).toEqual([gate]);
+            expect(captured.stderr).toEqual([]);
+            expect(JSON.parse(captured.stdout[0] as string)).toMatchObject({ outcome: 'passed' });
+        });
+
+        it('runs the legacy check without the gate when there is no cache directory for it', async () => {
+            const root = project('pass');
+            const gate = fakeGate(0, '');
+            const silent = capture(root, { ERDEN_NATIVE_GATE: gate, XDG_CACHE_HOME: 'relative-cache' });
+            expect(await runCli(['check', 'project', '--json'], silent.runtime)).toBe(CLI_EXIT.success);
+            expect(silent.gateRuns).toEqual([]);
+            expect(silent.stderr).toEqual([]);
+            const noted = capture(root, {
+                ERDEN_FUTURE_FLAGS: 'nativeGate',
+                ERDEN_NATIVE_GATE: gate,
+                XDG_CACHE_HOME: 'relative-cache',
+            });
+            expect(await runCli(['check', 'project', '--json'], noted.runtime)).toBe(CLI_EXIT.success);
+            expect(noted.gateRuns).toEqual([]);
+            expect(noted.stderr).toHaveLength(1);
+            expect(noted.stderr[0]).toContain('cache directory');
+        });
+
+        it('surfaces an integrity refusal under the default too', async () => {
+            const root = project('pass');
+            const gate = fakeGate(3, 'a qualified engine binary does not match its pin [NATIVE_GATE_INTEGRITY]');
+            const captured = capture(root, { ERDEN_NATIVE_GATE: gate });
+            expect(await runCli(['check', 'project', '--offline', '--json'], captured.runtime)).toBe(
+                CLI_EXIT.operational,
+            );
+            expect(captured.stdout).toEqual([]);
+            expect(errorDocument(captured.stderr)).toMatchObject({ code: 'CHECK_NATIVE_GATE_REFUSED', exitCode: 3 });
+        });
+
+        it('runs the legacy check without a note under the default when reasoner limits are set', async () => {
+            const root = project('pass');
+            const gate = fakeGate(0, '');
+            const captured = capture(root, { ERDEN_NATIVE_GATE: gate, ERDEN_REASONER_MAX_WALL_TIME_MS: '60000' });
+            expect(await runCli(['check', 'project', '--json'], captured.runtime)).toBe(CLI_EXIT.success);
+            expect(captured.gateRuns).toEqual([]);
+            expect(captured.stderr).toEqual([]);
         });
 
         it('surfaces an integrity refusal and does not run the legacy check', async () => {
@@ -224,18 +284,21 @@ describe('erden check and the nativeGate future flag', () => {
         for (const name of ['pass', 'fail'] as const) {
             it(`writes the legacy report for the ${name} fixture, byte for byte`, async () => {
                 const root = project(name);
-                const legacy = capture(root, {});
+                const legacy = capture(root, LEGACY);
                 const native = capture(root, { ERDEN_FUTURE_FLAGS: 'nativeGate', ERDEN_NATIVE_GATE: BUILT_GATE });
+                const byDefault = capture(root, { ERDEN_NATIVE_GATE: BUILT_GATE });
                 const direct = capture(root, { ERDEN_NATIVE_GATE: BUILT_GATE });
                 const expected = name === 'pass' ? CLI_EXIT.success : CLI_EXIT.semanticFailure;
                 const argv = ['check', 'project', '--offline', '--json'];
                 expect(await runCli(argv, legacy.runtime)).toBe(expected);
                 expect(await runCli(argv, native.runtime)).toBe(expected);
+                expect(await runCli(argv, byDefault.runtime)).toBe(expected);
                 expect(await runCli(['check-native', ...argv.slice(1)], direct.runtime)).toBe(expected);
                 expect(native.gateRuns).toEqual([BUILT_GATE]);
+                expect(byDefault.gateRuns).toEqual([BUILT_GATE]);
                 expect(direct.gateRuns).toEqual([BUILT_GATE]);
                 expect(legacy.gateRuns).toEqual([]);
-                for (const run of [native, direct]) {
+                for (const run of [native, byDefault, direct]) {
                     // Both paths use one id scheme (content-addressed axiom and inference ids), so the reports are
                     // equal as bytes, ids, digests and order included, with no field masked. Only blank-node labels
                     // are renumbered: the legacy parser numbers them per process, and this test runs both checks in
@@ -253,7 +316,7 @@ describe('erden check and the nativeGate future flag', () => {
 
         it('renders the native report as text without --json', async () => {
             const root = project('fail');
-            const legacy = capture(root, {});
+            const legacy = capture(root, LEGACY);
             const direct = capture(root, { ERDEN_NATIVE_GATE: BUILT_GATE });
             expect(await runCli(['check', 'project'], legacy.runtime)).toBe(CLI_EXIT.semanticFailure);
             expect(await runCli(['check-native', 'project'], direct.runtime)).toBe(CLI_EXIT.semanticFailure);
@@ -276,7 +339,7 @@ async function legacyReport(
 ): Promise<{ readonly inputDigest: string; readonly inferred: ReadonlyArray<ReportInference> }> {
     const file = join(root, 'project', 'ontology.ttl');
     writeFileSync(file, edit(readFileSync(file, 'utf8')));
-    const captured = capture(root, {});
+    const captured = capture(root, LEGACY);
     expect(await runCli(['check', 'project', '--offline', '--json'], captured.runtime)).toBe(CLI_EXIT.success);
     const report = JSON.parse(captured.stdout.join('')) as {
         readonly reasoning: { readonly inputDigest: string; readonly inferred: ReadonlyArray<ReportInference> };
