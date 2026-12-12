@@ -10,6 +10,9 @@
 // What is stored, and for how long:
 // - command_runs: runs, total and longest duration per UTC day, command, outcome, version, channel, OS, architecture
 //   and country. No install ID. Kept COMMAND_RUNS_RETENTION_DAYS.
+// - check_runs: the same, for `check` events that name the path that answered (checkPath: native or legacy), per
+//   path instead of per command. No install ID. Kept like command_runs. Older CLIs send no checkPath; their check
+//   runs are in command_runs only.
 // - active_installs: which install IDs sent an event on which UTC day, and nothing else, only to count distinct
 //   installs. Kept ACTIVE_INSTALLS_RETENTION_DAYS, enough for daily, weekly and 30-day counts.
 // - active_totals: those counts per day (daily, 7-day and 30-day distinct installs), with no ID. Kept like command_runs.
@@ -57,6 +60,14 @@ export const OPERATING_SYSTEMS = Object.freeze(['linux', 'darwin', 'win32'] as c
 export const ARCHITECTURES = Object.freeze(['x64', 'arm64'] as const);
 export const OUTCOMES = Object.freeze(['success', 'failure', 'usage-error', 'operational-error', 'crash'] as const);
 /**
+ * Which path answered `erden check`: the native gate (`native`) or the Node.js check (`legacy`). Optional, and only on
+ * a `check` event, so an event from a CLI that does not send it is still exactly a documented event.
+ */
+export const CHECK_PATHS = Object.freeze(['native', 'legacy'] as const);
+export type CheckPath = (typeof CHECK_PATHS)[number];
+/** The only command whose events may carry a checkPath. */
+export const CHECK_PATH_COMMAND = 'check';
+/**
  * The command names the CLI may send (apps/cli/src/telemetry.ts TELEMETRY_COMMANDS; a test keeps the two equal). A
  * newer CLI's new command is sent as `unknown` until this list has it, so nothing outside it is ever stored.
  */
@@ -96,11 +107,14 @@ export interface TelemetryEvent {
     readonly command: string;
     readonly outcome: string;
     readonly durationMs: number;
+    /** Present only on a `check` event from a CLI that reports the path that answered it. */
+    readonly checkPath?: CheckPath;
 }
 
 const EVENT_FIELDS = Object.freeze(
     ['arch', 'channel', 'command', 'durationMs', 'installId', 'os', 'outcome', 'schema', 'version'].sort(),
 );
+const CHECK_EVENT_FIELDS = Object.freeze([...EVENT_FIELDS, 'checkPath'].sort());
 
 function oneOf(value: unknown, allowed: ReadonlyArray<string>): value is string {
     return typeof value === 'string' && allowed.includes(value);
@@ -116,10 +130,15 @@ export function parseEvent(body: unknown): TelemetryEvent | null {
         return null;
     }
     const record = body as Record<string, unknown>;
-    if (Object.keys(record).sort().join(',') !== EVENT_FIELDS.join(',')) {
+    const keys = Object.keys(record).sort().join(',');
+    const withCheckPath = keys === CHECK_EVENT_FIELDS.join(',');
+    if (keys !== EVENT_FIELDS.join(',') && !withCheckPath) {
         return null;
     }
-    const { installId, version, channel, os, arch, command, outcome, durationMs } = record;
+    const { installId, version, channel, os, arch, command, outcome, durationMs, checkPath } = record;
+    if (withCheckPath && (command !== CHECK_PATH_COMMAND || !oneOf(checkPath, CHECK_PATHS))) {
+        return null;
+    }
     if (
         record.schema !== EVENT_SCHEMA ||
         !matches(installId, INSTALL_ID) ||
@@ -136,7 +155,8 @@ export function parseEvent(body: unknown): TelemetryEvent | null {
     ) {
         return null;
     }
-    return { installId, version, channel, os, arch, command, outcome, durationMs };
+    const event = { installId, version, channel, os, arch, command, outcome, durationMs };
+    return withCheckPath ? { ...event, checkPath: checkPath as CheckPath } : event;
 }
 
 async function readBody(request: Request): Promise<unknown> {
@@ -158,8 +178,35 @@ async function readBody(request: Request): Promise<unknown> {
     }
 }
 
-/** Stores one event: its run in the day's ID-free rollup, and its install ID in the day's short-lived active set. */
+/**
+ * Stores one event: its run in the day's ID-free rollup (and, when it names a check path, in that path's ID-free check
+ * rollup), and its install ID in the day's short-lived active set.
+ */
 export async function storeEvent(db: D1Database, event: TelemetryEvent, country: string, day: string): Promise<void> {
+    const checkRun =
+        event.checkPath === undefined
+            ? []
+            : [
+                  db
+                      .prepare(
+                          `INSERT INTO check_runs
+                               (day, check_path, outcome, version, channel, os, arch, country, runs, duration_ms, max_ms)
+                           VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 1, ?9, ?9)
+                           ON CONFLICT (day, check_path, outcome, version, channel, os, arch, country) DO UPDATE SET
+                               runs = runs + 1, duration_ms = duration_ms + ?9, max_ms = max(max_ms, ?9)`,
+                      )
+                      .bind(
+                          day,
+                          event.checkPath,
+                          event.outcome,
+                          event.version,
+                          event.channel,
+                          event.os,
+                          event.arch,
+                          country,
+                          event.durationMs,
+                      ),
+              ];
     await db.batch([
         db
             .prepare(
@@ -180,6 +227,7 @@ export async function storeEvent(db: D1Database, event: TelemetryEvent, country:
                 country,
                 event.durationMs,
             ),
+        ...checkRun,
         db
             .prepare('INSERT INTO active_installs (day, install_id) VALUES (?1, ?2) ON CONFLICT DO NOTHING')
             .bind(day, event.installId),
@@ -208,6 +256,7 @@ export function posthogCapture(
             channel: event.channel,
             os: event.os,
             arch: event.arch,
+            ...(event.checkPath === undefined ? {} : { check_path: event.checkPath }),
             country,
             $geoip_disable: true,
             $process_person_profile: false,
@@ -300,6 +349,7 @@ export async function dailyMaintenance(db: D1Database, now: Date): Promise<void>
             .prepare('DELETE FROM active_installs WHERE day < ?1')
             .bind(daysBefore(today, ACTIVE_INSTALLS_RETENTION_DAYS)),
         db.prepare('DELETE FROM command_runs WHERE day < ?1').bind(longCutoff),
+        db.prepare('DELETE FROM check_runs WHERE day < ?1').bind(longCutoff),
         db.prepare('DELETE FROM active_totals WHERE day < ?1').bind(longCutoff),
     ]);
 }
@@ -325,6 +375,23 @@ async function handleReport(env: Env, now: Date): Promise<Response> {
             .bind(since)
             .all()
     ).results;
+    // Only check events from CLIs that report the path; older CLIs' check runs are in `commands` alone.
+    const checkPaths = (
+        await env.DB.prepare(
+            `SELECT check_path, outcome, SUM(runs) AS runs, SUM(duration_ms) / SUM(runs) AS mean_ms, MAX(max_ms) AS max_ms
+             FROM check_runs WHERE day >= ?1 GROUP BY check_path, outcome ORDER BY runs DESC`,
+        )
+            .bind(since)
+            .all()
+    ).results;
+    const checkPathsByVersion = (
+        await env.DB.prepare(
+            `SELECT check_path, version, SUM(runs) AS runs FROM check_runs WHERE day >= ?1
+             GROUP BY check_path, version ORDER BY runs DESC`,
+        )
+            .bind(since)
+            .all()
+    ).results;
     const active = (
         await env.DB.prepare('SELECT day, daily, weekly, monthly FROM active_totals WHERE day >= ?1 ORDER BY day DESC')
             .bind(since)
@@ -334,6 +401,8 @@ async function handleReport(env: Env, now: Date): Promise<Response> {
         windowDays: REPORT_WINDOW_DAYS,
         active,
         commands,
+        checkPaths,
+        checkPathsByVersion,
         byVersion: await runsBy('version'),
         byChannel: await runsBy('channel'),
         byOs: await runsBy('os'),

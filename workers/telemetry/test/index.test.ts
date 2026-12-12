@@ -7,6 +7,7 @@ import type { WorkerContext } from '../../shared/http.js';
 import { testD1, type TestD1 } from '../../shared/test-d1.js';
 import {
     ACTIVE_INSTALLS_RETENTION_DAYS,
+    CHECK_PATHS,
     COMMANDS,
     COMMAND_RUNS_RETENTION_DAYS,
     OUTCOMES,
@@ -76,7 +77,7 @@ describe('telemetry Worker', () => {
         ]);
         // No column anywhere can hold an address or a header.
         const columns = env.DB.rows(
-            "SELECT name FROM pragma_table_info('active_installs') UNION SELECT name FROM pragma_table_info('command_runs')",
+            "SELECT name FROM pragma_table_info('active_installs') UNION SELECT name FROM pragma_table_info('command_runs') UNION SELECT name FROM pragma_table_info('check_runs')",
         ).map((row) => row.name);
         // Only the short-lived active set holds an install ID.
         expect(columns.filter((name) => String(name).includes('install'))).toEqual(['install_id']);
@@ -84,6 +85,60 @@ describe('telemetry Worker', () => {
             'install_id',
         );
         expect(columns.some((name) => /ip|addr|agent|header|host|user/u.test(String(name)))).toBe(false);
+        // An event without checkPath, as every CLI before it sent, counts no check path.
+        expect(env.DB.rows('SELECT * FROM check_runs')).toEqual([]);
+    });
+
+    it('stores the path that answered a check per path, beside the command rollup, without an install ID', async () => {
+        const env = environment();
+        expect((await handle(post({ ...EVENT, checkPath: 'native' }), env, NOW)).status).toBe(204);
+        expect((await handle(post({ ...EVENT, checkPath: 'native', durationMs: 40 }), env, NOW)).status).toBe(204);
+        expect(
+            (await handle(post({ ...EVENT, checkPath: 'legacy', outcome: 'failure', durationMs: 3000 }), env, NOW))
+                .status,
+        ).toBe(204);
+        expect((await handle(post(EVENT), env, NOW)).status).toBe(204);
+        const base = {
+            day: '2026-11-19',
+            version: '0.1.0',
+            channel: 'stable',
+            os: 'linux',
+            arch: 'x64',
+            country: 'DE',
+        };
+        expect(env.DB.rows('SELECT * FROM check_runs ORDER BY check_path')).toEqual([
+            {
+                ...base,
+                check_path: 'legacy',
+                outcome: 'failure',
+                runs: 1,
+                duration_ms: 3000,
+                max_ms: 3000,
+            },
+            { ...base, check_path: 'native', outcome: 'success', runs: 2, duration_ms: 852, max_ms: 812 },
+        ]);
+        // command_runs counts every check, with or without a path, exactly as before.
+        expect(env.DB.rows('SELECT outcome, runs FROM command_runs ORDER BY outcome')).toEqual([
+            { outcome: 'failure', runs: 1 },
+            { outcome: 'success', runs: 3 },
+        ]);
+        expect(env.DB.rows("SELECT name FROM pragma_table_info('check_runs')").map((row) => row.name)).not.toContain(
+            'install_id',
+        );
+        const report = await handle(
+            new Request('https://telemetry.erden.sh/v1/report', { headers: { 'x-report-token': TOKEN } }),
+            env,
+            NOW,
+        );
+        const body = (await report.json()) as Record<string, unknown>;
+        expect(body.checkPaths).toEqual([
+            { check_path: 'native', outcome: 'success', runs: 2, mean_ms: 426, max_ms: 812 },
+            { check_path: 'legacy', outcome: 'failure', runs: 1, mean_ms: 3000, max_ms: 3000 },
+        ]);
+        expect(body.checkPathsByVersion).toEqual([
+            { check_path: 'native', version: '0.1.0', runs: 2 },
+            { check_path: 'legacy', version: '0.1.0', runs: 1 },
+        ]);
     });
 
     it('refuses anything that is not exactly one documented event', async () => {
@@ -100,6 +155,14 @@ describe('telemetry Worker', () => {
             { ...EVENT, durationMs: -1 },
             { ...EVENT, durationMs: 1.5 },
             { ...EVENT, schema: 'other' },
+            { ...EVENT, checkPath: 'rust' },
+            { ...EVENT, checkPath: 'Native' },
+            { ...EVENT, checkPath: '' },
+            { ...EVENT, checkPath: null },
+            { ...EVENT, checkPath: true },
+            { ...EVENT, command: 'query', checkPath: 'native' },
+            { ...EVENT, command: 'unknown', checkPath: 'legacy' },
+            { ...EVENT, checkPath: 'native', extra: 'x' },
             [EVENT],
             'not json',
         ];
@@ -124,6 +187,11 @@ describe('telemetry Worker', () => {
             expect(parseEvent({ ...EVENT, command })).not.toBeNull();
         }
         expect([...TELEMETRY_OUTCOMES]).toEqual([...OUTCOMES]);
+        expect([...CHECK_PATHS]).toEqual(['native', 'legacy']);
+        for (const checkPath of CHECK_PATHS) {
+            expect(parseEvent({ ...EVENT, checkPath })).toEqual({ ...parseEvent(EVENT), checkPath });
+        }
+        expect(parseEvent(EVENT)).not.toHaveProperty('checkPath');
     });
 
     it('drops country codes that are not a country', async () => {
@@ -171,6 +239,8 @@ describe('telemetry Worker', () => {
         await handle(post({ ...EVENT, installId: second }), env, day(20));
         await handle(post(EVENT), env, day(ACTIVE_INSTALLS_RETENTION_DAYS + 1));
         await handle(post(EVENT), env, day(COMMAND_RUNS_RETENTION_DAYS + 1));
+        await handle(post({ ...EVENT, checkPath: 'native' }), env, day(1));
+        await handle(post({ ...EVENT, checkPath: 'native' }), env, day(COMMAND_RUNS_RETENTION_DAYS + 1));
         await dailyMaintenance(env.DB, NOW);
         expect(env.DB.rows('SELECT * FROM active_totals')).toEqual([
             { day: '2026-11-18', daily: 2, weekly: 2, monthly: 2 },
@@ -178,6 +248,7 @@ describe('telemetry Worker', () => {
         expect(env.DB.rows('SELECT MIN(day) AS oldest FROM active_installs')).toEqual([{ oldest: '2026-10-30' }]);
         expect(env.DB.rows("SELECT COUNT(*) AS n FROM command_runs WHERE day < '2024-11-19'")).toEqual([{ n: 0 }]);
         expect(env.DB.rows('SELECT COUNT(*) AS n FROM command_runs')).toEqual([{ n: 4 }]);
+        expect(env.DB.rows('SELECT day FROM check_runs')).toEqual([{ day: '2026-11-18' }]);
     });
 
     it('refuses senders over the per-address rate limit, without storing the address', async () => {
@@ -313,6 +384,19 @@ describe('telemetry Worker forwarding to PostHog', () => {
         ]);
     });
 
+    it('forwards the check path, when the event has one, as check_path', async () => {
+        const requests = stubFetch();
+        const { context: ctx, settled } = context();
+        await handle(post({ ...EVENT, checkPath: 'legacy' }), forwarding(), NOW, ctx);
+        await handle(post(EVENT), forwarding(), NOW, ctx);
+        await settled();
+        const properties = requests.map(
+            ({ body }) => (JSON.parse(body) as { properties: Record<string, unknown> }).properties,
+        );
+        expect(properties[0]).toMatchObject({ command: 'check', check_path: 'legacy' });
+        expect(properties[1]).not.toHaveProperty('check_path');
+    });
+
     it('gives each forwarded event its own distinct ID and uses the default host when none is set', async () => {
         const requests = stubFetch();
         const env = { ...environment(), POSTHOG_PROJECT_TOKEN: PROJECT_TOKEN };
@@ -354,7 +438,7 @@ describe('telemetry Worker forwarding to PostHog', () => {
             const { context: ctx, settled } = context();
             expect((await handle(post(EVENT), env, NOW, ctx)).status).toBe(204);
             await expect(settled()).resolves.toBeDefined();
-            for (const table of ['command_runs', 'active_installs', 'active_totals']) {
+            for (const table of ['command_runs', 'check_runs', 'active_installs', 'active_totals']) {
                 expect(env.DB.rows(`SELECT * FROM ${table}`)).toEqual(plain.DB.rows(`SELECT * FROM ${table}`));
             }
             expect(env.DB.rows('SELECT COUNT(*) AS n FROM command_runs')).toEqual([{ n: 1 }]);

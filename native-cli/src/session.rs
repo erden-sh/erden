@@ -488,12 +488,18 @@ fn sender_recently_started(directory: &Path, now: i64) -> Option<bool> {
 
 impl Session {
     /// `finishSession`, after the command's output: queue the event, print the update notice, start the background
-    /// job. Never fails.
-    pub fn finish(self, code: i32, duration_ms: f64) {
-        let _ = self.finish_inner(code, duration_ms);
+    /// job. `check_path` is the path that answered `erden check` (`native` for the front's own answers), sent only on
+    /// a `check` event. Never fails.
+    pub fn finish(self, code: i32, duration_ms: f64, check_path: Option<&'static str>) {
+        let _ = self.finish_inner(code, duration_ms, check_path);
     }
 
-    fn finish_inner(self, code: i32, duration_ms: f64) -> Option<()> {
+    fn finish_inner(
+        self,
+        code: i32,
+        duration_ms: f64,
+        check_path: Option<&'static str>,
+    ) -> Option<()> {
         let directory = self.directory.clone()?;
         if self.notice_run {
             return None;
@@ -501,7 +507,7 @@ impl Session {
         let channel = channel(self.version);
         let mut events = None;
         if let (Some(install_id), true) = (&self.install_id, self.command != "telemetry") {
-            let body = json!({
+            let mut body = json!({
                 "schema": TELEMETRY_EVENT_SCHEMA,
                 "installId": install_id,
                 "version": self.version,
@@ -512,6 +518,9 @@ impl Session {
                 "outcome": outcome(code),
                 "durationMs": duration_ms.clamp(0.0, 86_400_000.0).round() as i64,
             });
+            if let (Some(path), "check") = (check_path, self.command) {
+                body["checkPath"] = json!(path);
+            }
             // serde_json keeps insertion order only with a feature this crate does not use: write the event in the
             // order JSON.stringify gives it.
             let body = ordered_event(&body);
@@ -620,10 +629,15 @@ fn ordered_event(body: &Value) -> String {
         "command",
         "outcome",
         "durationMs",
+        "checkPath",
     ]
     .iter()
     .enumerate()
     {
+        // checkPath is last and only on some events, as session.ts adds it.
+        if body.get(key).is_none() {
+            continue;
+        }
         if index > 0 {
             out.push(',');
         }
@@ -658,7 +672,32 @@ fn base64url(bytes: &[u8]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{base64url, channel, command_name, install_id, newer, testing_origin};
+    use super::{
+        base64url, channel, command_name, install_id, newer, ordered_event, testing_origin,
+    };
+
+    /// The queued line, as `JSON.stringify` writes session.ts's event: checkPath last, and only when present.
+    #[test]
+    fn events_are_written_in_the_cli_order() {
+        let mut body = serde_json::json!({
+            "durationMs": 12,
+            "outcome": "success",
+            "command": "check",
+            "arch": "x64",
+            "os": "linux",
+            "channel": "stable",
+            "version": "0.3.0",
+            "installId": "0b0e8c3e-5d0f-4c3e-9a8b-1234567890ab",
+            "schema": "erden.telemetry-event/v1",
+        });
+        let plain = "{\"schema\":\"erden.telemetry-event/v1\",\"installId\":\"0b0e8c3e-5d0f-4c3e-9a8b-1234567890ab\",\"version\":\"0.3.0\",\"channel\":\"stable\",\"os\":\"linux\",\"arch\":\"x64\",\"command\":\"check\",\"outcome\":\"success\",\"durationMs\":12";
+        assert_eq!(ordered_event(&body), format!("{plain}}}"));
+        body["checkPath"] = serde_json::json!("native");
+        assert_eq!(
+            ordered_event(&body),
+            format!("{plain},\"checkPath\":\"native\"}}")
+        );
+    }
 
     #[test]
     fn helpers_match_the_cli() {

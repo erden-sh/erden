@@ -7,6 +7,10 @@ Changes to the `erden` CLI that a user or a script can see. Each release's notes
 
 ### Added
 
+- **Telemetry names the path that answered `erden check`.** A `check` event now carries `checkPath`: `native` when
+  the native gate produced the result (its integrity refusal included), `legacy` when the Node.js check ran (every
+  fallback included). Other commands, and checks that stop before either path runs, send no such field. The event
+  keeps its schema, `erden.telemetry-event/v1`; [docs/telemetry.md](docs/telemetry.md) lists it.
 - **`erden check` uses the native gate by default, and `erden check-native`.** `erden check` now decides with the
   native gate (`erden-gate`) where it can: one `erden.config.json` project with Turtle shapes, asserted competency
   questions, no dependencies and the default limits. Where it cannot (no gate on this machine, a project outside

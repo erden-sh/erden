@@ -23,6 +23,24 @@ CREATE TABLE IF NOT EXISTS command_runs (
     PRIMARY KEY (day, command, outcome, version, channel, os, arch, country)
 );
 
+-- Check runs per UTC day and the path that answered them, with no install ID, from CLIs that send checkPath (older
+-- ones do not; their check runs are only in command_runs, as are these). Deleted after 730 days. Added after the first
+-- deployment: CREATE TABLE IF NOT EXISTS, so applying this file again (db:migrate) adds it and changes nothing else.
+CREATE TABLE IF NOT EXISTS check_runs (
+    day          TEXT NOT NULL,      -- UTC day, YYYY-MM-DD
+    check_path   TEXT NOT NULL,      -- native (the native gate answered) | legacy (the Node.js check answered)
+    outcome      TEXT NOT NULL,      -- as in command_runs
+    version      TEXT NOT NULL,
+    channel      TEXT NOT NULL,
+    os           TEXT NOT NULL,
+    arch         TEXT NOT NULL,
+    country      TEXT NOT NULL DEFAULT '',
+    runs         INTEGER NOT NULL,
+    duration_ms  INTEGER NOT NULL,
+    max_ms       INTEGER NOT NULL,
+    PRIMARY KEY (day, check_path, outcome, version, channel, os, arch, country)
+);
+
 -- Which install IDs sent an event on which UTC day, and nothing else. Deleted after 35 days.
 CREATE TABLE IF NOT EXISTS active_installs (
     day          TEXT NOT NULL,      -- UTC day, YYYY-MM-DD

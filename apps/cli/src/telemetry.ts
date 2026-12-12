@@ -61,6 +61,13 @@ export const TELEMETRY_OUTCOMES = Object.freeze([
 ] as const);
 export type TelemetryOutcome = (typeof TELEMETRY_OUTCOMES)[number];
 
+/**
+ * Which path answered `erden check`: the native gate (`native`, its integrity refusal included) or the Node.js check
+ * (`legacy`, every fallback included). Sent only on a `check` event, and only when one of them ran.
+ */
+export const TELEMETRY_CHECK_PATHS = Object.freeze(['native', 'legacy'] as const);
+export type TelemetryCheckPath = (typeof TELEMETRY_CHECK_PATHS)[number];
+
 export interface TelemetryEvent {
     readonly schema: typeof TELEMETRY_EVENT_SCHEMA;
     readonly installId: string;
@@ -71,6 +78,8 @@ export interface TelemetryEvent {
     readonly command: TelemetryCommand;
     readonly outcome: TelemetryOutcome;
     readonly durationMs: number;
+    /** Only on a `check` event, and only when a path ran; events queued by older CLIs do not have it. */
+    readonly checkPath?: TelemetryCheckPath;
 }
 
 /** The per-user telemetry setting, in <state directory>/telemetry.json. */
