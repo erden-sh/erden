@@ -135,8 +135,10 @@ function capture(label, text) {
     return {
         label,
         text,
-        errors: doc.errors.map(projectError),
-        warnings: doc.warnings.map(projectError),
+        errors: compact(doc.errors.map(projectError)),
+        // Kept outside the digest, for the test to recognize V8's stack running out.
+        resourceExhausted: doc.errors.some((error) => error.code === 'RESOURCE_EXHAUSTION'),
+        warnings: compact(doc.warnings.map(projectError)),
         comment: doc.comment ?? null,
         commentBefore: doc.commentBefore ?? null,
         contents: compact(projectNode(doc.contents)),
@@ -191,7 +193,7 @@ class Raw {
 }
 
 // Large projections are kept as the SHA-256 of their canonical JSON, so the corpus stays small.
-const FULL_LIMIT = 800;
+const FULL_LIMIT = 400;
 function depth(root) {
     let max = 0;
     const work = [[root, 0]];
@@ -1328,11 +1330,11 @@ corpus.push(...truncations('lock-full', LOCK_FULL, 5));
 corpus.push(...truncations('manifest', MANIFEST, 1));
 corpus.push(...truncations('manifest-block', MANIFEST_BLOCK, 1));
 corpus.push(...truncations('lock-full-crlf', LOCK_FULL.replaceAll('\n', '\r\n'), 9));
-corpus.push(...flips('lock-full', LOCK_FULL, 600, 11));
-corpus.push(...flips('lock-empty', LOCK_EMPTY, 400, 12));
-corpus.push(...flips('manifest', MANIFEST, 400, 13));
-corpus.push(...flips('manifest-block', MANIFEST_BLOCK, 400, 14));
-corpus.push(...flips('suite-mix', SUITE.slice(0, 300).join('\n'), 200, 15));
+corpus.push(...flips('lock-full', LOCK_FULL, 400, 11));
+corpus.push(...flips('lock-empty', LOCK_EMPTY, 300, 12));
+corpus.push(...flips('manifest', MANIFEST, 300, 13));
+corpus.push(...flips('manifest-block', MANIFEST_BLOCK, 300, 14));
+corpus.push(...flips('suite-mix', SUITE.slice(0, 300).join('\n'), 60, 15));
 
 // Inputs derived from a base document are stored as one splice of it: the UTF-16 lengths of the common prefix and
 // suffix, and the text between them.

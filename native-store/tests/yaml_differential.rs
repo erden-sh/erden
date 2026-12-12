@@ -17,6 +17,8 @@ use sha2::{Digest, Sha256};
 /// The kinds of input where the port knowingly differs from the package (see `src/yaml/mod.rs`).
 const COLLECTION_KEY: &str =
     "toJS of a collection or alias map key (the package stringifies the node as YAML)";
+const COLLECTION_KEY_CLEAN: &str =
+    "toJS of a collection or alias map key in a document without errors or warnings";
 const CYCLIC_ALIAS: &str =
     "toJS of an alias inside its own anchored collection (the package builds a cyclic value)";
 const STACK_DEPTH: &str =
@@ -71,8 +73,7 @@ fn known_divergence(
     if case.get("threw").is_some() {
         return Some(PACKAGE_THREW);
     }
-    let errors_text = case["errors"].to_string();
-    if errors_text.contains("RESOURCE_EXHAUSTION") {
+    if case["resourceExhausted"] == Json::Bool(true) {
         return Some(STACK_DEPTH);
     }
     let only_js = differing.iter().all(|name| name.starts_with("js"));
@@ -84,6 +85,9 @@ fn known_divergence(
         return Some(CYCLIC_ALIAS);
     }
     if only_js && document.contents.as_ref().is_some_and(has_collection_key) {
+        if document.errors.is_empty() && document.warnings.is_empty() {
+            return Some(COLLECTION_KEY_CLEAN);
+        }
         return Some(COLLECTION_KEY);
     }
     None
