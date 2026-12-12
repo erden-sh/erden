@@ -64,9 +64,9 @@ npm provenance (`npm audit signatures` checks it).
 Each release has one archive per platform: Linux x64 and arm64 for glibc and for musl (Alpine), macOS arm64 and
 Windows x64, with the Linux and macOS ones as both `.tar.xz` and `.tar.gz`. An archive holds the `erden` CLI as one
 executable (Node.js with the CLI built in), the `den` command beside it, and both engines. On Linux and macOS,
-`bin/erden` is a small native launcher that answers `--version`, `help` and (with the `nativeGate` future flag) the
-native check itself and starts that executable, `lib/erden-node`, for everything else; on Windows, `bin\erden.exe` is
-the executable itself. Each release also has
+`bin/erden` is a small native launcher that answers `--version` and `help` itself (and on Linux x64 with glibc, with
+the `nativeGate` future flag, the native check) and starts that executable, `lib/erden-node`, for everything else; on
+Windows, `bin\erden.exe` is the executable itself. Each release also has
 `install.sh`, `install.ps1` and `SHA256SUMS`. `https://erden.sh/install` and `https://erden.sh/install.ps1` redirect to
 the latest stable release's `install.sh` and `install.ps1` on GitHub; you can also download them from the
 [releases page](https://github.com/erden-sh/erden/releases) and run `sh install.sh` or
