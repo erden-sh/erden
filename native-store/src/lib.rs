@@ -8,3 +8,4 @@
 
 pub mod contracts;
 pub mod js;
+pub mod yaml;
