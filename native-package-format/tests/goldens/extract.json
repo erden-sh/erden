@@ -1,0 +1,1052 @@
+[
+ {
+  "archive": "valid-minimal",
+  "setup": {
+   "name": "fresh",
+   "destination": "pkg"
+  },
+  "result": {
+   "ok": {
+    "archiveSha256": "1245bdd8c93c1caabcab2fb246cff5ef149717efa151adf15ffd9e8d7b366152",
+    "manifestSha256": "2697808662045af3a65c2439af6e998ffeb6b848daec0a32902b1587ff4ce3b1",
+    "compressedBytes": 4631,
+    "decompressedBytes": 4608,
+    "manifestHex": "7b0a202022666f726d617456657273696f6e223a20312c0a20202261726368697665526f6f74223a20227061636b6167652f222c0a20202267656e6572617465644d616e696665737450617468223a20222e657264656e2f7061636b6167652d6d616e69666573742e6a736f6e222c0a20202263616e6f6e6963616c497269223a202268747470733a2f2f6578616d706c652e6f72672f6f6e746f6c6f676965732f64656d6f222c0a20202276657273696f6e223a2022312e302e30222c0a202022646570656e64656e63696573223a205b5d2c0a202022746f6f6c636861696e223a207b0a202020202276616c696461746f72223a207b0a2020202020202276657273696f6e223a2022322e312e30222c0a20202020202022736861323536223a202266383261663332313630626335333131326361313138616262663537666136666564343765623930323931613164316439326634333861653265643734656636220a202020207d2c0a2020202022726561736f6e6572223a207b0a2020202020202276657273696f6e223a2022302e392e34222c0a20202020202022736861323536223a202237613336376465343663623635653465313661343433303563373936353137336234333062346631366130313731633733306337656334323231363038616533220a202020207d0a20207d2c0a20202266696c6573223a205b0a202020207b0a2020202020202270617468223a20226f6e746f6c6f67792e74746c222c0a202020202020226279746553697a65223a20342c0a20202020202022736861323536223a202265623933646336653063353563613061636333636633326462653665643664383762643866616263303964356661373937663934323266656234333230373965222c0a2020202020202265786563757461626c65223a2066616c73650a202020207d0a20205d0a7d0a",
+    "files": [
+     [
+      "ontology.ttl",
+      4,
+      "eb93dc6e0c55ca0acc3cf32dbe6ed6d87bd8fabc09d5fa797f9422feb432079e",
+      false,
+      420
+     ]
+    ]
+   }
+  },
+  "tree": [
+   [
+    ".erden",
+    "directory",
+    493,
+    null
+   ],
+   [
+    ".erden/package-manifest.json",
+    "file",
+    420,
+    "2697808662045af3a65c2439af6e998ffeb6b848daec0a32902b1587ff4ce3b1"
+   ],
+   [
+    "ontology.ttl",
+    "file",
+    420,
+    "eb93dc6e0c55ca0acc3cf32dbe6ed6d87bd8fabc09d5fa797f9422feb432079e"
+   ]
+  ],
+  "parentBefore": [],
+  "parentAfter": [
+   "pkg",
+   "pkg/.erden",
+   "pkg/.erden/package-manifest.json",
+   "pkg/ontology.ttl"
+  ]
+ },
+ {
+  "archive": "valid-nested",
+  "setup": {
+   "name": "fresh",
+   "destination": "pkg"
+  },
+  "result": {
+   "ok": {
+    "archiveSha256": "9935560446b759eb90fff31b3c3366d3d02d5cbb52865be6261b5c2d95a3a656",
+    "manifestSha256": "02930a6593ec866065577947f420c332f5d7c2f83334063e38f90dfec615e7d7",
+    "compressedBytes": 10775,
+    "decompressedBytes": 10752,
+    "manifestHex": "7b0a202022666f726d617456657273696f6e223a20312c0a20202261726368697665526f6f74223a20227061636b6167652f222c0a20202267656e6572617465644d616e696665737450617468223a20222e657264656e2f7061636b6167652d6d616e69666573742e6a736f6e222c0a20202263616e6f6e6963616c497269223a202268747470733a2f2f6578616d706c652e6f72672f6f6e746f6c6f676965732f64656d6f222c0a20202276657273696f6e223a2022312e302e30222c0a202022646570656e64656e63696573223a205b5d2c0a202022746f6f6c636861696e223a207b0a202020202276616c696461746f72223a207b0a2020202020202276657273696f6e223a2022322e312e30222c0a20202020202022736861323536223a202266383261663332313630626335333131326361313138616262663537666136666564343765623930323931613164316439326634333861653265643734656636220a202020207d2c0a2020202022726561736f6e6572223a207b0a2020202020202276657273696f6e223a2022302e392e34222c0a20202020202022736861323536223a202237613336376465343663623635653465313661343433303563373936353137336234333062346631366130313731633733306337656334323231363038616533220a202020207d0a20207d2c0a20202266696c6573223a205b0a202020207b0a2020202020202270617468223a2022524541444d452e6d64222c0a202020202020226279746553697a65223a20372c0a20202020202022736861323536223a202233316361366336316361336663633534303239613632626430383234343862383837313862393133643234653139353739343936396464326431323362393930222c0a2020202020202265786563757461626c65223a2066616c73650a202020207d2c0a202020207b0a2020202020202270617468223a202262696e2f72756e2e7368222c0a202020202020226279746553697a65223a2031302c0a20202020202022736861323536223a202261383037366433643238643231653032303132623230656166376462663735343039613632373731333434333930323566323832653336386533333035616266222c0a2020202020202265786563757461626c65223a20747275650a202020207d2c0a202020207b0a2020202020202270617468223a2022646f6e6ec3a965732fc3a974c3a92e74746c222c0a202020202020226279746553697a65223a20322c0a20202020202022736861323536223a202236376164386634316137626230613138633435663365666438663661333262646364383332626366386633663265623434303036633033643533303736653138222c0a2020202020202265786563757461626c65223a2066616c73650a202020207d2c0a202020207b0a2020202020202270617468223a20227372632f612f622f632e74746c222c0a202020202020226279746553697a65223a20312c0a20202020202022736861323536223a202232653764326330336139353037616532363565636635623533353638383561353333393361323032396432343133393439393732363561316132356165666336222c0a2020202020202265786563757461626c65223a2066616c73650a202020207d0a20205d0a7d0a",
+    "files": [
+     [
+      "README.md",
+      7,
+      "31ca6c61ca3fcc54029a62bd082448b88718b913d24e195794969dd2d123b990",
+      false,
+      420
+     ],
+     [
+      "bin/run.sh",
+      10,
+      "a8076d3d28d21e02012b20eaf7dbf75409a6277134439025f282e368e3305abf",
+      true,
+      493
+     ],
+     [
+      "données/été.ttl",
+      2,
+      "67ad8f41a7bb0a18c45f3efd8f6a32bdcd832bcf8f3f2eb44006c03d53076e18",
+      false,
+      420
+     ],
+     [
+      "src/a/b/c.ttl",
+      1,
+      "2e7d2c03a9507ae265ecf5b5356885a53393a2029d241394997265a1a25aefc6",
+      false,
+      420
+     ]
+    ]
+   }
+  },
+  "tree": [
+   [
+    ".erden",
+    "directory",
+    493,
+    null
+   ],
+   [
+    ".erden/package-manifest.json",
+    "file",
+    420,
+    "02930a6593ec866065577947f420c332f5d7c2f83334063e38f90dfec615e7d7"
+   ],
+   [
+    "README.md",
+    "file",
+    420,
+    "31ca6c61ca3fcc54029a62bd082448b88718b913d24e195794969dd2d123b990"
+   ],
+   [
+    "bin",
+    "directory",
+    493,
+    null
+   ],
+   [
+    "bin/run.sh",
+    "file",
+    493,
+    "a8076d3d28d21e02012b20eaf7dbf75409a6277134439025f282e368e3305abf"
+   ],
+   [
+    "données",
+    "directory",
+    493,
+    null
+   ],
+   [
+    "données/été.ttl",
+    "file",
+    420,
+    "67ad8f41a7bb0a18c45f3efd8f6a32bdcd832bcf8f3f2eb44006c03d53076e18"
+   ],
+   [
+    "src",
+    "directory",
+    493,
+    null
+   ],
+   [
+    "src/a",
+    "directory",
+    493,
+    null
+   ],
+   [
+    "src/a/b",
+    "directory",
+    493,
+    null
+   ],
+   [
+    "src/a/b/c.ttl",
+    "file",
+    420,
+    "2e7d2c03a9507ae265ecf5b5356885a53393a2029d241394997265a1a25aefc6"
+   ]
+  ],
+  "parentBefore": [],
+  "parentAfter": [
+   "pkg",
+   "pkg/.erden",
+   "pkg/.erden/package-manifest.json",
+   "pkg/README.md",
+   "pkg/bin",
+   "pkg/bin/run.sh",
+   "pkg/données",
+   "pkg/données/été.ttl",
+   "pkg/src",
+   "pkg/src/a",
+   "pkg/src/a/b",
+   "pkg/src/a/b/c.ttl"
+  ]
+ },
+ {
+  "archive": "valid-big",
+  "setup": {
+   "name": "fresh",
+   "destination": "pkg"
+  },
+  "result": {
+   "ok": {
+    "archiveSha256": "fbd956a3428534b84577a2d9c40f9c3113f20c8cd64dc0b9f1146cbbc6499721",
+    "manifestSha256": "46db741d07d92b48659c0c43a3054955545cee3c3fc8a8fab5927a35821d330e",
+    "compressedBytes": 155169,
+    "decompressedBytes": 155136,
+    "manifestHex": "7b0a202022666f726d617456657273696f6e223a20312c0a20202261726368697665526f6f74223a20227061636b6167652f222c0a20202267656e6572617465644d616e696665737450617468223a20222e657264656e2f7061636b6167652d6d616e69666573742e6a736f6e222c0a20202263616e6f6e6963616c497269223a202268747470733a2f2f6578616d706c652e6f72672f6f6e746f6c6f676965732f64656d6f222c0a20202276657273696f6e223a2022312e302e30222c0a202022646570656e64656e63696573223a205b5d2c0a202022746f6f6c636861696e223a207b0a202020202276616c696461746f72223a207b0a2020202020202276657273696f6e223a2022322e312e30222c0a20202020202022736861323536223a202266383261663332313630626335333131326361313138616262663537666136666564343765623930323931613164316439326634333861653265643734656636220a202020207d2c0a2020202022726561736f6e6572223a207b0a2020202020202276657273696f6e223a2022302e392e34222c0a20202020202022736861323536223a202237613336376465343663623635653465313661343433303563373936353137336234333062346631366130313731633733306337656334323231363038616533220a202020207d0a20207d2c0a20202266696c6573223a205b0a202020207b0a2020202020202270617468223a2022612e74746c222c0a202020202020226279746553697a65223a20312c0a20202020202022736861323536223a202263613937383131326361316262646361666163323331623339613233646334646137383665666638313437633465373262393830373738356166656534386262222c0a2020202020202265786563757461626c65223a2066616c73650a202020207d2c0a202020207b0a2020202020202270617468223a20226269672e62696e222c0a202020202020226279746553697a65223a203135303030302c0a20202020202022736861323536223a202239306462343839323561643162356462653238306539663161636330663266613138316464383866633233323430613964643433383966386462333262303165222c0a2020202020202265786563757461626c65223a2066616c73650a202020207d0a20205d0a7d0a",
+    "files": [
+     [
+      "a.ttl",
+      1,
+      "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+      false,
+      420
+     ],
+     [
+      "big.bin",
+      150000,
+      "90db48925ad1b5dbe280e9f1acc0f2fa181dd88fc23240a9dd4389f8db32b01e",
+      false,
+      420
+     ]
+    ]
+   }
+  },
+  "tree": [
+   [
+    ".erden",
+    "directory",
+    493,
+    null
+   ],
+   [
+    ".erden/package-manifest.json",
+    "file",
+    420,
+    "46db741d07d92b48659c0c43a3054955545cee3c3fc8a8fab5927a35821d330e"
+   ],
+   [
+    "a.ttl",
+    "file",
+    420,
+    "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb"
+   ],
+   [
+    "big.bin",
+    "file",
+    420,
+    "90db48925ad1b5dbe280e9f1acc0f2fa181dd88fc23240a9dd4389f8db32b01e"
+   ]
+  ],
+  "parentBefore": [],
+  "parentAfter": [
+   "pkg",
+   "pkg/.erden",
+   "pkg/.erden/package-manifest.json",
+   "pkg/a.ttl",
+   "pkg/big.bin"
+  ]
+ },
+ {
+  "archive": "valid-small-blocks",
+  "setup": {
+   "name": "fresh",
+   "destination": "pkg"
+  },
+  "result": {
+   "ok": {
+    "archiveSha256": "695c4fd927f5af309ffe63ec91992f006a188302d4c3ffcd7e1936e2be5d1910",
+    "manifestSha256": "02930a6593ec866065577947f420c332f5d7c2f83334063e38f90dfec615e7d7",
+    "compressedBytes": 11310,
+    "decompressedBytes": 10752,
+    "manifestHex": "7b0a202022666f726d617456657273696f6e223a20312c0a20202261726368697665526f6f74223a20227061636b6167652f222c0a20202267656e6572617465644d616e696665737450617468223a20222e657264656e2f7061636b6167652d6d616e69666573742e6a736f6e222c0a20202263616e6f6e6963616c497269223a202268747470733a2f2f6578616d706c652e6f72672f6f6e746f6c6f676965732f64656d6f222c0a20202276657273696f6e223a2022312e302e30222c0a202022646570656e64656e63696573223a205b5d2c0a202022746f6f6c636861696e223a207b0a202020202276616c696461746f72223a207b0a2020202020202276657273696f6e223a2022322e312e30222c0a20202020202022736861323536223a202266383261663332313630626335333131326361313138616262663537666136666564343765623930323931613164316439326634333861653265643734656636220a202020207d2c0a2020202022726561736f6e6572223a207b0a2020202020202276657273696f6e223a2022302e392e34222c0a20202020202022736861323536223a202237613336376465343663623635653465313661343433303563373936353137336234333062346631366130313731633733306337656334323231363038616533220a202020207d0a20207d2c0a20202266696c6573223a205b0a202020207b0a2020202020202270617468223a2022524541444d452e6d64222c0a202020202020226279746553697a65223a20372c0a20202020202022736861323536223a202233316361366336316361336663633534303239613632626430383234343862383837313862393133643234653139353739343936396464326431323362393930222c0a2020202020202265786563757461626c65223a2066616c73650a202020207d2c0a202020207b0a2020202020202270617468223a202262696e2f72756e2e7368222c0a202020202020226279746553697a65223a2031302c0a20202020202022736861323536223a202261383037366433643238643231653032303132623230656166376462663735343039613632373731333434333930323566323832653336386533333035616266222c0a2020202020202265786563757461626c65223a20747275650a202020207d2c0a202020207b0a2020202020202270617468223a2022646f6e6ec3a965732fc3a974c3a92e74746c222c0a202020202020226279746553697a65223a20322c0a20202020202022736861323536223a202236376164386634316137626230613138633435663365666438663661333262646364383332626366386633663265623434303036633033643533303736653138222c0a2020202020202265786563757461626c65223a2066616c73650a202020207d2c0a202020207b0a2020202020202270617468223a20227372632f612f622f632e74746c222c0a202020202020226279746553697a65223a20312c0a20202020202022736861323536223a202232653764326330336139353037616532363565636635623533353638383561353333393361323032396432343133393439393732363561316132356165666336222c0a2020202020202265786563757461626c65223a2066616c73650a202020207d0a20205d0a7d0a",
+    "files": [
+     [
+      "README.md",
+      7,
+      "31ca6c61ca3fcc54029a62bd082448b88718b913d24e195794969dd2d123b990",
+      false,
+      420
+     ],
+     [
+      "bin/run.sh",
+      10,
+      "a8076d3d28d21e02012b20eaf7dbf75409a6277134439025f282e368e3305abf",
+      true,
+      493
+     ],
+     [
+      "données/été.ttl",
+      2,
+      "67ad8f41a7bb0a18c45f3efd8f6a32bdcd832bcf8f3f2eb44006c03d53076e18",
+      false,
+      420
+     ],
+     [
+      "src/a/b/c.ttl",
+      1,
+      "2e7d2c03a9507ae265ecf5b5356885a53393a2029d241394997265a1a25aefc6",
+      false,
+      420
+     ]
+    ]
+   }
+  },
+  "tree": [
+   [
+    ".erden",
+    "directory",
+    493,
+    null
+   ],
+   [
+    ".erden/package-manifest.json",
+    "file",
+    420,
+    "02930a6593ec866065577947f420c332f5d7c2f83334063e38f90dfec615e7d7"
+   ],
+   [
+    "README.md",
+    "file",
+    420,
+    "31ca6c61ca3fcc54029a62bd082448b88718b913d24e195794969dd2d123b990"
+   ],
+   [
+    "bin",
+    "directory",
+    493,
+    null
+   ],
+   [
+    "bin/run.sh",
+    "file",
+    493,
+    "a8076d3d28d21e02012b20eaf7dbf75409a6277134439025f282e368e3305abf"
+   ],
+   [
+    "données",
+    "directory",
+    493,
+    null
+   ],
+   [
+    "données/été.ttl",
+    "file",
+    420,
+    "67ad8f41a7bb0a18c45f3efd8f6a32bdcd832bcf8f3f2eb44006c03d53076e18"
+   ],
+   [
+    "src",
+    "directory",
+    493,
+    null
+   ],
+   [
+    "src/a",
+    "directory",
+    493,
+    null
+   ],
+   [
+    "src/a/b",
+    "directory",
+    493,
+    null
+   ],
+   [
+    "src/a/b/c.ttl",
+    "file",
+    420,
+    "2e7d2c03a9507ae265ecf5b5356885a53393a2029d241394997265a1a25aefc6"
+   ]
+  ],
+  "parentBefore": [],
+  "parentAfter": [
+   "pkg",
+   "pkg/.erden",
+   "pkg/.erden/package-manifest.json",
+   "pkg/README.md",
+   "pkg/bin",
+   "pkg/bin/run.sh",
+   "pkg/données",
+   "pkg/données/été.ttl",
+   "pkg/src",
+   "pkg/src/a",
+   "pkg/src/a/b",
+   "pkg/src/a/b/c.ttl"
+  ]
+ },
+ {
+  "archive": "tar-symlink",
+  "setup": {
+   "name": "fresh",
+   "destination": "pkg"
+  },
+  "result": {
+   "error": {
+    "code": "link-entry",
+    "message": "Archive links are forbidden"
+   }
+  },
+  "tree": null,
+  "parentBefore": [],
+  "parentAfter": []
+ },
+ {
+  "archive": "tar-traversal",
+  "setup": {
+   "name": "fresh",
+   "destination": "pkg"
+  },
+  "result": {
+   "error": {
+    "code": "traversal-path",
+    "message": "Package data violates the traversal-path rule"
+   }
+  },
+  "tree": null,
+  "parentBefore": [],
+  "parentAfter": []
+ },
+ {
+  "archive": "tar-case-conflict",
+  "setup": {
+   "name": "fresh",
+   "destination": "pkg"
+  },
+  "result": {
+   "error": {
+    "code": "case-conflict",
+    "message": "Package data violates the case-conflict rule"
+   }
+  },
+  "tree": null,
+  "parentBefore": [],
+  "parentAfter": []
+ },
+ {
+  "archive": "tar-file-then-descendant",
+  "setup": {
+   "name": "fresh",
+   "destination": "pkg"
+  },
+  "result": {
+   "error": {
+    "code": "conflicting-path",
+    "message": "Package data violates the conflicting-path rule"
+   }
+  },
+  "tree": null,
+  "parentBefore": [],
+  "parentAfter": []
+ },
+ {
+  "archive": "tar-declared-larger",
+  "setup": {
+   "name": "fresh",
+   "destination": "pkg"
+  },
+  "result": {
+   "error": {
+    "code": "invalid-header",
+    "message": "Tar archive is truncated or lacks its exact terminator"
+   }
+  },
+  "tree": null,
+  "parentBefore": [],
+  "parentAfter": []
+ },
+ {
+  "archive": "manifest-wrong-digest",
+  "setup": {
+   "name": "fresh",
+   "destination": "pkg"
+  },
+  "result": {
+   "error": {
+    "code": "manifest-integrity",
+    "message": "Manifest file integrity does not match the archive"
+   }
+  },
+  "tree": null,
+  "parentBefore": [],
+  "parentAfter": []
+ },
+ {
+  "archive": "manifest-unmanifested-file",
+  "setup": {
+   "name": "fresh",
+   "destination": "pkg"
+  },
+  "result": {
+   "error": {
+    "code": "manifest-integrity",
+    "message": "Archive contains an unmanifested file"
+   }
+  },
+  "tree": null,
+  "parentBefore": [],
+  "parentAfter": []
+ },
+ {
+  "archive": "manifest-extra-directory",
+  "setup": {
+   "name": "fresh",
+   "destination": "pkg"
+  },
+  "result": {
+   "error": {
+    "code": "manifest-integrity",
+    "message": "Archive directory closure is not canonical"
+   }
+  },
+  "tree": null,
+  "parentBefore": [],
+  "parentAfter": []
+ },
+ {
+  "archive": "manifest-mode-755",
+  "setup": {
+   "name": "fresh",
+   "destination": "pkg"
+  },
+  "result": {
+   "error": {
+    "code": "manifest-integrity",
+    "message": "Generated manifest bytes or mode are not canonical"
+   }
+  },
+  "tree": null,
+  "parentBefore": [],
+  "parentAfter": []
+ },
+ {
+  "archive": "bad-crc",
+  "setup": {
+   "name": "fresh",
+   "destination": "pkg"
+  },
+  "result": {
+   "error": {
+    "code": "gzip-profile",
+    "message": "Gzip CRC-32 does not match decompressed bytes"
+   }
+  },
+  "tree": null,
+  "parentBefore": [],
+  "parentAfter": []
+ },
+ {
+  "archive": "truncated-body",
+  "setup": {
+   "name": "fresh",
+   "destination": "pkg"
+  },
+  "result": {
+   "error": {
+    "code": "gzip-profile",
+    "message": "Stored DEFLATE block is truncated"
+   }
+  },
+  "tree": null,
+  "parentBefore": [],
+  "parentAfter": []
+ },
+ {
+  "archive": "missing-manifest",
+  "setup": {
+   "name": "fresh",
+   "destination": "pkg"
+  },
+  "result": {
+   "error": {
+    "code": "missing-manifest",
+    "message": "Archive lacks package/.erden/package-manifest.json"
+   }
+  },
+  "tree": null,
+  "parentBefore": [],
+  "parentAfter": []
+ },
+ {
+  "archive": "valid-nested",
+  "setup": {
+   "name": "exists",
+   "destination": "pkg",
+   "before": [
+    [
+     "dir",
+     "pkg"
+    ]
+   ]
+  },
+  "result": {
+   "error": {
+    "code": "destination-conflict",
+    "message": "The extraction destination already exists or has a portable name collision"
+   }
+  },
+  "tree": null,
+  "parentBefore": [
+   "pkg"
+  ],
+  "parentAfter": [
+   "pkg"
+  ]
+ },
+ {
+  "archive": "valid-nested",
+  "setup": {
+   "name": "exists-file",
+   "destination": "pkg",
+   "before": [
+    [
+     "file",
+     "pkg"
+    ]
+   ]
+  },
+  "result": {
+   "error": {
+    "code": "destination-conflict",
+    "message": "The extraction destination already exists or has a portable name collision"
+   }
+  },
+  "tree": null,
+  "parentBefore": [
+   "pkg"
+  ],
+  "parentAfter": [
+   "pkg"
+  ]
+ },
+ {
+  "archive": "valid-nested",
+  "setup": {
+   "name": "case-twin",
+   "destination": "pkg",
+   "before": [
+    [
+     "dir",
+     "PKG"
+    ]
+   ]
+  },
+  "result": {
+   "error": {
+    "code": "destination-conflict",
+    "message": "The extraction destination already exists or has a portable name collision"
+   }
+  },
+  "tree": null,
+  "parentBefore": [
+   "PKG"
+  ],
+  "parentAfter": [
+   "PKG"
+  ]
+ },
+ {
+  "archive": "valid-nested",
+  "setup": {
+   "name": "nfd-twin",
+   "destination": "café",
+   "before": [
+    [
+     "dir",
+     "café"
+    ]
+   ]
+  },
+  "result": {
+   "error": {
+    "code": "destination-conflict",
+    "message": "The extraction destination already exists or has a portable name collision"
+   }
+  },
+  "tree": null,
+  "parentBefore": [
+   "café"
+  ],
+  "parentAfter": [
+   "café"
+  ]
+ },
+ {
+  "archive": "valid-nested",
+  "setup": {
+   "name": "symlinked-parent",
+   "destination": "link/pkg",
+   "before": [
+    [
+     "dir",
+     "real"
+    ],
+    [
+     "symlink",
+     "link",
+     "real"
+    ]
+   ]
+  },
+  "result": {
+   "error": {
+    "code": "destination-unsafe",
+    "message": "The extraction parent may not traverse a symbolic or reparse path"
+   }
+  },
+  "tree": null,
+  "parentBefore": [
+   "link",
+   "real"
+  ],
+  "parentAfter": [
+   "link",
+   "real"
+  ]
+ },
+ {
+  "archive": "valid-nested",
+  "setup": {
+   "name": "missing-parent",
+   "destination": "missing/pkg"
+  },
+  "result": {
+   "error": {
+    "code": "destination-unsafe",
+    "message": "The extraction parent is unavailable"
+   }
+  },
+  "tree": null,
+  "parentBefore": [],
+  "parentAfter": []
+ },
+ {
+  "archive": "valid-nested",
+  "setup": {
+   "name": "nested-parent",
+   "destination": "a/b/pkg",
+   "before": [
+    [
+     "dir",
+     "a"
+    ],
+    [
+     "dir",
+     "a/b"
+    ]
+   ]
+  },
+  "result": {
+   "ok": {
+    "archiveSha256": "9935560446b759eb90fff31b3c3366d3d02d5cbb52865be6261b5c2d95a3a656",
+    "manifestSha256": "02930a6593ec866065577947f420c332f5d7c2f83334063e38f90dfec615e7d7",
+    "compressedBytes": 10775,
+    "decompressedBytes": 10752,
+    "manifestHex": "7b0a202022666f726d617456657273696f6e223a20312c0a20202261726368697665526f6f74223a20227061636b6167652f222c0a20202267656e6572617465644d616e696665737450617468223a20222e657264656e2f7061636b6167652d6d616e69666573742e6a736f6e222c0a20202263616e6f6e6963616c497269223a202268747470733a2f2f6578616d706c652e6f72672f6f6e746f6c6f676965732f64656d6f222c0a20202276657273696f6e223a2022312e302e30222c0a202022646570656e64656e63696573223a205b5d2c0a202022746f6f6c636861696e223a207b0a202020202276616c696461746f72223a207b0a2020202020202276657273696f6e223a2022322e312e30222c0a20202020202022736861323536223a202266383261663332313630626335333131326361313138616262663537666136666564343765623930323931613164316439326634333861653265643734656636220a202020207d2c0a2020202022726561736f6e6572223a207b0a2020202020202276657273696f6e223a2022302e392e34222c0a20202020202022736861323536223a202237613336376465343663623635653465313661343433303563373936353137336234333062346631366130313731633733306337656334323231363038616533220a202020207d0a20207d2c0a20202266696c6573223a205b0a202020207b0a2020202020202270617468223a2022524541444d452e6d64222c0a202020202020226279746553697a65223a20372c0a20202020202022736861323536223a202233316361366336316361336663633534303239613632626430383234343862383837313862393133643234653139353739343936396464326431323362393930222c0a2020202020202265786563757461626c65223a2066616c73650a202020207d2c0a202020207b0a2020202020202270617468223a202262696e2f72756e2e7368222c0a202020202020226279746553697a65223a2031302c0a20202020202022736861323536223a202261383037366433643238643231653032303132623230656166376462663735343039613632373731333434333930323566323832653336386533333035616266222c0a2020202020202265786563757461626c65223a20747275650a202020207d2c0a202020207b0a2020202020202270617468223a2022646f6e6ec3a965732fc3a974c3a92e74746c222c0a202020202020226279746553697a65223a20322c0a20202020202022736861323536223a202236376164386634316137626230613138633435663365666438663661333262646364383332626366386633663265623434303036633033643533303736653138222c0a2020202020202265786563757461626c65223a2066616c73650a202020207d2c0a202020207b0a2020202020202270617468223a20227372632f612f622f632e74746c222c0a202020202020226279746553697a65223a20312c0a20202020202022736861323536223a202232653764326330336139353037616532363565636635623533353638383561353333393361323032396432343133393439393732363561316132356165666336222c0a2020202020202265786563757461626c65223a2066616c73650a202020207d0a20205d0a7d0a",
+    "files": [
+     [
+      "README.md",
+      7,
+      "31ca6c61ca3fcc54029a62bd082448b88718b913d24e195794969dd2d123b990",
+      false,
+      420
+     ],
+     [
+      "bin/run.sh",
+      10,
+      "a8076d3d28d21e02012b20eaf7dbf75409a6277134439025f282e368e3305abf",
+      true,
+      493
+     ],
+     [
+      "données/été.ttl",
+      2,
+      "67ad8f41a7bb0a18c45f3efd8f6a32bdcd832bcf8f3f2eb44006c03d53076e18",
+      false,
+      420
+     ],
+     [
+      "src/a/b/c.ttl",
+      1,
+      "2e7d2c03a9507ae265ecf5b5356885a53393a2029d241394997265a1a25aefc6",
+      false,
+      420
+     ]
+    ]
+   }
+  },
+  "tree": [
+   [
+    ".erden",
+    "directory",
+    493,
+    null
+   ],
+   [
+    ".erden/package-manifest.json",
+    "file",
+    420,
+    "02930a6593ec866065577947f420c332f5d7c2f83334063e38f90dfec615e7d7"
+   ],
+   [
+    "README.md",
+    "file",
+    420,
+    "31ca6c61ca3fcc54029a62bd082448b88718b913d24e195794969dd2d123b990"
+   ],
+   [
+    "bin",
+    "directory",
+    493,
+    null
+   ],
+   [
+    "bin/run.sh",
+    "file",
+    493,
+    "a8076d3d28d21e02012b20eaf7dbf75409a6277134439025f282e368e3305abf"
+   ],
+   [
+    "données",
+    "directory",
+    493,
+    null
+   ],
+   [
+    "données/été.ttl",
+    "file",
+    420,
+    "67ad8f41a7bb0a18c45f3efd8f6a32bdcd832bcf8f3f2eb44006c03d53076e18"
+   ],
+   [
+    "src",
+    "directory",
+    493,
+    null
+   ],
+   [
+    "src/a",
+    "directory",
+    493,
+    null
+   ],
+   [
+    "src/a/b",
+    "directory",
+    493,
+    null
+   ],
+   [
+    "src/a/b/c.ttl",
+    "file",
+    420,
+    "2e7d2c03a9507ae265ecf5b5356885a53393a2029d241394997265a1a25aefc6"
+   ]
+  ],
+  "parentBefore": [
+   "a"
+  ],
+  "parentAfter": [
+   "a",
+   "a/b",
+   "a/b/pkg",
+   "a/b/pkg/.erden",
+   "a/b/pkg/.erden/package-manifest.json",
+   "a/b/pkg/README.md",
+   "a/b/pkg/bin",
+   "a/b/pkg/bin/run.sh",
+   "a/b/pkg/données",
+   "a/b/pkg/données/été.ttl",
+   "a/b/pkg/src",
+   "a/b/pkg/src/a",
+   "a/b/pkg/src/a/b",
+   "a/b/pkg/src/a/b/c.ttl"
+  ]
+ },
+ {
+  "archive": "valid-nested",
+  "setup": {
+   "name": "dot-destination",
+   "destination": "x/..",
+   "before": [
+    [
+     "dir",
+     "x"
+    ]
+   ]
+  },
+  "result": {
+   "error": {
+    "code": "destination-conflict",
+    "message": "The extraction destination already exists or has a portable name collision"
+   }
+  },
+  "tree": null,
+  "parentBefore": [
+   "x"
+  ],
+  "parentAfter": [
+   "x"
+  ]
+ },
+ {
+  "archive": "valid-nested",
+  "setup": {
+   "name": "unicode-destination",
+   "destination": "paquet-été"
+  },
+  "result": {
+   "ok": {
+    "archiveSha256": "9935560446b759eb90fff31b3c3366d3d02d5cbb52865be6261b5c2d95a3a656",
+    "manifestSha256": "02930a6593ec866065577947f420c332f5d7c2f83334063e38f90dfec615e7d7",
+    "compressedBytes": 10775,
+    "decompressedBytes": 10752,
+    "manifestHex": "7b0a202022666f726d617456657273696f6e223a20312c0a20202261726368697665526f6f74223a20227061636b6167652f222c0a20202267656e6572617465644d616e696665737450617468223a20222e657264656e2f7061636b6167652d6d616e69666573742e6a736f6e222c0a20202263616e6f6e6963616c497269223a202268747470733a2f2f6578616d706c652e6f72672f6f6e746f6c6f676965732f64656d6f222c0a20202276657273696f6e223a2022312e302e30222c0a202022646570656e64656e63696573223a205b5d2c0a202022746f6f6c636861696e223a207b0a202020202276616c696461746f72223a207b0a2020202020202276657273696f6e223a2022322e312e30222c0a20202020202022736861323536223a202266383261663332313630626335333131326361313138616262663537666136666564343765623930323931613164316439326634333861653265643734656636220a202020207d2c0a2020202022726561736f6e6572223a207b0a2020202020202276657273696f6e223a2022302e392e34222c0a20202020202022736861323536223a202237613336376465343663623635653465313661343433303563373936353137336234333062346631366130313731633733306337656334323231363038616533220a202020207d0a20207d2c0a20202266696c6573223a205b0a202020207b0a2020202020202270617468223a2022524541444d452e6d64222c0a202020202020226279746553697a65223a20372c0a20202020202022736861323536223a202233316361366336316361336663633534303239613632626430383234343862383837313862393133643234653139353739343936396464326431323362393930222c0a2020202020202265786563757461626c65223a2066616c73650a202020207d2c0a202020207b0a2020202020202270617468223a202262696e2f72756e2e7368222c0a202020202020226279746553697a65223a2031302c0a20202020202022736861323536223a202261383037366433643238643231653032303132623230656166376462663735343039613632373731333434333930323566323832653336386533333035616266222c0a2020202020202265786563757461626c65223a20747275650a202020207d2c0a202020207b0a2020202020202270617468223a2022646f6e6ec3a965732fc3a974c3a92e74746c222c0a202020202020226279746553697a65223a20322c0a20202020202022736861323536223a202236376164386634316137626230613138633435663365666438663661333262646364383332626366386633663265623434303036633033643533303736653138222c0a2020202020202265786563757461626c65223a2066616c73650a202020207d2c0a202020207b0a2020202020202270617468223a20227372632f612f622f632e74746c222c0a202020202020226279746553697a65223a20312c0a20202020202022736861323536223a202232653764326330336139353037616532363565636635623533353638383561353333393361323032396432343133393439393732363561316132356165666336222c0a2020202020202265786563757461626c65223a2066616c73650a202020207d0a20205d0a7d0a",
+    "files": [
+     [
+      "README.md",
+      7,
+      "31ca6c61ca3fcc54029a62bd082448b88718b913d24e195794969dd2d123b990",
+      false,
+      420
+     ],
+     [
+      "bin/run.sh",
+      10,
+      "a8076d3d28d21e02012b20eaf7dbf75409a6277134439025f282e368e3305abf",
+      true,
+      493
+     ],
+     [
+      "données/été.ttl",
+      2,
+      "67ad8f41a7bb0a18c45f3efd8f6a32bdcd832bcf8f3f2eb44006c03d53076e18",
+      false,
+      420
+     ],
+     [
+      "src/a/b/c.ttl",
+      1,
+      "2e7d2c03a9507ae265ecf5b5356885a53393a2029d241394997265a1a25aefc6",
+      false,
+      420
+     ]
+    ]
+   }
+  },
+  "tree": [
+   [
+    ".erden",
+    "directory",
+    493,
+    null
+   ],
+   [
+    ".erden/package-manifest.json",
+    "file",
+    420,
+    "02930a6593ec866065577947f420c332f5d7c2f83334063e38f90dfec615e7d7"
+   ],
+   [
+    "README.md",
+    "file",
+    420,
+    "31ca6c61ca3fcc54029a62bd082448b88718b913d24e195794969dd2d123b990"
+   ],
+   [
+    "bin",
+    "directory",
+    493,
+    null
+   ],
+   [
+    "bin/run.sh",
+    "file",
+    493,
+    "a8076d3d28d21e02012b20eaf7dbf75409a6277134439025f282e368e3305abf"
+   ],
+   [
+    "données",
+    "directory",
+    493,
+    null
+   ],
+   [
+    "données/été.ttl",
+    "file",
+    420,
+    "67ad8f41a7bb0a18c45f3efd8f6a32bdcd832bcf8f3f2eb44006c03d53076e18"
+   ],
+   [
+    "src",
+    "directory",
+    493,
+    null
+   ],
+   [
+    "src/a",
+    "directory",
+    493,
+    null
+   ],
+   [
+    "src/a/b",
+    "directory",
+    493,
+    null
+   ],
+   [
+    "src/a/b/c.ttl",
+    "file",
+    420,
+    "2e7d2c03a9507ae265ecf5b5356885a53393a2029d241394997265a1a25aefc6"
+   ]
+  ],
+  "parentBefore": [],
+  "parentAfter": [
+   "paquet-été",
+   "paquet-été/.erden",
+   "paquet-été/.erden/package-manifest.json",
+   "paquet-été/README.md",
+   "paquet-été/bin",
+   "paquet-été/bin/run.sh",
+   "paquet-été/données",
+   "paquet-été/données/été.ttl",
+   "paquet-été/src",
+   "paquet-été/src/a",
+   "paquet-été/src/a/b",
+   "paquet-été/src/a/b/c.ttl"
+  ]
+ },
+ {
+  "archive": "tar-symlink",
+  "setup": {
+   "name": "nested-parent",
+   "destination": "a/b/pkg",
+   "before": [
+    [
+     "dir",
+     "a"
+    ],
+    [
+     "dir",
+     "a/b"
+    ]
+   ]
+  },
+  "result": {
+   "error": {
+    "code": "link-entry",
+    "message": "Archive links are forbidden"
+   }
+  },
+  "tree": null,
+  "parentBefore": [
+   "a"
+  ],
+  "parentAfter": [
+   "a",
+   "a/b"
+  ]
+ }
+]
