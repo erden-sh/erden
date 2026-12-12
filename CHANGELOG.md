@@ -15,6 +15,10 @@ Changes to the `erden` CLI that a user or a script can see. Each release's notes
   machine or does not cover the project; a refusal about the engines' integrity fails the check
   (`CHECK_NATIVE_GATE_REFUSED`). `ERDEN_NATIVE_GATE` names the gate binary; a source checkout's release build is
   found by itself. Both paths write byte-identical reports apart from the fields that name the command that ran.
+  With the flag on, the native check keeps two things of its own, used by nothing else and safe to delete: the
+  engines it has verified against their pins, so it need not hash them on every run, in `engines/` of the CLI's
+  settings directory (`$XDG_CONFIG_HOME/erden/engines/`, or `~/.config/erden/engines/`), and its proof cache in
+  `~/.cache/erden-native-gate/` (`$XDG_CACHE_HOME/erden-native-gate/`).
 - **The `futureFlags` manifest field.** An optional map from flag name to `true` or `false` that opts a project into
   behavior planned to become the default. The one flag this release knows is `nativeGate`:
   `"futureFlags": { "nativeGate": true }` makes `erden check` use the native gate as `ERDEN_FUTURE_FLAGS=nativeGate`
@@ -75,6 +79,10 @@ Changes to the `erden` CLI that a user or a script can see. Each release's notes
 
 ### Changed
 
+- **`erden` now starts through a small native launcher.** On Linux and macOS, the archive's `bin/erden` is a native
+  executable that answers `erden --version` and `erden help` itself (and, with the `nativeGate` future flag on
+  linux-x64, the native check) and starts the CLI's Node.js runtime, which moved to `lib/erden-node`, for everything
+  else. Install, upgrade and commands are unchanged. Windows keeps `bin\erden.exe` as the single executable it was.
 - **Release builds now send anonymous usage telemetry, as documented.** Since 0.2.0 the single executable
   (`bin/erden`) of the release archives and of the npm packages ran commands without the session that `erden --help` and
   [docs/telemetry.md](docs/telemetry.md) describe, so they sent no telemetry, never printed the first-run notice and

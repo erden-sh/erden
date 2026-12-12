@@ -63,7 +63,10 @@ npm provenance (`npm audit signatures` checks it).
 
 Each release has one archive per platform: Linux x64 and arm64 for glibc and for musl (Alpine), macOS arm64 and
 Windows x64, with the Linux and macOS ones as both `.tar.xz` and `.tar.gz`. An archive holds the `erden` CLI as one
-executable (Node.js with the CLI built in), the `den` command beside it, and both engines. Each release also has
+executable (Node.js with the CLI built in), the `den` command beside it, and both engines. On Linux and macOS,
+`bin/erden` is a small native launcher that answers `--version`, `help` and (with the `nativeGate` future flag) the
+native check itself and starts that executable, `lib/erden-node`, for everything else; on Windows, `bin\erden.exe` is
+the executable itself. Each release also has
 `install.sh`, `install.ps1` and `SHA256SUMS`. `https://erden.sh/install` and `https://erden.sh/install.ps1` redirect to
 the latest stable release's `install.sh` and `install.ps1` on GitHub; you can also download them from the
 [releases page](https://github.com/erden-sh/erden/releases) and run `sh install.sh` or
@@ -143,7 +146,9 @@ curl -fsSL https://erden.sh/install | sh -s -- --uninstall
 
 This removes the installed versions, the `erden` and `den` links or launchers, and the `PATH` lines or entry the
 script added. Your projects, Erden's package store (`~/.local/share/erden/store`, or `%LOCALAPPDATA%\Erden\store`)
-and saved registry sign-ins (`erden logout` removes them) are left as they were. Installed with Homebrew or Scoop,
+and saved registry sign-ins (`erden logout` removes them) are left as they were, and so are the CLI's settings
+(`~/.config/erden/`) and caches (`~/.cache/erden/`, and with the native check, `~/.config/erden/engines/` and
+`~/.cache/erden-native-gate/`), which you can delete. Installed with Homebrew or Scoop,
 run `brew uninstall erden` or `scoop uninstall erden` instead, and from npm, `pnpm remove @erden-sh/cli` (or
 `npm uninstall @erden-sh/cli`).
 
