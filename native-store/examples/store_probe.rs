@@ -706,118 +706,8 @@ fn main() {
                 }
             }
         }
-        "installProject" => {
-            use erden_store::dependencies::registry::{
-                CatalogAliasResolution, FixtureDependencyRegistry, FixtureRegistryInput,
-                FixtureRegistryPackage, UnavailableDependencyRegistry,
-            };
-            use erden_store::dependencies::resolver::RegistrySource;
-            use erden_store::project_install::{
-                InstallOptions, InstallRegistry, InstallRuntime, encode_install_report,
-                install_project, node_transaction_residue, render_install_error,
-                render_install_report,
-            };
-            let text = |value: &Value, key: &str| value[key].as_str().expect(key).to_owned();
-            let fixture = request.get("registry").filter(|value| !value.is_null()).map(|registry| {
-                FixtureDependencyRegistry::new(FixtureRegistryInput {
-                    registry_origin: text(registry, "registryOrigin"),
-                    aliases: registry["aliases"]
-                        .as_array()
-                        .expect("aliases")
-                        .iter()
-                        .map(|item| CatalogAliasResolution {
-                            alias: text(item, "alias"),
-                            canonical_iri: text(item, "canonicalIri"),
-                        })
-                        .collect(),
-                    packages: registry["packages"]
-                        .as_array()
-                        .expect("packages")
-                        .iter()
-                        .map(|item| FixtureRegistryPackage {
-                            canonical_iri: text(item, "canonicalIri"),
-                            version: text(item, "version"),
-                            archive_sha256: text(item, "archiveSha256"),
-                            manifest: erden_package_format::manifest::decode_canonical_package_manifest(
-                                text(item, "manifestText").as_bytes(),
-                            )
-                            .expect("fixture manifest"),
-                            archive: (0..text(item, "archive").len())
-                                .step_by(2)
-                                .map(|index| {
-                                    u8::from_str_radix(&text(item, "archive")[index..index + 2], 16).expect("hex")
-                                })
-                                .collect(),
-                        })
-                        .collect(),
-                })
-                .expect("fixture registry")
-            });
-            let unavailable_registry = UnavailableDependencyRegistry;
-            let registry = match &fixture {
-                Some(fixture) => InstallRegistry {
-                    source: RegistrySource::LegacyCatalog(fixture),
-                    archives: fixture,
-                },
-                None => InstallRegistry {
-                    source: RegistrySource::LegacyCatalog(&unavailable_registry),
-                    archives: &unavailable_registry,
-                },
-            };
-            let cwd = text(&request, "cwd");
-            let store_root = text(&request, "storeRoot");
-            let toolchain = toolchain_of(&request);
-            let token = text(&request, "token");
-            let state_token = token.clone();
-            let root_fn = move || Some(store_root.clone());
-            let toolchain_fn = move || Some(toolchain.clone());
-            let now_fn = || {
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .expect("clock")
-                    .as_millis() as i128
-            };
-            let residue_cwd = cwd.clone();
-            let residue_fn = move |from: Option<&str>, manifest_path: Option<&str>| {
-                node_transaction_residue(&residue_cwd, from, manifest_path)
-            };
-            let mut token_fn = move || token.clone();
-            let mut state_token_fn = move || state_token.clone();
-            let mut runtime = InstallRuntime {
-                cwd,
-                tools_version: None,
-                default_store_root: &root_fn,
-                current_toolchain: &toolchain_fn,
-                ops: Ops::default(),
-                token: &mut token_fn,
-                state_token: &mut state_token_fn,
-                now_ms: &now_fn,
-                transaction_residue: Some(&residue_fn),
-            };
-            let options = InstallOptions {
-                from: request
-                    .get("from")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned),
-                manifest_path: request
-                    .get("manifestPath")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned),
-                store_root: None,
-                offline: request["offline"].as_bool().unwrap_or(false),
-                frozen_lockfile: request["frozenLockfile"].as_bool().unwrap_or(false),
-            };
-            match install_project(&options, &registry, &mut runtime) {
-                Ok(report) => json!({ "ok": {
-                    "json": encode_install_report(&report),
-                    "text": render_install_report(&report),
-                }}),
-                Err(failure) => json!({ "error": {
-                    "code": failure.code.as_str(),
-                    "message": failure.message,
-                    "text": render_install_error(&failure),
-                }}),
-            }
+        "installProject" | "addDependency" | "removeDependency" | "updateDependencies" => {
+            install_environment(&request)
         }
         other => panic!("unknown op {other}"),
     };
@@ -890,4 +780,152 @@ fn state_summary(inspection: &erden_store::project_dependency_state::StateInspec
         "lockStatus": status,
         "reasons": reasons,
     })
+}
+
+/// Drives install, add, remove and update against a fixture registry (or the unavailable one).
+fn install_environment(request: &Value) -> Value {
+    use erden_store::dependencies::registry::{
+        CatalogAliasResolution, FixtureDependencyRegistry, FixtureRegistryInput,
+        FixtureRegistryPackage, UnavailableDependencyRegistry,
+    };
+    use erden_store::dependencies::resolver::RegistrySource;
+    use erden_store::project_dependencies::{
+        DependencyOptions, add_project_dependency, encode_dependencies_report,
+        encode_update_report, remove_project_dependency, render_dependencies_error,
+        render_dependencies_report, render_update_error, render_update_report,
+        update_project_dependencies,
+    };
+    use erden_store::project_install::{
+        InstallOptions, InstallRegistry, InstallRuntime, encode_install_report, install_project,
+        node_transaction_residue, render_install_error, render_install_report,
+    };
+    let text = |value: &Value, key: &str| value[key].as_str().expect(key).to_owned();
+    let optional = |key: &str| request.get(key).and_then(Value::as_str).map(str::to_owned);
+    let fixture = request
+        .get("registry")
+        .filter(|value| !value.is_null())
+        .map(|registry| {
+            FixtureDependencyRegistry::new(FixtureRegistryInput {
+                registry_origin: text(registry, "registryOrigin"),
+                aliases: registry["aliases"]
+                    .as_array()
+                    .expect("aliases")
+                    .iter()
+                    .map(|item| CatalogAliasResolution {
+                        alias: text(item, "alias"),
+                        canonical_iri: text(item, "canonicalIri"),
+                    })
+                    .collect(),
+                packages: registry["packages"]
+                    .as_array()
+                    .expect("packages")
+                    .iter()
+                    .map(|item| FixtureRegistryPackage {
+                        canonical_iri: text(item, "canonicalIri"),
+                        version: text(item, "version"),
+                        archive_sha256: text(item, "archiveSha256"),
+                        manifest:
+                            erden_package_format::manifest::decode_canonical_package_manifest(
+                                text(item, "manifestText").as_bytes(),
+                            )
+                            .expect("fixture manifest"),
+                        archive: unhex(&text(item, "archive")),
+                    })
+                    .collect(),
+            })
+            .expect("fixture registry")
+        });
+    let unavailable_registry = UnavailableDependencyRegistry;
+    let registry = match &fixture {
+        Some(fixture) => InstallRegistry {
+            source: RegistrySource::LegacyCatalog(fixture),
+            archives: fixture,
+        },
+        None => InstallRegistry {
+            source: RegistrySource::LegacyCatalog(&unavailable_registry),
+            archives: &unavailable_registry,
+        },
+    };
+    let cwd = text(request, "cwd");
+    let store_root = text(request, "storeRoot");
+    let toolchain = toolchain_of(request);
+    let token = text(request, "token");
+    let state_token = token.clone();
+    let root_fn = move || Some(store_root.clone());
+    let toolchain_fn = move || Some(toolchain.clone());
+    let residue_cwd = cwd.clone();
+    let residue_fn = move |from: Option<&str>, manifest_path: Option<&str>| {
+        node_transaction_residue(&residue_cwd, from, manifest_path)
+    };
+    let mut token_fn = move || token.clone();
+    let mut state_token_fn = move || state_token.clone();
+    let mut runtime = InstallRuntime {
+        cwd,
+        tools_version: None,
+        default_store_root: &root_fn,
+        current_toolchain: &toolchain_fn,
+        ops: Ops::default(),
+        token: &mut token_fn,
+        state_token: &mut state_token_fn,
+        now_ms: &now_ms,
+        transaction_residue: Some(&residue_fn),
+    };
+    let dependency_options = DependencyOptions {
+        identifier: optional("identifier"),
+        range: optional("range"),
+        from: optional("from"),
+        manifest_path: optional("manifestPath"),
+        store_root: None,
+    };
+    let failure = |code: &str, message: &str, text: String| json!({ "error": { "code": code, "message": message, "text": text } });
+    match request["op"].as_str().expect("op") {
+        "installProject" => {
+            let options = InstallOptions {
+                from: optional("from"),
+                manifest_path: optional("manifestPath"),
+                store_root: None,
+                offline: request["offline"].as_bool().unwrap_or(false),
+                frozen_lockfile: request["frozenLockfile"].as_bool().unwrap_or(false),
+            };
+            match install_project(&options, &registry, &mut runtime) {
+                Ok(report) => {
+                    json!({ "ok": { "json": encode_install_report(&report), "text": render_install_report(&report) } })
+                }
+                Err(error) => failure(
+                    error.code.as_str(),
+                    &error.message,
+                    render_install_error(&error),
+                ),
+            }
+        }
+        "updateDependencies" => {
+            match update_project_dependencies(&dependency_options, &registry, &mut runtime) {
+                Ok(report) => {
+                    json!({ "ok": { "json": encode_update_report(&report), "text": render_update_report(&report) } })
+                }
+                Err(error) => failure(
+                    error.code.as_str(),
+                    &error.message,
+                    render_update_error(&error),
+                ),
+            }
+        }
+        op => {
+            let result = if op == "addDependency" {
+                add_project_dependency(&dependency_options, &registry, &mut runtime)
+            } else {
+                remove_project_dependency(&dependency_options, &registry, &mut runtime)
+            };
+            match result {
+                Ok(report) => {
+                    json!({ "ok": { "json": encode_dependencies_report(&report), "text": render_dependencies_report(&report) } })
+                }
+                Err(error) => failure(
+                    error.code.as_str(),
+                    &error.message,
+                    render_dependencies_error(&error),
+                ),
+            }
+        }
+    }
 }

@@ -3610,6 +3610,307 @@ async function runInstallE2ECase(item, base) {
     return sides;
 }
 
+// `erden add`, `erden remove` and `erden update` cases; the "newer" registry also serves 1.1.0 of both packages.
+function registryEntry(encoded) {
+    return {
+        canonicalIri: encoded.manifest.canonicalIri,
+        version: encoded.manifest.version,
+        archiveSha256: encoded.archiveSha256,
+        manifest: encoded.manifest,
+        manifestText: `${JSON.stringify(encoded.manifest, null, 2)}\n`,
+        archive: Buffer.from(encoded.archiveBytes).toString('hex'),
+    };
+}
+
+function newerRegistry() {
+    const b = packageFormat.encodePackage({
+        canonicalIri: B,
+        version: '1.1.0',
+        dependencies: [],
+        validator: TOOLCHAIN.validator,
+        reasoner: TOOLCHAIN.reasoner,
+        files: [{ path: 'b.ttl', bytes: '<urn:b> <urn:p> <urn:o2> .\n', executable: false }],
+    });
+    const a = packageFormat.encodePackage({
+        canonicalIri: A,
+        version: '1.1.0',
+        dependencies: [{ requested: '^1.0.0', canonicalIri: B, version: '1.1.0', archiveSha256: b.archiveSha256 }],
+        validator: TOOLCHAIN.validator,
+        reasoner: TOOLCHAIN.reasoner,
+        files: [{ path: 'ontology/a.ttl', bytes: '<urn:a> <urn:p> <urn:o2> .\n', executable: false }],
+    });
+    const base = installRegistry();
+    return { ...base, packages: [...base.packages, registryEntry(a), registryEntry(b)] };
+}
+
+async function tsDependencies(input) {
+    const registry =
+        input.registry === null
+            ? project.unavailableDependencyRegistry
+            : project.makeFixtureDependencyRegistry({
+                  registryOrigin: input.registry.registryOrigin,
+                  aliases: input.registry.aliases,
+                  packages: input.registry.packages.map((entry) => ({
+                      canonicalIri: entry.canonicalIri,
+                      version: entry.version,
+                      archiveSha256: entry.archiveSha256,
+                      manifest: entry.manifest,
+                      archive: Uint8Array.from(Buffer.from(entry.archive, 'hex')),
+                  })),
+              });
+    const states = statePort({ ...realLockOperations, token: () => input.token });
+    const installer = project.makeInstallCommittedStateService(
+        states,
+        registry,
+        project.makeLocalPackageStore(project.makeNodeStoreFileSystemPort({ token: () => input.token })),
+        { defaultStoreRoot: () => input.storeRoot },
+    );
+    const dependencies = project.makeProjectDependenciesService(
+        states,
+        contracts.makeCurrentToolchainService(() => input.toolchain),
+        project.makeDependencyResolver(registry),
+        installer,
+    );
+    const options = {
+        ...(input.identifier === undefined ? {} : { identifier: input.identifier }),
+        ...(input.range === undefined ? {} : { range: input.range }),
+        ...(input.from === undefined ? {} : { from: input.from }),
+    };
+    const operation = { addDependency: 'add', removeDependency: 'remove', updateDependencies: 'update' }[input.op];
+    const exit = await Effect.runPromiseExit(dependencies[operation](options));
+    const update = operation === 'update';
+    if (Exit.isSuccess(exit)) {
+        return {
+            ok: {
+                json: update
+                    ? project.encodeProjectDependencyUpdateReport(exit.value)
+                    : project.encodeProjectDependenciesReport(exit.value),
+                text: update
+                    ? project.renderProjectDependencyUpdateReport(exit.value)
+                    : project.renderProjectDependenciesReport(exit.value),
+            },
+        };
+    }
+    const failure = exit.cause.reasons?.find((reason) => reason._tag === 'Fail')?.error;
+    if (failure === undefined || typeof failure.code !== 'string') {
+        return { error: { code: 'defect', message: String(exit.cause) } };
+    }
+    return {
+        error: {
+            code: failure.code,
+            message: failure.message,
+            text: update
+                ? project.renderProjectDependencyUpdateError(failure)
+                : project.renderProjectDependenciesError(failure),
+        },
+    };
+}
+
+function emptyDependencies(overrides = {}) {
+    return manifestValue({ dependencies: {}, ...overrides });
+}
+
+const dependencyCases = [
+    [
+        'add: first dependency',
+        'addDependency',
+        async (base) => ({
+            from: await stateProject(base, { lock: false, manifest: emptyDependencies() }),
+            identifier: '@example/a',
+            range: '^1.0.0',
+        }),
+    ],
+    [
+        'add: same range heals',
+        'addDependency',
+        async (base) => ({ from: await stateProject(base), identifier: '@example/a', range: '^1.0.0' }),
+    ],
+    [
+        'add: new range',
+        'addDependency',
+        async (base) => ({ from: await stateProject(base), identifier: '@example/a', range: '~1.0.0' }),
+    ],
+    [
+        'add: by canonical IRI',
+        'addDependency',
+        async (base) => ({
+            from: await stateProject(base, { lock: false, manifest: emptyDependencies() }),
+            identifier: A,
+            range: '^1.0.0',
+        }),
+    ],
+    [
+        'add: duplicate canonical',
+        'addDependency',
+        async (base) => ({ from: await stateProject(base), identifier: A, range: '^1.0.0' }),
+    ],
+    [
+        'add: no registry',
+        'addDependency',
+        async (base) => ({
+            from: await stateProject(base, { lock: false, manifest: emptyManifest() }),
+            identifier: '@example/a',
+            range: '^1.0.0',
+        }),
+    ],
+    [
+        'add: invalid range',
+        'addDependency',
+        async (base) => ({ from: await stateProject(base), identifier: '@example/a', range: ' ^1.0.0' }),
+    ],
+    [
+        'add: invalid identifier',
+        'addDependency',
+        async (base) => ({ from: await stateProject(base), identifier: 'example', range: '^1.0.0' }),
+    ],
+    [
+        'add: unknown alias',
+        'addDependency',
+        async (base) => ({ from: await stateProject(base), identifier: '@example/zzz', range: '^1.0.0' }),
+    ],
+    [
+        'add: unavailable registry',
+        'addDependency',
+        async (base) => ({
+            from: await stateProject(base, { lock: false, manifest: emptyDependencies() }),
+            identifier: '@example/a',
+            range: '^1.0.0',
+            registry: null,
+        }),
+    ],
+    [
+        'add: jsonc manifest',
+        'addDependency',
+        async (base) => ({
+            from: await stateProject(base, {
+                lock: false,
+                file: 'erden.config.jsonc',
+                format: 'jsonc',
+                manifest: emptyDependencies(),
+            }),
+            identifier: '@example/a',
+            range: '^1.0.0',
+        }),
+    ],
+    [
+        'add: yaml manifest',
+        'addDependency',
+        async (base) => ({
+            from: await stateProject(base, {
+                lock: false,
+                file: 'erden.config.yaml',
+                format: 'yaml',
+                manifest: emptyDependencies(),
+            }),
+            identifier: '@example/a',
+            range: '^1.0.0',
+        }),
+    ],
+    [
+        'add: committed, not installed',
+        'addDependency',
+        async (base) => ({
+            from: await stateProject(base, { lock: false, manifest: emptyDependencies() }),
+            identifier: '@example/a',
+            range: '^1.0.0',
+            registry: {
+                ...installRegistry(),
+                packages: installRegistry().packages.map((entry) => ({ ...entry, archive: '00' })),
+            },
+        }),
+    ],
+    [
+        'add: no manifest',
+        'addDependency',
+        async (base) => ({ from: join(base, 'nowhere'), identifier: '@example/a', range: '^1.0.0' }),
+    ],
+    [
+        'remove: by alias',
+        'removeDependency',
+        async (base) => ({ from: await stateProject(base), identifier: '@example/a' }),
+    ],
+    [
+        'remove: by canonical IRI',
+        'removeDependency',
+        async (base) => ({ from: await stateProject(base), identifier: A }),
+    ],
+    ['remove: transitive IRI', 'removeDependency', async (base) => ({ from: await stateProject(base), identifier: B })],
+    [
+        'remove: unknown',
+        'removeDependency',
+        async (base) => ({ from: await stateProject(base), identifier: '@example/zzz' }),
+    ],
+    [
+        'remove: without a lock',
+        'removeDependency',
+        async (base) => ({ from: await stateProject(base, { lock: false }), identifier: '@example/a' }),
+    ],
+    [
+        'remove: jsonc manifest',
+        'removeDependency',
+        async (base) => ({
+            from: await stateProject(base, { file: 'erden.config.jsonc', format: 'jsonc' }),
+            identifier: '@example/a',
+        }),
+    ],
+    [
+        'update: full graph',
+        'updateDependencies',
+        async (base) => ({ from: await stateProject(base), registry: newerRegistry() }),
+    ],
+    [
+        'update: targeted',
+        'updateDependencies',
+        async (base) => ({ from: await stateProject(base), identifier: '@example/a', registry: newerRegistry() }),
+    ],
+    ['update: nothing newer heals', 'updateDependencies', async (base) => ({ from: await stateProject(base) })],
+    [
+        'update: nothing newer, installed',
+        'updateDependencies',
+        async (base) => {
+            const store = await pathProject(base);
+            return { from: store.projectRoot, storeRoot: store.storeRoot };
+        },
+    ],
+    [
+        'update: without a lock',
+        'updateDependencies',
+        async (base) => ({ from: await stateProject(base, { lock: false }) }),
+    ],
+    [
+        'update: unknown target',
+        'updateDependencies',
+        async (base) => ({ from: await stateProject(base), identifier: '@example/zzz' }),
+    ],
+    [
+        'update: unavailable registry',
+        'updateDependencies',
+        async (base) => ({ from: await stateProject(base), registry: null }),
+    ],
+].map(([name, op, setup]) => ({ name, op, setup }));
+
+async function runDependencyCase(item, base) {
+    const sides = [];
+    for (const side of ['ts', 'rust']) {
+        await removeTree(base);
+        await fs.mkdir(join(base, 'nowhere'), { recursive: true });
+        const prepared = await item.setup(base);
+        const input = {
+            op: item.op,
+            cwd: base,
+            storeRoot: join(base, 'store'),
+            toolchain: TOOLCHAIN,
+            token: TOKEN,
+            registry: installRegistry(),
+            ...prepared,
+        };
+        const before = await treeOf(base);
+        const result = side === 'ts' ? await tsDependencies(input) : runProbe(input);
+        sides.push({ result, tree: stableTree(before, await treeOf(base)) });
+    }
+    return sides;
+}
+
 function report(label, expected, actual, summarize) {
     const left = JSON.stringify(sortKeys(expected));
     const right = JSON.stringify(sortKeys(actual));
@@ -3965,6 +4266,15 @@ try {
         total += 1;
         const [expected, actual] = await runInstallE2ECase(item, join(scratch, `case-${total}`));
         report(label, expected, actual, (side) => side.result.error?.code ?? side.result.ok.text.split('\n')[2]);
+    }
+    for (const item of dependencyCases) {
+        const label = `dependencies ${item.name}`;
+        if (filter && !label.includes(filter)) {
+            continue;
+        }
+        total += 1;
+        const [expected, actual] = await runDependencyCase(item, join(scratch, `case-${total}`));
+        report(label, expected, actual, (side) => side.result.error?.code ?? side.result.ok.text.split('\n')[0]);
     }
 } finally {
     if (!keep) {

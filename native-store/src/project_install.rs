@@ -563,7 +563,7 @@ pub fn install_project(
     )
 }
 
-fn sha256_hex(bytes: &[u8]) -> String {
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
         .iter()
         .map(|b| format!("{b:02x}"))
@@ -571,7 +571,7 @@ fn sha256_hex(bytes: &[u8]) -> String {
 }
 
 /// `runInstallCommittedState`.
-fn install_committed(
+pub(crate) fn install_committed(
     state: &StateInspection,
     toolchain: &LockToolchain,
     options: &InstallOptions,
