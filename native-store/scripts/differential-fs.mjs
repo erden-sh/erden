@@ -3420,6 +3420,196 @@ async function runLockCrashCase(mutations, previous, base) {
     return sides;
 }
 
+// `erden install` cases against a fixture registry that serves both packages; each case is built twice.
+function installRegistry() {
+    const { a, b } = encodedPackages();
+    return {
+        registryOrigin: 'https://registry.example',
+        aliases: [{ alias: '@example/a', canonicalIri: A }],
+        packages: [a, b].map((encoded) => ({
+            canonicalIri: encoded.manifest.canonicalIri,
+            version: encoded.manifest.version,
+            archiveSha256: encoded.archiveSha256,
+            manifest: encoded.manifest,
+            manifestText: `${JSON.stringify(encoded.manifest, null, 2)}\n`,
+            archive: Buffer.from(encoded.archiveBytes).toString('hex'),
+        })),
+    };
+}
+
+async function tsInstall(input) {
+    const registry =
+        input.registry === null
+            ? project.unavailableDependencyRegistry
+            : project.makeFixtureDependencyRegistry({
+                  registryOrigin: input.registry.registryOrigin,
+                  aliases: input.registry.aliases,
+                  packages: input.registry.packages.map((entry) => ({
+                      canonicalIri: entry.canonicalIri,
+                      version: entry.version,
+                      archiveSha256: entry.archiveSha256,
+                      manifest: entry.manifest,
+                      archive: Uint8Array.from(Buffer.from(entry.archive, 'hex')),
+                  })),
+              });
+    const installer = project.makeInstallProjectService(
+        statePort({ ...realLockOperations, token: () => input.token }),
+        contracts.makeCurrentToolchainService(() => input.toolchain),
+        registry,
+        project.makeLocalPackageStore(project.makeNodeStoreFileSystemPort({ token: () => input.token })),
+        { defaultStoreRoot: () => input.storeRoot, transactionResidue: project.nodeTransactionResidue },
+    );
+    const exit = await Effect.runPromiseExit(
+        installer.install({
+            ...(input.from === undefined ? {} : { from: input.from }),
+            ...(input.offline ? { offline: true } : {}),
+            ...(input.frozenLockfile ? { frozenLockfile: true } : {}),
+        }),
+    );
+    if (Exit.isSuccess(exit)) {
+        return {
+            ok: {
+                json: project.encodeInstallProjectReport(exit.value),
+                text: project.renderInstallProjectReport(exit.value),
+            },
+        };
+    }
+    const failure = exit.cause.reasons?.find((reason) => reason._tag === 'Fail')?.error;
+    if (failure === undefined || typeof failure.code !== 'string') {
+        return { error: { code: 'defect', message: String(exit.cause) } };
+    }
+    return {
+        error: { code: failure.code, message: failure.message, text: project.renderInstallProjectError(failure) },
+    };
+}
+
+function emptyManifest() {
+    const { registry: _registry, dependencies: _dependencies, ...rest } = manifestValue();
+    return contracts.normalizeManifestV1({ ...rest, dependencies: {} });
+}
+
+async function corruptObject(storeRoot, digestValue) {
+    const object = join(storeRoot, 'objects', digestValue);
+    const files = await treeOf(join(object, 'package'));
+    const file = files.find((line) => line.endsWith('.ttl') || / \d+ /u.test(line))?.split(' ')[0];
+    await overwrite(join(object, 'package', file), '<urn:x> <urn:p> <urn:o> .\n');
+}
+
+const installCasesE2E = [
+    ['lock missing, empty store', async (base) => ({ from: await stateProject(base, { lock: false }) })],
+    ['lock present, empty store', async (base) => ({ from: await stateProject(base) })],
+    [
+        'second install reuses everything',
+        async (base) => {
+            const store = await pathProject(base);
+            return { from: store.projectRoot, storeRoot: store.storeRoot };
+        },
+    ],
+    ['offline without a lock', async (base) => ({ from: await stateProject(base, { lock: false }), offline: true })],
+    ['offline with an empty store', async (base) => ({ from: await stateProject(base), offline: true })],
+    [
+        'frozen with a renamed root',
+        async (base) => ({
+            from: await stateProject(base, { manifest: manifestValue({ alias: '@example/renamed' }) }),
+            frozenLockfile: true,
+        }),
+    ],
+    [
+        'offline with a renamed root',
+        async (base) => ({
+            from: await stateProject(base, { manifest: manifestValue({ alias: '@example/renamed' }) }),
+            offline: true,
+        }),
+    ],
+    [
+        'frozen without a lock',
+        async (base) => ({ from: await stateProject(base, { lock: false }), frozenLockfile: true }),
+    ],
+    [
+        'empty dependencies',
+        async (base) => ({ from: await stateProject(base, { lock: false, manifest: emptyManifest() }) }),
+    ],
+    ['unavailable registry', async (base) => ({ from: await stateProject(base, { lock: false }), registry: null })],
+    [
+        'registry without the alias',
+        async (base) => ({
+            from: await stateProject(base, { lock: false }),
+            registry: { ...installRegistry(), aliases: [] },
+        }),
+    ],
+    [
+        'registry without the archive',
+        async (base) => ({
+            from: await stateProject(base),
+            registry: { ...installRegistry(), packages: installRegistry().packages.slice(1) },
+        }),
+    ],
+    [
+        'corrupt store object under an installed project',
+        async (base) => {
+            const store = await pathProject(base);
+            await corruptObject(store.storeRoot, store.packages.b.archiveSha256);
+            return { from: store.projectRoot, storeRoot: store.storeRoot };
+        },
+    ],
+    [
+        'corrupt store object is repaired',
+        async (base) => {
+            const store = await pathProject(base, { install: false });
+            await corruptObject(store.storeRoot, store.packages.b.archiveSha256);
+            return { from: store.projectRoot, storeRoot: store.storeRoot };
+        },
+    ],
+    [
+        'interrupted dependency transaction is recovered',
+        async (base) => {
+            const root = await stateProject(base, { lock: false });
+            await tsStateWrite(
+                { from: root, toolchain: TOOLCHAIN, lock: writeTarget(), token: OTHER_TOKEN },
+                crashingOperations(5, OTHER_TOKEN),
+            );
+            return { from: root };
+        },
+    ],
+    [
+        'unrecoverable residue',
+        async (base) => {
+            const root = await stateProject(base);
+            await fs.writeFile(join(root, `.erden.dependencies.lock.stage-${OTHER_TOKEN}`), 'x');
+            return { from: root };
+        },
+    ],
+    ['no manifest', async (base) => ({ from: join(base, 'nowhere') })],
+    [
+        'other toolchain',
+        async (base) => ({
+            from: await stateProject(base),
+            toolchain: { ...TOOLCHAIN, reasoner: { version: '2.0.0', sha256: digest('c') } },
+        }),
+    ],
+].map(([name, setup]) => ({ name, setup }));
+
+async function runInstallE2ECase(item, base) {
+    const sides = [];
+    for (const side of ['ts', 'rust']) {
+        await removeTree(base);
+        await fs.mkdir(join(base, 'nowhere'), { recursive: true });
+        const prepared = await item.setup(base);
+        const input = {
+            cwd: base,
+            storeRoot: join(base, 'store'),
+            toolchain: TOOLCHAIN,
+            token: TOKEN,
+            registry: installRegistry(),
+            ...prepared,
+        };
+        const before = await treeOf(base);
+        const result = side === 'ts' ? await tsInstall(input) : runProbe({ op: 'installProject', ...input });
+        sides.push({ result, tree: stableTree(before, await treeOf(base)) });
+    }
+    return sides;
+}
+
 function report(label, expected, actual, summarize) {
     const left = JSON.stringify(sortKeys(expected));
     const right = JSON.stringify(sortKeys(actual));
@@ -3766,6 +3956,15 @@ try {
                     `${side.crashed} -> ${side.result.error?.code ?? `${side.result.ok.status}/${side.result.ok.cleanup}`}`,
             );
         }
+    }
+    for (const item of installCasesE2E) {
+        const label = `install: ${item.name}`;
+        if (filter && !label.includes(filter)) {
+            continue;
+        }
+        total += 1;
+        const [expected, actual] = await runInstallE2ECase(item, join(scratch, `case-${total}`));
+        report(label, expected, actual, (side) => side.result.error?.code ?? side.result.ok.text.split('\n')[2]);
     }
 } finally {
     if (!keep) {
