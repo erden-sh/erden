@@ -1,0 +1,282 @@
+// The third-party notices and CycloneDX SBOM of the native front (native-cli/), for every target it is built for
+// (release/build-front.mjs). Generated from the exact locked dependency graph that `cargo metadata --filter-platform`
+// gives for each target, under the front's license policy (license-policy.json, the union of the engines' policies,
+// applied by reasoner/qualification/license-policy.mjs): an unknown, denied or unlicensed crate, or one whose complete
+// license terms are not found, fails the generation. License files are copied byte for byte and named by their SHA-256
+// digest, as in the engines' notices.
+//
+// Two inventories result, and every target must have one of them:
+// - `gate` (x86_64-unknown-linux-gnu): the front with the native gate, which links erden-reasoner and erden-shacl and
+//   their crates in process;
+// - `launcher` (every other target): the front that answers version and help and runs the Node.js CLI otherwise.
+// Each lists the crates linked into the executable, and then the build-time crates (build scripts, procedural macros
+// and what only they use), which are in the SBOM and the notices but not in the executable. Erden's own crates
+// (erden-front, erden-gate, erden-reasoner, erden-shacl) are covered by the archive's LICENSE and NOTICE.
+//
+// front-notices.json records the native-cli/Cargo.lock digest the outputs are of; scripts/test/front-notices.test.mjs
+// fails when the lock changes without a regeneration.
+//
+// Usage: node native-cli/qualification/generate-notices.mjs [--offline]
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+
+import { selectLicenses } from '../../reasoner/qualification/license-policy.mjs';
+import { FRONT_TARGETS } from '../../release/build-front.mjs';
+
+const qualification = import.meta.dirname;
+const crate = resolve(qualification, '..');
+const policy = JSON.parse(readFileSync(join(qualification, 'license-policy.json'), 'utf8'));
+/** Erden's own crates: the archive's LICENSE and NOTICE cover them. */
+const OWN_CRATES = Object.freeze(['erden-front', 'erden-gate', 'erden-reasoner', 'erden-shacl']);
+/** The inventory each target must have. */
+export const NOTICE_SETS = Object.freeze({ 'x86_64-unknown-linux-gnu': 'gate' });
+export const DEFAULT_NOTICE_SET = 'launcher';
+const LICENSE_NAMES = /^(?:licen[cs]e|copying|copyright|notice|unlicense)(?:[._-].*)?$/iu;
+
+function hash(bytes) {
+    return createHash('sha256').update(bytes).digest('hex');
+}
+
+/** The notice set of a front target. */
+export function noticeSetOf(target) {
+    return NOTICE_SETS[target] ?? DEFAULT_NOTICE_SET;
+}
+
+/** The SHA-256 of native-cli/Cargo.lock, as front-notices.json records it. */
+export function cargoLockDigest(root = crate) {
+    return `sha256:${hash(readFileSync(join(root, 'Cargo.lock')))}`;
+}
+
+function licenseFilesOf(item) {
+    let directory = dirname(item.manifest_path);
+    // A registry crate holds its own license files; a crate from a git repository may keep them at the repository root.
+    const depth = item.source?.startsWith('registry+') === true ? 1 : 5;
+    const found = [];
+    for (let level = 0; level < depth; level += 1) {
+        for (const name of readdirSync(directory)) {
+            const path = join(directory, name);
+            if (LICENSE_NAMES.test(name) && statSync(path).isFile()) {
+                found.push(path);
+            }
+            // PurRDF ships its license texts, third-party ones included, under a `licenses/` directory (as the shacl
+            // qualification reads them).
+            if (/^licen[cs]es$/iu.test(name) && statSync(path).isDirectory()) {
+                for (const entry of readdirSync(path, { recursive: true, withFileTypes: true })) {
+                    if (entry.isFile()) {
+                        found.push(join(entry.parentPath, entry.name));
+                    }
+                }
+            }
+        }
+        const parent = dirname(directory);
+        if (parent === directory) {
+            break;
+        }
+        directory = parent;
+    }
+    return [...new Set(found)].sort();
+}
+
+/** The crates of `target`'s locked graph, each with whether it is linked into the executable. */
+function inventory(target, offline) {
+    const metadata = JSON.parse(
+        execFileSync(
+            'cargo',
+            [
+                'metadata',
+                '--locked',
+                ...(offline ? ['--offline'] : []),
+                '--format-version',
+                '1',
+                '--filter-platform',
+                target,
+            ],
+            { cwd: crate, encoding: 'utf8', maxBuffer: 1 << 28 },
+        ),
+    );
+    const packages = new Map(metadata.packages.map((item) => [item.id, item]));
+    const nodes = new Map(metadata.resolve.nodes.map((node) => [node.id, node]));
+    const procMacro = (id) => packages.get(id).targets.some((entry) => entry.kind.includes('proc-macro'));
+    function closure(start, follow) {
+        const seen = new Set();
+        const pending = [start];
+        while (pending.length > 0) {
+            const id = pending.pop();
+            if (seen.has(id)) {
+                continue;
+            }
+            seen.add(id);
+            for (const dependency of nodes.get(id)?.deps ?? []) {
+                if (follow(dependency)) {
+                    pending.push(dependency.pkg);
+                }
+            }
+        }
+        return seen;
+    }
+    const root = metadata.resolve.root;
+    // Linked: reached by normal dependencies alone, never through a procedural macro (which runs in the compiler).
+    const linked = closure(
+        root,
+        (dependency) => dependency.dep_kinds.some((kind) => kind.kind === null) && !procMacro(dependency.pkg),
+    );
+    const all = closure(root, (dependency) => dependency.dep_kinds.some((kind) => kind.kind !== 'dev'));
+    return [...all]
+        .map((id) => packages.get(id))
+        .filter((item) => !(item.source === null && OWN_CRATES.includes(item.name)))
+        .map((item) => {
+            if (item.source === null) {
+                throw new Error(`${item.name} is a path dependency that is not one of Erden's own crates`);
+            }
+            return { item, linked: linked.has(item.id) };
+        })
+        .sort((left, right) =>
+            `${left.item.name}@${left.item.version}` < `${right.item.name}@${right.item.version}` ? -1 : 1,
+        );
+}
+
+/** The record of one crate: its selected licenses and its license files, checked for complete terms. */
+function record({ item, linked }) {
+    const component = `${item.name}@${item.version}`;
+    const selected = selectLicenses(item.license, policy, component);
+    const files = licenseFilesOf(item).map((path) => {
+        const bytes = readFileSync(path);
+        return { originalName: basename(path), path, sha256: hash(bytes), text: bytes.toString('utf8') };
+    });
+    if (files.length === 0) {
+        throw new Error(`No license or notice file found for ${component}`);
+    }
+    for (const identifier of selected) {
+        const markers = policy.completeTextMarkers[identifier];
+        if (!Array.isArray(markers) || !files.some((file) => markers.every((marker) => file.text.includes(marker)))) {
+            throw new Error(`The complete ${identifier} terms of ${component} were not found`);
+        }
+    }
+    return {
+        name: item.name,
+        version: item.version,
+        license: item.license,
+        selected,
+        source: item.source,
+        checksum: item.checksum ?? null,
+        repository: item.repository ?? null,
+        linked,
+        files: files.map(({ originalName, path, sha256 }) => ({ originalName, path, sha256 })),
+    };
+}
+
+function purl(entry) {
+    const base = `pkg:cargo/${encodeURIComponent(entry.name)}@${encodeURIComponent(entry.version)}`;
+    return entry.source.startsWith('git+') ? `${base}?vcs_url=${encodeURIComponent(entry.source)}` : base;
+}
+
+function noticeLine(entry) {
+    const files = entry.files
+        .map((file) => `licenses/${file.sha256}.txt (${file.originalName}, sha256:${file.sha256})`)
+        .join(', ');
+    return `- ${entry.name} ${entry.version}: declared \`${entry.license}\`; selected ${entry.selected.map((license) => `\`${license}\``).join(' and ')}; ${files}`;
+}
+
+/** Writes one notice set: THIRD-PARTY-NOTICES.md, licenses/ and sbom.json under `<qualification>/<set>/`. */
+function writeSet(set, entries, targets, lock) {
+    const directory = join(qualification, set);
+    rmSync(directory, { recursive: true, force: true });
+    mkdirSync(join(directory, 'licenses'), { recursive: true });
+    for (const entry of entries) {
+        for (const file of entry.files) {
+            copyFileSync(file.path, join(directory, 'licenses', `${file.sha256}.txt`));
+        }
+    }
+    const linked = entries.filter((entry) => entry.linked);
+    const buildTime = entries.filter((entry) => !entry.linked);
+    const lines = [
+        '# Third-party notices: the native front',
+        '',
+        `The crates of the native front \`erden\` (native-cli/) for ${targets.map((target) => `\`${target}\``).join(', ')}, generated by native-cli/qualification/generate-notices.mjs from the locked dependency graph (native-cli/Cargo.lock, ${lock}). The policy rejects unknown, denied or unlicensed crates and requires the complete terms of every selected license. Each license file is copied byte for byte and named by its SHA-256 digest.`,
+        '',
+        '## Linked into the executable',
+        '',
+        ...linked.flatMap((entry) => [noticeLine(entry), '']),
+        '## Used only to build it',
+        '',
+        'Build scripts, procedural macros and the crates only they use. None of their code is in the executable.',
+        '',
+        ...buildTime.flatMap((entry) => [noticeLine(entry), '']),
+    ];
+    writeFileSync(join(directory, 'THIRD-PARTY-NOTICES.md'), `${lines.join('\n').trimEnd()}\n`);
+    const sbom = {
+        $schema: 'https://cyclonedx.org/schema/bom-1.6.schema.json',
+        bomFormat: 'CycloneDX',
+        specVersion: '1.6',
+        version: 1,
+        metadata: {
+            component: {
+                'bom-ref': 'pkg:cargo/erden-front',
+                type: 'application',
+                name: 'erden-front',
+                licenses: [{ license: { id: 'Apache-2.0' } }],
+            },
+            properties: [
+                { name: 'erden:cargo-lock-sha256', value: lock },
+                { name: 'erden:targets', value: targets.join(' ') },
+            ],
+        },
+        components: entries.map((entry) => ({
+            'bom-ref': purl(entry),
+            type: 'library',
+            name: entry.name,
+            version: entry.version,
+            purl: purl(entry),
+            licenses: [{ expression: entry.license }],
+            ...(entry.checksum === null ? {} : { hashes: [{ alg: 'SHA-256', content: entry.checksum }] }),
+            ...(entry.repository === null ? {} : { externalReferences: [{ type: 'vcs', url: entry.repository }] }),
+            scope: entry.linked ? 'required' : 'excluded',
+            properties: [
+                { name: 'erden:linked', value: String(entry.linked) },
+                { name: 'erden:locked-source', value: entry.source },
+                { name: 'erden:selected-licenses', value: entry.selected.join(' AND ') },
+            ],
+        })),
+    };
+    writeFileSync(join(directory, 'sbom.json'), `${JSON.stringify(sbom, null, 4)}\n`);
+}
+
+function main() {
+    const { values } = parseArgs({ options: { offline: { type: 'boolean', default: false } } });
+    const sets = new Map();
+    for (const target of FRONT_TARGETS) {
+        const entries = inventory(target, values.offline).map(record);
+        const set = noticeSetOf(target);
+        const existing = sets.get(set);
+        const comparable = JSON.stringify(entries);
+        if (existing !== undefined && existing.comparable !== comparable) {
+            throw new Error(
+                `${target}'s crates are not those of the other ${set} targets; give it a notice set of its own`,
+            );
+        }
+        sets.set(set, { entries, comparable, targets: [...(existing?.targets ?? []), target] });
+    }
+    const lock = cargoLockDigest();
+    for (const [set, { entries, targets }] of sets) {
+        writeSet(set, entries, targets, lock);
+    }
+    const index = {
+        schemaVersion: 1,
+        cargoLockSha256: lock,
+        targets: Object.fromEntries(FRONT_TARGETS.map((target) => [target, noticeSetOf(target)])),
+    };
+    writeFileSync(join(qualification, 'front-notices.json'), `${JSON.stringify(index, null, 4)}\n`);
+    for (const [set, { entries }] of sets) {
+        const linked = entries.filter((entry) => entry.linked).length;
+        process.stdout.write(
+            `${set}: ${String(linked)} linked crates, ${String(entries.length - linked)} build-time\n`,
+        );
+    }
+}
+
+if (import.meta.main) {
+    main();
+}
