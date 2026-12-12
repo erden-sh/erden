@@ -7,7 +7,8 @@
 // On Unix `bin/erden` is the native front and `lib/erden-node` the single executable: the front's `help` and
 // `--version` must be the single executable's, byte for byte. Where the front runs the native check (linux-x64), it
 // must answer `erden check --json` on a project the native check takes (`nativeFixture`) itself, with the Node.js CLI
-// out of reach, and print what the single executable prints for it.
+// out of reach, and print what the single executable prints for it, with the nativeGate flag and without it (the
+// default).
 import { spawnSync } from 'node:child_process';
 import { cpSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -150,7 +151,14 @@ function frontSmoke(root, home, directory, help, nativeFixture) {
     if (warm !== native) {
         throw new Error('A second native check printed another report');
     }
-    return { help: 'matches', version: 'matches', nativeCheck: 'matches' };
+    // The shipped default: no flag set, the native check is on, and the front answers it with the same report.
+    const byDefault = erden(root, ['check', project, '--json'], home, directory, 'erden', {
+        ERDEN_NODE_CLI: join(directory, 'no-node-cli'),
+    });
+    if (byDefault !== native) {
+        throw new Error("The front's default check did not print the native check's report");
+    }
+    return { help: 'matches', version: 'matches', nativeCheck: 'matches', defaultCheck: 'native' };
 }
 
 /** The query the smoke runs: every triple of the project, counted. */

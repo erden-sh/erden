@@ -2,8 +2,8 @@
 // examples/erden-demo as a user would: `erden doctor` (both engines verified), `erden init`, `erden check`,
 // `erden query` (the local SPARQL engine) and `erden pack`. Then it changes one byte of the installed reasoner and requires `erden check` to refuse with the
 // integrity error. Where the archive's native front runs the native check (linux-x64), it also checks a project the
-// native check takes, twice, with the Node.js CLI out of reach (so the front must answer itself, the second time from
-// its recorded engine verification), and after the change requires that check to be refused too: the front hashes the
+// native check takes, twice with the nativeGate flag and once without it (the default), with the Node.js CLI out of
+// reach (so the front must answer itself, the second time from its recorded engine verification), and after the change requires that check to be refused too: the front hashes the
 // changed reasoner again, finds it is not the pinned one and hands the check to the single executable, which refuses.
 // On Unix, the installed lib/erden-node must print the version bin/erden does. The install script is written for the
 // archive's own build record, so this runs before the pins are committed (in the mint) as well as after. `--archive` is any archive the record names: the .tar.gz or .zip, or
@@ -65,6 +65,9 @@ if [ -n "$native" ]; then
     ERDEN_FUTURE_FLAGS=${NATIVE_CHECK_FLAGS} ERDEN_NODE_CLI=/nonexistent/erden-node "$erden" check native --json > native-check.json
     ERDEN_FUTURE_FLAGS=${NATIVE_CHECK_FLAGS} ERDEN_NODE_CLI=/nonexistent/erden-node "$erden" check native --json > native-warm.json
     cmp native-check.json native-warm.json
+    # The shipped default: no flag set, the front answers the native check itself.
+    env -u ERDEN_FUTURE_FLAGS ERDEN_NODE_CLI=/nonexistent/erden-node "$erden" check native --json > native-default.json
+    cmp native-check.json native-default.json
     # Both runs exited 0, so the check passed; its report is longer than the summary below keeps.
     echo passed > native-check.txt
 fi
@@ -275,7 +278,7 @@ export function checkOutputs(text, { native = false } = {}) {
                 `The native check refused the changed reasoner without the integrity error: ${String(outputs['native-tampered'])}`,
             );
         }
-        nativeCheck = { outcome: 'passed', warm: 'same report', tampered: 'refused' };
+        nativeCheck = { outcome: 'passed', warm: 'same report', default: 'same report', tampered: 'refused' };
     }
     return {
         doctor: doctor.outcome,
