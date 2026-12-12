@@ -60,26 +60,24 @@ pub fn release_node(root: &Path, windows: bool) -> PathBuf {
     })
 }
 
+/// The release root of a front at `<root>/bin/erden` (`erden.exe` on Windows) with the Node.js single executable
+/// beside it at `<root>/lib/erden-node`, or None for any other executable (a checkout's build above all).
+pub fn release_root(executable: &Path, windows: bool, case_insensitive: bool) -> Option<&Path> {
+    let bin = executable.parent()?;
+    let root = bin.parent()?;
+    let name = executable.file_name()?.to_str()?;
+    let bin_name = bin.file_name()?.to_str()?;
+    let expected = if windows { "erden.exe" } else { "erden" };
+    (same(name, expected, case_insensitive)
+        && same(bin_name, "bin", case_insensitive)
+        && release_node(root, windows).is_file())
+    .then_some(root)
+}
+
 pub fn describe(probe: &Probe) -> (Method, Option<PathBuf>) {
-    let Some(bin) = probe.executable.parent() else {
+    let Some(root) = release_root(probe.executable, probe.windows, probe.case_insensitive) else {
         return (Method::Source, None);
     };
-    let Some(root) = bin.parent() else {
-        return (Method::Source, None);
-    };
-    let name = probe
-        .executable
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("");
-    let bin_name = bin.file_name().and_then(|name| name.to_str()).unwrap_or("");
-    let expected = if probe.windows { "erden.exe" } else { "erden" };
-    if !same(name, expected, probe.case_insensitive)
-        || !same(bin_name, "bin", probe.case_insensitive)
-        || !release_node(root, probe.windows).is_file()
-    {
-        return (Method::Source, None);
-    }
     let Some(root_text) = text(root) else {
         return (Method::Source, None);
     };
