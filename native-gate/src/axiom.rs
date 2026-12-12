@@ -282,8 +282,18 @@ pub struct Ax {
 }
 
 impl Axiom {
-    /// The semantic axiom of `triple`. The message is the gate's refusal text.
-    pub fn of(triple: &Triple, kinds: &HashMap<String, String>) -> Result<Self, String> {
+    /// The semantic axiom of `triple`, or None for a statement the check accepts outside the
+    /// reasoner request: an undeclared predicate outside the RDF, RDFS, OWL and XSD namespaces
+    /// (read as an annotation property, with a warning), or `rdfs:seeAlso`/`owl:versionIRI`, each
+    /// with an IRI or literal value. The message is the gate's refusal text.
+    pub fn of(triple: &Triple, kinds: &HashMap<String, String>) -> Result<Option<Self>, String> {
+        if accepted(triple, kinds) {
+            return Ok(None);
+        }
+        Self::reasoned(triple, kinds).map(Some)
+    }
+
+    fn reasoned(triple: &Triple, kinds: &HashMap<String, String>) -> Result<Self, String> {
         let predicate = triple.predicate.as_str();
         if predicate == RDF_TYPE {
             let object = iri(&triple.object, "a type")?;
@@ -292,6 +302,9 @@ impl Axiom {
                     entity,
                     iri: iri(&triple.subject, "a declaration")?,
                 });
+            }
+            if reserved(&object) && object != OWL_THING {
+                return Err(format!("this gate does not read the reserved type {object}"));
             }
             return Ok(Self::ClassAssertion {
                 class: object,
@@ -599,6 +612,42 @@ fn iri(term: &Object, role: &str) -> Result<String, String> {
         Object::Iri(value) => Ok(value.clone()),
         _ => Err(format!("{role} must be an IRI in this gate")),
     }
+}
+
+const OWL_THING: &str = "http://www.w3.org/2002/07/owl#Thing";
+const RDFS_SEE_ALSO: &str = "http://www.w3.org/2000/01/rdf-schema#seeAlso";
+const OWL_VERSION_IRI: &str = "http://www.w3.org/2002/07/owl#versionIRI";
+
+/// The namespaces the check reserves (its profile partition's `isReserved`).
+pub fn reserved(iri: &str) -> bool {
+    [
+        "http://www.w3.org/2002/07/owl#",
+        "http://www.w3.org/2000/01/rdf-schema#",
+        "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
+        "http://www.w3.org/2001/XMLSchema#",
+    ]
+    .iter()
+    .any(|namespace| iri.starts_with(namespace))
+}
+
+/// Whether the check accepts `triple` outside the reasoner request (see `Axiom::of`).
+pub fn accepted(triple: &Triple, kinds: &HashMap<String, String>) -> bool {
+    let predicate = triple.predicate.as_str();
+    if !matches!(triple.subject, Object::Iri(_)) || matches!(triple.object, Object::Blank(_)) {
+        return false;
+    }
+    if predicate == RDFS_SEE_ALSO || predicate == OWL_VERSION_IRI {
+        return true;
+    }
+    !kinds.contains_key(predicate) && !reserved(predicate) && !predicate.starts_with(EVIDENCE)
+}
+
+/// Whether `triple` is an undeclared predicate read as an annotation property, which the check
+/// reports with a warning.
+pub fn undeclared(triple: &Triple, kinds: &HashMap<String, String>) -> bool {
+    accepted(triple, kinds)
+        && triple.predicate != RDFS_SEE_ALSO
+        && triple.predicate != OWL_VERSION_IRI
 }
 
 fn entity_kind(iri: &str) -> Option<&'static str> {

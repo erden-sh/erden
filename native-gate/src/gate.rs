@@ -4,7 +4,7 @@
 
 #![allow(clippy::collapsible_if)]
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -306,6 +306,11 @@ fn try_slice_reuse(
     let new_request = format!("request:{}", new_input.trim_start_matches("sha256:"));
     let cached = crate::tier::stored_output(dir, prov_dir, REASONER_PIN, SHACL_PIN)?;
     let mut stdout = String::from_utf8(cached.stdout).ok()?;
+    // The first use of an undeclared annotation property is a line and column, which an edit
+    // that leaves the statements alone can still move.
+    if stdout.contains("\"undeclaredAnnotationProperties\"") {
+        return None;
+    }
     if !stdout.contains(&index.input_digest) || !stdout.contains(&index.request_id) {
         return None;
     }
@@ -776,6 +781,20 @@ fn build_report(
     }
     let kinds = property_kinds(ontology.iter())?;
     ph("p_kinds");
+    let (undeclared, mut warnings) =
+        undeclared_section(project, &ontology, &ontology_files, &kinds)?;
+    // The report's warnings are ordered by stage, code and message.
+    warnings.sort_by(|left, right| {
+        let key = |item: &Value| {
+            format!(
+                "{}\u{0}{}\u{0}{}",
+                item["stage"].as_str().unwrap_or(""),
+                item["code"].as_str().unwrap_or(""),
+                item["message"].as_str().unwrap_or("")
+            )
+        };
+        cmp_utf16(&key(left), &key(right))
+    });
     let asserted_counts = occurrences(ontology.iter());
     let changed =
         prov.map(|saved| Changed::of(saved, &ontology, &ontology_files, &loaded_unchanged));
@@ -993,11 +1012,14 @@ fn build_report(
                 "details": {"conforms": true, "warnings": 0, "citations": []},
             },
         },
-        "warnings": [],
+        "warnings": warnings,
         "outcome": if passed { "passed" } else { "failed" },
     });
-    // Moved in rather than serialized from a reference by `json!` (a copy of every item).
     let mut report = report;
+    if let Some(items) = undeclared {
+        report["undeclaredAnnotationProperties"] = items;
+    }
+    // Moved in rather than serialized from a reference by `json!` (a copy of every item).
     report["reasoning"]["inferred"] = inferred_values;
     let _ = owner;
     let fallback = reasoner_fallback(reasoner_mode, prov.is_some(), &deleted, &added);
@@ -1283,7 +1305,11 @@ fn axiom_set(
     let mut axioms = Vec::with_capacity(triples.len());
     let mut ids_in_order = Vec::with_capacity(triples.len());
     for (position, triple) in triples.iter().enumerate() {
-        let axiom = crate::axiom::Axiom::of(triple, kinds).map_err(Refusal::closed)?;
+        let Some(axiom) = crate::axiom::Axiom::of(triple, kinds).map_err(Refusal::closed)? else {
+            // Accepted outside the request: no axiom, and an empty id where the slice stores one.
+            ids_in_order.push(String::new());
+            continue;
+        };
         let id =
             if let Some(stored) = stored_ids.and_then(|ids| ids.get(position).copied().flatten()) {
                 (*stored).to_owned()
@@ -1723,7 +1749,9 @@ impl<'a> Changed<'a> {
         let mut balance: HashMap<&Triple, i64> = HashMap::new();
         let hierarchy = |triple: &Triple| {
             crate::axiom::Axiom::of(triple, kinds)
-                .map(|axiom| matches!(axiom.kind(), "Declaration" | "SubClassOf"))
+                .map(|axiom| {
+                    axiom.is_some_and(|axiom| matches!(axiom.kind(), "Declaration" | "SubClassOf"))
+                })
         };
         for item in &self.old {
             if hierarchy(&item.triple).ok()? {
@@ -1871,7 +1899,12 @@ fn axiom_id_sets(prov: Option<&Prov>, set: &AxiomSet) -> IdDelta {
             known: false,
         };
     }
-    let new: HashSet<&str> = set.ids_in_order.iter().map(String::as_str).collect();
+    let new: HashSet<&str> = set
+        .ids_in_order
+        .iter()
+        .map(String::as_str)
+        .filter(|id| !id.is_empty())
+        .collect();
     IdDelta {
         deleted: old.difference(&new).map(|id| (*id).to_owned()).collect(),
         added: new.difference(&old).map(|id| (*id).to_owned()).collect(),
@@ -3311,6 +3344,132 @@ fn result_path(value: &Value) -> String {
         return predicate.to_owned();
     }
     String::new()
+}
+
+/// The check's quad key of a statement (`quadKey`): each term with its UTF-16 length, a literal
+/// as the JSON of its value, language, datatype and direction, and the default graph.
+fn quad_key(triple: &Triple) -> String {
+    fn term(out: &mut String, term: &Object) {
+        match term {
+            Object::Iri(iri) => out.push_str(&format!("N{}:{iri}", utf16_len(iri))),
+            Object::Blank(label) => out.push_str(&format!("B{}:{label}", utf16_len(label))),
+            Object::Literal {
+                lexical,
+                datatype,
+                language,
+            } => {
+                out.push('L');
+                out.push_str(
+                    &serde_json::to_string(&json!([
+                        lexical,
+                        language.as_deref().unwrap_or(""),
+                        datatype,
+                        ""
+                    ]))
+                    .unwrap_or_default(),
+                );
+            }
+        }
+    }
+    let mut key = String::new();
+    term(&mut key, &triple.subject);
+    key.push('|');
+    term(&mut key, &Object::Iri(triple.predicate.clone()));
+    key.push('|');
+    term(&mut key, &triple.object);
+    key.push_str("|D");
+    key
+}
+
+fn utf16_len(text: &str) -> usize {
+    text.encode_utf16().count()
+}
+
+/// The check's `undeclaredAnnotationProperties` section and its warnings: each undeclared
+/// predicate read as an annotation property, with its count of distinct statements, the files
+/// that assert them, and where its first statement in quad-key order is written.
+fn undeclared_section(
+    project: &Project,
+    triples: &[Triple],
+    files: &[&str],
+    kinds: &HashMap<String, String>,
+) -> Result<(Option<Value>, Vec<Value>), Refusal> {
+    // property -> statement key -> files asserting it
+    let mut uses: BTreeMap<&str, BTreeMap<String, BTreeSet<&str>>> = BTreeMap::new();
+    for (triple, file) in triples.iter().zip(files) {
+        if crate::axiom::undeclared(triple, kinds) {
+            uses.entry(triple.predicate.as_str())
+                .or_default()
+                .entry(quad_key(triple))
+                .or_default()
+                .insert(file);
+        }
+    }
+    if uses.is_empty() {
+        return Ok((None, Vec::new()));
+    }
+    let mut located: HashMap<&str, HashMap<String, crate::turtle::Position>> = HashMap::new();
+    let mut items = Vec::new();
+    let mut warnings = Vec::new();
+    for (property, statements) in &uses {
+        let mut all: Vec<&str> = statements.values().flatten().copied().collect();
+        all.sort_by(|left, right| cmp_utf16(left, right));
+        all.dedup();
+        let (first_key, first_files) = statements.iter().next().expect("one statement");
+        // Code-point order; the files that assert the first statement, the preferred one first.
+        let preferred = all.iter().min().copied();
+        let chosen = preferred
+            .filter(|file| first_files.contains(file))
+            .or_else(|| first_files.iter().next().copied())
+            .ok_or_else(|| Refusal::closed("an undeclared statement has no file"))?;
+        if !located.contains_key(chosen) {
+            let file = project
+                .ontology_files
+                .iter()
+                .find(|file| file.name == chosen)
+                .ok_or_else(|| Refusal::closed("an undeclared statement's file is not loaded"))?;
+            if !file.name.ends_with(".ttl") {
+                return Err(Refusal::closed(
+                    "this gate locates undeclared annotation properties in Turtle only",
+                ));
+            }
+            let text = utf8(&file.bytes, &file.name)?;
+            let statements = crate::turtle::locate(
+                text,
+                crate::turtle::Options {
+                    base: Some(&project.canonical_iri),
+                    labels: crate::turtle::Labels::Source(""),
+                },
+            )
+            .map_err(|error| Refusal::closed(error.message))?;
+            let mut positions = HashMap::new();
+            for (triple, position) in statements {
+                positions.entry(quad_key(&triple)).or_insert(position);
+            }
+            located.insert(chosen, positions);
+        }
+        let position = located[chosen]
+            .get(first_key)
+            .copied()
+            .ok_or_else(|| Refusal::closed("an undeclared statement has no position"))?;
+        let count = statements.len();
+        let at = format!("{chosen}:{}:{}", position.line, position.column);
+        warnings.push(json!({
+            "stage": "reasoning",
+            "code": "undeclared-annotation-property",
+            "message": format!(
+                "{property} is used in {count} statement{} without a declaration, so it is read as an annotation property and not reasoned over (first use at {at}); declare it to make this explicit",
+                if count == 1 { "" } else { "s" }
+            ),
+        }));
+        items.push(json!({
+            "property": property,
+            "statementCount": count,
+            "files": all,
+            "firstUse": {"file": chosen, "line": position.line, "column": position.column},
+        }));
+    }
+    Ok((Some(Value::Array(items)), warnings))
 }
 
 /// The order the check's report gives findings: severity, focus, path, shape and message, then
