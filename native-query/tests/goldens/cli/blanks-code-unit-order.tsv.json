@@ -1,0 +1,4 @@
+{
+    "exit": 0,
+    "stdout": "?s\t?o\n<https://example.invalid/erden/query-corpus/blanks#hub>\t\"hub\"\n<https://example.invalid/erden/query-corpus/blanks#ﬁ>\t\"ligature (U+FB01)\"\n<https://example.invalid/erden/query-corpus/blanks#～>\t\"fullwidth tilde (U+FF5E)\"\n<https://example.invalid/erden/query-corpus/blanks#𐐀>\t\"deseret (U+10400)\"\n<https://example.invalid/erden/query-corpus/blanks#😀>\t\"astral (U+1F600)\"\n"
+}

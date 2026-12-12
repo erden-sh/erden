@@ -1,0 +1,184 @@
+//! The asserted dataset of a project's own sources: the slice of `QueryProjectService.prepare({ regime: 'asserted' })`
+//! this crate reproduces. A project is in the slice when its manifest is an `erden.config.json` that declares no
+//! dependencies, its lock (if any) locks no packages, and every ontology selector names Turtle or N-Triples (a file,
+//! or a directory of Turtle files) that this reader parses. Anything else is refused, so the caller runs the Node.js
+//! CLI; a refusal's text is for logs, not for users.
+//!
+//! Only what the dataset's bytes depend on is read here. The rest of the Node.js CLI's checks on a project (manifest
+//! schema, lock integrity, the current toolchain, path policy) stay with the caller.
+
+use std::fs;
+use std::path::{Component, Path, PathBuf};
+
+use serde_json::Value;
+
+use super::term::compare_utf16;
+use super::{Dataset, Refusal, Source, Syntax, assemble};
+
+/// A project's asserted dataset and the fields of the answer that name the project.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PreparedProject {
+    pub canonical_iri: String,
+    /// The manifest, relative to the project root.
+    pub manifest_file: String,
+    pub dataset: Dataset,
+}
+
+const MANIFEST: &str = "erden.config.json";
+const OTHER_MANIFESTS: [&str; 4] = ["erden.config.jsonc", "erden.config.yml", "erden.config.yaml", "erden.config.toml"];
+
+fn refuse<T>(message: impl Into<String>) -> Result<T, Refusal> {
+    Err(Refusal(message.into()))
+}
+
+/// Ontology file extensions Erden reads, or refuses by name; anything else is a directory selector.
+const FILE_SELECTOR_EXTENSIONS: [&str; 8] = [".ttl", ".nt", ".rdf", ".owl", ".jsonld", ".nq", ".trig", ".n3"];
+
+/// `path.extname`, lower-cased: a name that starts with its only dot has none.
+fn lower_extension(locator: &str) -> String {
+    let name = locator.rsplit(['/', '\\']).next().unwrap_or_default();
+    match name.rfind('.') {
+        Some(dot) if dot > 0 => name[dot..].to_ascii_lowercase(),
+        _ => String::new(),
+    }
+}
+
+fn regular_file(path: &Path) -> Result<fs::Metadata, Refusal> {
+    let metadata = fs::symlink_metadata(path).map_err(|error| Refusal(format!("{}: {error}", path.display())))?;
+    if !metadata.file_type().is_file() {
+        return refuse(format!("{} is not a regular file", path.display()));
+    }
+    Ok(metadata)
+}
+
+/// Strict UTF-8, one leading BOM removed: `new TextDecoder('utf-8', { fatal: true })`.
+fn decode(bytes: Vec<u8>, path: &Path) -> Result<String, Refusal> {
+    let mut text = String::from_utf8(bytes).map_err(|_| Refusal(format!("{} is not UTF-8", path.display())))?;
+    if text.starts_with('\u{feff}') {
+        text.drain(..3);
+    }
+    Ok(text)
+}
+
+/// A manifest source entry as a relative path that stays inside the project.
+fn relative_entry(entry: &str) -> Result<PathBuf, Refusal> {
+    if entry.is_empty() || entry.contains('\\') || entry.contains('\0') {
+        return refuse(format!("source {entry:?} is outside the native slice"));
+    }
+    let path = Path::new(entry);
+    if path.components().any(|component| !matches!(component, Component::Normal(_) | Component::CurDir)) {
+        return refuse(format!("source {entry:?} is outside the native slice"));
+    }
+    Ok(path.to_path_buf())
+}
+
+/// Reads the project at `root` (an absolute path) and assembles its asserted dataset.
+pub fn prepare_asserted(root: &Path) -> Result<PreparedProject, Refusal> {
+    if !root.is_absolute() {
+        return refuse("the project root must be absolute");
+    }
+    // A path through a symbolic link is the Node.js CLI's to refuse.
+    match fs::canonicalize(root) {
+        Ok(real) if real == root => {}
+        _ => return refuse("the project root is not its own real path"),
+    }
+    for other in OTHER_MANIFESTS {
+        if fs::symlink_metadata(root.join(other)).is_ok() {
+            return refuse(format!("{other} is outside the native slice"));
+        }
+    }
+    let manifest_path = root.join(MANIFEST);
+    let metadata = regular_file(&manifest_path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if metadata.permissions().mode() & 0o7777 != 0o644 {
+            return refuse("the manifest's mode is not 0644");
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = metadata;
+    let manifest_text = decode(
+        fs::read(&manifest_path).map_err(|error| Refusal(format!("{MANIFEST}: {error}")))?,
+        &manifest_path,
+    )?;
+    let manifest: Value =
+        serde_json::from_str(&manifest_text).map_err(|error| Refusal(format!("{MANIFEST}: {error}")))?;
+    if manifest.get("schemaVersion") != Some(&Value::from(1)) {
+        return refuse("the manifest schema version is outside the native slice");
+    }
+    let Some(canonical_iri) = manifest.get("canonicalIri").and_then(Value::as_str) else {
+        return refuse("the manifest has no canonical IRI");
+    };
+    match manifest.get("dependencies") {
+        None => {}
+        Some(Value::Object(dependencies)) if dependencies.is_empty() => {}
+        Some(_) => return refuse("dependencies are outside the native slice"),
+    }
+    let lock_path = root.join("erden.lock");
+    if fs::symlink_metadata(&lock_path).is_ok() {
+        regular_file(&lock_path)?;
+        let lock = fs::read_to_string(&lock_path).map_err(|error| Refusal(format!("erden.lock: {error}")))?;
+        if !lock.lines().any(|line| line == "packages: []") {
+            return refuse("a lock with packages is outside the native slice");
+        }
+    }
+    let Some(entries) = manifest.pointer("/sources/ontology").and_then(Value::as_array) else {
+        return refuse("the manifest has no ontology sources");
+    };
+    if entries.is_empty() {
+        return refuse("the manifest has no ontology sources");
+    }
+
+    let mut sources = Vec::new();
+    for (index, entry) in entries.iter().enumerate() {
+        let Some(entry) = entry.as_str() else {
+            return refuse("an ontology source is not a string");
+        };
+        let relative = relative_entry(entry)?;
+        let locator = root.join(&relative);
+        let id = format!("root:ontology:{index:04}");
+        let extension = lower_extension(entry);
+        if FILE_SELECTOR_EXTENSIONS.contains(&extension.as_str()) {
+            let syntax = match extension.as_str() {
+                ".ttl" => Syntax::Turtle,
+                ".nt" => Syntax::NTriples,
+                _ => return refuse(format!("{entry}: only Turtle and N-Triples are read natively")),
+            };
+            // The descriptor's media type comes from the suffix, which agrees with the extension here.
+            sources.push(read_source(&locator, id, syntax, canonical_iri)?);
+        } else {
+            let listing = fs::read_dir(&locator).map_err(|error| Refusal(format!("{entry}: {error}")))?;
+            let mut members: Vec<PathBuf> = Vec::new();
+            for item in listing {
+                let item = item.map_err(|error| Refusal(format!("{entry}: {error}")))?;
+                // `Dirent.isFile()`: a symbolic link is not a file.
+                if item.file_type().is_ok_and(|kind| kind.is_file())
+                    && item.file_name().to_str().is_some_and(|name| name.to_lowercase().ends_with(".ttl"))
+                {
+                    members.push(item.path());
+                }
+            }
+            if members.is_empty() {
+                return refuse(format!("{entry}: no Turtle files"));
+            }
+            let text = |path: &PathBuf| path.to_str().map(|text| text.replace('\\', "/")).unwrap_or_default();
+            members.sort_by(|left, right| compare_utf16(&text(left), &text(right)));
+            for member in members {
+                let Some(name) = member.file_name().and_then(|name| name.to_str()) else {
+                    return refuse("a file name is not UTF-8");
+                };
+                let id = format!("{id}:{}", name.replace('\\', "/"));
+                sources.push(read_source(&member, id, Syntax::Turtle, canonical_iri)?);
+            }
+        }
+    }
+    let dataset = assemble(&sources)?;
+    Ok(PreparedProject { canonical_iri: canonical_iri.to_owned(), manifest_file: MANIFEST.to_owned(), dataset })
+}
+
+fn read_source(path: &Path, id: String, syntax: Syntax, base_iri: &str) -> Result<Source, Refusal> {
+    regular_file(path)?;
+    let bytes = fs::read(path).map_err(|error| Refusal(format!("{}: {error}", path.display())))?;
+    Ok(Source { id, syntax, base_iri: base_iri.to_owned(), text: decode(bytes, path)? })
+}

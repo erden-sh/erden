@@ -1,0 +1,1 @@
+SELECT ?s ?o WHERE { GRAPH <urn:erden:source:root:ontology:0001> { ?s ?p ?o } } ORDER BY ?s ?o

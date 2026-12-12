@@ -1,0 +1,12 @@
+{
+    "results": [
+        {
+            "outcome": "complete",
+            "text": "{\"head\":{\"vars\":[\"intersects\",\"within\",\"contains\"]},\"results\":{\"bindings\":[{\"intersects\":{\"type\":\"literal\",\"value\":\"true\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#boolean\"},\"within\":{\"type\":\"literal\",\"value\":\"true\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#boolean\"},\"contains\":{\"type\":\"literal\",\"value\":\"false\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#boolean\"}}]}}"
+        },
+        {
+            "outcome": "complete",
+            "text": "intersects,within,contains\r\ntrue,true,false\r\n"
+        }
+    ]
+}

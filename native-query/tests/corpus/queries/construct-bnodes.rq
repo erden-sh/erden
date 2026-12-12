@@ -1,0 +1,1 @@
+CONSTRUCT { ?s <https://example.invalid/x#has> [ <https://example.invalid/x#value> ?o ] } WHERE { ?s ?p ?o }

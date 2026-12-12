@@ -1,0 +1,9 @@
+PREFIX geof: <http://www.opengis.net/def/function/geosparql/>
+PREFIX geo: <http://www.opengis.net/ont/geosparql#>
+SELECT ?intersects ?within ?contains WHERE {
+  BIND("POINT(1 1)"^^geo:wktLiteral AS ?point)
+  BIND("POLYGON((0 0, 2 0, 2 2, 0 2, 0 0))"^^geo:wktLiteral AS ?square)
+  BIND(geof:sfIntersects(?point, ?square) AS ?intersects)
+  BIND(geof:sfWithin(?point, ?square) AS ?within)
+  BIND(geof:sfContains(?point, ?square) AS ?contains)
+}

@@ -1,0 +1,8 @@
+{
+    "canonicalIri": "https://example.invalid/erden/latency-gate/pass",
+    "manifestFile": "erden.config.json",
+    "defaultGraph": ["urn:erden:release-query:v1:graph:declared"],
+    "namedGraphs": ["urn:erden:release-query:v1:graph:declared", "urn:erden:source:root:ontology:0000"],
+    "sourceGraphs": ["urn:erden:source:root:ontology:0000"],
+    "declared": 26
+}

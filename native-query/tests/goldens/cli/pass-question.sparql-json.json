@@ -1,0 +1,4 @@
+{
+    "exit": 0,
+    "stdout": "{\"head\":{\"vars\":[\"module\"]},\"results\":{\"bindings\":[{\"module\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/latency-gate/pass#auth\"}}]}}\n"
+}

@@ -1,0 +1,4 @@
+{
+    "exit": 0,
+    "stdout": "g,n\r\nurn:erden:release-query:v1:graph:declared,18\r\nurn:erden:source:root:ontology:0000,6\r\nurn:erden:source:root:ontology:0001,5\r\nurn:erden:source:root:ontology:0002:a-%C3%A9.ttl,6\r\nurn:erden:source:root:ontology:0002:b%20file.ttl,3\r\n"
+}
