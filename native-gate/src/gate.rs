@@ -14,14 +14,16 @@ use crate::canonical::{canonical, canonical_sha256, cmp_utf16, sha256_hex, sha25
 use crate::prov::{self, Prov};
 use crate::turtle::{Object, RDF_TYPE, Triple, graph_hash, ntriples, parse};
 
-const CLI_VERSION: &str = "0.2.2";
-const REASONER_PIN: &str =
+/// The pinned linux-x64-gnu engine binaries (`sha256:<hex>`), as `reasoner/distribution/src/artifacts.js` and
+/// `shacl/distribution/src/artifacts.js` pin them.
+pub const REASONER_PIN: &str =
     "sha256:56f645ac0ae61e286bcd5f204c28ed75728b90e54ce25ad9bcc75318605677cb";
-const SHACL_PIN: &str = "sha256:844b8a8035c4ee280e41dd430a3a20c27f9cced6963a59831bef1ecbbe4db33b";
+pub const SHACL_PIN: &str =
+    "sha256:844b8a8035c4ee280e41dd430a3a20c27f9cced6963a59831bef1ecbbe4db33b";
 /// Byte sizes of the pinned linux-x64-gnu binaries. These pins and sizes must equal the CLI's own
 /// (`reasoner/distribution/src/artifacts.js`, `shacl/distribution/src/artifacts.js`); a CLI test reads both.
-const REASONER_BYTES: u64 = 2_070_624;
-const SHACL_BYTES: u64 = 11_754_488;
+pub const REASONER_BYTES: u64 = 2_070_624;
+pub const SHACL_BYTES: u64 = 11_754_488;
 const VALIDATOR_SHA: &str = "6b7bf9de052e8bef68025cc0c6102bb5b4bc04dad929d4278aa1d96ee2584519";
 const CALCULUS_SHA: &str = "fc444990f8c8c180df359a6beca8811fa3f4f2382f590fcb2f2a56957c19529c";
 const PROFILE_ID: &str = "erden-required-constructs-v2";
@@ -120,7 +122,7 @@ pub struct Engines {
 
 pub fn version() -> Output {
     Output {
-        stdout: format!("{CLI_VERSION}\n").into_bytes(),
+        stdout: format!("{}\n", crate::recovery::CLI_VERSION).into_bytes(),
         stderr: Vec::new(),
         code: 0,
     }
@@ -359,7 +361,7 @@ thread_local! {
 /// Close the phase that ended here. `ERDEN_GATE_PHASES` prints each phase's microseconds to
 /// stderr; without it nothing is printed. With `ERDEN_GATE_FAULTS` too, each phase reports its
 /// minor page faults instead of microseconds. Measurement only.
-pub(crate) fn ph(label: &'static str) {
+pub fn ph(label: &'static str) {
     PHASES.with(|cell| {
         let mut cell = cell.borrow_mut();
         let now = std::time::Instant::now();
@@ -435,7 +437,7 @@ pub fn check_in(dir: &Path, prov_dir: &Path) -> Result<Output, Refusal> {
     let failed = report["outcome"] == "failed";
     let stdout = format!("{}\n", canonical(&report)).into_bytes();
     let stderr = if failed {
-        failure_stderr(&failure_codes(&report))
+        crate::recovery::check_failed("check", &report).unwrap_or_default()
     } else {
         Vec::new()
     };
@@ -3445,60 +3447,6 @@ fn count_type(triples: &[Triple], class: &str) -> u64 {
         .count() as u64
 }
 
-fn failure_codes(report: &Value) -> Vec<String> {
-    let mut codes = Vec::new();
-    if let Some(stages) = report["stages"].as_object() {
-        for key in [
-            "sources",
-            "reasoning",
-            "core",
-            "shacl",
-            "competencyQuestions",
-            "citations",
-        ] {
-            if let Some(list) = stages[key]["failureCodes"].as_array() {
-                for code in list {
-                    if let Some(code) = code.as_str() {
-                        if !codes.iter().any(|item| item == code) {
-                            codes.push(code.to_owned());
-                        }
-                    }
-                }
-            }
-        }
-    }
-    codes
-}
-
-fn failure_stderr(codes: &[String]) -> Vec<u8> {
-    // `erden.error/v1` is `JSON.stringify` insertion order, not sorted keys.
-    let recovery = "{\"code\":\"CHECK_FAILED\",\"cause\":\"The check ran to the end and the project did not pass it; the failed stages in the report say what is wrong.\",\"fix\":[{\"description\":\"Read the Failures section of the report: each failure code listed with this error has its own fix\"},{\"description\":\"Get the same report as one JSON document\",\"command\":\"erden check --json\"}],\"docs\":\"https://erden.sh/docs/errors/check-failed\"}";
-    let mut related = String::new();
-    for (index, code) in codes.iter().enumerate() {
-        if index > 0 {
-            related.push(',');
-        }
-        related.push_str(&related_json(code));
-    }
-    format!(
-        "{{\"schema\":\"erden.error/v1\",\"command\":\"check\",\"code\":\"CHECK_FAILED\",\"message\":\"The check ran and the project did not pass it\",\"exitCode\":1,\"cliVersion\":\"{CLI_VERSION}\",\"diagnostics\":[],\"recovery\":{recovery},\"related\":[{related}]}}\n"
-    )
-    .into_bytes()
-}
-
-fn related_json(code: &str) -> String {
-    match code {
-        "shacl-conformance" => "{\"code\":\"shacl-conformance\",\"cause\":\"The shapes ran and the data has at least one SHACL violation.\",\"fix\":[{\"description\":\"Read the SHACL findings: each names the focus node, the shape and the message\",\"command\":\"erden check --offline\"},{\"description\":\"Fix the data or the shape, then check again\"}],\"docs\":\"https://erden.sh/docs/errors/shacl-conformance\"}".to_owned(),
-        "competency-question-conformance" => "{\"code\":\"competency-question-conformance\",\"cause\":\"A competency question was not met.\",\"fix\":[{\"description\":\"Read the question result in the report\"},{\"description\":\"Change the ontology or the question, then check again\"}],\"docs\":\"https://erden.sh/docs/errors/competency-question-conformance\"}".to_owned(),
-        "borrowed-terms" => "{\"code\":\"borrowed-terms\",\"cause\":\"A term from outside the project's owned prefixes is used and not declared.\",\"fix\":[{\"description\":\"Declare the term or stop using it\"}],\"docs\":\"https://erden.sh/docs/errors/borrowed-terms\"}".to_owned(),
-        "property-domain-range" => "{\"code\":\"property-domain-range\",\"cause\":\"An owned property is missing a domain or a range.\",\"fix\":[{\"description\":\"Add the missing domain or range\"}],\"docs\":\"https://erden.sh/docs/errors/property-domain-range\"}".to_owned(),
-        other => format!(
-            "{{\"code\":{},\"cause\":\"The check reported this failure.\",\"fix\":[{{\"description\":\"Read the report\"}}],\"docs\":\"https://erden.sh/docs/errors\"}}",
-            serde_json::to_string(other).unwrap_or_else(|_| "\"\"".to_owned())
-        ),
-    }
-}
-
 fn read_bytes(path: &Path) -> Result<Vec<u8>, Refusal> {
     fs::read(path).map_err(|_| Refusal::closed(format!("cannot read {}", path.display())))
 }
@@ -3633,6 +3581,16 @@ pub fn repo_root() -> Result<PathBuf, Refusal> {
             return Ok(dir);
         }
         current = dir.parent().map(Path::to_path_buf);
+    }
+    // A test binary built into a CARGO_TARGET_DIR outside the checkout (scripts/gate.mjs) finds the engines in the
+    // checkout it was built from.
+    #[cfg(test)]
+    if let Some(dir) = Path::new(env!("CARGO_MANIFEST_DIR")).parent() {
+        if dir.join("reasoner/linux-x64-gnu/bin/erden-reasoner").is_file()
+            && dir.join("shacl/linux-x64-gnu/bin/erden-shacl").is_file()
+        {
+            return Ok(dir.to_path_buf());
+        }
     }
     Err(Refusal::closed(
         "the gate could not find the qualified reasoner and erden-shacl beside this binary",
