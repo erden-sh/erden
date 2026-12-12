@@ -309,6 +309,7 @@ fn try_slice_reuse(
     // The first use of an undeclared annotation property is a line and column, which an edit
     // that leaves the statements alone can still move.
     if stdout.contains("\"undeclaredAnnotationProperties\"")
+        || stdout.contains("\"unreasoned\"")
         || stdout.contains("\"consistency\":\"inconsistent\"")
     {
         return None;
@@ -571,6 +572,8 @@ struct Project {
     citation_roots: BTreeMap<String, String>,
     /// How many ontology files come from local layers rather than the manifest's sources.
     layer_files: usize,
+    /// `outsideProfile: report`: statements outside the profile are listed, not refused.
+    outside_report: bool,
 }
 
 fn ontology_source_digest(project: &Project) -> String {
@@ -613,12 +616,15 @@ fn load(dir: &Path) -> Result<Project, Refusal> {
     if value
         .get("dependencies")
         .is_some_and(|item| item != &json!({}))
-        || value.get("outsideProfile").is_some()
+        || value
+            .get("outsideProfile")
+            .is_some_and(|item| item != "report")
     {
         return Err(Refusal::closed(
-            "this gate does not check dependencies or outsideProfile",
+            "this gate does not check dependencies, or an outsideProfile other than report",
         ));
     }
+    let outside_report = value.get("outsideProfile").is_some();
     let root = std::env::current_dir()
         .map_err(|_| Refusal::closed("the working directory is not readable"))?
         .join(dir);
@@ -663,6 +669,11 @@ fn load(dir: &Path) -> Result<Project, Refusal> {
     check_lock(lock_text, &canonical_iri, &alias)?;
     let mut ontology_files = local_layer_files(dir, lock_text)?;
     let layer_files = ontology_files.len();
+    if layer_files > 0 && outside_report {
+        return Err(Refusal::closed(
+            "this gate does not check local layers in outsideProfile report mode",
+        ));
+    }
     ontology_files.extend(read_inputs(dir, &ontology_names)?);
     if ontology_files.is_empty() || ontology_files.len() > 256 {
         return Err(Refusal::closed(
@@ -684,6 +695,7 @@ fn load(dir: &Path) -> Result<Project, Refusal> {
         root,
         citation_roots,
         layer_files,
+        outside_report,
     })
 }
 
@@ -841,6 +853,7 @@ fn build_report(
     ph("p_kinds");
     let (undeclared, mut warnings) =
         undeclared_section(project, &ontology, &ontology_files, &kinds)?;
+    let unreasoned = unreasoned_section(project, &ontology, &ontology_files)?;
     let asserted_counts = occurrences(ontology.iter());
     let changed =
         prov.map(|saved| Changed::of(saved, &ontology, &ontology_files, &loaded_unchanged));
@@ -916,6 +929,7 @@ fn build_report(
             graph: &graph,
             prepared: &prepared,
             undeclared,
+            unreasoned,
             warnings,
         });
     }
@@ -995,7 +1009,17 @@ fn build_report(
     ph("br_shacl");
     let questions = competency(project, &prepared, &data, asserted_len);
     ph("br_competency");
-    let (borrowed, domain) = core(&data, &project.owned);
+    let (mut borrowed, mut domain) = core(&data, &project.owned);
+    if project.outside_report {
+        // A project in report mode asks no statement to declare its borrowed terms, and no
+        // property to have a domain and a range: the check covers refuse-mode sources only.
+        borrowed.value["used"] = json!([]);
+        borrowed.value["missing"] = json!([]);
+        borrowed.value["conforms"] = json!(true);
+        borrowed.conforms = true;
+        domain.value = json!({"conforms": true, "findings": [], "properties": []});
+        domain.conforms = true;
+    }
     ph("br_core");
     let source_path = "https://erden.sh/o/erden/evidence#sourcePath";
     if project.layer_files > 0 && ontology.iter().any(|triple| triple.predicate == source_path) {
@@ -1128,6 +1152,12 @@ fn build_report(
         "outcome": if passed { "passed" } else { "failed" },
     });
     let mut report = report;
+    if let Some(section) = unreasoned {
+        report["unreasoned"] = section;
+    }
+    if project.outside_report {
+        report["manifest"]["outsideProfile"] = json!("report");
+    }
     // The check lists lemmas only when there are some.
     if report["reasoning"]["lemmas"]
         .as_array()
@@ -1457,6 +1487,11 @@ fn axiom_set(
         HashMap::new()
     };
     for (position, triple) in triples.iter().enumerate() {
+        if project.outside_report && crate::axiom::reported(triple).is_some() {
+            // Listed in the unreasoned section and kept out of the request.
+            ids_in_order.push(String::new());
+            continue;
+        }
         let restricted = match (&triple.subject, &triple.object) {
             // A restriction's own statements are read with the axiom that uses it.
             (Object::Blank(_), _) => {
@@ -2939,6 +2974,7 @@ struct Inconsistent<'a> {
     graph: &'a str,
     prepared: &'a [Question],
     undeclared: Option<Value>,
+    unreasoned: Option<Value>,
     warnings: Vec<Value>,
 }
 
@@ -3054,6 +3090,12 @@ fn inconsistent_report(input: &Inconsistent<'_>) -> Result<Value, Refusal> {
     }
     if let Some(items) = &input.undeclared {
         report["undeclaredAnnotationProperties"] = items.clone();
+    }
+    if let Some(section) = &input.unreasoned {
+        report["unreasoned"] = section.clone();
+    }
+    if project.outside_report {
+        report["manifest"]["outsideProfile"] = json!("report");
     }
     Ok(report)
 }
@@ -3922,6 +3964,232 @@ fn utf16_len(text: &str) -> usize {
 /// The check's `undeclaredAnnotationProperties` section and its warnings: each undeclared
 /// predicate read as an annotation property, with its count of distinct statements, the files
 /// that assert them, and where its first statement in quad-key order is written.
+/// An IRI as the check's explanations write it: compacted in the OWL, RDFS, RDF and XSD
+/// namespaces, else in angle brackets.
+fn explained_iri(value: &str) -> String {
+    for (namespace, prefix) in [(OWL, "owl:"), (RDFS, "rdfs:"), (RDF, "rdf:"), (XSD, "xsd:")] {
+        if let Some(rest) = value.strip_prefix(namespace) {
+            return format!("{prefix}{rest}");
+        }
+    }
+    format!("<{value}>")
+}
+
+/// A term as the check's explanations write it, or None where the gate would not match it.
+fn explained_term(term: &Object) -> Option<String> {
+    match term {
+        Object::Iri(iri) => Some(explained_iri(iri)),
+        Object::Blank(_) => None,
+        Object::Literal {
+            lexical,
+            datatype,
+            language,
+        } => {
+            let units: Vec<u16> = lexical.encode_utf16().collect();
+            let shown = if units.len() > 80 {
+                let cut = &units[..79];
+                if (0xD800..=0xDBFF).contains(&cut[78]) {
+                    return None;
+                }
+                format!("{}…", String::from_utf16(cut).ok()?)
+            } else {
+                lexical.clone()
+            };
+            let quoted = serde_json::to_string(&shown).ok()?;
+            Some(match language {
+                Some(language) => format!("{quoted}@{language}"),
+                None if datatype == "http://www.w3.org/2001/XMLSchema#string" => quoted,
+                None => format!("{quoted}^^{}", explained_iri(datatype)),
+            })
+        }
+    }
+}
+
+/// The report's `unreasoned` section in `outsideProfile: report` mode: the statements the check
+/// listed instead of reasoning over, grouped by construct, with up to 20 located examples each,
+/// and the imports, satisfied when they name the project or one of its version IRIs.
+fn unreasoned_section(
+    project: &Project,
+    triples: &[Triple],
+    files: &[&str],
+) -> Result<Option<Value>, Refusal> {
+    const OWL_ONTOLOGY: &str = "http://www.w3.org/2002/07/owl#Ontology";
+    const OWL_VERSION_IRI: &str = "http://www.w3.org/2002/07/owl#versionIRI";
+    if !project.outside_report {
+        return Ok(None);
+    }
+    // statement key -> (triple, group, construct, files)
+    let mut findings: BTreeMap<String, (&Triple, &str, &str, BTreeSet<&str>)> = BTreeMap::new();
+    for (triple, file) in triples.iter().zip(files) {
+        if let Some((group, construct)) = crate::axiom::reported(triple) {
+            findings
+                .entry(quad_key(triple))
+                .or_insert_with(|| (triple, group, construct, BTreeSet::new()))
+                .3
+                .insert(file);
+        }
+    }
+    if findings.is_empty() {
+        return Ok(None);
+    }
+    let ontologies: HashSet<&str> = triples
+        .iter()
+        .filter(|triple| {
+            triple.predicate == RDF_TYPE && matches!(&triple.object, Object::Iri(iri) if iri == OWL_ONTOLOGY)
+        })
+        .filter_map(|triple| match &triple.subject {
+            Object::Iri(iri) => Some(iri.as_str()),
+            _ => None,
+        })
+        .collect();
+    let mut closure: HashSet<&str> = HashSet::from([project.canonical_iri.as_str()]);
+    for triple in triples {
+        if triple.predicate == OWL_VERSION_IRI
+            && matches!(&triple.subject, Object::Iri(iri) if *iri == project.canonical_iri)
+        {
+            if let Object::Iri(iri) = &triple.object {
+                closure.insert(iri);
+            }
+        }
+    }
+    let mut located: HashMap<&str, HashMap<String, crate::turtle::Position>> = HashMap::new();
+    let mut groups: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+    let mut imports: Vec<(String, Value)> = Vec::new();
+    fn sorted_files<'f>(set: &BTreeSet<&'f str>) -> Vec<&'f str> {
+        let mut list: Vec<&str> = set.iter().copied().collect();
+        list.sort_by(|left, right| cmp_utf16(left, right));
+        list
+    }
+    for (key, (triple, group, construct, asserting)) in &findings {
+        let subject = term_iri(&triple.subject).unwrap_or_default();
+        let object = explained_term(&triple.object)
+            .ok_or_else(|| Refusal::closed("this gate does not explain this unreasoned statement"))?;
+        let (owl, description) = if *construct == "owl:imports" {
+            ("Import", format!("Import({object})"))
+        } else if ontologies.contains(subject) {
+            (
+                "Annotation",
+                format!(
+                    "Ontology({} Annotation({} {object}))",
+                    explained_iri(subject),
+                    explained_iri(&triple.predicate)
+                ),
+            )
+        } else {
+            (
+                "AnnotationAssertion",
+                format!(
+                    "AnnotationAssertion({} {} {object})",
+                    explained_iri(&triple.predicate),
+                    explained_iri(subject)
+                ),
+            )
+        };
+        if description.encode_utf16().count() > 600 {
+            return Err(Refusal::closed("this gate does not shorten long explanations"));
+        }
+        let names = sorted_files(asserting);
+        let mut example = json!({
+            "subject": subject,
+            "predicate": triple.predicate,
+            "object": term_iri(&triple.object),
+            "statementCount": 1,
+            "files": names,
+            "owlConstruct": owl,
+            "description": description,
+        });
+        let examples = groups.entry(format!("{group}\u{0}{construct}")).or_default();
+        if examples.len() < 20 {
+            let chosen = asserting.iter().next().copied().unwrap_or_default();
+            if !located.contains_key(chosen) {
+                let file = project
+                    .ontology_files
+                    .iter()
+                    .find(|file| file.name == chosen)
+                    .ok_or_else(|| Refusal::closed("an unreasoned statement's file is not loaded"))?;
+                if !file.name.ends_with(".ttl") {
+                    return Err(Refusal::closed(
+                        "this gate locates unreasoned statements in Turtle only",
+                    ));
+                }
+                let text = utf8(&file.bytes, &file.name)?;
+                let statements = crate::turtle::locate(
+                    text,
+                    crate::turtle::Options {
+                        base: Some(&project.canonical_iri),
+                        labels: crate::turtle::Labels::Source(""),
+                    },
+                )
+                .map_err(|error| Refusal::closed(error.message))?;
+                let mut positions = HashMap::new();
+                for (triple, position) in statements {
+                    positions.entry(quad_key(&triple)).or_insert(position);
+                }
+                located.insert(chosen, positions);
+            }
+            if let Some(position) = located[chosen].get(key) {
+                example["location"] =
+                    json!({"file": chosen, "line": position.line, "column": position.column});
+            }
+        }
+        examples.push(example);
+        if *construct == "owl:imports" {
+            let iri = term_iri(&triple.object).unwrap_or_default();
+            imports.push((
+                format!("{iri}\u{0}{subject}"),
+                json!({
+                    "ontology": subject,
+                    "iri": iri,
+                    "status": if closure.contains(iri) { "satisfied" } else { "unresolved" },
+                    "files": names,
+                }),
+            ));
+        }
+    }
+    let mut grouped: Vec<(String, Vec<Value>)> = groups.into_iter().collect();
+    grouped.sort_by(|left, right| cmp_utf16(&left.0, &right.0));
+    let mut total = 0;
+    let constructs: Vec<Value> = grouped
+        .into_iter()
+        .map(|(key, mut examples)| {
+            let (group, construct) = key.split_once('\u{0}').unwrap_or_default();
+            let count = examples.len();
+            total += count;
+            let mut owl: BTreeMap<String, usize> = BTreeMap::new();
+            for example in &examples {
+                *owl.entry(example["owlConstruct"].as_str().unwrap_or("").to_owned())
+                    .or_default() += 1;
+            }
+            let mut owl: Vec<(String, usize)> = owl.into_iter().collect();
+            owl.sort_by(|left, right| cmp_utf16(&left.0, &right.0));
+            examples.truncate(20);
+            json!({
+                "group": group,
+                "construct": construct,
+                "findingCount": count,
+                "statementCount": count,
+                "owlConstructs": owl
+                    .into_iter()
+                    .map(|(name, count)| json!({"name": name, "findingCount": count}))
+                    .collect::<Vec<_>>(),
+                "examples": examples,
+            })
+        })
+        .collect();
+    imports.sort_by(|left, right| left.0.cmp(&right.0));
+    Ok(Some(json!({
+        "rules": {
+            "id": "erden.profile-partition/v3",
+            "digest": "sha256:390c9ced0e674b3ffa57f316418ea383569a68e367e75aa57391bcef38062783",
+        },
+        "note": "The consequences of these statements were not checked.",
+        "findingCount": total,
+        "statementCount": total,
+        "constructs": constructs,
+        "imports": imports.into_iter().map(|(_, value)| value).collect::<Vec<_>>(),
+    })))
+}
+
 fn undeclared_section(
     project: &Project,
     triples: &[Triple],

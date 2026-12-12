@@ -856,6 +856,28 @@ pub fn reserved(iri: &str) -> bool {
     .any(|namespace| iri.starts_with(namespace))
 }
 
+/// The partition group and construct of a statement the check lists, in `outsideProfile: report`
+/// mode, instead of reasoning over it: ontology-header and deprecation annotations with an IRI or
+/// literal value, and `owl:imports` of an IRI. Other statements outside the profile are refused.
+pub fn reported(triple: &Triple) -> Option<(&'static str, &'static str)> {
+    if !matches!(triple.subject, Object::Iri(_)) {
+        return None;
+    }
+    let construct = match triple.predicate.as_str() {
+        "http://www.w3.org/2002/07/owl#versionInfo" => "owl:versionInfo",
+        "http://www.w3.org/2002/07/owl#priorVersion" => "owl:priorVersion",
+        "http://www.w3.org/2002/07/owl#backwardCompatibleWith" => "owl:backwardCompatibleWith",
+        "http://www.w3.org/2002/07/owl#incompatibleWith" => "owl:incompatibleWith",
+        "http://www.w3.org/2002/07/owl#deprecated" => "owl:deprecated",
+        "http://www.w3.org/2000/01/rdf-schema#isDefinedBy" => "rdfs:isDefinedBy",
+        "http://www.w3.org/2002/07/owl#imports" => {
+            return matches!(triple.object, Object::Iri(_)).then_some(("unreasoned", "owl:imports"));
+        }
+        _ => return None,
+    };
+    (!matches!(triple.object, Object::Blank(_))).then_some(("annotation", construct))
+}
+
 /// Whether the check accepts `triple` outside the reasoner request (see `Axiom::of`).
 pub fn accepted(triple: &Triple, kinds: &HashMap<String, String>) -> bool {
     let predicate = triple.predicate.as_str();
