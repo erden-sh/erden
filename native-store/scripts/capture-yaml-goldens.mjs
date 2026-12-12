@@ -311,12 +311,16 @@ function nesting() {
     }
     for (const depth of [1, 2, 10, 50, 100, 200, 1000, 1500, 3000]) {
         if (depth <= 200) {
+            cases.push([`block-map-dedent-${depth}`, `${Array.from({ length: depth }, (_, i) => `${' '.repeat(i)}k${i}:`).join('\n')} v\ntop: x\n`]);
             cases.push([`block-map-${depth}`, `${Array.from({ length: depth }, (_, i) => `${' '.repeat(i)}k:`).join('\n')} v\n`]);
         }
         if (depth <= 200) {
             cases.push([`block-seq-${depth}`, `${Array.from({ length: depth }, (_, i) => `${'  '.repeat(i)}-`).join('\n')} v\n`]);
         }
         cases.push([`compact-seq-${depth}`, `${'- '.repeat(depth)}v\n`]);
+        if (depth > 1500) continue;
+        cases.push([`compact-seq-dedent-${depth}`, `${'- '.repeat(depth)}v\n- w\n`]);
+        cases.push([`explicit-key-${depth}`, `${'? '.repeat(depth)}a\n: b\n`]);
     }
     cases.push(['laughs-small', billionLaughs(3, 3)]);
     cases.push(['laughs-10x10', billionLaughs(10, 10)]);

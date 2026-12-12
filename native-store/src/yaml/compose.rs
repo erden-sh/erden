@@ -20,8 +20,9 @@ const KNOWN_TAGS: &[(&str, Option<&str>)] = &[
     ("tag:yaml.org,2002:timestamp", None),
 ];
 
-/// The collection nesting past which the package exhausts V8's default stack. V8 gets there between about 1550
-/// and 1870 levels, depending on the construct and on what the JIT has compiled; the port stops below all of them.
+/// The collection nesting past which the port reports what the package reports when V8's default stack runs out.
+/// V8 gets there from about 1000 levels (warmed up) to about 1870 (fresh), depending on the construct and on what
+/// the JIT has compiled.
 pub(super) const MAX_COLLECTION_DEPTH: usize = 1500;
 
 pub(super) struct Errs {

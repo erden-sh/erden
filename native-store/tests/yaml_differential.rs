@@ -21,23 +21,44 @@ const CYCLIC_ALIAS: &str =
     "toJS of an alias inside its own anchored collection (the package builds a cyclic value)";
 const STACK_DEPTH: &str =
     "nesting deep enough to exhaust V8's stack (RESOURCE_EXHAUSTION in the package)";
+const PACKAGE_THREW: &str =
+    "parseDocument itself throws (V8's stack runs out in the package's parser)";
 
-fn has_collection_key(node: &Node) -> bool {
-    let pair_has = |pair: &Pair| {
-        matches!(
-            pair.key.kind,
-            NodeKind::Map(_) | NodeKind::Seq(_) | NodeKind::Alias(_)
-        ) || has_collection_key(&pair.key)
-            || pair.value.as_ref().is_some_and(has_collection_key)
-    };
-    match &node.kind {
-        NodeKind::Map(pairs) => pairs.iter().any(pair_has),
-        NodeKind::Seq(items) => items.iter().any(|item| match item {
-            SeqItem::Node(n) => has_collection_key(n),
-            SeqItem::Pair(p) => pair_has(p),
-        }),
-        _ => false,
+/// Whether a map key is a collection, or an alias to one (the package stringifies those keys as YAML).
+fn has_collection_key(root: &Node) -> bool {
+    let mut collections: Vec<&str> = Vec::new();
+    let mut keys: Vec<&Node> = Vec::new();
+    let mut pending = vec![root];
+    while let Some(node) = pending.pop() {
+        if let (Some(anchor), NodeKind::Map(_) | NodeKind::Seq(_)) = (&node.anchor, &node.kind) {
+            collections.push(anchor);
+        }
+        let mut pairs: Vec<&Pair> = Vec::new();
+        match &node.kind {
+            NodeKind::Map(map) => pairs.extend(map.iter()),
+            NodeKind::Seq(items) => {
+                for item in items {
+                    match item {
+                        SeqItem::Node(n) => pending.push(n),
+                        SeqItem::Pair(p) => pairs.push(p),
+                    }
+                }
+            }
+            _ => {}
+        }
+        for pair in pairs {
+            keys.push(&pair.key);
+            pending.push(&pair.key);
+            if let Some(value) = &pair.value {
+                pending.push(value);
+            }
+        }
     }
+    keys.iter().any(|key| match &key.kind {
+        NodeKind::Map(_) | NodeKind::Seq(_) => true,
+        NodeKind::Alias(source) => collections.contains(&source.as_str()),
+        _ => false,
+    })
 }
 
 /// Which known divergence explains a mismatch, if any.
@@ -47,6 +68,9 @@ fn known_divergence(
     js100: &Json,
     differing: &[&str],
 ) -> Option<&'static str> {
+    if case.get("threw").is_some() {
+        return Some(PACKAGE_THREW);
+    }
     let errors_text = case["errors"].to_string();
     if errors_text.contains("RESOURCE_EXHAUSTION") {
         return Some(STACK_DEPTH);

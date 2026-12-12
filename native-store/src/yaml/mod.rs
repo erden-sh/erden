@@ -15,8 +15,11 @@
 //! - `toJS` of an alias inside its own anchored collection: the package builds a cyclic value; the port fails with
 //!   a "Cyclic alias references" error.
 //! - Nesting deep enough to overflow V8's stack makes the package report `RESOURCE_EXHAUSTION` at a depth that
-//!   depends on the engine and its JIT state (about 1550 to 1870 collections); the port reports it, with the same
-//!   code and message, past 1500 nested collections, and composes deep documents on a large-stack thread.
+//!   depends on the engine and its JIT state (seen from about 1000 nested collections in a warmed-up process to
+//!   about 1870 in a fresh one); the port reports it, with the same code and message, past 1500 nested
+//!   collections, so documents nested between about 1000 and 1870 levels can differ either way. Deep documents
+//!   are composed on a large-stack thread and the parser loops where the package recurses, so no depth overflows
+//!   the caller's stack.
 //! - The values of `!!binary`, `!!timestamp`, `!!merge`, `!!set` and `!!omap` are reported as
 //!   [`ScalarValue::Opaque`] / [`Value::Opaque`] with their JavaScript class, not built; `!!merge` keys do merge.
 //! - Strings with lone surrogates (only `\u` escapes make them) hold U+FFFD instead.
