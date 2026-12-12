@@ -399,6 +399,35 @@ fn main() {
                 Err(failure) => error(&failure),
             }
         }
+        "refreshProjectReference" => {
+            let token = str_of(&request, "token").to_owned();
+            let mut next_token = || token.clone();
+            let mut effects = erden_store::store::prune::Effects {
+                token: &mut next_token,
+                now_ms: now_ms(),
+            };
+            let input = erden_store::store::reference::RefreshProjectReferenceInput {
+                store_root: str_of(&request, "storeRoot").to_owned(),
+                project_root: str_of(&request, "projectRoot").to_owned(),
+                manifest_path: str_of(&request, "manifestPath").to_owned(),
+                manifest_sha256: str_of(&request, "manifestSha256").to_owned(),
+                lock: lock_of(&request),
+            };
+            match erden_store::store::reference::refresh_project_reference(
+                &ops,
+                &input,
+                &mut effects,
+            ) {
+                Ok(value) => json!({ "ok": {
+                    "status": value.status,
+                    "registrationId": value.registration_id,
+                    "generationSha256": value.generation_sha256,
+                    "lockSha256": value.lock_sha256,
+                    "packages": value.packages,
+                }}),
+                Err(failure) => error(&failure),
+            }
+        }
         other => panic!("unknown op {other}"),
     };
     println!("{result}");

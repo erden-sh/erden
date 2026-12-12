@@ -2048,6 +2048,210 @@ for (const item of materializeCases) {
     item.op = 'materialize';
 }
 
+function failingLink(failAt) {
+    let calls = 0;
+    return async (...args) => {
+        calls += 1;
+        if (calls === failAt) {
+            throw Object.assign(new Error('injected link failure'), { code: 'EIO' });
+        }
+        return await fs.link(...args);
+    };
+}
+async function newProject(base, name = 'project-new') {
+    const projectRoot = join(base, name);
+    await fs.mkdir(projectRoot, { recursive: true });
+    const manifestPath = join(projectRoot, 'erden.json');
+    await fs.writeFile(manifestPath, '{}\n');
+    return { projectRoot, manifestPath };
+}
+function refreshInput(store, project, extra = {}) {
+    return {
+        storeRoot: store.storeRoot,
+        projectRoot: project.projectRoot,
+        manifestPath: project.manifestPath,
+        manifestSha256: digest('c'),
+        lock: store.lock,
+        ...extra,
+    };
+}
+async function registeredStore(base) {
+    const store = await buildStore(base);
+    return refreshInput(store, store.projects[0], { lock: renamedLock(store) });
+}
+async function interruptedPrune(base) {
+    const store = await buildStore(base);
+    await fs.rm(store.projects[0].projectRoot, { recursive: true });
+    await run(pruneService({ rm: failingRm(1) }).pruneStore(request(store, [keyOf(store.projects[0])], [])));
+    return store;
+}
+
+const refreshCases = [
+    [
+        'register a new project',
+        async (base) => {
+            const store = await buildStore(base, { registrations: 0 });
+            return refreshInput(store, await newProject(base));
+        },
+    ],
+    ['register into a missing store', async (base) => refreshInput(fixtureOf(base), await newProject(base))],
+    [
+        'refresh an unchanged project',
+        async (base) => {
+            const store = await buildStore(base);
+            return refreshInput(store, store.projects[0]);
+        },
+    ],
+    ['refresh a changed lock', registeredStore],
+    [
+        'refresh a changed manifest digest',
+        async (base) => {
+            const store = await buildStore(base);
+            return refreshInput(store, store.projects[0], { manifestSha256: digest('d') });
+        },
+    ],
+    [
+        'refresh a project through a symlink',
+        async (base) => {
+            const store = await buildStore(base, { registrations: 0 });
+            const project = await newProject(base);
+            await fs.symlink(project.projectRoot, join(base, 'alias'));
+            return refreshInput(store, {
+                projectRoot: join(base, 'alias'),
+                manifestPath: join(base, 'alias', 'erden.json'),
+            });
+        },
+    ],
+    [
+        'refresh a nested manifest',
+        async (base) => {
+            const store = await buildStore(base, { registrations: 0 });
+            const project = await newProject(base);
+            await fs.mkdir(join(project.projectRoot, 'sub'));
+            await fs.writeFile(join(project.projectRoot, 'sub', 'erden.json'), '{}\n');
+            return refreshInput(store, { ...project, manifestPath: join(project.projectRoot, 'sub', 'erden.json') });
+        },
+    ],
+    [
+        'refresh a missing manifest',
+        async (base) => {
+            const store = await buildStore(base, { registrations: 0 });
+            const project = await newProject(base);
+            return refreshInput(store, { ...project, manifestPath: join(project.projectRoot, 'absent.json') });
+        },
+    ],
+    [
+        'refresh with a malformed manifest digest',
+        async (base) => {
+            const store = await buildStore(base);
+            return refreshInput(store, store.projects[0], { manifestSha256: 'C'.repeat(64) });
+        },
+    ],
+    [
+        'refresh with a relative manifest path',
+        async (base) => {
+            const store = await buildStore(base);
+            return refreshInput(store, store.projects[0], { manifestPath: 'erden.json' });
+        },
+    ],
+    [
+        'refresh with a busy registration index',
+        async (base) => {
+            const store = await buildStore(base);
+            await fs.writeFile(join(store.registrations, `.${digest('3')}.${digest('4')}.stage-${TOKEN}.json`), 'x');
+            return refreshInput(store, store.projects[0], { lock: renamedLock(store) });
+        },
+    ],
+    [
+        'refresh with a corrupt registration',
+        async (base) => {
+            const store = await buildStore(base);
+            await fs.chmod(await registrationFile(store), 0o644);
+            return refreshInput(store, store.projects[0]);
+        },
+    ],
+    [
+        'refresh during an interrupted prune',
+        async (base) => {
+            const store = await interruptedPrune(base);
+            return refreshInput(store, await newProject(base));
+        },
+    ],
+    [
+        'refresh with a foreign administration stage',
+        async (base) => {
+            const store = await buildStore(base);
+            await fs.writeFile(join(store.storeRoot, `.erden.store-admin.stage-${TOKEN}.json`), '{}');
+            return refreshInput(store, store.projects[0]);
+        },
+    ],
+    [
+        'refresh with a portable registrations collision',
+        async (base) => {
+            const store = await buildStore(base);
+            await fs.mkdir(join(store.storeRoot, 'REGISTRATIONS'));
+            return refreshInput(store, store.projects[0]);
+        },
+    ],
+    [
+        'refresh with a shared registrations directory',
+        async (base) => {
+            const store = await buildStore(base);
+            await fs.chmod(store.registrations, 0o755);
+            return refreshInput(store, store.projects[0]);
+        },
+    ],
+    {
+        name: 'refresh after the registration link failed',
+        interrupt: () => ({ link: failingLink(2) }),
+        setup: registeredStore,
+    },
+    {
+        name: 'refresh after the administration link failed',
+        interrupt: () => ({ link: failingLink(1) }),
+        setup: registeredStore,
+    },
+    {
+        name: 'refresh after the stage cleanup failed',
+        interrupt: () => ({ rm: failingRm(1) }),
+        setup: registeredStore,
+    },
+    {
+        name: 'refresh after the administration stage cleanup failed',
+        interrupt: () => ({ rm: failingRm(2) }),
+        setup: registeredStore,
+    },
+    {
+        name: 'refresh after the administration marker cleanup failed',
+        interrupt: () => ({ rm: failingRm(3) }),
+        setup: registeredStore,
+    },
+    {
+        name: 'refresh with a tampered interrupted stage',
+        interrupt: () => ({ link: failingLink(2) }),
+        setup: registeredStore,
+        afterInterrupt: async (input) => {
+            const registrations = join(input.storeRoot, 'registrations');
+            const stage = (await fs.readdir(registrations)).find((name) => name.includes('.stage-'));
+            await fs.chmod(join(registrations, stage), 0o644);
+        },
+    },
+    {
+        name: 'refresh with a tampered interrupted destination',
+        interrupt: () => ({ rm: failingRm(1) }),
+        setup: registeredStore,
+        afterInterrupt: async (input) => {
+            const registrations = join(input.storeRoot, 'registrations');
+            const stage = (await fs.readdir(registrations)).find((name) => name.includes('.stage-'));
+            const final = stage.replace(/^\./u, '').replace(/\.stage-[^.]+\.json$/u, '.json');
+            await fs.chmod(join(registrations, final), 0o400);
+        },
+    },
+].map((item) => (Array.isArray(item) ? { name: item[0], setup: item[1] } : item));
+for (const item of refreshCases) {
+    item.op = 'refreshProjectReference';
+}
+
 async function runMutationCase(item, base) {
     const sides = [];
     for (const side of ['ts', 'rust']) {
@@ -2221,6 +2425,7 @@ try {
         ...inspectPackageCases,
         ...availabilityCases,
         ...materializeCases,
+        ...refreshCases,
     ]) {
         if (filter && !item.name.includes(filter)) {
             continue;
