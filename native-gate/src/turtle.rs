@@ -1454,12 +1454,13 @@ pub fn graph_hash(triples: &[Triple]) -> Result<String, ParseError> {
     let mut text = String::new();
     let mut ranges = Vec::with_capacity(triples.len());
     let mut labels = Vec::new();
+    if triples
+        .iter()
+        .any(|triple| matches!(triple.subject, Object::Blank(_)) || matches!(triple.object, Object::Blank(_)))
+    {
+        return blank_graph_hash(triples);
+    }
     for triple in triples {
-        if matches!(triple.subject, Object::Blank(_)) || matches!(triple.object, Object::Blank(_)) {
-            return Err(ParseError {
-                message: "this gate hashes ontology graphs that have no blank nodes".to_owned(),
-            });
-        }
         let start = text.len();
         write_triple(&mut text, triple, "b", &mut labels);
         ranges.push(start..text.len() - 1);
@@ -1477,6 +1478,100 @@ pub fn graph_hash(triples: &[Triple]) -> Result<String, ParseError> {
     let mut hasher = Sha256::new();
     for range in ranges {
         hasher.update(text[range].as_bytes());
+        hasher.update(b"\n");
+    }
+    Ok(format!("sha256:{:x}", hasher.finalize()))
+}
+
+/// A triple's N-Quads line, without its newline, with each blank node written as `name` gives it.
+fn quad_line(triple: &Triple, name: &dyn Fn(&str) -> String) -> String {
+    let mut out = String::new();
+    let mut none = Vec::new();
+    let mut term = |out: &mut String, term: &Object| match term {
+        Object::Blank(label) => {
+            out.push_str("_:");
+            out.push_str(&name(label));
+        }
+        other => write_term(out, other, "", &mut none),
+    };
+    term(&mut out, &triple.subject);
+    out.push_str(" <");
+    out.push_str(&triple.predicate);
+    out.push_str("> ");
+    term(&mut out, &triple.object);
+    out.push_str(" .");
+    out
+}
+
+fn utf16_sort(lines: &mut [String]) {
+    lines.sort_by(|left, right| left.encode_utf16().cmp(right.encode_utf16()));
+}
+
+/// RDFC-1.0 for a graph whose blank nodes each have a unique first-degree hash, which names
+/// them all without the N-degree step: every blank node of an Erden restriction is the object of
+/// a statement about a different class or property. Any other graph is refused.
+fn blank_graph_hash(triples: &[Triple]) -> Result<String, ParseError> {
+    use sha2::{Digest, Sha256};
+    let mut unique: Vec<&Triple> = Vec::new();
+    {
+        let mut seen = std::collections::HashSet::new();
+        for triple in triples {
+            if seen.insert(triple) {
+                unique.push(triple);
+            }
+        }
+    }
+    let mut mentions: std::collections::BTreeMap<&str, Vec<&Triple>> = std::collections::BTreeMap::new();
+    for triple in &unique {
+        for term in [&triple.subject, &triple.object] {
+            if let Object::Blank(label) = term {
+                let list = mentions.entry(label.as_str()).or_default();
+                if !list.iter().any(|item| std::ptr::eq(*item, *triple)) {
+                    list.push(triple);
+                }
+            }
+        }
+    }
+    let mut hashes: Vec<(String, &str)> = Vec::new();
+    for (label, quads) in &mentions {
+        let mut lines: Vec<String> = quads
+            .iter()
+            .map(|triple| {
+                let mut line = quad_line(triple, &|other: &str| {
+                    if other == *label { "a".to_owned() } else { "z".to_owned() }
+                });
+                line.push('\n');
+                line
+            })
+            .collect();
+        utf16_sort(&mut lines);
+        let mut hasher = Sha256::new();
+        for line in &lines {
+            hasher.update(line.as_bytes());
+        }
+        hashes.push((format!("{:x}", hasher.finalize()), label));
+    }
+    hashes.sort();
+    if hashes.windows(2).any(|pair| pair[0].0 == pair[1].0) {
+        return Err(ParseError {
+            message: "this gate hashes graphs whose blank nodes each have a unique first-degree hash"
+                .to_owned(),
+        });
+    }
+    let canonical: std::collections::HashMap<&str, String> = hashes
+        .iter()
+        .enumerate()
+        .map(|(index, (_, label))| (*label, format!("c14n{index}")))
+        .collect();
+    let mut lines: Vec<String> = unique
+        .iter()
+        .map(|triple| quad_line(triple, &|label: &str| canonical[label].clone()))
+        .collect();
+    utf16_sort(&mut lines);
+    lines.dedup();
+    let mut hasher = Sha256::new();
+    for line in &lines {
+        hasher.update(line.as_bytes());
         hasher.update(b"\n");
     }
     Ok(format!("sha256:{:x}", hasher.finalize()))

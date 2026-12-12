@@ -684,26 +684,28 @@ fn object_key(object: &Value) -> String {
 
 /// Content ids for a reasoner answer, as the check gives them (`withStableInferenceIds`): each
 /// inference is named after its statement, rule and renamed premises, depth first, and its
-/// justification digest is recomputed; an unsatisfiable class with a renamed premise gets the
-/// engine's digest over the renamed premises. The engine numbers its inferences in the order it
-/// found them. An answer with lemmas or diagnostics, which the gate does not report, is refused.
+/// justification digest is recomputed; a lemma is named after its conclusion, rule and renamed
+/// premises; an unsatisfiable class with a renamed premise gets the engine's digest over the
+/// renamed premises. The engine numbers its inferences in the order it found them. An answer
+/// with diagnostics, which the gate does not report, is refused.
 pub fn stable_ids(answer: &mut Value) -> Result<(), String> {
     let result = &mut answer["result"];
-    let none = |key: &str| {
-        result[key]
-            .as_array()
-            .is_none_or(|items| items.is_empty())
-    };
-    if !none("lemmas") || !none("diagnostics") {
-        return Err("this gate does not report reasoner lemmas or diagnostics".to_owned());
+    if result["diagnostics"]
+        .as_array()
+        .is_some_and(|items| !items.is_empty())
+    {
+        return Err("this gate does not report reasoner diagnostics".to_owned());
     }
     let items = result["inferred"].as_array().cloned().unwrap_or_default();
+    let lemmas = result["lemmas"].as_array().cloned().unwrap_or_default();
     let by_id: HashMap<&str, &Value> = items
         .iter()
+        .chain(&lemmas)
         .filter_map(|item| Some((item["id"].as_str()?, item)))
         .collect();
+    let is_lemma = |item: &Value| item.get("conclusion").is_some();
     let premises_of = |item: &Value| -> Vec<String> {
-        item["provenance"]["premiseIds"]
+        if is_lemma(item) { &item["premiseIds"] } else { &item["provenance"]["premiseIds"] }
             .as_array()
             .map(|list| {
                 list.iter()
@@ -724,7 +726,7 @@ pub fn stable_ids(answer: &mut Value) -> Result<(), String> {
         out
     };
     let mut open: HashSet<String> = HashSet::new();
-    for root in items.iter().filter_map(|item| item["id"].as_str()) {
+    for root in items.iter().chain(&lemmas).filter_map(|item| item["id"].as_str()) {
         let mut stack: Vec<(String, bool)> = vec![(root.to_owned(), false)];
         while let Some((id, expanded)) = stack.pop() {
             if renamed.contains_key(&id) {
@@ -733,6 +735,20 @@ pub fn stable_ids(answer: &mut Value) -> Result<(), String> {
             let Some(item) = by_id.get(id.as_str()) else {
                 continue;
             };
+            if expanded && is_lemma(item) {
+                let premises = rename_all(&premises_of(item), &renamed);
+                let digest = canonical_sha256(&json!({
+                    "conclusion": item["conclusion"],
+                    "premiseIds": premises,
+                    "rule": item["rule"],
+                }));
+                renamed.insert(
+                    id.clone(),
+                    format!("lemma:{}", digest.trim_start_matches("sha256:")),
+                );
+                open.remove(&id);
+                continue;
+            }
             if expanded {
                 let premises = rename_all(&premises_of(item), &renamed);
                 let premise_refs: Vec<&str> = premises.iter().map(String::as_str).collect();
@@ -776,6 +792,30 @@ pub fn stable_ids(answer: &mut Value) -> Result<(), String> {
         inferred.push(next);
     }
     result["inferred"] = Value::Array(inferred);
+    let mut renamed_lemmas = Vec::with_capacity(lemmas.len());
+    for lemma in &lemmas {
+        let old = lemma["id"].as_str().unwrap_or("");
+        let Some(id) = renamed.get(old) else {
+            return Err("a reasoner lemma has no id".to_owned());
+        };
+        if !seen.insert(id.clone()) {
+            return Err("two proof steps of one answer have the same content id".to_owned());
+        }
+        let premises = rename_all(&premises_of(lemma), &renamed);
+        let mut next = lemma.clone();
+        next["id"] = Value::String(id.clone());
+        next["justificationDigest"] = Value::String(canonical_sha256(&json!({
+            "conclusion": lemma["conclusion"],
+            "id": id,
+            "premiseIds": premises,
+            "rule": lemma["rule"],
+        })));
+        next["premiseIds"] = json!(premises);
+        renamed_lemmas.push(next);
+    }
+    if result.get("lemmas").is_some() {
+        result["lemmas"] = Value::Array(renamed_lemmas);
+    }
     if let Some(classes) = result["unsatisfiableClasses"].as_array_mut() {
         for item in classes {
             let premises: Vec<String> = item["premiseIds"]

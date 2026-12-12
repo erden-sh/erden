@@ -62,6 +62,13 @@ pub enum Axiom {
         kind: &'static str,
         classes: [String; 2],
     },
+    /// A named class under, equivalent to, or disjoint with an object restriction written as a
+    /// blank node: `SubClassOf`, `EquivalentClasses` or `DisjointClasses`.
+    Restricted {
+        kind: &'static str,
+        class: String,
+        restriction: Restriction,
+    },
     /// An annotation: an IRI value (`lexical` is the IRI, `datatype` empty) or a string literal.
     AnnotationAssertion {
         property: String,
@@ -72,7 +79,124 @@ pub enum Axiom {
     },
 }
 
+/// `ObjectSomeValuesFrom` or `ObjectAllValuesFrom` over a named object property and class.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Restriction {
+    pub kind: &'static str,
+    pub property: String,
+    pub filler: String,
+}
+
+impl Restriction {
+    fn write_json(&self, out: &mut String) {
+        out.push_str("{\"filler\":{\"iri\":");
+        push_string(out, &self.filler);
+        out.push_str(",\"kind\":\"NamedClass\"},\"kind\":");
+        push_string(out, self.kind);
+        out.push_str(",\"property\":");
+        push_string(out, &self.property);
+        out.push('}');
+    }
+
+    fn to_value(&self) -> Value {
+        json!({
+            "kind": self.kind,
+            "property": self.property,
+            "filler": {"kind": "NamedClass", "iri": self.filler},
+        })
+    }
+}
+
+const OWL: &str = "http://www.w3.org/2002/07/owl#";
+
+/// The restrictions of `triples`, by blank label, as the check reads them: a blank node used once,
+/// as the object of `rdfs:subClassOf`, `owl:equivalentClass` or `owl:disjointWith` on a named
+/// class, that says `owl:onProperty` a declared object property and `owl:someValuesFrom` or
+/// `owl:allValuesFrom` a named class, optionally typed `owl:Restriction`, and nothing else. Any
+/// other blank node is refused.
+pub fn restrictions(
+    triples: &[Triple],
+    kinds: &HashMap<String, String>,
+) -> Result<HashMap<String, Restriction>, String> {
+    let refuse = || "this gate reads blank nodes only as someValuesFrom or allValuesFrom restrictions".to_owned();
+    let mut uses: HashMap<&str, usize> = HashMap::new();
+    let mut statements: HashMap<&str, Vec<&Triple>> = HashMap::new();
+    for triple in triples {
+        if let Object::Blank(label) = &triple.object {
+            let root = matches!(triple.subject, Object::Iri(_))
+                && [RDFS_SUBCLASS, OWL_EQUIVALENT_CLASS, OWL_DISJOINT_WITH]
+                    .contains(&triple.predicate.as_str());
+            if !root {
+                return Err(refuse());
+            }
+            *uses.entry(label).or_default() += 1;
+        }
+        if let Object::Blank(label) = &triple.subject {
+            statements.entry(label).or_default().push(triple);
+        }
+    }
+    let mut found = HashMap::new();
+    for (label, items) in &statements {
+        if uses.get(label) != Some(&1) {
+            return Err(refuse());
+        }
+        let mut property = None;
+        let mut filler = None;
+        for triple in items {
+            let value = match &triple.object {
+                Object::Iri(iri) => iri.as_str(),
+                _ => return Err(refuse()),
+            };
+            match triple.predicate.strip_prefix(OWL) {
+                _ if triple.predicate == RDF_TYPE && value == format!("{OWL}Restriction") => {}
+                Some("onProperty") if property.is_none() => property = Some(value),
+                Some(kind @ ("someValuesFrom" | "allValuesFrom")) if filler.is_none() => {
+                    filler = Some((kind, value));
+                }
+                _ => return Err(refuse()),
+            }
+        }
+        let (Some(property), Some((kind, filler))) = (property, filler) else {
+            return Err(refuse());
+        };
+        if kinds.get(property).map(String::as_str) != Some("ObjectProperty")
+            || (reserved(filler) && filler != OWL_THING)
+        {
+            return Err(refuse());
+        }
+        found.insert(
+            (*label).to_owned(),
+            Restriction {
+                kind: if kind == "someValuesFrom" {
+                    "ObjectSomeValuesFrom"
+                } else {
+                    "ObjectAllValuesFrom"
+                },
+                property: property.to_owned(),
+                filler: filler.to_owned(),
+            },
+        );
+    }
+    if uses.keys().any(|label| !found.contains_key(*label)) {
+        return Err(refuse());
+    }
+    Ok(found)
+}
+
 impl Axiom {
+    /// The axiom of a triple whose object is the restriction `restriction`.
+    pub fn restricted(triple: &Triple, restriction: &Restriction) -> Result<Self, String> {
+        Ok(Self::Restricted {
+            kind: match triple.predicate.as_str() {
+                RDFS_SUBCLASS => "SubClassOf",
+                OWL_EQUIVALENT_CLASS => "EquivalentClasses",
+                _ => "DisjointClasses",
+            },
+            class: iri(&triple.subject, "a restricted class")?,
+            restriction: restriction.clone(),
+        })
+    }
+
     /// Every IRI the axiom names, in any position, except a literal's datatype.
     pub fn iris(&self) -> Vec<&str> {
         match self {
@@ -80,6 +204,9 @@ impl Axiom {
             Self::ClassAssertion { class, individual } => vec![class, individual],
             Self::SubClassOf { sub, sup } => vec![sub, sup],
             Self::ClassRelation { classes, .. } => vec![&classes[0], &classes[1]],
+            Self::Restricted {
+                class, restriction, ..
+            } => vec![class, &restriction.property, &restriction.filler],
             Self::PropertyDomain {
                 property, domain, ..
             } => vec![property, domain],
@@ -184,6 +311,38 @@ impl Axiom {
                 head(out);
                 field(out, "kind", kind);
                 provenance(out);
+            }
+            Self::Restricted {
+                kind,
+                class: named,
+                restriction,
+            } => {
+                let named_json = |out: &mut String| {
+                    out.push_str("{\"iri\":");
+                    push_string(out, named);
+                    out.push_str(",\"kind\":\"NamedClass\"}");
+                };
+                if *kind == "SubClassOf" {
+                    out.push_str(GRAPH);
+                    head(out);
+                    out.push_str("\"kind\":\"SubClassOf\",");
+                    provenance(out);
+                    out.push_str(",\"subClass\":");
+                    named_json(out);
+                    out.push_str(",\"superClass\":");
+                    restriction.write_json(out);
+                } else {
+                    // A named class's key sorts before a restriction's: `{"kind":"N…` < `{"kind":"O…`.
+                    out.push_str("\"classes\":[");
+                    named_json(out);
+                    out.push(',');
+                    restriction.write_json(out);
+                    out.push_str("],");
+                    out.push_str(GRAPH);
+                    head(out);
+                    field(out, "kind", kind);
+                    provenance(out);
+                }
             }
             Self::SubClassOf { sub, sup } => {
                 out.push_str(GRAPH);
@@ -459,7 +618,7 @@ impl Axiom {
             Self::Declaration { .. } => "Declaration",
             Self::ClassAssertion { .. } => "ClassAssertion",
             Self::SubClassOf { .. } => "SubClassOf",
-            Self::ClassRelation { kind, .. } => kind,
+            Self::ClassRelation { kind, .. } | Self::Restricted { kind, .. } => kind,
             Self::PropertyDomain { .. } => "PropertyDomain",
             Self::PropertyRange { .. } => "PropertyRange",
             Self::DataPropertyAssertion { .. } => "DataPropertyAssertion",
@@ -498,6 +657,27 @@ impl Axiom {
                     {"kind": "NamedClass", "iri": classes[1]},
                 ],
             }),
+            Self::Restricted {
+                kind,
+                class,
+                restriction,
+            } => {
+                let named = json!({"kind": "NamedClass", "iri": class});
+                if *kind == "SubClassOf" {
+                    json!({
+                        "kind": kind,
+                        "graph": graph,
+                        "subClass": named,
+                        "superClass": restriction.to_value(),
+                    })
+                } else {
+                    json!({
+                        "kind": kind,
+                        "graph": graph,
+                        "classes": [named, restriction.to_value()],
+                    })
+                }
+            }
             Self::PropertyDomain {
                 property,
                 kind,
@@ -647,7 +827,7 @@ impl ClosureAxiom for Ax {
         match &self.axiom {
             Axiom::PropertyRange { kind, .. } => kind == "ObjectProperty" || kind == "DataProperty",
             // The local rules do not reason over equivalence or disjointness: the reasoner does.
-            Axiom::ClassRelation { .. } => false,
+            Axiom::ClassRelation { .. } | Axiom::Restricted { .. } => false,
             _ => true,
         }
     }

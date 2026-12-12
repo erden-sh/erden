@@ -872,9 +872,14 @@ fn build_report(
     // A stored id names the semantic axiom under the stored property kinds. If the kinds moved,
     // every id is recomputed, as a full run would.
     let kinds_same = edit.as_ref().is_some_and(|edit| edit.kinds_same);
+    // The id of a statement about a restriction names the restriction too, which a statement
+    // keeps across an edit of the restriction: with blank nodes, every id is recomputed.
+    let has_blank = ontology
+        .iter()
+        .any(|triple| is_blank(&triple.subject) || is_blank(&triple.object));
     let stored_ids = changed
         .as_ref()
-        .filter(|_| kinds_same)
+        .filter(|_| kinds_same && !has_blank)
         .map(|changed| changed.ids(&ontology, &loaded_ids));
     ph("a_stored_ids");
     let set = axiom_set(project, &ontology, &kinds, stored_ids.as_deref())?;
@@ -1070,6 +1075,7 @@ fn build_report(
             "diagnostics": [],
             "inferred": Value::Null,
             "unsatisfiableClasses": unsatisfiable,
+            "lemmas": lemma_values(&answer),
             "completeness": COMPLETENESS,
             "inferredStatementCount": inferred_count,
             "materializedStatementCount": materialized,
@@ -1122,6 +1128,15 @@ fn build_report(
         "outcome": if passed { "passed" } else { "failed" },
     });
     let mut report = report;
+    // The check lists lemmas only when there are some.
+    if report["reasoning"]["lemmas"]
+        .as_array()
+        .is_some_and(Vec::is_empty)
+    {
+        if let Some(reasoning) = report["reasoning"].as_object_mut() {
+            reasoning.remove("lemmas");
+        }
+    }
     if let Some(items) = undeclared {
         report["undeclaredAnnotationProperties"] = items;
     }
@@ -1433,8 +1448,31 @@ fn axiom_set(
     let source_digest = ontology_source_digest(project);
     let mut axioms = Vec::with_capacity(triples.len());
     let mut ids_in_order = Vec::with_capacity(triples.len());
+    let restrictions = if triples
+        .iter()
+        .any(|triple| is_blank(&triple.subject) || is_blank(&triple.object))
+    {
+        crate::axiom::restrictions(triples, kinds).map_err(Refusal::closed)?
+    } else {
+        HashMap::new()
+    };
     for (position, triple) in triples.iter().enumerate() {
-        let Some(axiom) = crate::axiom::Axiom::of(triple, kinds).map_err(Refusal::closed)? else {
+        let restricted = match (&triple.subject, &triple.object) {
+            // A restriction's own statements are read with the axiom that uses it.
+            (Object::Blank(_), _) => {
+                ids_in_order.push(String::new());
+                continue;
+            }
+            (_, Object::Blank(label)) => Some(
+                crate::axiom::Axiom::restricted(triple, &restrictions[label])
+                    .map_err(Refusal::closed)?,
+            ),
+            _ => None,
+        };
+        let Some(axiom) = (match restricted {
+            Some(axiom) => Some(axiom),
+            None => crate::axiom::Axiom::of(triple, kinds).map_err(Refusal::closed)?,
+        }) else {
             // Accepted outside the request: no axiom, and an empty id where the slice stores one.
             ids_in_order.push(String::new());
             continue;
@@ -2624,7 +2662,14 @@ fn load_ontology_files<'a>(
                 .and_then(|map| map.get(&file.name))
                 .and_then(Value::as_str)
                 == Some(file.sha.as_str());
-        if same_bytes && let Some(stored) = by_file.get(file.name.as_str()) {
+        // A stored blank label is the label of an earlier parse, and reusing it would leave the
+        // blank counter behind the check's: a file with blank nodes is parsed again.
+        let stored = by_file.get(file.name.as_str()).filter(|stored| {
+            !stored.iter().any(|item| {
+                is_blank(&item.triple.subject) || is_blank(&item.triple.object)
+            })
+        });
+        if same_bytes && let Some(stored) = stored {
             for item in stored {
                 triples.push(item.triple.clone());
                 files.push(file.name.as_str());
@@ -2636,14 +2681,6 @@ fn load_ontology_files<'a>(
         parsed_files += 1;
         let text = utf8(&file.bytes, &file.name)?;
         let parsed = parse_named(&file.name, text, &project.canonical_iri, blanks)?;
-        if parsed
-            .iter()
-            .any(|triple| is_blank(&triple.subject) || is_blank(&triple.object))
-        {
-            return Err(Refusal::closed(
-                "this gate does not reason over blank nodes in the ontology",
-            ));
-        }
         for triple in parsed {
             triples.push(triple);
             files.push(file.name.as_str());
@@ -3130,6 +3167,42 @@ fn located_diagnostics(input: &Inconsistent<'_>) -> Result<Vec<Value>, Refusal> 
     let mut entries: Vec<(String, Value)> = by_key.into_iter().collect();
     entries.sort_by(|left, right| cmp_utf16(&left.0, &right.0));
     Ok(entries.into_iter().map(|(_, value)| value).collect())
+}
+
+/// The report's lemmas, ordered by id: the proof steps over class expressions a Horn answer cites.
+fn lemma_values(answer: &Value) -> Value {
+    let mut lemmas: Vec<Value> = answer["result"]["lemmas"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+        .iter()
+        .map(|lemma| {
+            let mut premises: Vec<String> = lemma["premiseIds"]
+                .as_array()
+                .map(|list| {
+                    list.iter()
+                        .filter_map(|id| id.as_str().map(str::to_owned))
+                        .collect()
+                })
+                .unwrap_or_default();
+            premises.sort_by(|left, right| cmp_utf16(left, right));
+            premises.dedup();
+            json!({
+                "id": lemma["id"],
+                "rule": lemma["rule"],
+                "premiseIds": premises,
+                "conclusion": lemma["conclusion"],
+                "justificationDigest": lemma["justificationDigest"],
+            })
+        })
+        .collect();
+    lemmas.sort_by(|left, right| {
+        cmp_utf16(
+            left["id"].as_str().unwrap_or(""),
+            right["id"].as_str().unwrap_or(""),
+        )
+    });
+    Value::Array(lemmas)
 }
 
 /// The report's unsatisfiable classes: premises sorted and unique, one entry per distinct value,
