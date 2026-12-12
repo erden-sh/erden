@@ -187,7 +187,7 @@ async function registrationFile(store) {
     return join(store.registrations, names[0]);
 }
 
-const TOKEN = '0123456789abcdef-0123';
+const TOKEN = 'tttttttttttttttt';
 
 // Each case: a name and a function from the scratch base directory to the operation request.
 const inspectCases = [
@@ -663,7 +663,7 @@ const inspectCases = [
 // Prune cases build their store twice at the same path (once per implementation), so inode-bound plans and
 // interrupted markers stay real. Each setup returns the prune request; `interrupt` makes the TypeScript leave an
 // interrupted prune behind first (its nth `rm` fails), which the compared run then resumes.
-const pruneToken = '0123456789abcdef-prune';
+const pruneToken = 'pppppppppppppppp';
 function pruneService(overrides = {}) {
     return project.makeLocalPackageStore(
         project.makeNodeStoreFileSystemPort({ token: () => pruneToken, ...overrides }),
@@ -1419,7 +1419,7 @@ async function tsProjectLockCase(input) {
 
 // Project lock write cases: each case is built twice at the same path, once per implementation, and both the result
 // and the project tree it leaves are compared.
-const OTHER_TOKEN = 'zyxwvutsrqponmlk';
+const OTHER_TOKEN = 'oooooooooooooooo';
 
 function writeTarget() {
     return lockFor(encodedPackages());

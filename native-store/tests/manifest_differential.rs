@@ -15,10 +15,26 @@ use erden_store::contracts::manifest::{
 };
 use serde_json::{Value, json};
 
-/// `tests/goldens/manifest.jsonl` regrouped: `cwd`, and the `parse`, `serialize` and `dates` cases in order.
+/// `tests/goldens/manifest-NN.jsonl` (in shard order) regrouped: `cwd`, and the `parse`, `serialize` and `dates` cases in order.
 fn golden() -> Value {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/goldens/manifest.jsonl");
-    let text = std::fs::read_to_string(path).expect("golden file");
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/goldens");
+    let mut shards: Vec<_> = std::fs::read_dir(&directory)
+        .expect("golden directory")
+        .map(|entry| {
+            entry
+                .expect("golden entry")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .filter(|name| name.starts_with("manifest-") && name.ends_with(".jsonl"))
+        .collect();
+    shards.sort();
+    assert!(!shards.is_empty(), "no manifest golden shards");
+    let text: String = shards
+        .iter()
+        .map(|name| std::fs::read_to_string(directory.join(name)).expect("golden file"))
+        .collect();
     let mut golden = json!({ "cwd": "", "parse": [], "serialize": [], "dates": [] });
     for line in text.lines().filter(|line| !line.is_empty()) {
         let entry: Value = serde_json::from_str(line).expect("golden JSON line");

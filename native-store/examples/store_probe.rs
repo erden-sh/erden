@@ -331,7 +331,7 @@ fn main() {
             let toolchain = toolchain_of(&request);
             let token = request["token"]
                 .as_str()
-                .unwrap_or("0123456789abcdef-0123")
+                .unwrap_or("tttttttttttttttt")
                 .to_owned();
             let now = request["nowMs"].as_i64().unwrap_or(0) as i128;
             let root_fn = move || Some(store_root.clone());

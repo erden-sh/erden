@@ -2,7 +2,7 @@
 // Captures the manifest differential goldens of native-store from packages/contracts (parseManifestText,
 // normalizeManifestV1, serializeManifestV1).
 //
-//   node native-store/scripts/capture-manifest-goldens.mjs          # rewrite tests/goldens/manifest.jsonl
+//   node native-store/scripts/capture-manifest-goldens.mjs          # rewrite tests/goldens/manifest-NN.jsonl
 //   node native-store/scripts/capture-manifest-goldens.mjs --check  # regenerate in memory, fail if it differs
 //
 // It needs the contracts dist (`pnpm run build:runtime`). Text inputs whose JavaScript strings would not survive
@@ -10,7 +10,7 @@
 // way Node.js writes it to a stream (a lone surrogate becomes U+FFFD).
 
 import { spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -20,7 +20,7 @@ const repoRoot = resolve(crateRoot, '..');
 const contracts = await import(pathToFileURL(join(repoRoot, 'packages/contracts/dist/index.js')).href);
 
 const check = process.argv.includes('--check');
-const goldenPath = join(crateRoot, 'tests/goldens/manifest.jsonl');
+const goldenDir = join(crateRoot, 'tests/goldens');
 const CWD = '/work/cwd';
 process.chdir('/');
 const realCwd = process.cwd;
@@ -1197,19 +1197,48 @@ const lines = [
     ...golden.serialize.map((entry) => ({ kind: 'serialize', ...entry })),
     ...golden.dates.map(([text, valid]) => ({ kind: 'date', text, valid })),
 ];
-const output = lines.map((line) => `${JSON.stringify(line)}\n`).join('');
+// The repository audit bounds every file at 5 MB, so the lines are written as shards of at most 4 MB each.
+const SHARD_BYTES = 4_000_000;
+const shards = [];
+let shard = '';
+for (const line of lines) {
+    const text = `${JSON.stringify(line)}\n`;
+    if (shard.length > 0 && Buffer.byteLength(shard) + Buffer.byteLength(text) > SHARD_BYTES) {
+        shards.push(shard);
+        shard = '';
+    }
+    shard += text;
+}
+shards.push(shard);
+function shardName(index) {
+    return `manifest-${String(index + 1).padStart(2, '0')}.jsonl`;
+}
 if (check) {
-    let current = '';
-    try {
-        current = readFileSync(goldenPath, 'utf8');
-    } catch {}
-    if (current !== output) {
-        console.error('stale golden: manifest.jsonl');
+    const stale = [];
+    for (const [index, expected] of shards.entries()) {
+        let current = '';
+        try {
+            current = readFileSync(join(goldenDir, shardName(index)), 'utf8');
+        } catch {}
+        if (current !== expected) {
+            stale.push(shardName(index));
+        }
+    }
+    const extra = readdirSync(goldenDir).filter(
+        (name) => /^manifest-\d{2}\.jsonl$/u.test(name) && name > shardName(shards.length - 1),
+    );
+    if (stale.length !== 0 || extra.length !== 0) {
+        console.error(`stale goldens: ${[...stale, ...extra].join(', ')}`);
         process.exit(1);
     }
     console.log('goldens are current');
 } else {
-    writeFileSync(goldenPath, output);
+    for (const name of readdirSync(goldenDir).filter((entry) => /^manifest(-\d{2})?\.jsonl$/u.test(entry))) {
+        rmSync(join(goldenDir, name));
+    }
+    for (const [index, text] of shards.entries()) {
+        writeFileSync(join(goldenDir, shardName(index)), text);
+    }
     console.log(
         `wrote ${golden.parse.length} parse cases, ${golden.serialize.length} serialize cases and ${golden.dates.length} date cases`,
     );

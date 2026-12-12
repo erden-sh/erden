@@ -25,11 +25,17 @@ const { Effect, Exit } = await import(
 
 const check = process.argv.includes('--check');
 const goldenPath = join(crateRoot, 'tests/goldens/resolver.jsonl');
-const json = (value) => JSON.parse(JSON.stringify(value));
-const hex = (bytes) => Buffer.from(bytes).toString('hex');
+function json(value) {
+    return JSON.parse(JSON.stringify(value));
+}
+function hex(bytes) {
+    return Buffer.from(bytes).toString('hex');
+}
 
 const ORIGIN = 'https://registry.example';
-const digest = (character) => character.repeat(64);
+function digest(character) {
+    return character.repeat(64);
+}
 const TOOLCHAIN = {
     validator: { version: '1.0.0', sha256: digest('a') },
     reasoner: { version: '1.0.0', sha256: digest('b') },
@@ -39,7 +45,9 @@ const OLD_TOOLCHAIN = {
     reasoner: { version: '0.9.0', sha256: digest('9') },
 };
 const ROOT_IRI = 'https://example.test/root';
-const iri = (name) => `https://example.test/${name}`;
+function iri(name) {
+    return `https://example.test/${name}`;
+}
 
 /** One published package: its archive, manifest and record. */
 function pkg(canonicalIri, version, dependencies = [], { toolchain = TOOLCHAIN, archiveSha256 } = {}) {
@@ -60,19 +68,23 @@ function pkg(canonicalIri, version, dependencies = [], { toolchain = TOOLCHAIN, 
     };
 }
 
-const edge = (target, requested = '*') => ({
-    requested,
-    canonicalIri: target.canonicalIri,
-    version: target.version,
-    archiveSha256: target.archiveSha256,
-});
+function edge(target, requested = '*') {
+    return {
+        requested,
+        canonicalIri: target.canonicalIri,
+        version: target.version,
+        archiveSha256: target.archiveSha256,
+    };
+}
 
-const record = (entry) => ({
-    canonicalIri: entry.canonicalIri,
-    version: entry.version,
-    archiveSha256: entry.archiveSha256,
-    manifest: entry.manifest,
-});
+function record(entry) {
+    return {
+        canonicalIri: entry.canonicalIri,
+        version: entry.version,
+        archiveSha256: entry.archiveSha256,
+        manifest: entry.manifest,
+    };
+}
 
 function manifestInput({
     dependencies = [],
@@ -431,11 +443,12 @@ const x1 = pkg(iri('x'), '1.0.0', [
 const y1 = pkg(iri('y'), '1.0.0', [edge(x1)], { archiveSha256: digest('e') });
 scenario('cycle', { packages: [x1, y1], manifest: manifestInput({ dependencies: [[iri('x'), '*']] }) });
 // A package manifest cannot name itself, so a self edge reaches the resolver only through a compact release index.
-const s1 = (() => {
+function selfEdgePackage() {
     const entry = pkg(iri('s'), '1.0.0', [], { archiveSha256: digest('f') });
     const selfEdge = { requested: '*', canonicalIri: iri('s'), version: '1.0.0', archiveSha256: digest('f') };
     return { ...entry, manifest: { ...entry.manifest, dependencies: [selfEdge] } };
-})();
+}
+const s1 = selfEdgePackage();
 scenario('self-edge', {
     packages: [s1],
     manifest: manifestInput({ dependencies: [[iri('s'), '*']] }),
@@ -700,13 +713,14 @@ scenario('existing-lock-invalid', {
 
 // Hostile catalog answers (catalog source only).
 const base = [record(c1), record(c11)];
-const hostile = (label, listing, extra = {}) =>
+function hostile(label, listing, extra = {}) {
     scenario(`hostile-${label}`, {
         manifest: manifestInput({ dependencies: [[iri('c'), '*']] }),
         sources: ['catalog'],
         listings: { [iri('c')]: listing },
         ...extra,
     });
+}
 hostile('not-array', { releases: base });
 hostile('null-listing', null);
 hostile('too-many', base, { limits: { maxReleasesPerPackage: 1 } });
@@ -761,7 +775,7 @@ scenario('index-multipage', {
     sources: ['index', 'catalog', 'fixture'],
 });
 const cPages = indexPages(new Map([[iri('c'), [c1, c11, c2]]]), 1);
-const indexCase = (label, mutate, extra = {}) => {
+function indexCase(label, mutate, extra = {}) {
     const pagesCopy = json(cPages);
     mutate(pagesCopy);
     scenario(`index-${label}`, {
@@ -770,7 +784,7 @@ const indexCase = (label, mutate, extra = {}) => {
         pages: pagesCopy,
         ...extra,
     });
-};
+}
 indexCase('paged-ok', () => {});
 indexCase('context-changed', (p) => {
     p[`${iri('c')} c1`].watermark = 'w_2';
@@ -876,17 +890,21 @@ const fixtureBase = {
     aliases: [{ alias: '@example/c', canonicalIri: iri('c') }],
     packages: [c1, c11, b1],
 };
-const fixtureInput = (input) => ({
-    registryOrigin: input.registryOrigin,
-    aliases: input.aliases,
-    packages: input.packages.map((entry) => ({ ...record(entry), archive: hex(entry.archive.subarray(0, 8)) })),
-});
-const node = (entry) => ({
-    canonicalIri: entry.canonicalIri,
-    version: entry.version,
-    archiveSha256: entry.archiveSha256,
-    dependencies: entry.manifest.dependencies,
-});
+function fixtureInput(input) {
+    return {
+        registryOrigin: input.registryOrigin,
+        aliases: input.aliases,
+        packages: input.packages.map((entry) => ({ ...record(entry), archive: hex(entry.archive.subarray(0, 8)) })),
+    };
+}
+function node(entry) {
+    return {
+        canonicalIri: entry.canonicalIri,
+        version: entry.version,
+        archiveSha256: entry.archiveSha256,
+        dependencies: entry.manifest.dependencies,
+    };
+}
 const operations = [
     { op: 'resolve-alias', origin: ORIGIN, alias: '@example/c' },
     { op: 'resolve-alias', origin: ORIGIN, alias: '@example/none' },
@@ -907,13 +925,14 @@ const operations = [
     },
     { op: 'fetch-archive', origin: ORIGIN, node: { ...node(c1), canonicalIri: 'not an iri' } },
 ];
-const fixtureCase = (label, input, ops = operations) =>
+function fixtureCase(label, input, ops = operations) {
     registryCases.push({
         label: `fixture/${label}`,
         kind: 'fixture',
         input: json(fixtureInput(input)),
         operations: json(ops),
     });
+}
 fixtureCase('operations', fixtureBase);
 fixtureCase('origin-not-canonical', { ...fixtureBase, registryOrigin: 'https://REGISTRY.example' }, []);
 fixtureCase('origin-trailing-slash', { ...fixtureBase, registryOrigin: 'https://registry.example/' }, []);
