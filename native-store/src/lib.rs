@@ -12,6 +12,8 @@ pub mod js;
 pub mod jsonv;
 pub mod node_path;
 #[cfg(unix)]
+pub mod project_dependency_state;
+#[cfg(unix)]
 pub mod project_lock;
 pub mod store;
 #[cfg(unix)]

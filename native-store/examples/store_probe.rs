@@ -72,7 +72,8 @@ fn main() {
     std::io::stdin().read_to_string(&mut input).expect("stdin");
     let request: Value = serde_json::from_str(&input).expect("request JSON");
     let ops = Ops::default();
-    let result = match request["op"].as_str().expect("op") {
+    let op = request["op"].as_str().expect("op");
+    let result = match op {
         "inspectStoreIndex" => {
             let decode_admin = |bytes: &[u8]| {
                 erden_store::store::admin::decode_store_admin_marker(bytes).map(|_| ())
@@ -276,6 +277,108 @@ fn main() {
                 }
             }
         }
+        "inspectDependencyState" => {
+            use erden_store::project_dependency_state::{
+                InspectStateInput, inspect_project_dependency_state,
+            };
+            use erden_store::project_lock::ProjectLockInspection;
+            let input = InspectStateInput {
+                from: request
+                    .get("from")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+                explicit_path: request
+                    .get("explicitPath")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+                cwd: request["cwd"].as_str().expect("cwd").to_owned(),
+                toolchain: toolchain_of(&request),
+                tools_version: None,
+            };
+            match inspect_project_dependency_state(&input) {
+                Ok(inspection) => {
+                    let (status, reasons) = match &inspection.lock_inspection {
+                        ProjectLockInspection::Missing => ("missing", Vec::new()),
+                        ProjectLockInspection::Available { .. } => ("available", Vec::new()),
+                        ProjectLockInspection::Stale { reasons, .. } => (
+                            "stale",
+                            reasons.iter().map(|reason| reason.as_str()).collect(),
+                        ),
+                    };
+                    json!({ "ok": {
+                        "filePath": inspection.project.file_path,
+                        "projectRoot": inspection.project.project_root,
+                        "canonicalIri": inspection.project.manifest.canonical_iri,
+                        "alias": inspection.project.manifest.alias,
+                        "manifestBytes": String::from_utf8_lossy(&inspection.manifest_bytes),
+                        "lockStatus": status,
+                        "reasons": reasons,
+                    }})
+                }
+                Err(failure) => {
+                    json!({ "error": { "code": failure.code.as_str(), "message": failure.message } })
+                }
+            }
+        }
+        "storeStatus" | "storePrune" => {
+            use erden_store::project_dependency_state::NodeStateInspector;
+            use erden_store::store_maintenance::{
+                StoreMaintenanceRuntime, encode_store_prune_report, encode_store_status_report,
+                render_store_maintenance_error, render_store_prune_report,
+                render_store_status_report, store_prune, store_status,
+            };
+            let store_root = request["storeRoot"].as_str().expect("storeRoot").to_owned();
+            let toolchain = toolchain_of(&request);
+            let token = request["token"]
+                .as_str()
+                .unwrap_or("0123456789abcdef-0123")
+                .to_owned();
+            let now = request["nowMs"].as_i64().unwrap_or(0) as i128;
+            let root_fn = move || Some(store_root.clone());
+            let toolchain_fn = move || Some(toolchain.clone());
+            let now_fn = move || now;
+            let mut token_fn = move || token.clone();
+            let mut runtime = StoreMaintenanceRuntime {
+                default_store_root: &root_fn,
+                current_toolchain: &toolchain_fn,
+                ops: Ops::default(),
+                token: &mut token_fn,
+                now_ms: &now_fn,
+            };
+            let states = NodeStateInspector {
+                cwd: request["cwd"].as_str().expect("cwd").to_owned(),
+                tools_version: None,
+            };
+            if op == "storeStatus" {
+                match store_status(&states, &runtime) {
+                    Ok(report) => json!({ "ok": {
+                        "json": encode_store_status_report(&report),
+                        "text": render_store_status_report(&report),
+                    }}),
+                    Err(error) => json!({ "error": {
+                        "code": error.code.as_str(),
+                        "message": error.message,
+                        "text": render_store_maintenance_error(&error),
+                    }}),
+                }
+            } else {
+                match store_prune(
+                    &states,
+                    &mut runtime,
+                    request["dryRun"].as_bool().unwrap_or(false),
+                ) {
+                    Ok(report) => json!({ "ok": {
+                        "json": encode_store_prune_report(&report),
+                        "text": render_store_prune_report(&report),
+                    }}),
+                    Err(error) => json!({ "error": {
+                        "code": error.code.as_str(),
+                        "message": error.message,
+                        "text": render_store_maintenance_error(&error),
+                    }}),
+                }
+            }
+        }
         other => panic!("unknown op {other}"),
     };
     println!("{result}");
@@ -284,18 +387,7 @@ fn main() {
 #[cfg(unix)]
 fn lock_input(request: &Value) -> erden_store::project_lock::InspectProjectLockInput {
     use erden_store::contracts::lock::consistency::ManifestLockProjection;
-    use erden_store::contracts::lock::{LockToolRequirement, LockToolchain};
     let manifest = &request["manifest"];
-    let tool = |key: &str| LockToolRequirement {
-        version: request["toolchain"][key]["version"]
-            .as_str()
-            .expect("version")
-            .to_owned(),
-        sha256: request["toolchain"][key]["sha256"]
-            .as_str()
-            .expect("sha256")
-            .to_owned(),
-    };
     erden_store::project_lock::InspectProjectLockInput {
         project_root: request["projectRoot"]
             .as_str()
@@ -315,9 +407,25 @@ fn lock_input(request: &Value) -> erden_store::project_lock::InspectProjectLockI
                 .map(|(key, value)| (key.clone(), value.as_str().expect("range").to_owned()))
                 .collect(),
         },
-        toolchain: LockToolchain {
-            validator: tool("validator"),
-            reasoner: tool("reasoner"),
-        },
+        toolchain: toolchain_of(request),
+    }
+}
+
+#[cfg(unix)]
+fn toolchain_of(request: &Value) -> LockToolchain {
+    use erden_store::contracts::lock::LockToolRequirement;
+    let tool = |key: &str| LockToolRequirement {
+        version: request["toolchain"][key]["version"]
+            .as_str()
+            .expect("version")
+            .to_owned(),
+        sha256: request["toolchain"][key]["sha256"]
+            .as_str()
+            .expect("sha256")
+            .to_owned(),
+    };
+    LockToolchain {
+        validator: tool("validator"),
+        reasoner: tool("reasoner"),
     }
 }
