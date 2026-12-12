@@ -89,8 +89,9 @@ pub fn run(arguments: &CheckArguments) -> Option<Answer> {
         .config
         .as_deref()
         .map(|config| paths::resolve(&cwd, config));
-    // Hashing the engines is most of a check's time on a CPU without SHA extensions (about 30 ms for both on a laptop
-    // from 2017): it runs beside the project inspection, which only reads, and both finish before the gate starts.
+    // Hashing the engines is most of a check's time on a CPU without SHA extensions (about 50 ms for both on a laptop
+    // from 2017) when no recorded verification matches (src/engines.rs): it runs beside the project inspection, which
+    // only reads, and both finish before the gate starts.
     let (root, engines) = std::thread::scope(|scope| {
         let engines = scope.spawn(engines::verified);
         let root = inspect::native_gate_project(&from, explicit.as_deref());

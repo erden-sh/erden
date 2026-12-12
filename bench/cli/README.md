@@ -193,11 +193,15 @@ columns are measured in the same runs, and the load is in `results.tsv`, 0.3 to 
   start of the single executable's background job, which runs beside the timed runs.
 - **Flag off**, the front execs the single executable, at the same cost as the single executable alone.
 
-`node bench/cli/diff.mjs` compares the front with the Node.js CLI on 66 cases: version and help spellings, native
+`node bench/cli/diff.mjs` compares the front with the Node.js CLI on 70 cases: version and help spellings, native
 checks (pass, fail, two failure codes, warm and cross-warm state, a subdirectory, an explicit directory or `--config`),
 everything the front must leave to the Node.js CLI (flag off or invalid, text mode, limit variables, file modes,
 residue, a stale or missing lock, a missing manifest, a symlinked path, manifests outside the front's allowlist, usage
-errors), and 13 session cases (first-run notice, queued event and background job, each opt-out, debug, stored disable,
-a full queue, and the update notice and check on a terminal). All 66 are identical. The one difference it leaves out
-on purpose: the front does not write the erden-gate executable's engine pin cache (`pins/`), since it hashes the
-engines on every run.
+errors), 13 session cases (first-run notice, queued event and background job, each opt-out, debug, stored disable,
+a full queue, and the update notice and check on a terminal), and 4 cases of the front's engine verification records,
+each with the front's own copy of the engine packages after a first run that recorded both engines: a warm run keeps
+both records (no hash), a touched binary and corrupt records are hashed and recorded again, and a binary altered at
+the same size, its mtime set back, goes to the Node.js CLI. All 70 are identical. The differences it leaves out on
+purpose are the two engine verification records: the erden-gate executable's pin cache (`pins/` in the cache
+directory) and the front's records (`engines/` in the state directory, and the state directory itself when it holds
+nothing else).

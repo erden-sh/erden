@@ -29,9 +29,15 @@ import {
     mkdirSync,
     readFileSync,
     readdirSync,
+    openSync,
+    readSync,
     rmSync,
+    statSync,
     symlinkSync,
+    utimesSync,
     writeFileSync,
+    writeSync,
+    closeSync,
 } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -156,15 +162,86 @@ function tree(directory, skip = () => false) {
 
 /**
  * Names only below the state directories: the gate's state differs in content by design (stamps hold timings). The
- * gate's engine pin cache (`pins/`) is left out: the erden-gate executable records there that it hashed an engine, so
- * that its next run can skip the hash, while the front hashes both engines on every run and keeps no such cache.
+ * two engine verification records are left out: the erden-gate executable's pin cache (`pins/` in the cache
+ * directory), which the Node.js CLI's gate subprocess writes, and the front's records (`engines/` in the state
+ * directory, src/engines.rs), with the state directory itself when they are all it holds. Each lets a later run skip
+ * hashing an unchanged engine; the engine cases check the front's.
  */
+const RECORDS = 'config/erden/engines';
 function stateNames(root) {
-    return ['home', 'cache', 'config'].flatMap((name) =>
-        tree(join(root, name), (rel) => /(^|\/)erden-native-gate\/v1\/pins$/u.test(rel)).map(
-            (line) => `${name}/${line.split(' ')[0]}`,
-        ),
+    const names = ['home', 'cache', 'config'].flatMap((name) =>
+        tree(
+            join(root, name),
+            (rel) => /(^|\/)erden-native-gate\/v1\/pins$/u.test(rel) || `${name}/${rel}` === RECORDS,
+        ).map((line) => `${name}/${line.split(' ')[0]}`),
     );
+    const state = 'config/erden/';
+    return existsSync(join(root, RECORDS)) && !names.some((name) => name.startsWith(state) && name !== state)
+        ? names.filter((name) => name !== state)
+        : names;
+}
+
+/**
+ * For the engine cases: the front as `<root>/engine-tree/bin/erden`, with its own copies of the engine packages where a
+ * release keeps them (`lib/node_modules/@erden`), so that a case can change them. The Node.js CLI keeps the checkout's.
+ */
+function engineTree(root) {
+    const tree = join(root, 'engine-tree');
+    mkdirSync(join(tree, 'bin'), { recursive: true });
+    copyFileSync(values.front, join(tree, 'bin/erden'));
+    chmodSync(join(tree, 'bin/erden'), 0o755);
+    const packages = {};
+    for (const [engine, name] of [
+        ['reasoner', 'reasoner-linux-x64-gnu'],
+        ['shacl', 'shacl-linux-x64-gnu'],
+    ]) {
+        packages[engine] = join(tree, 'lib/node_modules/@erden', name);
+        cpSync(join(REPO, engine, 'linux-x64-gnu'), packages[engine], { recursive: true });
+    }
+    return { argv: [join(tree, 'bin/erden')], packages };
+}
+
+/** The front's verification records, by name, with their inode: a rewrite (a rename) changes the inode. */
+function recordInodes(root) {
+    const directory = join(root, RECORDS);
+    return existsSync(directory)
+        ? readdirSync(directory)
+              .sort()
+              .map((name) => `${name} ${String(lstatSync(join(directory, name)).ino)}`)
+        : [];
+}
+
+/**
+ * Waits until a new file's ctime is past each binary's. The front records a verification only when the binary's ctime
+ * is earlier than the record's creation (src/engines.rs), and the file clock ticks every few milliseconds.
+ */
+function pastCtime(packages, scratch) {
+    const binaries = [join(packages.reasoner, 'bin/erden-reasoner'), join(packages.shacl, 'bin/erden-shacl')];
+    const latest = binaries.map((path) => statSync(path, { bigint: true }).ctimeNs).reduce((a, b) => (a > b ? a : b));
+    const probe = join(scratch, 'ctime-probe');
+    for (let attempt = 0; attempt < 1000; attempt += 1) {
+        writeFileSync(probe, '');
+        const ctime = statSync(probe, { bigint: true }).ctimeNs;
+        rmSync(probe);
+        if (ctime > latest) {
+            return;
+        }
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1);
+    }
+    throw new Error('the file clock did not advance');
+}
+
+/** Flips one byte in the middle of `path` and sets its times back: same size, same mtime (to the microsecond). */
+function alterInPlace(path) {
+    const stat = statSync(path);
+    const offset = Math.floor(stat.size / 2);
+    const fd = openSync(path, 'r+');
+    const byte = Buffer.alloc(1);
+    readSync(fd, byte, 0, 1, offset);
+    byte[0] ^= 0xff;
+    writeSync(fd, byte, 0, 1, offset);
+    closeSync(fd);
+    utimesSync(path, stat.atime, stat.mtime);
 }
 
 function run(argv, args, { env, cwd }) {
@@ -397,6 +474,51 @@ const CASES = [
     { name: 'completions bash', args: ['completions', 'bash'], expect: 'node' },
     { name: 'lint', args: ['lint'], expect: 'node' },
     { name: 'unknown command', args: ['nope', '--json'], expect: 'node' },
+    // The front's engine verification records (src/engines.rs), with the front's own copy of the engine packages. The
+    // first run of each case hashes both engines and records them (`before` has two records); `records` is whether
+    // the timed run kept both records (no hash) or rewrote one (a hash). The crate tests also set an altered binary's
+    // mtime back to the nanosecond, which shows the ctime is checked; here it is set back to the microsecond.
+    {
+        name: 'engines recorded: warm',
+        args: ['check', '--offline', '--json'],
+        env: FLAG,
+        repeat: 2,
+        engines: () => {},
+        records: 'kept',
+        expect: 'native',
+    },
+    {
+        name: 'engines recorded: binary touched',
+        args: ['check', '--offline', '--json'],
+        env: FLAG,
+        engines: (packages) => {
+            const binary = join(packages.shacl, 'bin/erden-shacl');
+            const { atime, mtime } = statSync(binary);
+            utimesSync(binary, atime, new Date(mtime.getTime() - 60_000));
+        },
+        records: 'rewritten',
+        expect: 'native',
+    },
+    {
+        name: 'engines recorded: binary altered at the same size',
+        args: ['check', '--offline', '--json'],
+        env: FLAG,
+        engines: (packages) => alterInPlace(join(packages.shacl, 'bin/erden-shacl')),
+        records: 'kept',
+        expect: 'node',
+    },
+    {
+        name: 'engines recorded: records corrupt',
+        args: ['check', '--offline', '--json'],
+        env: FLAG,
+        engines: (_packages, records) => {
+            for (const name of readdirSync(records)) {
+                writeFileSync(join(records, name), '{"schema":"erden.engine-verification/v1"');
+            }
+        },
+        records: 'rewritten',
+        expect: 'native',
+    },
 ];
 
 function compare(label, left, right, failures) {
@@ -424,15 +546,35 @@ function side(testCase, argv, other, root) {
         run(other, testCase.args, { env, cwd });
         rmSync(env.ERDEN_DIFF_MARK, { force: true });
     }
+    // An engine case runs the command once first on both sides, then changes the front's engines or records.
+    let records;
+    if (testCase.engines !== undefined) {
+        if (argv === FRONT) {
+            const engines = engineTree(root);
+            argv = engines.argv;
+            pastCtime(engines.packages, env.TMPDIR);
+            run(argv, testCase.args, { env, cwd });
+            testCase.engines(engines.packages, join(root, RECORDS));
+            pastCtime(engines.packages, env.TMPDIR);
+            records = { before: recordInodes(root) };
+        } else {
+            run(argv, testCase.args, { env, cwd });
+        }
+        rmSync(env.ERDEN_DIFF_MARK, { force: true });
+    }
     const runs = [];
     for (let index = 0; index < (testCase.repeat ?? 1); index += 1) {
         runs.push(run(argv, testCase.args, { env, cwd }));
+    }
+    if (records !== undefined) {
+        records.after = recordInodes(root);
     }
     return {
         runs,
         files: tree(project),
         state: stateNames(root),
         nodeRan: existsSync(env.ERDEN_DIFF_MARK),
+        records,
     };
 }
 
@@ -457,6 +599,15 @@ for (const testCase of selected) {
         caseFailures.push(
             `${testCase.name}: state entries differ\n  node : ${node.state.join(', ')}\n  front: ${front.state.join(', ')}`,
         );
+    }
+    if (testCase.records !== undefined) {
+        const { before, after } = front.records;
+        const kept = before.join('\n') === after.join('\n');
+        if (before.length !== 2 || after.length !== 2 || kept !== (testCase.records === 'kept')) {
+            caseFailures.push(
+                `${testCase.name}: engine records expected ${testCase.records}\n  before: ${before.join(', ')}\n  after : ${after.join(', ')}`,
+            );
+        }
     }
     const answered = front.nodeRan ? 'node' : 'native';
     if (answered !== testCase.expect) {
@@ -619,6 +770,10 @@ for (const testCase of SESSION_CASES) {
         }
         const files = {};
         for (const name of existsSync(state) ? readdirSync(state).sort() : []) {
+            // The front's engine verification records: left out as in stateNames.
+            if (name === 'engines') {
+                continue;
+            }
             const path = join(state, name);
             const stat = lstatSync(path);
             files[name] = `${(stat.mode & 0o777).toString(8)} ${masked(readFileSync(path, 'utf8').slice(0, 2000))}`;

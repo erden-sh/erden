@@ -67,7 +67,7 @@ fn arch() -> &'static str {
 }
 
 /// `stateDirectory` of installation.ts.
-fn state_directory() -> Option<PathBuf> {
+pub(crate) fn state_directory() -> Option<PathBuf> {
     let windows = cfg!(windows);
     let base = if windows {
         env("LOCALAPPDATA")
@@ -190,7 +190,7 @@ fn now_ms() -> i64 {
 }
 
 /// A random UUID v4 (`randomUUID`), from the operating system's random source.
-fn random_uuid() -> Option<String> {
+pub(crate) fn random_uuid() -> Option<String> {
     let mut bytes = [0u8; 16];
     #[cfg(unix)]
     {
@@ -255,7 +255,7 @@ fn write_state_file(path: &Path, text: &str) -> Option<()> {
     fs::rename(&stage, path).ok()
 }
 
-fn create_private_directory(directory: &Path) -> Option<()> {
+pub(crate) fn create_private_directory(directory: &Path) -> Option<()> {
     let mut builder = fs::DirBuilder::new();
     builder.recursive(true);
     #[cfg(unix)]
