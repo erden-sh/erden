@@ -177,17 +177,30 @@ jobs:
               run: |
                   xz --version
                   if [ "$RUNNER_OS" = macOS ]; then command -v strip codesign; else strip --version | head -n 1; fi
+            # The native front (bin/erden) of every Unix archive, built twice from this commit and compared: in the
+            # pinned Rust builder image on Linux, with rustup 1.98.0 on macOS (ad hoc signed). Windows ships none. The
+            # front has no attestation of its own: the archive's build record and the pins name its digest.
+            - if: runner.os == 'macOS'
+              run: rustup toolchain install 1.98.0 --profile minimal --target aarch64-apple-darwin
+            - name: Build the native front twice and compare
+              if: runner.os != 'Windows'
+              shell: bash
+              run: node release/build-front.mjs "${{ matrix.target }}" --out front-build
             - name: Build the archive twice, compare, and run it
               shell: bash
               run: |
                   exe=""; if [ "${{ matrix.platform }}" = win32-x64 ]; then exe=".exe"; fi
                   builder=(release/build-cli-archive.mjs)
                   case "${{ matrix.platform }}" in *-musl) builder=(release/build-musl-archive.mjs --platform "${{ matrix.platform }}") ;; esac
+                  front=()
+                  if [ "$RUNNER_OS" != Windows ]; then
+                      front=(--front "front-build/${{ matrix.target }}/erden" --front-record "front-build/${{ matrix.target }}.json")
+                  fi
                   node "${builder[@]}" --node "$NODE_ARCHIVE" \
                       --reasoner "engines/reasoner/${{ matrix.target }}/erden-reasoner$exe" \
-                      --shacl "engines/shacl/${{ matrix.target }}/erden-shacl$exe" --out release-build
+                      --shacl "engines/shacl/${{ matrix.target }}/erden-shacl$exe" "${front[@]}" --out release-build
             # The install script for each archive, offline (--archive), then doctor, init, check and pack on the demo,
-            # and a reasoner changed by one byte refused. On Linux the .tar.gz runs in a container with no network (the
+            # and a reasoner changed by one byte refused (on linux-x64, by the front's native check too). On Linux the .tar.gz runs in a container with no network (the
             # Ubuntu one has no xz); a glibc .tar.xz, which needs xz, runs on the runner, a musl one in its container.
             - name: Install the archives offline and run them
               shell: bash
