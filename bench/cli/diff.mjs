@@ -5,7 +5,7 @@
 // and config directories. Every case must be identical.
 //
 //   node bench/cli/diff.mjs [--front native-cli/target/release/erden] [--gate native-gate/target/release/erden-gate]
-//                           [--only <name,...>]
+//                           [--only <name>]...   (repeatable, one exact case name each)
 //
 // The Node.js CLI is `node apps/cli/dist/bin.js` (build it first); the front runs it for what it does not answer, with
 // ERDEN_NODE_CLI naming the same bin.js. The Node.js CLI gets ERDEN_NATIVE_GATE (--gate), so that with the nativeGate
@@ -50,7 +50,8 @@ const { values } = parseArgs({
     options: {
         front: { type: 'string', default: join(REPO, 'native-cli/target/release/erden') },
         gate: { type: 'string', default: join(REPO, 'native-gate/target/release/erden-gate') },
-        only: { type: 'string' },
+        // Repeatable, one exact case name each, so a name may contain commas.
+        only: { type: 'string', multiple: true },
         scratch: { type: 'string', default: join(process.env.TMPDIR ?? '/tmp', 'erden-front-diff') },
     },
 });
@@ -182,14 +183,23 @@ function stateNames(root) {
 }
 
 /**
- * For the engine cases: the front as `<root>/engine-tree/bin/erden`, with its own copies of the engine packages where a
- * release keeps them (`lib/node_modules/@erden`), so that a case can change them. The Node.js CLI keeps the checkout's.
+ * For the engine cases: the front in a release layout, `<root>/engine-tree/bin/erden` with `lib/erden-node` beside it
+ * (src/installation.rs `release_root`), and its own copies of the engine packages where a release keeps them
+ * (`lib/node_modules/@erden`), so that a case can change them. `lib/erden-node` is a stub that runs the same Node.js CLI
+ * as every other case (ERDEN_NODE_CLI, which the front also tries first), so a hand-off still compares. The Node.js CLI
+ * keeps the checkout's engines.
  */
 function engineTree(root) {
     const tree = join(root, 'engine-tree');
     mkdirSync(join(tree, 'bin'), { recursive: true });
+    mkdirSync(join(tree, 'lib'), { recursive: true });
     copyFileSync(values.front, join(tree, 'bin/erden'));
     chmodSync(join(tree, 'bin/erden'), 0o755);
+    writeFileSync(
+        join(tree, 'lib/erden-node'),
+        `#!/bin/sh\nexec ${shellQuote(process.execPath)} ${shellQuote(BIN)} "$@"\n`,
+    );
+    chmodSync(join(tree, 'lib/erden-node'), 0o755);
     const packages = {};
     for (const [engine, name] of [
         ['reasoner', 'reasoner-linux-x64-gnu'],
@@ -620,7 +630,8 @@ const CASES = [
         args: ['check', '--offline', '--json'],
         env: FLAG,
         engines: (_packages, records) => {
-            for (const name of readdirSync(records)) {
+            // No records directory means no records to corrupt: the timed run then shows the difference.
+            for (const name of existsSync(records) ? readdirSync(records) : []) {
                 writeFileSync(join(records, name), '{"schema":"erden.engine-verification/v1"');
             }
         },
@@ -686,8 +697,7 @@ function side(testCase, argv, other, root) {
     };
 }
 
-const selected =
-    values.only === undefined ? CASES : CASES.filter((testCase) => values.only.split(',').includes(testCase.name));
+const selected = values.only === undefined ? CASES : CASES.filter((testCase) => values.only.includes(testCase.name));
 const failures = [];
 const lines = [];
 for (const testCase of selected) {
