@@ -1,6 +1,6 @@
 // What this copy of the CLI is: its version and release channel, the User-Agent it sends, how it was installed, and
 // where it keeps its per-user state. Telemetry, the update notice and `erden upgrade` all start from here.
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { posix, win32 } from 'node:path';
 import { isSea } from 'node:sea';
 import { fileURLToPath } from 'node:url';
@@ -32,11 +32,14 @@ export interface InstallationProbe {
     readonly modulePath: string;
     /**
      * The executable running the CLI: in a release archive its single executable, `<root>/bin/erden` (`erden.exe` on
-     * Windows), or in an archive from before the single executable, its Node.js, `<root>/node/node`.
+     * Windows), or on Unix `<root>/lib/erden-node` once the native front (native-cli/) is `<root>/bin/erden`; in an
+     * archive from before the single executable, its Node.js, `<root>/node/node`.
      */
     readonly execPath: string;
     /** Whether this is a Node.js single executable application. */
     readonly sea?: boolean;
+    /** Whether `path` is a regular file; without it no path is (the single executable at lib/erden-node needs it). */
+    readonly isFile?: (path: string) => boolean;
     readonly platform: NodeJS.Platform;
     readonly environment: Readonly<Record<string, string | undefined>>;
     readonly version: string;
@@ -71,16 +74,36 @@ function segments(path: string): string[] {
     return path.split(/[\\/]+/u).map((segment) => segment.toLowerCase());
 }
 
+/**
+ * Where a release archive rooted at `root` keeps the executable that runs this CLI:
+ * - the single executable at `<root>/bin/erden` (`erden.exe` on Windows), as every single-executable archive so far;
+ * - on Unix, the single executable at `<root>/lib/erden-node` with the native front at `<root>/bin/erden` beside it,
+ *   the layout in which the front runs the CLI for every command it does not answer (native-cli/src/node.rs). The
+ *   front counts as a release only with this single executable beside it (native-cli/src/installation.rs); this is
+ *   the same pair seen from the other side;
+ * - in an archive from before the single executable, its Node.js at `<root>/node/node`.
+ */
+function releaseExecutables(probe: InstallationProbe, root: string): string[] {
+    const windows = probe.platform === 'win32';
+    const path = windows ? win32 : posix;
+    if (probe.sea !== true) {
+        return [path.join(root, 'node', windows ? 'node.exe' : 'node')];
+    }
+    const bin = path.join(root, 'bin', windows ? 'erden.exe' : 'erden');
+    if (windows || probe.isFile?.(bin) !== true) {
+        return [bin];
+    }
+    return [bin, path.join(root, 'lib', 'erden-node')];
+}
+
 export function describeInstallation(probe: InstallationProbe): Installation {
     const windows = probe.platform === 'win32';
     const path = windows ? win32 : posix;
     const root = path.resolve(path.dirname(probe.modulePath), '..', '..');
-    const executable =
-        probe.sea === true
-            ? path.join(root, 'bin', windows ? 'erden.exe' : 'erden')
-            : path.join(root, 'node', windows ? 'node.exe' : 'node');
     if (
-        !same(path.resolve(probe.execPath), executable, probe.platform) ||
+        !releaseExecutables(probe, root).some((executable) =>
+            same(path.resolve(probe.execPath), executable, probe.platform),
+        ) ||
         !same(path.basename(path.dirname(probe.modulePath)), 'dist', probe.platform)
     ) {
         return { method: 'source' };
@@ -114,6 +137,7 @@ export function nodeInstallation(version: string): Installation {
         modulePath: fileURLToPath(import.meta.url),
         execPath: process.execPath,
         sea: isSea(),
+        isFile: (path) => statSync(path, { throwIfNoEntry: false })?.isFile() === true,
         platform: process.platform,
         environment: process.env,
         version,
