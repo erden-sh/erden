@@ -10,10 +10,12 @@ import {
     FutureFlagSettingError,
     locateNativeGate,
     NATIVE_GATE_RUNTIME,
+    nativeGateMissingCache,
     nativeGateProject,
     nativeGateUnsupportedSettings,
     projectFutureFlags,
     readFutureFlag,
+    readFutureFlagSetting,
 } from '../src/index.js';
 
 const roots: string[] = [];
@@ -30,20 +32,46 @@ function scratch(): string {
 }
 
 describe('readFutureFlag', () => {
-    it('is off unless the environment or the manifest turns it on', () => {
-        expect(readFutureFlag('nativeGate', { environment: {} })).toBe(false);
-        expect(readFutureFlag('nativeGate', { environment: { ERDEN_FUTURE_FLAGS: '' } })).toBe(false);
+    it('is on by default, unless the environment or the manifest turns it off', () => {
+        expect(readFutureFlag('nativeGate', { environment: {} })).toBe(true);
+        expect(readFutureFlag('nativeGate', { environment: { ERDEN_FUTURE_FLAGS: '' } })).toBe(true);
         expect(readFutureFlag('nativeGate', { environment: { ERDEN_FUTURE_FLAGS: 'nativeGate' } })).toBe(true);
         expect(readFutureFlag('nativeGate', { environment: { ERDEN_FUTURE_FLAGS: ' other , nativeGate=true' } })).toBe(
             true,
         );
-        expect(readFutureFlag('nativeGate', { environment: { ERDEN_FUTURE_FLAGS: 'other' } })).toBe(false);
-        expect(readFutureFlag('nativeGate', { environment: {}, manifest: { futureFlags: { nativeGate: true } } })).toBe(
+        expect(readFutureFlag('nativeGate', { environment: { ERDEN_FUTURE_FLAGS: 'other' } })).toBe(true);
+        expect(readFutureFlag('nativeGate', { environment: { ERDEN_FUTURE_FLAGS: 'nativeGate=false' } })).toBe(false);
+        expect(
+            readFutureFlag('nativeGate', { environment: {}, manifest: { futureFlags: { nativeGate: false } } }),
+        ).toBe(false);
+        expect(readFutureFlag('nativeGate', { environment: {}, manifest: { futureFlags: { other: false } } })).toBe(
             true,
         );
-        expect(readFutureFlag('nativeGate', { environment: {}, manifest: { futureFlags: { other: true } } })).toBe(
-            false,
-        );
+    });
+
+    it('says whether the environment, the manifest or the default decided', () => {
+        expect(readFutureFlagSetting('nativeGate', { environment: {} })).toEqual({ on: true, source: 'default' });
+        expect(
+            readFutureFlagSetting('nativeGate', {
+                environment: { ERDEN_FUTURE_FLAGS: 'other' },
+                manifest: { futureFlags: { other: true } },
+            }),
+        ).toEqual({ on: true, source: 'default' });
+        expect(
+            readFutureFlagSetting('nativeGate', { environment: {}, manifest: { futureFlags: { nativeGate: true } } }),
+        ).toEqual({ on: true, source: 'manifest' });
+        expect(
+            readFutureFlagSetting('nativeGate', { environment: {}, manifest: { futureFlags: { nativeGate: false } } }),
+        ).toEqual({ on: false, source: 'manifest' });
+        expect(
+            readFutureFlagSetting('nativeGate', {
+                environment: { ERDEN_FUTURE_FLAGS: 'nativeGate=true' },
+                manifest: { futureFlags: { nativeGate: false } },
+            }),
+        ).toEqual({ on: true, source: 'environment' });
+        expect(
+            readFutureFlagSetting('nativeGate', { environment: { ERDEN_FUTURE_FLAGS: 'nativeGate=false' } }),
+        ).toEqual({ on: false, source: 'environment' });
     });
 
     it('lets the environment override the manifest, either way', () => {
@@ -64,14 +92,17 @@ describe('readFutureFlag', () => {
         const reads: string[] = [];
         function manifest() {
             reads.push('read');
-            return { futureFlags: { nativeGate: true } };
+            return { futureFlags: { nativeGate: false } };
         }
         expect(
             readFutureFlag('nativeGate', { environment: { ERDEN_FUTURE_FLAGS: 'nativeGate=false' }, manifest }),
         ).toBe(false);
+        expect(readFutureFlag('nativeGate', { environment: { ERDEN_FUTURE_FLAGS: 'nativeGate' }, manifest })).toBe(
+            true,
+        );
         expect(reads).toEqual([]);
-        expect(readFutureFlag('nativeGate', { environment: { ERDEN_FUTURE_FLAGS: 'other' }, manifest })).toBe(true);
-        expect(readFutureFlag('nativeGate', { environment: {}, manifest: () => undefined })).toBe(false);
+        expect(readFutureFlag('nativeGate', { environment: { ERDEN_FUTURE_FLAGS: 'other' }, manifest })).toBe(false);
+        expect(readFutureFlag('nativeGate', { environment: {}, manifest: () => undefined })).toBe(true);
         expect(reads).toEqual(['read']);
     });
 
@@ -124,9 +155,13 @@ describe('projectFutureFlags', () => {
             JSON.stringify({ ...MANIFEST, futureFlags: { nativeGate: 'yes' } }),
         );
         expect(projectFutureFlags(root, undefined)).toBeUndefined();
+        // An invalid manifest sets nothing, so the flag has its default; the check reports the manifest itself.
         expect(
-            readFutureFlag('nativeGate', { environment: {}, manifest: () => projectFutureFlags(root, undefined) }),
-        ).toBe(false);
+            readFutureFlagSetting('nativeGate', {
+                environment: {},
+                manifest: () => projectFutureFlags(root, undefined),
+            }),
+        ).toEqual({ on: true, source: 'default' });
     });
 });
 
@@ -187,6 +222,13 @@ describe('locateNativeGate', () => {
 describe('what the native gate takes', () => {
     it('runs with the default limits only', () => {
         expect(nativeGateUnsupportedSettings({}, DEFAULT_REASONER_LIMITS)).toBeUndefined();
+        // The gate keeps its pins and state under XDG_CACHE_HOME, else HOME/.cache, and refuses without either.
+        expect(nativeGateMissingCache({ HOME: '/var/empty' })).toBeUndefined();
+        expect(nativeGateMissingCache({ XDG_CACHE_HOME: '/cache' })).toBeUndefined();
+        expect(nativeGateMissingCache({ XDG_CACHE_HOME: '/cache', HOME: 'relative' })).toBeUndefined();
+        for (const environment of [{}, { HOME: '' }, { HOME: 'home' }, { XDG_CACHE_HOME: '', HOME: '/var/empty' }]) {
+            expect(nativeGateMissingCache(environment), JSON.stringify(environment)).toContain('cache directory');
+        }
         expect(nativeGateUnsupportedSettings({}, { ...DEFAULT_REASONER_LIMITS, maxInferences: 10 })).toContain(
             'default limits',
         );

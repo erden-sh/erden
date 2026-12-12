@@ -252,6 +252,30 @@ function run(argv, args, { env, cwd }) {
 const NODE = [process.execPath, BIN];
 const FRONT = [resolve(values.front)];
 const FLAG = { ERDEN_FUTURE_FLAGS: 'nativeGate' };
+const FLAG_OFF = { ERDEN_FUTURE_FLAGS: 'nativeGate=false' };
+
+/**
+ * The CLI version both sides are built as, and whether it reads the manifest's futureFlags
+ * (`MANIFEST_FIELD_SINCE.futureFlags`, 0.4.0). An older CLI refuses a manifest with futureFlags as cli-too-old, so the
+ * manifest flag cases are the Node.js CLI's until the release that reads the field.
+ */
+const CLI_VERSION = JSON.parse(readFileSync(join(REPO, 'apps/cli/package.json'), 'utf8')).version;
+const READS_FUTURE_FLAGS = (() => {
+    const [major, minor] = CLI_VERSION.split('.').map(Number);
+    return major > 0 || minor >= 4;
+})();
+const WHEN_READ = READS_FUTURE_FLAGS ? 'native' : 'node';
+
+/** A manifest edit that sets `futureFlags` (and the `requires.cli` it needs, unless `requires` is null). */
+function futureFlags(flags, requires = '0.4.0') {
+    return (project) =>
+        editManifest(project, (manifest) => {
+            if (requires !== null) {
+                manifest.requires = { cli: requires };
+            }
+            manifest.futureFlags = flags;
+        });
+}
 
 /**
  * The cases. `fixture` is copied as the project (null: an empty project directory); `prepare` edits it; `cwd` is
@@ -270,6 +294,44 @@ const CASES = [
     { name: 'help --help', args: ['--help'], expect: 'native' },
     { name: 'help extra', args: ['help', 'check'], expect: 'node' },
     { name: 'help --json', args: ['--help', '--json'], expect: 'node' },
+    // The nativeGate flag is on by default: the front answers without ERDEN_FUTURE_FLAGS.
+    { name: 'check pass, flag on by default', args: ['check', '--offline', '--json'], expect: 'native' },
+    { name: 'check fail, flag on by default', fixture: 'fail', args: ['check', '--json'], expect: 'native' },
+    {
+        name: 'check, other flags only in the environment',
+        args: ['check', '--json'],
+        env: { ERDEN_FUTURE_FLAGS: 'laterFlag' },
+        expect: 'native',
+    },
+    {
+        name: 'check manifest requires this release',
+        prepare: (project) =>
+            editManifest(project, (manifest) => {
+                manifest.requires = { cli: CLI_VERSION };
+            }),
+        args: ['check', '--json'],
+        expect: 'native',
+    },
+    // The manifest's futureFlags, read from 0.4.0 (before that, both sides refuse the manifest as cli-too-old).
+    {
+        name: 'check manifest flag on',
+        prepare: futureFlags({ nativeGate: true }),
+        args: ['check', '--json'],
+        expect: WHEN_READ,
+    },
+    {
+        name: 'check manifest other flags only',
+        prepare: futureFlags({ laterFlag: true }),
+        args: ['check', '--json'],
+        expect: WHEN_READ,
+    },
+    {
+        name: 'check manifest flag off, environment on',
+        prepare: futureFlags({ nativeGate: false }),
+        args: ['check', '--json'],
+        env: FLAG,
+        expect: WHEN_READ,
+    },
     { name: 'check pass', args: ['check', '--json'], env: FLAG, expect: 'native' },
     { name: 'check pass offline', args: ['check', '--offline', '--json'], env: FLAG, expect: 'native' },
     { name: 'check pass warm x3', args: ['check', '--offline', '--json'], env: FLAG, repeat: 3, expect: 'native' },
@@ -350,11 +412,51 @@ const CASES = [
         env: FLAG,
         expect: 'node',
     },
-    { name: 'check flag off', args: ['check', '--offline', '--json'], expect: 'node' },
     {
-        name: 'check flag false',
+        name: 'check flag off in the environment',
+        args: ['check', '--offline', '--json'],
+        env: FLAG_OFF,
+        expect: 'node',
+    },
+    {
+        name: 'check fail, flag off in the environment',
+        fixture: 'fail',
         args: ['check', '--json'],
-        env: { ERDEN_FUTURE_FLAGS: 'nativeGate=false' },
+        env: { ERDEN_FUTURE_FLAGS: 'laterFlag, nativeGate=false' },
+        expect: 'node',
+    },
+    {
+        name: 'check manifest flag off',
+        prepare: futureFlags({ nativeGate: false }),
+        args: ['check', '--json'],
+        expect: 'node',
+    },
+    {
+        name: 'check manifest flag on, environment off',
+        prepare: futureFlags({ nativeGate: true }),
+        args: ['check', '--json'],
+        env: FLAG_OFF,
+        expect: 'node',
+    },
+    {
+        name: 'check manifest flags without requires',
+        prepare: futureFlags({ nativeGate: true }, null),
+        args: ['check', '--json'],
+        expect: 'node',
+    },
+    {
+        name: 'check manifest flag not a boolean',
+        prepare: futureFlags({ nativeGate: 'yes' }),
+        args: ['check', '--json'],
+        expect: 'node',
+    },
+    {
+        name: 'check manifest requires a newer release',
+        prepare: (project) =>
+            editManifest(project, (manifest) => {
+                manifest.requires = { cli: '99.0.0' };
+            }),
+        args: ['check', '--json'],
         expect: 'node',
     },
     {
@@ -365,6 +467,12 @@ const CASES = [
     },
     { name: 'check text report', args: ['check'], env: FLAG, expect: 'node' },
     { name: 'check fail text report', fixture: 'fail', args: ['check'], env: FLAG, expect: 'node' },
+    {
+        name: 'check without a cache directory',
+        args: ['check', '--json'],
+        env: { ...FLAG, XDG_CACHE_HOME: 'relative-cache' },
+        expect: 'node',
+    },
     {
         name: 'check limit at its default',
         args: ['check', '--json'],

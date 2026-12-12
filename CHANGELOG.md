@@ -7,23 +7,28 @@ Changes to the `erden` CLI that a user or a script can see. Each release's notes
 
 ### Added
 
-- **`erden check-native` and the `nativeGate` future flag (experimental).** `erden check-native` takes the arguments of
-  `erden check` and writes the same report, from the native gate (`erden-gate`) instead of the legacy check. Set
-  `ERDEN_FUTURE_FLAGS=nativeGate` to make `erden check` use it too. The gate covers one `erden.config.json` project
-  with Turtle shapes, asserted competency questions, no dependencies and the default limits. With the flag on,
-  `erden check` runs the legacy check, after one note on standard error, when the gate is not available on this
-  machine or does not cover the project; a refusal about the engines' integrity fails the check
-  (`CHECK_NATIVE_GATE_REFUSED`). `ERDEN_NATIVE_GATE` names the gate binary; a source checkout's release build is
-  found by itself. Both paths write byte-identical reports apart from the fields that name the command that ran.
-- **The `futureFlags` manifest field.** An optional map from flag name to `true` or `false` that opts a project into
-  behavior planned to become the default. The one flag this release knows is `nativeGate`:
-  `"futureFlags": { "nativeGate": true }` makes `erden check` use the native gate as `ERDEN_FUTURE_FLAGS=nativeGate`
-  does. `ERDEN_FUTURE_FLAGS` wins whenever it names the flag, so `ERDEN_FUTURE_FLAGS=nativeGate=false` turns it off
-  for one run whatever the manifest says. A name must match `^[a-z][A-Za-z0-9]*$` and a value must be a boolean;
-  anything else is a manifest error. A well-formed name this release does not know is accepted, so a manifest that
-  sets a newer release's flag still parses, and the new `erden lint` rule `erden/unknown-future-flag` warns about it.
-  The field is read from CLI 0.4.0, so a manifest that sets it declares `"requires": { "cli": "0.4.0" }`. Flags
-  change no check result and no package identity; the JSON Schema and every manifest format carry them.
+- **`erden check` uses the native gate by default, and `erden check-native`.** `erden check` now decides with the
+  native gate (`erden-gate`) where it can: one `erden.config.json` project with Turtle shapes, asserted competency
+  questions, no dependencies and the default limits. Where it cannot (no gate on this machine, a project outside
+  what the gate covers, or no cache directory for it), it runs the legacy check silently. A refusal about the engines' integrity, or a gate failure
+  it does not classify, fails the check (`CHECK_NATIVE_GATE_REFUSED`) and is never retried. This is the `nativeGate`
+  future flag, now on by default: turn it off for a project with `"futureFlags": { "nativeGate": false }` in the
+  manifest, or for one run with `ERDEN_FUTURE_FLAGS=nativeGate=false`. When the flag is set on explicitly (in the
+  manifest or the environment), a fallback to the legacy check writes one note on standard error. Both paths write
+  byte-identical reports apart from the fields that name the command that ran. The native path does not write the
+  entailment cache, so an `erden query` after a check by the native gate reasons again. `erden check-native` takes
+  the arguments of `erden check` and always uses the native gate, failing where it cannot. `ERDEN_NATIVE_GATE` names
+  the gate binary; a source checkout's release build is found by itself.
+- **The `futureFlags` manifest field.** An optional map from flag name to `true` or `false` that switches behavior
+  planned to become, or that has just become, the default. The one flag this release knows is `nativeGate`, on by
+  default: `"futureFlags": { "nativeGate": false }` makes `erden check` run the legacy check, as
+  `ERDEN_FUTURE_FLAGS=nativeGate=false` does. `ERDEN_FUTURE_FLAGS` wins whenever it names the flag, so
+  `ERDEN_FUTURE_FLAGS=nativeGate` turns it on for one run whatever the manifest says. A name must match
+  `^[a-z][A-Za-z0-9]*$` and a value must be a boolean; anything else is a manifest error. A well-formed name this
+  release does not know is accepted, so a manifest that sets a newer release's flag still parses, and the new
+  `erden lint` rule `erden/unknown-future-flag` warns about it. The field is read from CLI 0.4.0, so a manifest that
+  sets it declares `"requires": { "cli": "0.4.0" }`. Flags change no check result and no package identity; the JSON
+  Schema and every manifest format carry them.
 - **Errors you can recover from.** Every failure of every command prints, under its unchanged first line, the cause in
   one line, the fix as numbered steps with the exact command, and the address of its advisory page
   (`https://erden.sh/docs/errors/<code>`). With `--json`, a failure is one `erden.error/v1` line on standard error;

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
     generateManifestJsonSchema,
+    FUTURE_FLAG_DEFAULTS,
     isFutureFlagEnabled,
     isFutureFlagName,
     isKnownFutureFlag,
@@ -61,7 +62,14 @@ describe('manifest futureFlags', () => {
         ).toBe(false);
         expect('futureFlags' in normalizeManifestV1(BASE)).toBe(false);
         expect('futureFlags' in normalizeManifestV1({ ...BASE, futureFlags: {} })).toBe(false);
-        expect(isFutureFlagEnabled(normalizeManifestV1(BASE), 'nativeGate')).toBe(false);
+        // Unset, a flag takes its default: nativeGate is on from Erden 0.4.0.
+        expect(isFutureFlagEnabled(normalizeManifestV1(BASE), 'nativeGate')).toBe(true);
+    });
+
+    it('has a default for every known flag', () => {
+        expect(Object.keys(FUTURE_FLAG_DEFAULTS).sort()).toEqual([...KNOWN_FUTURE_FLAGS].sort());
+        expect(FUTURE_FLAG_DEFAULTS).toEqual({ nativeGate: true });
+        expect(Object.isFrozen(FUTURE_FLAG_DEFAULTS)).toBe(true);
     });
 
     it('refuses a value that is not true or false', () => {

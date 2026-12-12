@@ -87,6 +87,8 @@ const COMMANDS = [
     {
         name: 'check-native-off',
         args: ['check', '--offline', '--json'],
+        // The flag is on by default from Erden 0.4.0, so the legacy row turns it off.
+        env: { ERDEN_FUTURE_FLAGS: 'nativeGate=false' },
         check: (run, dirs) => {
             expectPassedCheck(run);
             expectPath(dirs, false);

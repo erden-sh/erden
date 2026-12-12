@@ -63,12 +63,13 @@ Packaging lint (lint):
   other IRIs it is imported by under provides; a project allows one import no dependency can satisfy, with its
   reason, under lint.allowedImports. Exit code 1 means at least one error.
 
-Native gate (experimental):
-  erden check-native checks with the native gate (erden-gate); ERDEN_NATIVE_GATE names it, else a source checkout's
-  release build is used. The nativeGate future flag makes erden check use it where it can, and run the full check
-  (with one note on standard error) where it cannot. An engine integrity refusal is never retried. Turn the flag on
-  in the manifest with "futureFlags": { "nativeGate": true } (CLI 0.4.0 and newer), or for one run with
-  ERDEN_FUTURE_FLAGS=nativeGate; ERDEN_FUTURE_FLAGS=nativeGate=false turns it off whatever the manifest says.
+Native gate:
+  By default, erden check uses the native gate (erden-gate) where it can, and runs the full check where it cannot:
+  no gate on this system, or a project outside what the gate checks. An engine integrity refusal is never retried.
+  Turn this off (the nativeGate future flag) in the manifest with "futureFlags": { "nativeGate": false } (CLI 0.4.0
+  and newer), or for one run with ERDEN_FUTURE_FLAGS=nativeGate=false, which wins over the manifest. When the flag
+  is set on explicitly (true in either place), a fallback writes one note on standard error. Use erden check-native
+  to check with the native gate only; ERDEN_NATIVE_GATE names it, else a source checkout's release build is used.
 
 Reasoner limits (check):
   ERDEN_REASONER_MAX_WALL_TIME_MS, ERDEN_REASONER_MAX_INPUT_AXIOMS, ERDEN_REASONER_MAX_INFERENCES, and
@@ -102,6 +103,13 @@ pub const TELEMETRY_QUEUE_FILE: &str = r#"telemetry-queue.jsonl"#;
 pub const BACKGROUND_LOCK_FILE: &str = r#"background.lock"#;
 pub const MAXIMUM_QUEUE_BYTES: u64 = 65536;
 pub const BACKGROUND_JOB_ARGUMENT: &str = r#"--erden-background-job"#;
+
+/// `FUTURE_FLAG_DEFAULTS.nativeGate` of packages/contracts/src/manifest/schema.ts: whether `erden check` runs the
+/// native gate when neither ERDEN_FUTURE_FLAGS nor the manifest sets the flag.
+pub const NATIVE_GATE_DEFAULT: bool = true;
+/// `MANIFEST_FIELD_SINCE.futureFlags` of packages/contracts/src/manifest/requires.ts: the `requires.cli` a manifest
+/// with `futureFlags` must declare at least.
+pub const FUTURE_FLAGS_SINCE: &str = r#"0.4.0"#;
 
 /// The canonical erden.lock of a project without dependencies, from its `directDependencies` line to the end. The
 /// lines before it are `lockfileVersion: 1`, `registryOrigin: null`, the manifest dependency digest and the root.
