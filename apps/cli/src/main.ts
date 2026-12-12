@@ -154,6 +154,7 @@ import {
     telemetryStatus,
     writeTelemetryState,
     type Environment,
+    type TelemetryCheckPath,
 } from './telemetry.js';
 import {
     UpgradeError,
@@ -292,6 +293,8 @@ export interface CliRuntime {
     readonly upgrade?: CliUpgradeRuntime;
     /** Finds and runs the native gate (`check-native`, and `check` with the nativeGate future flag). */
     readonly nativeGate?: CliNativeGateRuntime;
+    /** Told which path answered `erden check`, for its telemetry event (session.ts); only `check` calls it. */
+    readonly recordCheckPath?: (path: TelemetryCheckPath) => void;
 }
 
 /** Where `erden telemetry` keeps its setting, and what decides it besides the setting. */
@@ -870,6 +873,10 @@ async function checkCommand(
         let report: CheckProjectReport | undefined;
         if (native.on) {
             const outcome = await nativeCheckReport(runtime, environment, limits, from, manifestPath);
+            // The gate answered, or refused (an integrity failure surfaces as its answer): the native path.
+            if (command === 'check' && (outcome.kind === 'report' || outcome.kind === 'refused')) {
+                runtime.recordCheckPath?.('native');
+            }
             if (outcome.kind === 'report') {
                 report = outcome.report;
             } else if (command === 'check-native' || outcome.kind === 'refused') {
@@ -885,6 +892,9 @@ async function checkCommand(
             } else if (native.explicit) {
                 runtime.stderr.write(`erden: ${terminalText(outcome.reason)}; running the full check\n`);
             }
+        }
+        if (report === undefined && command === 'check') {
+            runtime.recordCheckPath?.('legacy');
         }
         report ??= await Effect.runPromise(
             runtime.services.check.check({

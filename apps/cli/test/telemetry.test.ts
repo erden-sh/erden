@@ -15,7 +15,7 @@ import {
     type Installation,
 } from '../src/installation.js';
 import { CLI_EXIT, runCli, type CliRuntime } from '../src/main.js';
-import { nodeCommandEntry, runSingleExecutable, type CommandEntry } from '../src/sea.js';
+import { nodeCommandEntry, runSingleExecutable, type CommandEntry, type CommandTelemetry } from '../src/sea.js';
 import {
     BACKGROUND_JOB_ARGUMENT,
     backgroundArguments,
@@ -24,6 +24,7 @@ import {
     type SessionDependencies,
 } from '../src/session.js';
 import {
+    TELEMETRY_CHECK_PATHS,
     TELEMETRY_NOTICE,
     inCi,
     optOutSet,
@@ -31,6 +32,7 @@ import {
     telemetryCommandName,
     telemetryOutcome,
     telemetryStatus,
+    type TelemetryCheckPath,
 } from '../src/telemetry.js';
 import { compareVersions, readUpdateCheck, updateNotice, writeUpdateCheck } from '../src/updates.js';
 
@@ -81,6 +83,7 @@ function session(
     overrides: Partial<SessionDependencies> = {},
     arguments_: string[] = ['check', '/home/alice/secret-project', '--offline'],
     exitCode: number | undefined = 1,
+    checkPath?: TelemetryCheckPath,
 ): SessionRun {
     let stderr = '';
     const jobs: BackgroundJob[] = [];
@@ -101,7 +104,7 @@ function session(
         spawnBackground: (job) => jobs.push(job),
         ...overrides,
     };
-    beginSession(arguments_, dependencies).finish(exitCode, 1234.4);
+    beginSession(arguments_, dependencies).finish(exitCode, 1234.4, checkPath);
     return { stderr, jobs };
 }
 
@@ -206,6 +209,29 @@ describe('the session around a command', () => {
             },
         ]);
         expect(readFileSync(join(directory, 'telemetry-queue.jsonl'), 'utf8')).not.toContain('secret-project');
+    });
+
+    it('adds the check path last, only to a check event, and leaves an event without one as before', () => {
+        const directory = tempRoot();
+        session(directory);
+        session(directory, {}, ['check', '--json'], 0, 'native');
+        session(directory, {}, ['check'], 1, 'legacy');
+        session(directory, {}, ['check-native', '--json'], 0, 'native');
+        session(directory, {}, ['query', 'x'], 0, 'legacy');
+        session(directory, {}, ['check'], 2);
+        const lines = readFileSync(join(directory, 'telemetry-queue.jsonl'), 'utf8').split('\n').filter(Boolean);
+        const events = lines.map((line) => JSON.parse(line) as Record<string, unknown>);
+        expect(events.map((event) => [event.command, event.checkPath])).toEqual([
+            ['check', 'native'],
+            ['check', 'legacy'],
+            ['unknown', undefined],
+            ['query', undefined],
+            ['check', undefined],
+        ]);
+        // The native front (native-cli/src/session.rs) writes the same line: checkPath after durationMs.
+        expect(lines[0]).toMatch(/,"durationMs":1234,"checkPath":"native"\}$/u);
+        expect(Object.keys(events[4] ?? {})).not.toContain('checkPath');
+        expect([...TELEMETRY_CHECK_PATHS]).toEqual(['native', 'legacy']);
     });
 
     it('on --json runs before the notice, prints nothing, keeps nothing and sends or checks nothing', () => {
@@ -719,6 +745,18 @@ describe('the command of the single executable', () => {
                   .map((line) => JSON.parse(line) as Record<string, unknown>)
             : [];
     }
+
+    it('puts the check path the command reports into its check event', async () => {
+        const directory = tempRoot();
+        async function reportsNative(_arguments: ReadonlyArray<string>, telemetry?: CommandTelemetry): Promise<number> {
+            telemetry?.recordCheckPath('native');
+            return await printsJson()([]);
+        }
+        await executable(['check'], { stateDirectory: directory }, reportsNative);
+        await executable(['check', '--json'], { stateDirectory: directory }, reportsNative);
+        await executable(['check', '--json'], { stateDirectory: directory }, printsJson());
+        expect(queuedEvents(directory).map((event) => event.checkPath)).toEqual(['native', undefined]);
+    });
 
     it('prints the notice once on stderr and sends nothing that run, then queues an event and starts the job', async () => {
         const directory = tempRoot();

@@ -18,15 +18,22 @@ import {
     type Session,
     type SessionDependencies,
 } from './session.js';
+import type { TelemetryCheckPath } from './telemetry.js';
 
 /** What a command runs with: the session around it, the CLI, and where a crash is reported. */
 export interface CommandEntry {
     /** What the session reads and writes, made as the command starts; if this throws, the command runs without one. */
     readonly session: () => SessionDependencies;
-    readonly run: (arguments_: ReadonlyArray<string>) => Promise<number>;
+    /** Runs the command; it tells `telemetry` which path answered `erden check`. */
+    readonly run: (arguments_: ReadonlyArray<string>, telemetry?: CommandTelemetry) => Promise<number>;
     readonly stderr: (text: string) => void;
     /** A monotonic clock in milliseconds, for the command's duration. */
     readonly clock: () => number;
+}
+
+/** What a command reports for its telemetry event besides its exit code. */
+export interface CommandTelemetry {
+    readonly recordCheckPath: (path: TelemetryCheckPath) => void;
 }
 
 /**
@@ -57,7 +64,13 @@ export function nodeCommandEntry(overrides: Partial<SessionDependencies> = {}): 
                 ...overrides,
             };
         },
-        run: async (arguments_: ReadonlyArray<string>) => await runCli([...arguments_], nodeCliRuntime),
+        run: async (arguments_: ReadonlyArray<string>, telemetry?: CommandTelemetry) =>
+            await runCli(
+                [...arguments_],
+                telemetry === undefined
+                    ? nodeCliRuntime
+                    : { ...nodeCliRuntime, recordCheckPath: telemetry.recordCheckPath },
+            ),
         stderr: (text: string) => {
             process.stderr.write(text);
         },
@@ -80,14 +93,19 @@ export async function runCommand(arguments_: ReadonlyArray<string>, entry: Comma
     }
     let exitCode: number | undefined;
     let processExitCode: number;
+    let checkPath: TelemetryCheckPath | undefined;
     try {
-        exitCode = await entry.run(arguments_);
+        exitCode = await entry.run(arguments_, {
+            recordCheckPath: (path) => {
+                checkPath = path;
+            },
+        });
         processExitCode = exitCode;
     } catch {
         entry.stderr('Erden could not start [CLI_OPERATIONAL_FAILURE]\n');
         processExitCode = CLI_EXIT.operational;
     }
-    session?.finish(exitCode, entry.clock() - started);
+    session?.finish(exitCode, entry.clock() - started, checkPath);
     return processExitCode;
 }
 

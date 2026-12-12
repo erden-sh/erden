@@ -34,11 +34,17 @@ const session = beginSession(arguments_, {
     },
 });
 let exitCode;
+let checkPath;
 try {
-    exitCode = await runCli(arguments_, nodeCliRuntime);
+    exitCode = await runCli(arguments_, {
+        ...nodeCliRuntime,
+        recordCheckPath: (path) => {
+            checkPath = path;
+        },
+    });
     process.exitCode = exitCode;
 } catch {
     process.stderr.write('Erden could not start [CLI_OPERATIONAL_FAILURE]\n');
     process.exitCode = CLI_EXIT.operational;
 }
-session.finish(exitCode, performance.now() - started);
+session.finish(exitCode, performance.now() - started, checkPath);

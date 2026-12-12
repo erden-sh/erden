@@ -196,6 +196,8 @@ fn native_check(_arguments: &CheckArguments) -> Option<Answer> {
 fn main() {
     let started = std::time::Instant::now();
     let arguments: Vec<OsString> = std::env::args_os().skip(1).collect();
+    // The front answers `check` only from the native gate, so its check events name that path.
+    let mut check_path = None;
     let answered = match route(&arguments) {
         Route::Version => Some(Answer {
             stdout: format!("{CLI_VERSION}\n").into_bytes(),
@@ -207,7 +209,10 @@ fn main() {
             stderr: Vec::new(),
             code: 0,
         }),
-        Route::Check(check) => native_check(&check),
+        Route::Check(check) => {
+            check_path = Some("native");
+            native_check(&check)
+        }
         Route::Node => None,
     };
     let Some(answered) = answered else {
@@ -221,7 +226,7 @@ fn main() {
         .collect();
     let session = session::begin(&texts, CLI_VERSION);
     let code = answer(&answered.stdout, &answered.stderr, answered.code);
-    session.finish(code, started.elapsed().as_secs_f64() * 1000.0);
+    session.finish(code, started.elapsed().as_secs_f64() * 1000.0, check_path);
     std::process::exit(code);
 }
 

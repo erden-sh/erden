@@ -30,6 +30,7 @@ import {
     telemetryStatus,
     writeTelemetryState,
     type Environment,
+    type TelemetryCheckPath,
     type TelemetryEvent,
 } from './telemetry.js';
 import {
@@ -79,8 +80,11 @@ export interface SessionDependencies {
 }
 
 export interface Session {
-    /** Call once the command has returned (`undefined` when it threw). Never throws. */
-    readonly finish: (exitCode: number | undefined, durationMs: number) => void;
+    /**
+     * Call once the command has returned (`undefined` when it threw), with the path that answered it when it was
+     * `erden check` and one ran. Never throws.
+     */
+    readonly finish: (exitCode: number | undefined, durationMs: number, checkPath?: TelemetryCheckPath) => void;
 }
 
 /** The telemetry endpoint's origin; ERDEN_TELEMETRY_ORIGIN replaces it for testing against a local Worker. */
@@ -133,9 +137,9 @@ export function beginSession(arguments_: ReadonlyArray<string>, dependencies: Se
         start = { installId: undefined, telemetryOn: false, noticeRun: true };
     }
     return Object.freeze({
-        finish(exitCode: number | undefined, durationMs: number): void {
+        finish(exitCode: number | undefined, durationMs: number, checkPath?: TelemetryCheckPath): void {
             try {
-                finishSession(command, start, exitCode, durationMs, dependencies);
+                finishSession(command, start, exitCode, durationMs, checkPath, dependencies);
             } catch {
                 // Telemetry and the update notice never change a command's result.
             }
@@ -178,6 +182,7 @@ function finishSession(
     start: SessionStart,
     exitCode: number | undefined,
     durationMs: number,
+    checkPath: TelemetryCheckPath | undefined,
     dependencies: SessionDependencies,
 ): void {
     const directory = dependencies.stateDirectory;
@@ -197,6 +202,8 @@ function finishSession(
             command,
             outcome: telemetryOutcome(exitCode),
             durationMs: Math.max(0, Math.min(86_400_000, Math.round(durationMs))),
+            // Last, so the queued line is the one the native front (native-cli/src/session.rs) writes.
+            ...(command === 'check' && checkPath !== undefined ? { checkPath } : {}),
         };
         const queue = join(directory, TELEMETRY_QUEUE_FILE);
         if (optOutSet(dependencies.environment.ERDEN_TELEMETRY_DEBUG)) {

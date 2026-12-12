@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { decodeCheckProjectReport } from '@erden/contracts';
 import {
     locateNativeGate,
     makeNodeInstallProjectService,
@@ -70,12 +71,15 @@ interface Captured {
     readonly stdout: string[];
     readonly stderr: string[];
     readonly gateRuns: string[];
+    /** The check paths the command reported for telemetry, in order. */
+    readonly paths: string[];
 }
 
 function capture(cwd: string, environment: Readonly<Record<string, string>>, gate?: CliNativeGateRuntime): Captured {
     const stdout: string[] = [];
     const stderr: string[] = [];
     const gateRuns: string[] = [];
+    const paths: string[] = [];
     const cache = join(scratch(), 'cache');
     mkdirSync(cache, { recursive: true });
     const env: Record<string, string | undefined> = {
@@ -97,6 +101,7 @@ function capture(cwd: string, environment: Readonly<Record<string, string>>, gat
         stderr: { write: (text) => void stderr.push(text) },
         environment: () => env,
         nativeGate: recorded,
+        recordCheckPath: (path) => void paths.push(path),
         services: {
             check: nodeCheckProjectService,
             init: nodeInitProjectService,
@@ -109,8 +114,60 @@ function capture(cwd: string, environment: Readonly<Record<string, string>>, gat
             storeMaintenance: nodeStoreMaintenanceService,
         },
     };
-    return { runtime, stdout, stderr, gateRuns };
+    return { runtime, stdout, stderr, gateRuns, paths };
 }
+
+/** A gate that is found and answers `outcome`, without running anything. */
+function stubGate(outcome: Awaited<ReturnType<CliNativeGateRuntime['run']>>): CliNativeGateRuntime {
+    return {
+        locate: () => ({ kind: 'found', path: '/stub/erden-gate', source: 'environment' }),
+        run: async () => await Promise.resolve(outcome),
+    };
+}
+
+describe('the check path erden check reports for telemetry', () => {
+    const ARGS = ['check', 'project', '--offline', '--json'];
+
+    it('reports legacy when the Node.js check runs, whether the flag is off or the gate is absent', async () => {
+        const off = capture(project('pass'), { ...LEGACY });
+        expect(await runCli(ARGS, off.runtime)).toBe(CLI_EXIT.success);
+        expect(off.paths).toEqual(['legacy']);
+        const absent = capture(project('pass'), { ERDEN_NATIVE_GATE: ABSENT });
+        expect(await runCli(ARGS, absent.runtime)).toBe(CLI_EXIT.success);
+        expect(absent.paths).toEqual(['legacy']);
+    });
+
+    it('reports legacy when the gate leaves the project to the Node.js check', async () => {
+        const captured = capture(project('pass'), {}, stubGate({ kind: 'unsupported', reason: 'not this one' }));
+        expect(await runCli(ARGS, captured.runtime)).toBe(CLI_EXIT.success);
+        expect(captured.gateRuns).toHaveLength(1);
+        expect(captured.paths).toEqual(['legacy']);
+    });
+
+    it('reports native when the gate answers, and when it refuses for integrity', async () => {
+        const legacy = capture(project('pass'), { ...LEGACY });
+        expect(await runCli(ARGS, legacy.runtime)).toBe(CLI_EXIT.success);
+        const report = decodeCheckProjectReport(JSON.parse(legacy.stdout[0] as string));
+        const answered = capture(project('pass'), {}, stubGate({ kind: 'report', report }));
+        expect(await runCli(ARGS, answered.runtime)).toBe(CLI_EXIT.success);
+        expect(answered.paths).toEqual(['native']);
+        const refused = capture(project('pass'), {}, stubGate({ kind: 'refused', reason: 'pin mismatch' }));
+        expect(await runCli(ARGS, refused.runtime)).toBe(CLI_EXIT.operational);
+        expect(refused.paths).toEqual(['native']);
+    });
+
+    it('reports nothing when no path ran, and nothing for check-native', async () => {
+        const usage = capture(project('pass'), {});
+        expect(await runCli(['check', 'a', 'b', '--json'], usage.runtime)).toBe(CLI_EXIT.usage);
+        expect(usage.paths).toEqual([]);
+        const bad = capture(project('pass'), { ERDEN_FUTURE_FLAGS: 'nativeGate=yes' });
+        expect(await runCli(ARGS, bad.runtime)).toBe(CLI_EXIT.usage);
+        expect(bad.paths).toEqual([]);
+        const native = capture(project('pass'), {}, stubGate({ kind: 'refused', reason: 'pin mismatch' }));
+        expect(await runCli(['check-native', 'project', '--json'], native.runtime)).toBe(CLI_EXIT.operational);
+        expect(native.paths).toEqual([]);
+    });
+});
 
 /**
  * Renumbers the n3 parser's blank-node labels (`n3-N`) in order of first appearance. The parser's counter is per
