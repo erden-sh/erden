@@ -4,6 +4,21 @@
 //! (anchors, tags, comments) and ranges must be the package's own.
 //!
 //! Offsets are JavaScript string indices (UTF-16 code units into the text), as the package reports them.
+//!
+//! The port is structural: `lexer` (parse/lexer.js), `cst` (parse/parser.js) and `compose` (compose/*.js) run over
+//! the text's UTF-16 code units, and `tojs` follows nodes/toJS.js. An explicit `%YAML 1.1` selects the package's
+//! YAML 1.1 schema, as it does there. `tests/yaml_differential.rs` replays a captured
+//! corpus against the package. Known divergences, none of which Erden's callers reach (both refuse documents with
+//! errors, tags or non-string keys before `toJS`):
+//! - `toJS` of a map key that is a collection or an alias: the package stringifies the key node as flow YAML (with
+//!   its quoting, tags and anchors); the port writes a plain approximation.
+//! - `toJS` of an alias inside its own anchored collection: the package builds a cyclic value; the port fails with
+//!   a "Cyclic alias references" error.
+//! - Nesting deep enough to overflow V8's stack makes the package report `RESOURCE_EXHAUSTION` at a depth that
+//!   depends on the engine; the port composes any depth (on a large-stack thread for long texts).
+//! - The values of `!!binary`, `!!timestamp`, `!!merge`, `!!set` and `!!omap` are reported as
+//!   [`ScalarValue::Opaque`] / [`Value::Opaque`] with their JavaScript class, not built; `!!merge` keys do merge.
+//! - Strings with lone surrogates (only `\u` escapes make them) hold U+FFFD instead.
 
 /// A parse error or warning: `YAMLError.code` (such as `DUPLICATE_KEY`), its `message` (as with `prettyErrors:
 /// false`) and `pos`.
@@ -22,6 +37,9 @@ pub enum ScalarValue {
     /// Integers and floats are JavaScript numbers (`intAsBigInt` is false).
     Number(f64),
     String(String),
+    /// A value of a known YAML 1.1 tag that the package builds as an object, named by its class: `Uint8Array`
+    /// (`!!binary`), `Date` (`!!timestamp`) or `Symbol` (`!!merge`).
+    Opaque(String),
 }
 
 /// `Pair`: a mapping entry. `value` is None where the package has `pair.value === null`.
@@ -35,6 +53,7 @@ pub struct Pair {
 
 /// An item of a `YAMLSeq`: a node, or a pair (a single-pair flow mapping such as `[a: b]`).
 #[derive(Debug, Clone, PartialEq)]
+#[allow(clippy::large_enum_variant)]
 pub enum SeqItem {
     Node(Node),
     Pair(Pair),
@@ -59,6 +78,8 @@ pub struct Node {
     pub comment_before: Option<String>,
     /// `node.range`: start, value end, node end.
     pub range: (usize, usize, usize),
+    /// `node.flow`: a flow collection (`{…}`, `[…]`, or the single-pair map of `[a: b]`).
+    pub flow: bool,
 }
 
 /// `Document` after composition.
@@ -81,6 +102,9 @@ pub enum Value {
     String(String),
     Seq(Vec<Value>),
     Map(Vec<(String, Value)>),
+    /// A value that is not plain data, named by its class: `Uint8Array`, `Date`, `Symbol`, `Set` (`!!set`) or `Map`
+    /// (`!!omap`).
+    Opaque(String),
 }
 
 /// The error `toJS` throws (for example an alias count past `maxAliasCount`): its message.
@@ -89,6 +113,10 @@ pub struct ToJsError {
     pub message: String,
 }
 
+mod compose;
+mod cst;
+mod lexer;
 mod port;
+mod tojs;
 
 pub use port::{parse_document, to_js};
