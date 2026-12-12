@@ -1,4 +1,4 @@
-//! Differential test of the YAML port: replays every input of `tests/goldens/yaml.json` (captured from the `yaml`
+//! Differential test of the YAML port: replays every input of `tests/goldens/yaml.jsonl` (captured from the `yaml`
 //! package by `scripts/capture-yaml-goldens.mjs`) and compares a JSON projection of the document: errors,
 //! warnings, document comments, the node tree with decorations and ranges, and `toJS` with alias limits 100 and 0.
 //! Large projections are compared by the SHA-256 of their canonical JSON. Every mismatch is collected before the
@@ -318,26 +318,29 @@ fn yaml_port_matches_the_package() {
 }
 
 fn run() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/goldens/yaml.json");
-    let goldens: Json = serde_json::from_str(&std::fs::read_to_string(&path).expect("golden file"))
-        .expect("golden JSON");
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/goldens/yaml.jsonl");
+    let text = std::fs::read_to_string(&path).expect("golden file");
+    let mut lines = text.lines().filter(|line| !line.is_empty());
+    let header: Json = serde_json::from_str(lines.next().expect("header")).expect("header JSON");
+    let cases: Vec<Json> = lines
+        .map(|line| serde_json::from_str(line).expect("case JSON"))
+        .collect();
     let filter = std::env::var("YAML_DIFF_FILTER").ok();
     let show: usize = std::env::var("YAML_DIFF_SHOW")
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(20);
-    let cases = goldens["cases"].as_array().expect("cases");
     let mut total = 0usize;
     let mut failures: Vec<(String, Vec<String>)> = Vec::new();
     let mut known_hits = 0usize;
     let mut known_kinds: BTreeMap<&str, usize> = BTreeMap::new();
-    for case in cases {
+    for case in &cases {
         let label = case["label"].as_str().expect("label").to_owned();
         if filter.as_ref().is_some_and(|f| !label.contains(f.as_str())) {
             continue;
         }
         total += 1;
-        let text = input(case, &goldens["bases"]);
+        let text = input(case, &header["bases"]);
         let result = std::panic::catch_unwind(|| {
             let document = parse_document(&text);
             let js100 = js(&document, 100);
