@@ -10,6 +10,8 @@ pub mod fsops;
 pub mod install;
 pub mod marker;
 #[cfg(unix)]
+pub mod materialize;
+#[cfg(unix)]
 pub mod object;
 #[cfg(unix)]
 pub mod prune;

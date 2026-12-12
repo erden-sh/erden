@@ -81,6 +81,7 @@ name = "erden-store"
 version = "0.1.0"
 dependencies = [
  "erden-package-format",
+ "libc",
  "serde_json",
  "sha2",
  "url",

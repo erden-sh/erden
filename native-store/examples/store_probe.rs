@@ -372,6 +372,33 @@ fn main() {
                 }
             }
         }
+        "materialize" => {
+            let token = str_of(&request, "token").to_owned();
+            let mut next_token = || token.clone();
+            let mut effects = erden_store::store::prune::Effects {
+                token: &mut next_token,
+                now_ms: now_ms(),
+            };
+            let input = erden_store::store::materialize::MaterializeLockInput {
+                store_root: str_of(&request, "storeRoot").to_owned(),
+                project_root: str_of(&request, "projectRoot").to_owned(),
+                lock: lock_of(&request),
+            };
+            match erden_store::store::materialize::materialize(&ops, &input, &mut effects) {
+                Ok(value) => json!({ "ok": {
+                    "status": value.status,
+                    "cleanup": value.cleanup,
+                    "manifestDependencySha256": value.manifest_dependency_sha256,
+                    "packages": value.packages,
+                    "strategies": {
+                        "clone": value.strategies.clone,
+                        "hardlink": value.strategies.hardlink,
+                        "copy": value.strategies.copy,
+                    },
+                }}),
+                Err(failure) => error(&failure),
+            }
+        }
         other => panic!("unknown op {other}"),
     };
     println!("{result}");

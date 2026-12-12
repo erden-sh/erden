@@ -1816,6 +1816,238 @@ const availabilityCases = [
     ],
 ].map(([name, setup]) => ({ name, setup, op: 'verifyLockAvailability' }));
 
+// A second filesystem (tmpfs) for the cross-device copy case, when the host has one.
+const crossDevice = await fs.mkdtemp('/dev/shm/erden-store-diff-').catch(() => undefined);
+function materializeInput(store, lock = store.lock, projectRoot = store.projects[0].projectRoot) {
+    return { storeRoot: store.storeRoot, projectRoot, lock };
+}
+function renamedLock(store) {
+    return lockFor(store.packages, '@example/renamed');
+}
+async function interruptedBoth(base) {
+    // A stale install whose swap failed after the backup move, with every restore failing too: the authenticated
+    // stage and backup are left, and `.erden` is absent.
+    const store = await buildInstall(base);
+    return materializeInput(store, renamedLock(store));
+}
+async function residueNames(projectRoot) {
+    const names = await fs.readdir(projectRoot);
+    return {
+        stage: names.find((name) => name.startsWith('.erden.stage-')),
+        backup: names.find((name) => name.startsWith('.erden.backup-')),
+    };
+}
+async function setInstallDirectoryModes(installRoot, mode) {
+    async function walk(path) {
+        const stat = await fs.lstat(path);
+        if (!stat.isDirectory()) {
+            return;
+        }
+        for (const name of await fs.readdir(path)) {
+            await walk(join(path, name));
+        }
+        await fs.chmod(path, mode);
+    }
+    await walk(installRoot);
+}
+
+const materializeCases = [
+    ['materialize a fresh project', async (base) => materializeInput(await buildStore(base))],
+    ['materialize a current install', async (base) => materializeInput(await buildInstall(base))],
+    [
+        'materialize over a stale install',
+        async (base) => {
+            const store = await buildInstall(base);
+            return materializeInput(store, renamedLock(store));
+        },
+    ],
+    [
+        'materialize over a read-only legacy install',
+        async (base) => {
+            const store = await buildInstall(base);
+            await setInstallDirectoryModes(store.installRoot, 0o555);
+            return materializeInput(store);
+        },
+    ],
+    [
+        'materialize from a missing store',
+        async (base) => {
+            const store = await buildStore(base);
+            await removeTree(store.storeRoot);
+            return materializeInput(store);
+        },
+    ],
+    [
+        'materialize with a corrupt object',
+        async (base) => {
+            const store = await buildStore(base);
+            await tamper(store);
+            return materializeInput(store);
+        },
+    ],
+    [
+        'materialize with a busy object',
+        async (base) => {
+            const store = await buildStore(base);
+            await removeTree(store.b);
+            await stageResidue(store.objects, `.${store.bSha}.stage-0123456789abcdef-othr`);
+            return materializeInput(store);
+        },
+    ],
+    [
+        'materialize with a missing object',
+        async (base) => {
+            const store = await buildStore(base);
+            await removeTree(store.b);
+            return materializeInput(store);
+        },
+    ],
+    [
+        'materialize during an administration stage',
+        async (base) => {
+            const store = await buildStore(base);
+            await fs.writeFile(join(store.storeRoot, `.erden.store-admin.stage-${TOKEN}.json`), '{}');
+            return materializeInput(store);
+        },
+    ],
+    [
+        'materialize into a missing project',
+        async (base) => {
+            const store = await buildStore(base);
+            return materializeInput(store, store.lock, join(base, 'absent'));
+        },
+    ],
+    [
+        'materialize with a relative project root',
+        async (base) => materializeInput(await buildStore(base), undefined, 'project-0'),
+    ],
+    [
+        'materialize over a tampered install',
+        async (base) => {
+            const store = await buildInstall(base);
+            // Replace the hardlink rather than write through it, so the store object stays intact.
+            await writable(store.layerB, async () => {
+                await fs.rm(join(store.layerB, 'b.ttl'));
+                await fs.writeFile(join(store.layerB, 'b.ttl'), '<urn:x> <urn:p> <urn:o> .\n', { mode: 0o444 });
+            });
+            return materializeInput(store);
+        },
+    ],
+    [
+        'materialize over a symlinked install',
+        async (base) => {
+            const store = await buildStore(base);
+            await fs.symlink('/var/empty', join(store.projects[0].projectRoot, '.erden'));
+            return materializeInput(store);
+        },
+    ],
+    [
+        'materialize with a portable install collision',
+        async (base) => {
+            const store = await buildInstall(base);
+            await fs.mkdir(join(store.projectRoot, '.ERDEN'));
+            return materializeInput(store);
+        },
+    ],
+    [
+        'materialize with an empty interrupted stage',
+        async (base) => {
+            const store = await buildStore(base);
+            await fs.mkdir(join(store.projects[0].projectRoot, `.erden.stage-${TOKEN}`));
+            return materializeInput(store);
+        },
+    ],
+    [
+        'materialize with a noncanonical transaction name',
+        async (base) => {
+            const store = await buildStore(base);
+            await fs.mkdir(join(store.projects[0].projectRoot, `.erden.STAGE-${TOKEN}`));
+            return materializeInput(store);
+        },
+    ],
+    [
+        'materialize with two interrupted stages',
+        async (base) => {
+            const store = await buildStore(base);
+            await fs.mkdir(join(store.projects[0].projectRoot, `.erden.stage-${TOKEN}`));
+            await fs.mkdir(join(store.projects[0].projectRoot, '.erden.stage-0123456789abcdef-othr'));
+            return materializeInput(store);
+        },
+    ],
+    [
+        'materialize with mismatched stage and backup tokens',
+        async (base) => {
+            const store = await buildStore(base);
+            await fs.mkdir(join(store.projects[0].projectRoot, `.erden.stage-${TOKEN}`));
+            await fs.mkdir(join(store.projects[0].projectRoot, '.erden.backup-0123456789abcdef-othr'));
+            return materializeInput(store);
+        },
+    ],
+    {
+        name: 'materialize after a failed publication left residue',
+        interrupt: () => ({ rename: failingRenames(1), rm: failingRm(1) }),
+        setup: async (base) => materializeInput(await buildStore(base)),
+    },
+    {
+        name: 'materialize after a failed swap was rolled back',
+        interrupt: () => ({ rename: failingRenames(2) }),
+        setup: interruptedBoth,
+    },
+    {
+        name: 'materialize after a failed swap and restore kept the stage',
+        interrupt: () => ({ rename: failingRenames(2, 3) }),
+        setup: interruptedBoth,
+    },
+    {
+        name: 'materialize resumes an interrupted stage over its backup',
+        interrupt: () => ({ rename: failingRenames(2, 3, 4) }),
+        setup: interruptedBoth,
+    },
+    {
+        name: 'materialize restores an interrupted backup',
+        interrupt: () => ({ rename: failingRenames(2, 3, 4) }),
+        setup: interruptedBoth,
+        afterInterrupt: async (input) => {
+            const { stage } = await residueNames(input.projectRoot);
+            await removeTree(join(input.projectRoot, stage));
+        },
+    },
+    {
+        name: 'materialize cleans a backup beside a current install',
+        interrupt: () => ({ rename: failingRenames(2, 3, 4) }),
+        setup: interruptedBoth,
+        afterInterrupt: async (input) => {
+            const { stage } = await residueNames(input.projectRoot);
+            await fs.rename(join(input.projectRoot, stage), join(input.projectRoot, '.erden'));
+        },
+    },
+    {
+        name: 'materialize with a tampered interrupted stage',
+        interrupt: () => ({ rename: failingRenames(2, 3, 4) }),
+        setup: interruptedBoth,
+        afterInterrupt: async (input) => {
+            const { stage } = await residueNames(input.projectRoot);
+            await overwrite(join(input.projectRoot, stage, 'install.json'), '{}');
+        },
+    },
+].map((item) => (Array.isArray(item) ? { name: item[0], setup: item[1] } : item));
+if (crossDevice !== undefined) {
+    materializeCases.push({
+        name: 'materialize across filesystems copies',
+        extraRoot: (base) => join(crossDevice, basename(base)),
+        setup: async (base) => {
+            const store = await buildStore(base);
+            const projectRoot = join(crossDevice, basename(base), 'project');
+            await removeTree(dirname(projectRoot));
+            await fs.mkdir(projectRoot, { recursive: true });
+            return materializeInput(store, store.lock, projectRoot);
+        },
+    });
+}
+for (const item of materializeCases) {
+    item.op = 'materialize';
+}
+
 async function runMutationCase(item, base) {
     const sides = [];
     for (const side of ['ts', 'rust']) {
@@ -1827,12 +2059,14 @@ async function runMutationCase(item, base) {
             interrupted = await run(tsMutation(mutationService(item.interrupt()), item.op, input));
             await item.afterInterrupt?.(input);
         }
-        const before = await treeOf(base);
+        const roots = [base, ...(item.extraRoot ? [item.extraRoot(base)] : [])];
+        const before = (await Promise.all(roots.map(treeOf))).flat();
         const result =
             side === 'ts'
                 ? await run(tsMutation(mutationService(), item.op, input))
                 : runProbe(probeRequest(item.op, input));
-        sides.push({ result, interrupted, tree: stableTree(before, await treeOf(base)) });
+        const after = (await Promise.all(roots.map(treeOf))).flat();
+        sides.push({ result, interrupted, tree: stableTree(before, after) });
     }
     return sides;
 }
@@ -1981,7 +2215,13 @@ try {
             }
         }
     }
-    for (const item of [...putCases, ...repairCases, ...inspectPackageCases, ...availabilityCases]) {
+    for (const item of [
+        ...putCases,
+        ...repairCases,
+        ...inspectPackageCases,
+        ...availabilityCases,
+        ...materializeCases,
+    ]) {
         if (filter && !item.name.includes(filter)) {
             continue;
         }
@@ -2010,6 +2250,9 @@ try {
 } finally {
     if (!keep) {
         await removeTree(scratch);
+        if (crossDevice !== undefined) {
+            await removeTree(crossDevice);
+        }
     }
 }
 console.log(`${total - failures}/${total} cases agree`);
