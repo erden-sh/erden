@@ -1,0 +1,18 @@
+[package]
+name = "erden-store"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "A port of Erden's local package store, erden.lock codec, installed-closure authentication and dependency resolution (packages/project and the lock/manifest contracts)"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+erden-package-format = { path = "../native-package-format" }
+sha2 = "=0.10.9"
+url = "=2.5.8"
+
+[dev-dependencies]
+serde_json = "=1.0.145"

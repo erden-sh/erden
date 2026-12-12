@@ -1,0 +1,10 @@
+//! A port of Erden's local package store and project dependency logic (packages/project: store, store-maintenance,
+//! store-path, project-lock, project-dependencies, project-dependency-state, install, dependencies, project-path) and
+//! of the lock and manifest contracts they rest on (packages/contracts: lock, manifest).
+//!
+//! Parity bar: the same bytes, codes and messages as the TypeScript. `tests/` replays goldens captured from the
+//! TypeScript by `scripts/capture-goldens.mjs`; `scripts/differential-fs.mjs` drives both implementations on the same
+//! fixture stores and projects.
+
+pub mod contracts;
+pub mod js;
