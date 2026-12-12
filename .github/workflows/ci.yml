@@ -91,6 +91,19 @@ jobs:
                   path: reasoner/source-build
                   key: erden-reasoner-x86_64-unknown-linux-gnu-${{ hashFiles('reasoner/erden-reasoner/**', 'reasoner/Cargo.*', 'reasoner/rust-toolchain.toml', 'reasoner/distribution/src/artifacts.js', 'reasoner/qualification/verify-binary-reproducible.mjs') }}
             - run: pnpm run reasoner:build:linux
+            # The tests' home, settings and caches in the runner's temporary directory: rustup and cargo keep their
+            # own homes (RUSTUP_HOME, CARGO_HOME), so only what the tests write moves.
+            - name: Use a temporary home for the native tests
+              run: |
+                  home="$RUNNER_TEMP/native-home"
+                  mkdir -p "$home/.cache" "$home/.config"
+                  {
+                      echo "RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup}"
+                      echo "CARGO_HOME=${CARGO_HOME:-$HOME/.cargo}"
+                      echo "HOME=$home"
+                      echo "XDG_CACHE_HOME=$home/.cache"
+                      echo "XDG_CONFIG_HOME=$home/.config"
+                  } >> "$GITHUB_ENV"
             # rustup installs each crate's rust-toolchain.toml channel (1.98.0). --release: the process tests have
             # wall-clock limits that an unoptimized build overruns.
             - run: cargo test --release --locked
