@@ -1,0 +1,21 @@
+{
+    "schemaVersion": 1,
+    "canonicalIri": "https://example.invalid/erden/latency-gate/pass",
+    "alias": "@example/latency-gate-pass",
+    "ownedIriPrefixes": [
+        "https://example.invalid/erden/latency-gate/pass#"
+    ],
+    "title": "Latency gate, conforming code graph",
+    "description": "A question marked EXPECTED TO FAIL that names @closes: its unmet expectation does not block.",
+    "sources": {
+        "ontology": [
+            "ontology.ttl"
+        ],
+        "shapes": [
+            "shapes.ttl"
+        ],
+        "competencyQuestions": [
+            "question.rq"
+        ]
+    }
+}

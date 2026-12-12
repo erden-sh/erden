@@ -1,4 +1,4 @@
-import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -28,6 +28,8 @@ import { CLI_EXIT, runCli, type CliNativeGateRuntime, type CliRuntime } from '..
 import { errorDocument } from './own-lines.js';
 
 const FIXTURES = fileURLToPath(new URL('../../../bench/latency/fixtures/', import.meta.url));
+/** Projects beyond the latency fixtures, each of which the native gate must answer as the legacy check does. */
+const COVERAGE = fileURLToPath(new URL('../../../native-gate/fixtures/projects/', import.meta.url));
 const BUILT_GATE = fileURLToPath(new URL('../../../native-gate/target/release/erden-gate', import.meta.url));
 /** The gate's compiled-in pins cover this runtime only. */
 const GATE_RUNTIME = nativeGateRuntimeKey() === NATIVE_GATE_RUNTIME;
@@ -368,6 +370,39 @@ describe('erden check and the nativeGate future flag', () => {
                         run.stderr.map((text) => text.replace('"command":"check-native"', '"command":"check"')),
                     ).toEqual(legacy.stderr);
                 }
+            });
+        }
+
+        /** The legacy check and check-native on `<root>/project`: the same exit code, report bytes and error line. */
+        async function expectSameReport(root: string): Promise<void> {
+            const legacy = capture(root, LEGACY);
+            const direct = capture(root, { ERDEN_NATIVE_GATE: BUILT_GATE });
+            const argv = ['check', 'project', '--offline', '--json'];
+            const code = await runCli(argv, legacy.runtime);
+            expect(await runCli(['check-native', ...argv.slice(1)], direct.runtime)).toBe(code);
+            expect(direct.gateRuns).toEqual([BUILT_GATE]);
+            expect(direct.stdout).toHaveLength(1);
+            expect(direct.stdout.map(blankLabels)).toEqual(legacy.stdout.map(blankLabels));
+            expect(direct.stderr.map((text) => text.replace('"command":"check-native"', '"command":"check"'))).toEqual(
+                legacy.stderr,
+            );
+        }
+
+        it('writes the legacy report for a new erden init project, byte for byte', async () => {
+            const root = scratch();
+            const init = capture(root, {});
+            expect(await runCli(['init', 'project', '--json'], init.runtime)).toBe(CLI_EXIT.success);
+            await expectSameReport(root);
+        });
+
+        for (const name of readdirSync(COVERAGE).sort()) {
+            it(`writes the legacy report for the ${name} coverage fixture, byte for byte`, async () => {
+                const root = scratch();
+                cpSync(join(COVERAGE, name), join(root, 'project'), { recursive: true });
+                for (const file of ['erden.config.json', 'erden.lock']) {
+                    chmodSync(join(root, 'project', file), 0o644);
+                }
+                await expectSameReport(root);
             });
         }
 

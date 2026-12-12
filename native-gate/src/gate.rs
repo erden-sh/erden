@@ -241,7 +241,7 @@ fn try_slice_reuse(
     if index.reasoner_pin != REASONER_PIN || index.shacl_pin != SHACL_PIN {
         return None;
     }
-    if index.question_sha != sha256_hex(&project.question)
+    if index.question_sha != bundle_sha(&project.question_files)
         || index.manifest_sha != sha256_hex(&project.manifest)
         || index.lock_sha != sha256_hex(&project.lock)
     {
@@ -472,7 +472,7 @@ fn tier1_bytes(
     let same = prov.value["ontologySha"].as_str()
         == Some(bundle_sha(&project.ontology_files).as_str())
         && prov.value["shapesSha"].as_str() == Some(bundle_sha(&project.shapes_files).as_str())
-        && prov.value["questionSha"].as_str() == Some(sha256_hex(&project.question).as_str())
+        && prov.value["questionSha"].as_str() == Some(bundle_sha(&project.question_files).as_str())
         && prov.value["manifestSha"].as_str() == Some(sha256_hex(&project.manifest).as_str())
         && prov.value["lockSha"].as_str() == Some(sha256_hex(&project.lock).as_str())
         && prov.value["canonicalIri"] == project.canonical_iri;
@@ -488,14 +488,11 @@ fn tier1_bytes(
 }
 
 fn remember(dir: &Path, prov_dir: &Path, project: &Project, output: &Output) {
-    let mut owned_names = vec![
-        "erden.config.json".to_owned(),
-        "erden.lock".to_owned(),
-        project.question_name.clone(),
-    ];
+    let mut owned_names = vec!["erden.config.json".to_owned(), "erden.lock".to_owned()];
     for file in project
-        .ontology_files
+        .question_files
         .iter()
+        .chain(project.ontology_files.iter())
         .chain(project.shapes_files.iter())
     {
         owned_names.push(file.name.clone());
@@ -546,18 +543,13 @@ impl InputFile {
 struct Project {
     canonical_iri: String,
     alias: String,
-    title: String,
+    /// The manifest title, or null when it has none.
+    title: Value,
     owned: Vec<String>,
-    ontology_name: String,
-    shapes_name: String,
-    question_name: String,
-    /// The sole ontology file when the manifest lists one. Multi-file projects leave this empty
-    /// and use `ontology_files`.
-    ontology: Vec<u8>,
-    shapes: Vec<u8>,
     ontology_files: Vec<InputFile>,
     shapes_files: Vec<InputFile>,
-    question: Vec<u8>,
+    /// Competency question files in manifest order: none, one, or several.
+    question_files: Vec<InputFile>,
     manifest: Vec<u8>,
     lock: Vec<u8>,
 }
@@ -613,14 +605,18 @@ fn load(dir: &Path) -> Result<Project, Refusal> {
     }
     let canonical_iri = text_field(&value, "canonicalIri")?;
     let alias = text_field(&value, "alias")?;
-    let title = text_field(&value, "title")?;
+    let title = match value.get("title") {
+        None => Value::Null,
+        Some(Value::String(title)) => Value::String(title.clone()),
+        Some(_) => return Err(Refusal::closed("the manifest title is not a string")),
+    };
     let owned = string_array(value.get("ownedIriPrefixes").unwrap_or(&json!([])))?;
     let sources = value
         .get("sources")
         .ok_or_else(|| Refusal::closed("the manifest has no sources"))?;
     let ontology_names = many_ontology(sources)?;
     let shapes_names = many_files(sources, "shapes", ".ttl")?;
-    let question_name = one_file(sources, "competencyQuestions", ".rq")?;
+    let question_names = many_files(sources, "competencyQuestions", ".rq")?;
     let lock_text = utf8(&lock, "erden.lock")?;
     check_lock(lock_text, &canonical_iri, &alias)?;
     let mut ontology_files = local_layer_files(dir, lock_text)?;
@@ -631,29 +627,15 @@ fn load(dir: &Path) -> Result<Project, Refusal> {
         ));
     }
     let shapes_files = read_inputs(dir, &shapes_names)?;
-    let ontology = if ontology_files.len() == 1 {
-        ontology_files[0].bytes.clone()
-    } else {
-        Vec::new()
-    };
-    let shapes = if shapes_files.len() == 1 {
-        shapes_files[0].bytes.clone()
-    } else {
-        Vec::new()
-    };
+    let question_files = read_inputs(dir, &question_names)?;
     Ok(Project {
         canonical_iri,
         alias,
         title,
         owned,
-        ontology_name: ontology_names[0].clone(),
-        shapes_name: shapes_names[0].clone(),
-        ontology,
-        shapes,
         ontology_files,
         shapes_files,
-        question: read_bytes(&dir.join(&question_name))?,
-        question_name,
+        question_files,
         manifest,
         lock,
     })
@@ -737,9 +719,11 @@ fn build_report(
     prov_dir: &Path,
 ) -> Result<Value, Refusal> {
     let clock = std::time::Instant::now();
+    // Questions are read first: one the gate cannot answer is refused before any parse or reasoning.
+    let prepared = prepare_questions(project)?;
     let ontology_sha = bundle_sha(&project.ontology_files);
     let shapes_sha = bundle_sha(&project.shapes_files);
-    let question_sha = sha256_hex(&project.question);
+    let question_sha = bundle_sha(&project.question_files);
     let manifest_sha = sha256_hex(&project.manifest);
     let lock_sha = sha256_hex(&project.lock);
     let ontology_bytes_same =
@@ -899,20 +883,23 @@ fn build_report(
     let focuses_recheck: usize = reuse.values().map(|saved| saved.recheck.len()).sum();
     ph("br_reuse");
     let shacl_at = std::time::Instant::now();
-    let shacl = validate_shacl(project, &shapes, &data, &focus, &reuse)?;
+    let shacl = if project.shapes_files.is_empty() {
+        None
+    } else {
+        Some(validate_shacl(project, &shapes, &data, &focus, &reuse)?)
+    };
     let shacl_us = shacl_at.elapsed().as_micros();
     ph("br_shacl");
-    let questions = competency(project, ontology)?;
+    let questions = competency(project, &prepared, &data, asserted_len);
     ph("br_competency");
     let (borrowed, domain) = core(&data, &project.owned);
     ph("br_core");
     let source_id = "root:ontology:0000";
-    let content = sha256_prefixed(&project.ontology);
     let inferred_values = inferred_values(&answer, source_id, project)?;
     ph("br_inferred_values");
     let input_axiom_count = set.axioms.len() as u64;
-    let shacl_failed = !shacl.conforms;
-    let questions_failed = !questions.conforms;
+    let shacl_failed = shacl.as_ref().is_some_and(|section| !section.conforms);
+    let questions_failed = questions.as_ref().is_some_and(|section| !section.conforms);
     let core_failed = !borrowed.conforms || !domain.conforms;
     let passed = !shacl_failed && !questions_failed && !core_failed;
     let owner = owner_value(project);
@@ -938,7 +925,7 @@ fn build_report(
             "file": "erden.config.json",
             "canonicalIri": project.canonical_iri,
             "alias": project.alias,
-            "title": project.title,
+            "title": project.title.clone(),
         },
         "sources": {
             "selectors": selectors(project),
@@ -974,7 +961,7 @@ fn build_report(
                 "failureCodes": [],
                 "ontologyFiles": project.ontology_files.len(),
                 "shapeFiles": project.shapes_files.len(),
-                "competencyQuestionFiles": 1,
+                "competencyQuestionFiles": project.question_files.len(),
             },
             "reasoning": {"status": "passed", "failureCodes": []},
             "core": {
@@ -984,14 +971,14 @@ fn build_report(
                 "propertyDomainRange": domain.value,
             },
             "shacl": {
-                "status": if shacl_failed { "failed" } else { "passed" },
+                "status": stage_status(shacl.is_some(), shacl_failed),
                 "failureCodes": if shacl_failed { json!(["shacl-conformance"]) } else { json!([]) },
-                "details": shacl.value,
+                "details": shacl.as_ref().map_or(Value::Null, |section| section.value.clone()),
             },
             "competencyQuestions": {
-                "status": if questions_failed { "failed" } else { "passed" },
+                "status": stage_status(questions.is_some(), questions_failed),
                 "failureCodes": if questions_failed { json!(["competency-question-conformance"]) } else { json!([]) },
-                "details": questions.value,
+                "details": questions.map_or(Value::Null, |section| section.value),
             },
             "citations": {
                 "status": "passed",
@@ -1005,7 +992,7 @@ fn build_report(
     // Moved in rather than serialized from a reference by `json!` (a copy of every item).
     let mut report = report;
     report["reasoning"]["inferred"] = inferred_values;
-    let _ = (owner, content);
+    let _ = owner;
     let fallback = reasoner_fallback(reasoner_mode, prov.is_some(), &deleted, &added);
     let trace = format!(
         "tier={tier} reasoner={reasoner_mode} parse_us={parse_us} ontology_parsed={ontology_parsed} closure_us={closure_us} classify_us={classify_us} shacl_us={shacl_us} asserted_del={} asserted_add={} inferences_retract={retract} inferences_keep={keep} inferences_rereduce={rereduce} inferences_unknown={unknown} shapes_fresh={shapes_fresh} shapes_reused={shapes_reused} focuses_recheck={focuses_recheck} fallback={fallback}",
@@ -1017,7 +1004,10 @@ fn build_report(
     }
     prov::write_trace(prov_dir, &project.canonical_iri, &trace);
     ph("br_report_json");
-    let shape_state = shape_records(&shacl, &shapes, &focus);
+    let shape_state = shacl
+        .as_ref()
+        .map(|section| shape_records(section, &shapes, &focus))
+        .unwrap_or_default();
     ph("br_records");
     let unchanged = if edit.as_ref().is_some_and(|edit| edit.kinds_same) {
         loaded_unchanged
@@ -1135,6 +1125,16 @@ fn discard<T>(value: T) {
     }
 }
 
+fn stage_status(ran: bool, failed: bool) -> &'static str {
+    if !ran {
+        "skipped"
+    } else if failed {
+        "failed"
+    } else {
+        "passed"
+    }
+}
+
 struct Section {
     conforms: bool,
     value: Value,
@@ -1165,16 +1165,10 @@ fn shape_source_digests(project: &Project) -> Value {
 }
 
 fn selectors(project: &Project) -> Value {
-    if project.ontology_files.len() == 1 && project.shapes_files.len() == 1 {
-        return json!([
-            {"id": "root:competency-questions-selector:0000", "stage": "competency-questions", "kind": "file", "selector": project.question_name},
-            {"id": "root:ontology-selector:0000", "stage": "ontology", "kind": "file", "selector": project.ontology_name},
-            {"id": "root:shapes-selector:0000", "stage": "shapes", "kind": "file", "selector": project.shapes_name},
-        ]);
+    let mut items = Vec::new();
+    for (index, file) in project.question_files.iter().enumerate() {
+        items.push(json!({"id": format!("root:competency-questions-selector:{index:04}"), "stage": "competency-questions", "kind": "file", "selector": file.name}));
     }
-    let mut items = vec![
-        json!({"id": "root:competency-questions-selector:0000", "stage": "competency-questions", "kind": "file", "selector": project.question_name}),
-    ];
     for (index, file) in project.ontology_files.iter().enumerate() {
         items.push(json!({"id": format!("root:ontology-selector:{index:04}"), "stage": "ontology", "kind": "file", "selector": file.name}));
     }
@@ -1185,59 +1179,46 @@ fn selectors(project: &Project) -> Value {
 }
 
 fn files(project: &Project, graph: &str) -> Value {
-    if project.ontology_files.len() != 1 || project.shapes_files.len() != 1 {
-        let mut items = vec![json!({
+    let mut items = Vec::new();
+    for (index, file) in project.question_files.iter().enumerate() {
+        items.push(json!({
             "stage": "competency-questions",
-            "id": "root:competency-questions:0000",
-            "file": project.question_name,
-            "contentDigest": sha256_prefixed(&project.question),
-        })];
-        for (index, file) in project.ontology_files.iter().enumerate() {
-            let (media, parser) = ontology_format(&file.name);
-            items.push(json!({
-                "stage": "ontology",
-                "id": format!("root:ontology:{index:04}"),
-                "file": file.name,
-                "contentDigest": file.digest(),
-                "mediaType": media,
-                "parser": parser,
-                "graphHash": graph,
-            }));
-        }
-        for (index, file) in project.shapes_files.iter().enumerate() {
-            items.push(json!({
-                "stage": "shapes",
-                "id": format!("root:shapes:{index:04}"),
-                "file": file.name,
-                "contentDigest": file.digest(),
-            }));
-        }
-        return Value::Array(items);
+            "id": format!("root:competency-questions:{index:04}"),
+            "file": file.name,
+            "contentDigest": file.digest(),
+        }));
     }
-    let (media, parser) = ontology_format(&project.ontology_name);
-    json!([
-        {
-            "stage": "competency-questions",
-            "id": "root:competency-questions:0000",
-            "file": project.question_name,
-            "contentDigest": sha256_prefixed(&project.question),
-        },
-        {
+    for (index, file) in project.ontology_files.iter().enumerate() {
+        let (media, parser) = ontology_format(&file.name);
+        items.push(json!({
             "stage": "ontology",
-            "id": "root:ontology:0000",
-            "file": project.ontology_name,
-            "contentDigest": sha256_prefixed(&project.ontology),
+            "id": format!("root:ontology:{index:04}"),
+            "file": file.name,
+            "contentDigest": file.digest(),
             "mediaType": media,
             "parser": parser,
             "graphHash": graph,
-        },
-        {
+        }));
+    }
+    for (index, file) in project.shapes_files.iter().enumerate() {
+        items.push(json!({
             "stage": "shapes",
-            "id": "root:shapes:0000",
-            "file": project.shapes_name,
-            "contentDigest": sha256_prefixed(&project.shapes),
-        },
-    ])
+            "id": format!("root:shapes:{index:04}"),
+            "file": file.name,
+            "contentDigest": file.digest(),
+        }));
+    }
+    // The legacy report sorts its files by stage, then path, then id.
+    let key = |item: &Value| {
+        format!(
+            "{}\u{0}{}\u{0}{}",
+            item["stage"].as_str().unwrap_or_default(),
+            item["file"].as_str().unwrap_or_default(),
+            item["id"].as_str().unwrap_or_default(),
+        )
+    };
+    items.sort_by(|left, right| cmp_utf16(&key(left), &key(right)));
+    Value::Array(items)
 }
 
 struct AxiomSet {
@@ -3326,132 +3307,404 @@ fn local_name(iri: &str) -> String {
     iri.rsplit(['#', '/']).next().unwrap_or(iri).to_owned()
 }
 
-fn competency(project: &Project, ontology: &[Triple]) -> Result<Section, Refusal> {
-    let text = utf8(&project.question, &project.question_name)?;
-    let ask = metadata(text, "ask").is_some();
-    let expect = metadata(text, "expect");
-    let from = metadata(text, "from").is_some();
-    let regime = metadata(text, "regime").unwrap_or_else(|| "entailed".to_owned());
-    if !ask || expect.is_none() || !from || (regime != "asserted" && regime != "entailed") {
-        return Err(Refusal::closed(
-            "this gate reads competency questions with @ask, @expect and @from",
-        ));
+/// One competency question read before reasoning: its metadata, as the legacy check parses it,
+/// and the class its single `?x a <C>` pattern asks for. A question the gate cannot answer is
+/// refused here, so a refused project does not pay for reasoning first.
+struct Question {
+    file: String,
+    class: String,
+    expect: Option<String>,
+    rows: Option<(&'static str, u64)>,
+    closes: Option<String>,
+    expected_to_fail: bool,
+    asserted: bool,
+    diagnostics: Vec<Value>,
+}
+
+fn prepare_questions(project: &Project) -> Result<Vec<Question>, Refusal> {
+    let mut questions = Vec::with_capacity(project.question_files.len());
+    for file in &project.question_files {
+        let text = utf8(&file.bytes, &file.name)?;
+        let ask = metadata(text, "ask");
+        let expect = metadata(text, "expect");
+        let from = metadata(text, "from");
+        let status = metadata(text, "status");
+        let closes = metadata(text, "closes");
+        let regime = metadata(text, "regime");
+        let rows = match expect.as_deref() {
+            Some(value) => parse_rows(value)?,
+            None => None,
+        };
+        let mut diagnostics = Vec::new();
+        if ask.is_none() {
+            diagnostics.push(json!({"code": "missing-ask", "message": "Missing # @ask metadata."}));
+        }
+        match &expect {
+            None => diagnostics
+                .push(json!({"code": "missing-expect", "message": "Missing # @expect metadata."})),
+            Some(value) if rows.is_none() => diagnostics.push(json!({
+                "code": "invalid-expectation",
+                "message": format!("Unparseable @expect: {value}"),
+            })),
+            Some(_) => {}
+        }
+        if from.is_none() {
+            diagnostics
+                .push(json!({"code": "missing-from", "message": "Missing # @from metadata."}));
+        }
+        let expected_to_fail = status
+            .as_deref()
+            .is_some_and(|value| value.to_lowercase().contains("expected to fail"));
+        if expected_to_fail && closes.is_none() {
+            diagnostics.push(json!({
+                "code": "missing-closes",
+                "message": "An expected-to-fail question must name # @closes.",
+            }));
+        }
+        if let Some(value) = &regime
+            && value != "asserted"
+            && value != "entailed"
+        {
+            diagnostics.push(json!({
+                "code": "invalid-regime",
+                "message": format!("Unknown @regime: {value} (asserted or entailed)"),
+            }));
+        }
+        if text.contains("{{") {
+            return Err(Refusal::closed(
+                "this gate does not render competency question placeholders",
+            ));
+        }
+        let class = type_pattern(text)?;
+        questions.push(Question {
+            file: file.name.clone(),
+            class,
+            expect,
+            rows,
+            closes,
+            expected_to_fail,
+            asserted: regime.as_deref().map(str::trim) == Some("asserted"),
+            diagnostics,
+        });
     }
-    let expect = expect.unwrap_or_default();
-    let (operator, count) = parse_rows(&expect)?;
-    let pattern = type_pattern(text)?;
-    let rows = if regime == "asserted" {
-        count_type(ontology, &pattern)
-    } else {
-        return Err(Refusal::closed(
-            "this gate answers asserted competency questions only",
-        ));
-    };
-    let ok = match operator {
-        "==" => rows == count,
-        ">=" => rows >= count,
-        "<=" => rows <= count,
-        ">" => rows > count,
-        "<" => rows < count,
-        _ => return Err(Refusal::closed("unsupported @expect operator")),
-    };
-    let mut question = json!({
-        "id": "root:competency-questions:0000",
-        "owner": owner_value(project),
-        "file": project.question_name,
-        "execution": "executed",
-        "rows": rows,
-        "ok": ok,
-        "expectedToFail": false,
-        "closes": Value::Null,
-        "blocking": !ok,
-        "reason": format!("{rows} rows, expected {operator} {count}"),
-        "metadataDiagnostics": [],
-    });
-    if regime == "asserted" {
-        question
-            .as_object_mut()
-            .expect("question object")
-            .insert("regime".into(), json!("asserted"));
+    Ok(questions)
+}
+
+/// The competency-question section, or None when the project has no questions (the stage is
+/// skipped). `data` is the asserted triples followed by the inferred ones; `asserted_len` marks
+/// where the asserted part ends.
+fn competency(
+    project: &Project,
+    questions: &[Question],
+    data: &[Triple],
+    asserted_len: usize,
+) -> Option<Section> {
+    if questions.is_empty() {
+        return None;
     }
-    Ok(Section {
-        conforms: ok,
+    let mut values = Vec::with_capacity(questions.len());
+    let mut conforms = true;
+    for (index, question) in questions.iter().enumerate() {
+        let graph = if question.asserted {
+            &data[..asserted_len]
+        } else {
+            data
+        };
+        let rows = count_type(graph, &question.class);
+        let (ok, reason) = match question.rows {
+            Some((operator, count)) => {
+                let ok = match operator {
+                    "==" => rows == count,
+                    ">=" => rows >= count,
+                    "<=" => rows <= count,
+                    ">" => rows > count,
+                    _ => rows < count,
+                };
+                (ok, format!("{rows} rows, expected {operator} {count}"))
+            }
+            None => (
+                false,
+                format!(
+                    "unparseable @expect: {}",
+                    question.expect.as_deref().unwrap_or("<missing>")
+                ),
+            ),
+        };
+        let metadata_blocks = !question.diagnostics.is_empty();
+        let documented =
+            question.expected_to_fail && !ok && question.closes.is_some() && !metadata_blocks;
+        let blocking = metadata_blocks || (!ok && !documented);
+        conforms &= !blocking;
+        let mut diagnostics = question.diagnostics.clone();
+        diagnostics.sort_by(|left, right| {
+            cmp_utf16(
+                left["code"].as_str().unwrap_or_default(),
+                right["code"].as_str().unwrap_or_default(),
+            )
+        });
+        let mut value = json!({
+            "id": format!("root:competency-questions:{index:04}"),
+            "owner": owner_value(project),
+            "file": question.file,
+            "execution": "executed",
+            "rows": rows,
+            "ok": ok,
+            "expectedToFail": question.expected_to_fail,
+            "closes": question.closes,
+            "blocking": blocking,
+            "reason": reason,
+            "metadataDiagnostics": diagnostics,
+        });
+        if question.asserted {
+            value
+                .as_object_mut()
+                .expect("question object")
+                .insert("regime".into(), json!("asserted"));
+        }
+        values.push(value);
+    }
+    Some(Section {
+        conforms,
         value: json!({
-            "conforms": ok,
-            "executed": 1,
+            "conforms": conforms,
+            "executed": questions.len(),
             "dormant": 0,
-            "questions": [question],
+            "questions": values,
         }),
     })
 }
 
+/// `# @tag` metadata as the legacy check reads it: the first line that starts with the marker,
+/// trimmed, plus continuation lines (`#` and ten or more whitespace characters).
 fn metadata(text: &str, tag: &str) -> Option<String> {
     let marker = format!("# @{tag}");
-    for line in text.lines() {
-        if let Some(rest) = line.trim().strip_prefix(&marker) {
-            return Some(rest.trim().to_owned());
+    let lines: Vec<&str> = split_lines(text);
+    let index = lines.iter().position(|line| line.starts_with(&marker))?;
+    let mut value = js_trim(&lines[index][marker.len()..]).to_owned();
+    for line in &lines[index + 1..] {
+        let Some(rest) = line.strip_prefix('#') else {
+            break;
+        };
+        let spaces = rest.chars().take_while(|c| js_space(*c)).count();
+        if spaces < 10 {
+            break;
         }
+        value.push(' ');
+        value.push_str(rest.trim_start_matches(js_space));
     }
-    None
+    Some(value)
 }
 
-fn parse_rows(expect: &str) -> Result<(&'static str, u64), Refusal> {
-    let rest = expect
-        .trim()
-        .strip_prefix("rows")
-        .ok_or_else(|| Refusal::closed("this gate reads @expect rows only"))?
-        .trim();
-    let operators = ["==", ">=", "<=", ">", "<"];
-    for operator in operators {
-        if let Some(count) = rest.strip_prefix(operator) {
-            let count = count
-                .trim()
-                .parse::<u64>()
-                .map_err(|_| Refusal::closed("a row expectation needs a whole number"))?;
-            return Ok((operator, count));
-        }
-    }
-    Err(Refusal::closed("a row expectation needs a comparison"))
+/// `text.split(/\r?\n/u)`.
+fn split_lines(text: &str) -> Vec<&str> {
+    text.split('\n')
+        .map(|line| line.strip_suffix('\r').unwrap_or(line))
+        .collect()
 }
 
-fn type_pattern(text: &str) -> Result<String, Refusal> {
-    let mut body = String::new();
-    for line in text.lines() {
-        let trimmed = line.trim();
-        if trimmed.starts_with('#') {
-            continue;
-        }
-        body.push_str(trimmed);
-        body.push(' ');
-    }
-    let start = body
-        .find('{')
-        .ok_or_else(|| Refusal::closed("the competency question has no pattern"))?;
-    let end = body
-        .find('}')
-        .ok_or_else(|| Refusal::closed("the competency question has no pattern"))?;
-    let pattern = body[start + 1..end].trim();
-    let mut parts = pattern.split_whitespace();
-    let subject = parts.next().unwrap_or("");
-    let predicate = parts.next().unwrap_or("");
-    let object = parts.next().unwrap_or("");
-    if parts.next().is_some()
-        || !subject.starts_with('?')
-        || predicate != "a"
-        || !object.starts_with('<')
-        || !object.ends_with('>')
-    {
+/// JavaScript's `\s` and `trim` whitespace.
+fn js_space(c: char) -> bool {
+    matches!(
+        c,
+        '\t' | '\n' | '\u{0B}' | '\u{0C}' | '\r' | ' ' | '\u{A0}' | '\u{1680}' | '\u{2000}'
+            ..='\u{200A}'
+                | '\u{2028}'
+                | '\u{2029}'
+                | '\u{202F}'
+                | '\u{205F}'
+                | '\u{3000}'
+                | '\u{FEFF}'
+    )
+}
+
+fn js_trim(text: &str) -> &str {
+    text.trim_matches(js_space)
+}
+
+/// `rows <op> <n>` as `/^rows\s*(==|>=|<=|>|<)\s*(\d+)$/u` reads it, or None when it does not
+/// match. A file expectation (`results` or `contains`) is refused: the gate does not compare
+/// result files.
+fn parse_rows(expect: &str) -> Result<Option<(&'static str, u64)>, Refusal> {
+    let text = js_trim(expect);
+    let file = text
+        .strip_prefix("results")
+        .or_else(|| text.strip_prefix("contains"));
+    if file.is_some_and(|rest| rest.starts_with(js_space)) {
         return Err(Refusal::closed(
-            "this gate answers one `?var a <iri>` competency question",
+            "this gate does not compare expected-results files",
         ));
     }
-    Ok(object[1..object.len() - 1].to_owned())
+    let Some(rest) = text.strip_prefix("rows") else {
+        return Ok(None);
+    };
+    let rest = rest.trim_start_matches(js_space);
+    for operator in ["==", ">=", "<=", ">", "<"] {
+        if let Some(count) = rest.strip_prefix(operator) {
+            let count = count.trim_start_matches(js_space);
+            if count.is_empty() || !count.bytes().all(|byte| byte.is_ascii_digit()) {
+                return Ok(None);
+            }
+            let value = count
+                .parse::<u64>()
+                .ok()
+                .filter(|value| *value <= (1 << 53))
+                .ok_or_else(|| Refusal::closed("a row expectation beyond 2^53"))?;
+            return Ok(Some((operator, value)));
+        }
+    }
+    Ok(None)
 }
 
+/// The class of a question `[PREFIX …]* SELECT [DISTINCT|REDUCED] (?v|*) [WHERE] { ?v a C [.] }`,
+/// with `C` an IRI or a prefixed name and `a` also spelled `rdf:type`. Anything else is refused.
+fn type_pattern(text: &str) -> Result<String, Refusal> {
+    let refuse = || Refusal::closed("this gate answers one `?var a <iri>` competency question");
+    let tokens = sparql_tokens(text).ok_or_else(refuse)?;
+    let mut prefixes: HashMap<String, String> = HashMap::new();
+    let mut at = 0;
+    let keyword = |token: Option<&String>, word: &str| {
+        token.is_some_and(|token| token.eq_ignore_ascii_case(word))
+    };
+    while keyword(tokens.get(at), "PREFIX") {
+        let name = tokens.get(at + 1).ok_or_else(refuse)?;
+        let iri = tokens.get(at + 2).ok_or_else(refuse)?;
+        let Some(name) = name.strip_suffix(':') else {
+            return Err(refuse());
+        };
+        if !name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+            || name.starts_with(['_', '-'])
+            || !iri.starts_with('<')
+        {
+            return Err(refuse());
+        }
+        prefixes.insert(name.to_owned(), iri[1..iri.len() - 1].to_owned());
+        at += 3;
+    }
+    if !keyword(tokens.get(at), "SELECT") {
+        return Err(refuse());
+    }
+    at += 1;
+    if keyword(tokens.get(at), "DISTINCT") || keyword(tokens.get(at), "REDUCED") {
+        at += 1;
+    }
+    let projected = tokens.get(at).ok_or_else(refuse)?.clone();
+    at += 1;
+    if keyword(tokens.get(at), "WHERE") {
+        at += 1;
+    }
+    let rest: Vec<&str> = tokens[at..].iter().map(String::as_str).collect();
+    let (variable, predicate, object) = match rest.as_slice() {
+        ["{", variable, predicate, object, "}"] | ["{", variable, predicate, object, ".", "}"] => {
+            (*variable, *predicate, *object)
+        }
+        _ => return Err(refuse()),
+    };
+    let resolve = |term: &str| -> Option<String> {
+        if let Some(iri) = term.strip_prefix('<') {
+            return Some(iri[..iri.len() - 1].to_owned());
+        }
+        let (prefix, local) = term.split_once(':')?;
+        let base = prefixes.get(prefix)?;
+        let plain = local
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.');
+        if !plain || local.starts_with(['-', '.']) || local.ends_with('.') {
+            return None;
+        }
+        Some(format!("{base}{local}"))
+    };
+    let is_type = predicate == "a" || resolve(predicate).as_deref() == Some(RDF_TYPE);
+    let same_variable = projected == "*" || projected[1..] == variable[1..];
+    if !variable.starts_with(['?', '$'])
+        || !(projected == "*" || projected.starts_with(['?', '$']))
+        || !same_variable
+        || !is_type
+    {
+        return Err(refuse());
+    }
+    resolve(object)
+        .filter(|iri| !iri.is_empty())
+        .ok_or_else(refuse)
+}
+
+/// The tokens of a small SPARQL subset: IRIs, variables, `{ } . *`, and words. Comments run from
+/// `#` outside an IRI to the end of the line. None when a character falls outside the subset.
+fn sparql_tokens(text: &str) -> Option<Vec<String>> {
+    let mut tokens = Vec::new();
+    let mut chars = text.chars().peekable();
+    while let Some(&c) = chars.peek() {
+        if c.is_ascii_whitespace() {
+            chars.next();
+        } else if c == '#' {
+            for c in chars.by_ref() {
+                if c == '\n' || c == '\r' {
+                    break;
+                }
+            }
+        } else if c == '<' {
+            let mut iri = String::new();
+            for c in chars.by_ref() {
+                iri.push(c);
+                if c == '>' {
+                    break;
+                }
+            }
+            let body = &iri[1..iri.len().saturating_sub(1)];
+            if !iri.ends_with('>')
+                || iri.len() < 2
+                || body.chars().any(|c| {
+                    c <= ' ' || matches!(c, '<' | '"' | '{' | '}' | '|' | '^' | '`' | '\\')
+                })
+                || !body.contains(':')
+            {
+                return None;
+            }
+            tokens.push(iri);
+        } else if matches!(c, '{' | '}' | '*') {
+            tokens.push(c.to_string());
+            chars.next();
+        } else if c.is_ascii_alphanumeric() || matches!(c, '?' | '$' | ':' | '_' | '-' | '.') {
+            let mut word = String::new();
+            while let Some(&c) = chars.peek() {
+                if c.is_ascii_alphanumeric() || matches!(c, '?' | '$' | ':' | '_' | '-' | '.') {
+                    word.push(c);
+                    chars.next();
+                } else {
+                    break;
+                }
+            }
+            // A trailing `.` ends the triple pattern rather than the name.
+            if word.len() > 1 && word.ends_with('.') {
+                word.pop();
+                tokens.push(word);
+                tokens.push(".".to_owned());
+            } else {
+                tokens.push(word);
+            }
+        } else {
+            return None;
+        }
+    }
+    for token in &tokens {
+        if let Some(name) = token.strip_prefix(['?', '$']) {
+            if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+                return None;
+            }
+        }
+    }
+    Some(tokens)
+}
+
+/// Rows of `?x a <class>` over `triples`: one per distinct statement, as a SPARQL store holds
+/// each statement once.
 fn count_type(triples: &[Triple], class: &str) -> u64 {
+    let mut seen: HashSet<&Triple> = HashSet::new();
     triples
         .iter()
         .filter(|triple| triple.predicate == RDF_TYPE && term_iri(&triple.object) == Some(class))
+        .filter(|triple| seen.insert(triple))
         .count() as u64
 }
 
@@ -3483,16 +3736,6 @@ fn string_array(value: &Value) -> Result<Vec<String>, Refusal> {
                 .ok_or_else(|| Refusal::closed("a manifest list holds a non-string"))
         })
         .collect()
-}
-
-fn one_file(sources: &Value, key: &str, extension: &str) -> Result<String, Refusal> {
-    let items = many_files(sources, key, extension)?;
-    let [name] = items.as_slice() else {
-        return Err(Refusal::closed(format!(
-            "this gate reads exactly one {key} file"
-        )));
-    };
-    Ok(name.clone())
 }
 
 fn many_ontology(sources: &Value) -> Result<Vec<String>, Refusal> {
@@ -3564,9 +3807,9 @@ fn local_layer_files(dir: &Path, lock: &str) -> Result<Vec<InputFile>, Refusal> 
 
 fn many_files(sources: &Value, key: &str, extension: &str) -> Result<Vec<String>, Refusal> {
     let items = string_array(sources.get(key).unwrap_or(&json!([])))?;
-    if items.is_empty() || items.len() > 256 {
+    if items.len() > 256 {
         return Err(Refusal::closed(format!(
-            "this gate reads 1 to 256 {key} files"
+            "this gate reads at most 256 {key} files"
         )));
     }
     for name in &items {
