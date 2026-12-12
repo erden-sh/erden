@@ -106,7 +106,7 @@ export function smokeTest(root, demo, { nativeFixture } = {}) {
             check: 'passed',
             query: { triples: count },
             pack: 'passed',
-            ...(front === undefined ? {} : { front }),
+            ...(front === undefined ? {} : { frontChecks: front }),
         };
     } finally {
         rmSync(temporary, { recursive: true, force: true, maxRetries: 5 });
