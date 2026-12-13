@@ -1,0 +1,6 @@
+# @ask     Which functions are there, inferred included?
+# @expect  rows == 2
+# @from    login is exported, so it is a function.
+SELECT ?f WHERE {
+  ?f a <https://example.invalid/erden/latency-gate/pass#Function>
+}

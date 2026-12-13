@@ -19,7 +19,7 @@
 // Usage: node native-cli/qualification/generate-notices.mjs [--offline]
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
@@ -76,6 +76,21 @@ function licenseFilesOf(item) {
             break;
         }
         directory = parent;
+    }
+    // Some crates (Oxigraph's) publish no license file in the package. Their texts are kept under
+    // `licenses/<name>@<version>/`, taken from the repository at the commit the package's `.cargo_vcs_info.json` names.
+    // `licenses/PROVENANCE.json` records each kept file's source URL and SHA-256, and every kept file must match it.
+    const component = `${item.name}@${item.version}`;
+    const kept = join(qualification, 'licenses', component);
+    if (found.length === 0 && existsSync(kept)) {
+        const provenance = JSON.parse(readFileSync(join(qualification, 'licenses', 'PROVENANCE.json'), 'utf8'));
+        for (const name of readdirSync(kept)) {
+            const recorded = provenance[component]?.files?.[name];
+            if (recorded === undefined || recorded.sha256 !== hash(readFileSync(join(kept, name)))) {
+                throw new Error(`licenses/${component}/${name} does not match licenses/PROVENANCE.json`);
+            }
+            found.push(join(kept, name));
+        }
     }
     return [...new Set(found)].sort();
 }

@@ -95,7 +95,7 @@ pub fn save_request(dir: &Path, iri: &str, body: &str) {
 
 /// Write the request document whose sha256 hex the caller already holds (its `inputDigest`).
 pub fn save_request_digested(dir: &Path, iri: &str, body: &str, digest: &str) {
-    write_state(&path(dir, iri, "request"), digest, body);
+    let _ = write_state(&path(dir, iri, "request"), digest, body);
 }
 
 pub fn load_request(dir: &Path, iri: &str) -> Option<String> {
@@ -341,7 +341,7 @@ fn path(dir: &Path, iri: &str, ext: &str) -> PathBuf {
 }
 
 fn write_hashed(path: &Path, body: &str) {
-    write_state(path, &sha256_hex(body.as_bytes()), body);
+    let _ = write_state(path, &sha256_hex(body.as_bytes()), body);
 }
 
 /// Write a state file: the sha256 hex digest line, then the body.
@@ -352,15 +352,15 @@ fn write_hashed(path: &Path, body: &str) {
 /// interleaved, or truncated file reads as missing and the check recomputes. The overwrite does
 /// not follow a symlink and refuses a file with more than one link; those, a missing file, and
 /// any failed overwrite fall back to a temporary file renamed into place.
-pub(crate) fn write_state(path: &Path, digest: &str, body: &str) {
+pub(crate) fn write_state(path: &Path, digest: &str, body: &str) -> bool {
     if overwrite(path, digest, body).is_ok() {
-        return;
+        return true;
     }
     let Some(dir) = path.parent() else {
-        return;
+        return false;
     };
     if fs::create_dir_all(dir).is_err() {
-        return;
+        return false;
     }
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(".tmp");
@@ -368,11 +368,13 @@ pub(crate) fn write_state(path: &Path, digest: &str, body: &str) {
     let written = fs::File::create(&tmp).and_then(|mut file| write_body(&mut file, digest, body));
     if written.is_err() {
         let _ = fs::remove_file(&tmp);
-        return;
+        return false;
     }
     if fs::rename(&tmp, path).is_err() {
         let _ = fs::remove_file(&tmp);
+        return false;
     }
+    true
 }
 
 fn write_body(file: &mut fs::File, digest: &str, body: &str) -> std::io::Result<()> {
