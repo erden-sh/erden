@@ -55,6 +55,24 @@ export const CASES = [
         ],
         expect: 'native',
     },
+    {
+        name: 'init owned prefix with a template placeholder',
+        args: [
+            'init',
+            'core',
+            '--canonical-iri',
+            'https://example.org/core',
+            '--owned-prefix',
+            'https://example.org/@@CANONICAL_IRI@@#',
+            '--json',
+        ],
+        expect: 'native',
+    },
+    {
+        name: 'init canonical IRI with a template placeholder',
+        args: ['init', 'core', '--canonical-iri', 'https://example.org/@@OWNED_PREFIX@@/x'],
+        expect: 'native',
+    },
     { name: 'init nested target', args: ['init', 'a/b/../new'], prepare: directories(['a/b']), expect: 'native' },
     {
         name: 'init non-ASCII parent',

@@ -1433,4 +1433,556 @@ ex:example a ex:Concept .
         json: r#"{"files":[{"bytes":370,"contentDigest":"sha256:8b66e0361574551e1afed596814bc9613bf55886b541dc9bf4de55bf94155893","path":"erden.config.toml"},{"bytes":604,"contentDigest":"sha256:4a1c0d8ee0a448295ddc6b2d7852dfbca506581da0b4fd5fe4b0203f8ee36b9e","path":"erden.lock"},{"bytes":186,"contentDigest":"sha256:fe3dc78c323e10bcc9f24918c37df62b34d795a464a0f7f29eab773e7d3c149b","path":"ontology.ttl"}],"manifest":{"alias":"@example/prefixes","canonicalIri":"https://example.org/onto/core","file":"erden.config.toml","format":"toml","ownedIriPrefixes":["http://a.example/x/","https://example.org/Z/","https://example.org/onto/core#"]},"outcome":"initialized","schema":"erden.init-report/v1"}
 "#,
     },
+    InitSample {
+        format: r#"json"#,
+        canonical_iri: Some(r#"https://example.org/core"#),
+        alias: Some(r#"@example/literal"#),
+        owned_iri_prefixes: &[r#"https://example.org/@@CANONICAL_IRI@@#"#],
+        files: &[(r#"erden.config.json"#, r#"{
+  "$schema": "https://erden.dev/schemas/manifest/v1.json",
+  "schemaVersion": 1,
+  "canonicalIri": "https://example.org/core",
+  "alias": "@example/literal",
+  "ownedIriPrefixes": [
+    "https://example.org/@@CANONICAL_IRI@@#"
+  ],
+  "title": "Erden project",
+  "description": "Replace the example.invalid identity before publishing.",
+  "registry": "https://registry.erden.sh",
+  "sources": {
+    "ontology": [
+      "ontology.ttl"
+    ]
+  }
+}
+"#), (r#"erden.lock"#, r#"lockfileVersion: 1
+registryOrigin: null
+manifestDependencySha256: "df545cea9d0e96e96ca483ba8f5c8f81454267ae2a84e70f0f72accf5e971c4d"
+root:
+  canonicalIri: "https://example.org/core"
+  alias: "@example/literal"
+directDependencies: []
+aliasMappings: []
+packages: []
+toolchain:
+  validator:
+    version: "1.0.0"
+    sha256: "6b7bf9de052e8bef68025cc0c6102bb5b4bc04dad929d4278aa1d96ee2584519"
+  reasoner:
+    version: "0.3.0+purrdf.0.12.0.dfb1df7"
+    sha256: "fc444990f8c8c180df359a6beca8811fa3f4f2382f590fcb2f2a56957c19529c"
+counts:
+  directDependencies: 0
+  aliasMappings: 0
+  packages: 0
+  edges: 0
+"#), (r#"ontology.ttl"#, r#"@prefix ex: <https://example.org/@@CANONICAL_IRI@@#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+
+<https://example.org/core> a owl:Ontology .
+
+ex:Concept a owl:Class .
+ex:example a ex:Concept .
+"#)],
+        text: r#"Initialized @example/literal (https://example.org/core)
+- erden.config.json
+- erden.lock
+- ontology.ttl
+"#,
+        json: r#"{"files":[{"bytes":447,"contentDigest":"sha256:daef454cf156c3fe7c1a8f780e867a63ada2a60dab68c43f0f092b8c87230e9e","path":"erden.config.json"},{"bytes":598,"contentDigest":"sha256:c052422bdc1828cc6ab205d99982df7cf862f6918b31d751d7030b1f751eaa46","path":"erden.lock"},{"bytes":200,"contentDigest":"sha256:0d37ff8c261bd98c2ca7349a4afa5b75c547ffc0e61d6430b33a180f1d5ad6c2","path":"ontology.ttl"}],"manifest":{"alias":"@example/literal","canonicalIri":"https://example.org/core","file":"erden.config.json","format":"json","ownedIriPrefixes":["https://example.org/@@CANONICAL_IRI@@#"]},"outcome":"initialized","schema":"erden.init-report/v1"}
+"#,
+    },
+    InitSample {
+        format: r#"jsonc"#,
+        canonical_iri: Some(r#"https://example.org/core"#),
+        alias: Some(r#"@example/literal"#),
+        owned_iri_prefixes: &[r#"https://example.org/@@CANONICAL_IRI@@#"#],
+        files: &[(r#"erden.config.jsonc"#, r#"{
+  "$schema": "https://erden.dev/schemas/manifest/v1.json",
+  "schemaVersion": 1,
+  "canonicalIri": "https://example.org/core",
+  "alias": "@example/literal",
+  "ownedIriPrefixes": [
+    "https://example.org/@@CANONICAL_IRI@@#"
+  ],
+  "title": "Erden project",
+  "description": "Replace the example.invalid identity before publishing.",
+  "registry": "https://registry.erden.sh",
+  "sources": {
+    "ontology": [
+      "ontology.ttl"
+    ]
+  }
+}
+"#), (r#"erden.lock"#, r#"lockfileVersion: 1
+registryOrigin: null
+manifestDependencySha256: "df545cea9d0e96e96ca483ba8f5c8f81454267ae2a84e70f0f72accf5e971c4d"
+root:
+  canonicalIri: "https://example.org/core"
+  alias: "@example/literal"
+directDependencies: []
+aliasMappings: []
+packages: []
+toolchain:
+  validator:
+    version: "1.0.0"
+    sha256: "6b7bf9de052e8bef68025cc0c6102bb5b4bc04dad929d4278aa1d96ee2584519"
+  reasoner:
+    version: "0.3.0+purrdf.0.12.0.dfb1df7"
+    sha256: "fc444990f8c8c180df359a6beca8811fa3f4f2382f590fcb2f2a56957c19529c"
+counts:
+  directDependencies: 0
+  aliasMappings: 0
+  packages: 0
+  edges: 0
+"#), (r#"ontology.ttl"#, r#"@prefix ex: <https://example.org/@@CANONICAL_IRI@@#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+
+<https://example.org/core> a owl:Ontology .
+
+ex:Concept a owl:Class .
+ex:example a ex:Concept .
+"#)],
+        text: r#"Initialized @example/literal (https://example.org/core)
+- erden.config.jsonc
+- erden.lock
+- ontology.ttl
+"#,
+        json: r#"{"files":[{"bytes":447,"contentDigest":"sha256:daef454cf156c3fe7c1a8f780e867a63ada2a60dab68c43f0f092b8c87230e9e","path":"erden.config.jsonc"},{"bytes":598,"contentDigest":"sha256:c052422bdc1828cc6ab205d99982df7cf862f6918b31d751d7030b1f751eaa46","path":"erden.lock"},{"bytes":200,"contentDigest":"sha256:0d37ff8c261bd98c2ca7349a4afa5b75c547ffc0e61d6430b33a180f1d5ad6c2","path":"ontology.ttl"}],"manifest":{"alias":"@example/literal","canonicalIri":"https://example.org/core","file":"erden.config.jsonc","format":"jsonc","ownedIriPrefixes":["https://example.org/@@CANONICAL_IRI@@#"]},"outcome":"initialized","schema":"erden.init-report/v1"}
+"#,
+    },
+    InitSample {
+        format: r#"yml"#,
+        canonical_iri: Some(r#"https://example.org/core"#),
+        alias: Some(r#"@example/literal"#),
+        owned_iri_prefixes: &[r#"https://example.org/@@CANONICAL_IRI@@#"#],
+        files: &[(r#"erden.config.yml"#, r#"schemaVersion: 1
+canonicalIri: "https://example.org/core"
+alias: "@example/literal"
+ownedIriPrefixes:
+  - "https://example.org/@@CANONICAL_IRI@@#"
+title: "Erden project"
+description: "Replace the example.invalid identity before publishing."
+registry: "https://registry.erden.sh"
+sources:
+  ontology:
+    - "ontology.ttl"
+"#), (r#"erden.lock"#, r#"lockfileVersion: 1
+registryOrigin: null
+manifestDependencySha256: "df545cea9d0e96e96ca483ba8f5c8f81454267ae2a84e70f0f72accf5e971c4d"
+root:
+  canonicalIri: "https://example.org/core"
+  alias: "@example/literal"
+directDependencies: []
+aliasMappings: []
+packages: []
+toolchain:
+  validator:
+    version: "1.0.0"
+    sha256: "6b7bf9de052e8bef68025cc0c6102bb5b4bc04dad929d4278aa1d96ee2584519"
+  reasoner:
+    version: "0.3.0+purrdf.0.12.0.dfb1df7"
+    sha256: "fc444990f8c8c180df359a6beca8811fa3f4f2382f590fcb2f2a56957c19529c"
+counts:
+  directDependencies: 0
+  aliasMappings: 0
+  packages: 0
+  edges: 0
+"#), (r#"ontology.ttl"#, r#"@prefix ex: <https://example.org/@@CANONICAL_IRI@@#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+
+<https://example.org/core> a owl:Ontology .
+
+ex:Concept a owl:Class .
+ex:example a ex:Concept .
+"#)],
+        text: r#"Initialized @example/literal (https://example.org/core)
+- erden.config.yml
+- erden.lock
+- ontology.ttl
+"#,
+        json: r#"{"files":[{"bytes":321,"contentDigest":"sha256:52978a352c9d355340955bf206c81539184cf919a2673a4a20bd05bce940cbd9","path":"erden.config.yml"},{"bytes":598,"contentDigest":"sha256:c052422bdc1828cc6ab205d99982df7cf862f6918b31d751d7030b1f751eaa46","path":"erden.lock"},{"bytes":200,"contentDigest":"sha256:0d37ff8c261bd98c2ca7349a4afa5b75c547ffc0e61d6430b33a180f1d5ad6c2","path":"ontology.ttl"}],"manifest":{"alias":"@example/literal","canonicalIri":"https://example.org/core","file":"erden.config.yml","format":"yml","ownedIriPrefixes":["https://example.org/@@CANONICAL_IRI@@#"]},"outcome":"initialized","schema":"erden.init-report/v1"}
+"#,
+    },
+    InitSample {
+        format: r#"yaml"#,
+        canonical_iri: Some(r#"https://example.org/core"#),
+        alias: Some(r#"@example/literal"#),
+        owned_iri_prefixes: &[r#"https://example.org/@@CANONICAL_IRI@@#"#],
+        files: &[(r#"erden.config.yaml"#, r#"schemaVersion: 1
+canonicalIri: "https://example.org/core"
+alias: "@example/literal"
+ownedIriPrefixes:
+  - "https://example.org/@@CANONICAL_IRI@@#"
+title: "Erden project"
+description: "Replace the example.invalid identity before publishing."
+registry: "https://registry.erden.sh"
+sources:
+  ontology:
+    - "ontology.ttl"
+"#), (r#"erden.lock"#, r#"lockfileVersion: 1
+registryOrigin: null
+manifestDependencySha256: "df545cea9d0e96e96ca483ba8f5c8f81454267ae2a84e70f0f72accf5e971c4d"
+root:
+  canonicalIri: "https://example.org/core"
+  alias: "@example/literal"
+directDependencies: []
+aliasMappings: []
+packages: []
+toolchain:
+  validator:
+    version: "1.0.0"
+    sha256: "6b7bf9de052e8bef68025cc0c6102bb5b4bc04dad929d4278aa1d96ee2584519"
+  reasoner:
+    version: "0.3.0+purrdf.0.12.0.dfb1df7"
+    sha256: "fc444990f8c8c180df359a6beca8811fa3f4f2382f590fcb2f2a56957c19529c"
+counts:
+  directDependencies: 0
+  aliasMappings: 0
+  packages: 0
+  edges: 0
+"#), (r#"ontology.ttl"#, r#"@prefix ex: <https://example.org/@@CANONICAL_IRI@@#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+
+<https://example.org/core> a owl:Ontology .
+
+ex:Concept a owl:Class .
+ex:example a ex:Concept .
+"#)],
+        text: r#"Initialized @example/literal (https://example.org/core)
+- erden.config.yaml
+- erden.lock
+- ontology.ttl
+"#,
+        json: r#"{"files":[{"bytes":321,"contentDigest":"sha256:52978a352c9d355340955bf206c81539184cf919a2673a4a20bd05bce940cbd9","path":"erden.config.yaml"},{"bytes":598,"contentDigest":"sha256:c052422bdc1828cc6ab205d99982df7cf862f6918b31d751d7030b1f751eaa46","path":"erden.lock"},{"bytes":200,"contentDigest":"sha256:0d37ff8c261bd98c2ca7349a4afa5b75c547ffc0e61d6430b33a180f1d5ad6c2","path":"ontology.ttl"}],"manifest":{"alias":"@example/literal","canonicalIri":"https://example.org/core","file":"erden.config.yaml","format":"yaml","ownedIriPrefixes":["https://example.org/@@CANONICAL_IRI@@#"]},"outcome":"initialized","schema":"erden.init-report/v1"}
+"#,
+    },
+    InitSample {
+        format: r#"toml"#,
+        canonical_iri: Some(r#"https://example.org/core"#),
+        alias: Some(r#"@example/literal"#),
+        owned_iri_prefixes: &[r#"https://example.org/@@CANONICAL_IRI@@#"#],
+        files: &[(r#"erden.config.toml"#, r#"schemaVersion = 1
+canonicalIri = "https://example.org/core"
+alias = "@example/literal"
+ownedIriPrefixes = ["https://example.org/@@CANONICAL_IRI@@#"]
+title = "Erden project"
+description = "Replace the example.invalid identity before publishing."
+registry = "https://registry.erden.sh"
+
+[sources]
+ontology = ["ontology.ttl"]
+"#), (r#"erden.lock"#, r#"lockfileVersion: 1
+registryOrigin: null
+manifestDependencySha256: "df545cea9d0e96e96ca483ba8f5c8f81454267ae2a84e70f0f72accf5e971c4d"
+root:
+  canonicalIri: "https://example.org/core"
+  alias: "@example/literal"
+directDependencies: []
+aliasMappings: []
+packages: []
+toolchain:
+  validator:
+    version: "1.0.0"
+    sha256: "6b7bf9de052e8bef68025cc0c6102bb5b4bc04dad929d4278aa1d96ee2584519"
+  reasoner:
+    version: "0.3.0+purrdf.0.12.0.dfb1df7"
+    sha256: "fc444990f8c8c180df359a6beca8811fa3f4f2382f590fcb2f2a56957c19529c"
+counts:
+  directDependencies: 0
+  aliasMappings: 0
+  packages: 0
+  edges: 0
+"#), (r#"ontology.ttl"#, r#"@prefix ex: <https://example.org/@@CANONICAL_IRI@@#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+
+<https://example.org/core> a owl:Ontology .
+
+ex:Concept a owl:Class .
+ex:example a ex:Concept .
+"#)],
+        text: r#"Initialized @example/literal (https://example.org/core)
+- erden.config.toml
+- erden.lock
+- ontology.ttl
+"#,
+        json: r#"{"files":[{"bytes":323,"contentDigest":"sha256:92739f61f276ad3d99b25f00c3269f3f01bdfd98b52f36e09b131242d93c1e98","path":"erden.config.toml"},{"bytes":598,"contentDigest":"sha256:c052422bdc1828cc6ab205d99982df7cf862f6918b31d751d7030b1f751eaa46","path":"erden.lock"},{"bytes":200,"contentDigest":"sha256:0d37ff8c261bd98c2ca7349a4afa5b75c547ffc0e61d6430b33a180f1d5ad6c2","path":"ontology.ttl"}],"manifest":{"alias":"@example/literal","canonicalIri":"https://example.org/core","file":"erden.config.toml","format":"toml","ownedIriPrefixes":["https://example.org/@@CANONICAL_IRI@@#"]},"outcome":"initialized","schema":"erden.init-report/v1"}
+"#,
+    },
+    InitSample {
+        format: r#"json"#,
+        canonical_iri: Some(r#"https://example.org/@@OWNED_PREFIX@@/x"#),
+        alias: Some(r#"@example/literal-iri"#),
+        owned_iri_prefixes: &[],
+        files: &[(r#"erden.config.json"#, r#"{
+  "$schema": "https://erden.dev/schemas/manifest/v1.json",
+  "schemaVersion": 1,
+  "canonicalIri": "https://example.org/@@OWNED_PREFIX@@/x",
+  "alias": "@example/literal-iri",
+  "ownedIriPrefixes": [
+    "https://example.org/@@OWNED_PREFIX@@/x#"
+  ],
+  "title": "Erden project",
+  "description": "Replace the example.invalid identity before publishing.",
+  "registry": "https://registry.erden.sh",
+  "sources": {
+    "ontology": [
+      "ontology.ttl"
+    ]
+  }
+}
+"#), (r#"erden.lock"#, r#"lockfileVersion: 1
+registryOrigin: null
+manifestDependencySha256: "f1ad2e5aaa1a973bb2a9891e850bdd0964fbdbfd4ed0c7aba84a76c82563beea"
+root:
+  canonicalIri: "https://example.org/@@OWNED_PREFIX@@/x"
+  alias: "@example/literal-iri"
+directDependencies: []
+aliasMappings: []
+packages: []
+toolchain:
+  validator:
+    version: "1.0.0"
+    sha256: "6b7bf9de052e8bef68025cc0c6102bb5b4bc04dad929d4278aa1d96ee2584519"
+  reasoner:
+    version: "0.3.0+purrdf.0.12.0.dfb1df7"
+    sha256: "fc444990f8c8c180df359a6beca8811fa3f4f2382f590fcb2f2a56957c19529c"
+counts:
+  directDependencies: 0
+  aliasMappings: 0
+  packages: 0
+  edges: 0
+"#), (r#"ontology.ttl"#, r#"@prefix ex: <https://example.org/@@OWNED_PREFIX@@/x#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+
+<https://example.org/@@OWNED_PREFIX@@/x> a owl:Ontology .
+
+ex:Concept a owl:Class .
+ex:example a ex:Concept .
+"#)],
+        text: r#"Initialized @example/literal-iri (https://example.org/@@OWNED_PREFIX@@/x)
+- erden.config.json
+- erden.lock
+- ontology.ttl
+"#,
+        json: r#"{"files":[{"bytes":466,"contentDigest":"sha256:4a0fb2a6d746c8bce6d53d358f368bdd661f42b7873dac40e7589861d0dc8ae6","path":"erden.config.json"},{"bytes":616,"contentDigest":"sha256:3b7651e438ac0396f51733fd0584cc6d3af46ab83005af8cd8be46757627118d","path":"erden.lock"},{"bytes":215,"contentDigest":"sha256:174eddeedb888293c0c3bb8f94bf5fb4f74b2862b5c832d5fb9f897370f8bce9","path":"ontology.ttl"}],"manifest":{"alias":"@example/literal-iri","canonicalIri":"https://example.org/@@OWNED_PREFIX@@/x","file":"erden.config.json","format":"json","ownedIriPrefixes":["https://example.org/@@OWNED_PREFIX@@/x#"]},"outcome":"initialized","schema":"erden.init-report/v1"}
+"#,
+    },
+    InitSample {
+        format: r#"jsonc"#,
+        canonical_iri: Some(r#"https://example.org/@@OWNED_PREFIX@@/x"#),
+        alias: Some(r#"@example/literal-iri"#),
+        owned_iri_prefixes: &[],
+        files: &[(r#"erden.config.jsonc"#, r#"{
+  "$schema": "https://erden.dev/schemas/manifest/v1.json",
+  "schemaVersion": 1,
+  "canonicalIri": "https://example.org/@@OWNED_PREFIX@@/x",
+  "alias": "@example/literal-iri",
+  "ownedIriPrefixes": [
+    "https://example.org/@@OWNED_PREFIX@@/x#"
+  ],
+  "title": "Erden project",
+  "description": "Replace the example.invalid identity before publishing.",
+  "registry": "https://registry.erden.sh",
+  "sources": {
+    "ontology": [
+      "ontology.ttl"
+    ]
+  }
+}
+"#), (r#"erden.lock"#, r#"lockfileVersion: 1
+registryOrigin: null
+manifestDependencySha256: "f1ad2e5aaa1a973bb2a9891e850bdd0964fbdbfd4ed0c7aba84a76c82563beea"
+root:
+  canonicalIri: "https://example.org/@@OWNED_PREFIX@@/x"
+  alias: "@example/literal-iri"
+directDependencies: []
+aliasMappings: []
+packages: []
+toolchain:
+  validator:
+    version: "1.0.0"
+    sha256: "6b7bf9de052e8bef68025cc0c6102bb5b4bc04dad929d4278aa1d96ee2584519"
+  reasoner:
+    version: "0.3.0+purrdf.0.12.0.dfb1df7"
+    sha256: "fc444990f8c8c180df359a6beca8811fa3f4f2382f590fcb2f2a56957c19529c"
+counts:
+  directDependencies: 0
+  aliasMappings: 0
+  packages: 0
+  edges: 0
+"#), (r#"ontology.ttl"#, r#"@prefix ex: <https://example.org/@@OWNED_PREFIX@@/x#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+
+<https://example.org/@@OWNED_PREFIX@@/x> a owl:Ontology .
+
+ex:Concept a owl:Class .
+ex:example a ex:Concept .
+"#)],
+        text: r#"Initialized @example/literal-iri (https://example.org/@@OWNED_PREFIX@@/x)
+- erden.config.jsonc
+- erden.lock
+- ontology.ttl
+"#,
+        json: r#"{"files":[{"bytes":466,"contentDigest":"sha256:4a0fb2a6d746c8bce6d53d358f368bdd661f42b7873dac40e7589861d0dc8ae6","path":"erden.config.jsonc"},{"bytes":616,"contentDigest":"sha256:3b7651e438ac0396f51733fd0584cc6d3af46ab83005af8cd8be46757627118d","path":"erden.lock"},{"bytes":215,"contentDigest":"sha256:174eddeedb888293c0c3bb8f94bf5fb4f74b2862b5c832d5fb9f897370f8bce9","path":"ontology.ttl"}],"manifest":{"alias":"@example/literal-iri","canonicalIri":"https://example.org/@@OWNED_PREFIX@@/x","file":"erden.config.jsonc","format":"jsonc","ownedIriPrefixes":["https://example.org/@@OWNED_PREFIX@@/x#"]},"outcome":"initialized","schema":"erden.init-report/v1"}
+"#,
+    },
+    InitSample {
+        format: r#"yml"#,
+        canonical_iri: Some(r#"https://example.org/@@OWNED_PREFIX@@/x"#),
+        alias: Some(r#"@example/literal-iri"#),
+        owned_iri_prefixes: &[],
+        files: &[(r#"erden.config.yml"#, r#"schemaVersion: 1
+canonicalIri: "https://example.org/@@OWNED_PREFIX@@/x"
+alias: "@example/literal-iri"
+ownedIriPrefixes:
+  - "https://example.org/@@OWNED_PREFIX@@/x#"
+title: "Erden project"
+description: "Replace the example.invalid identity before publishing."
+registry: "https://registry.erden.sh"
+sources:
+  ontology:
+    - "ontology.ttl"
+"#), (r#"erden.lock"#, r#"lockfileVersion: 1
+registryOrigin: null
+manifestDependencySha256: "f1ad2e5aaa1a973bb2a9891e850bdd0964fbdbfd4ed0c7aba84a76c82563beea"
+root:
+  canonicalIri: "https://example.org/@@OWNED_PREFIX@@/x"
+  alias: "@example/literal-iri"
+directDependencies: []
+aliasMappings: []
+packages: []
+toolchain:
+  validator:
+    version: "1.0.0"
+    sha256: "6b7bf9de052e8bef68025cc0c6102bb5b4bc04dad929d4278aa1d96ee2584519"
+  reasoner:
+    version: "0.3.0+purrdf.0.12.0.dfb1df7"
+    sha256: "fc444990f8c8c180df359a6beca8811fa3f4f2382f590fcb2f2a56957c19529c"
+counts:
+  directDependencies: 0
+  aliasMappings: 0
+  packages: 0
+  edges: 0
+"#), (r#"ontology.ttl"#, r#"@prefix ex: <https://example.org/@@OWNED_PREFIX@@/x#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+
+<https://example.org/@@OWNED_PREFIX@@/x> a owl:Ontology .
+
+ex:Concept a owl:Class .
+ex:example a ex:Concept .
+"#)],
+        text: r#"Initialized @example/literal-iri (https://example.org/@@OWNED_PREFIX@@/x)
+- erden.config.yml
+- erden.lock
+- ontology.ttl
+"#,
+        json: r#"{"files":[{"bytes":340,"contentDigest":"sha256:4b95e82bab780f4aec827194cbe78e633d3f42bfae4081436a3b6a58fc347661","path":"erden.config.yml"},{"bytes":616,"contentDigest":"sha256:3b7651e438ac0396f51733fd0584cc6d3af46ab83005af8cd8be46757627118d","path":"erden.lock"},{"bytes":215,"contentDigest":"sha256:174eddeedb888293c0c3bb8f94bf5fb4f74b2862b5c832d5fb9f897370f8bce9","path":"ontology.ttl"}],"manifest":{"alias":"@example/literal-iri","canonicalIri":"https://example.org/@@OWNED_PREFIX@@/x","file":"erden.config.yml","format":"yml","ownedIriPrefixes":["https://example.org/@@OWNED_PREFIX@@/x#"]},"outcome":"initialized","schema":"erden.init-report/v1"}
+"#,
+    },
+    InitSample {
+        format: r#"yaml"#,
+        canonical_iri: Some(r#"https://example.org/@@OWNED_PREFIX@@/x"#),
+        alias: Some(r#"@example/literal-iri"#),
+        owned_iri_prefixes: &[],
+        files: &[(r#"erden.config.yaml"#, r#"schemaVersion: 1
+canonicalIri: "https://example.org/@@OWNED_PREFIX@@/x"
+alias: "@example/literal-iri"
+ownedIriPrefixes:
+  - "https://example.org/@@OWNED_PREFIX@@/x#"
+title: "Erden project"
+description: "Replace the example.invalid identity before publishing."
+registry: "https://registry.erden.sh"
+sources:
+  ontology:
+    - "ontology.ttl"
+"#), (r#"erden.lock"#, r#"lockfileVersion: 1
+registryOrigin: null
+manifestDependencySha256: "f1ad2e5aaa1a973bb2a9891e850bdd0964fbdbfd4ed0c7aba84a76c82563beea"
+root:
+  canonicalIri: "https://example.org/@@OWNED_PREFIX@@/x"
+  alias: "@example/literal-iri"
+directDependencies: []
+aliasMappings: []
+packages: []
+toolchain:
+  validator:
+    version: "1.0.0"
+    sha256: "6b7bf9de052e8bef68025cc0c6102bb5b4bc04dad929d4278aa1d96ee2584519"
+  reasoner:
+    version: "0.3.0+purrdf.0.12.0.dfb1df7"
+    sha256: "fc444990f8c8c180df359a6beca8811fa3f4f2382f590fcb2f2a56957c19529c"
+counts:
+  directDependencies: 0
+  aliasMappings: 0
+  packages: 0
+  edges: 0
+"#), (r#"ontology.ttl"#, r#"@prefix ex: <https://example.org/@@OWNED_PREFIX@@/x#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+
+<https://example.org/@@OWNED_PREFIX@@/x> a owl:Ontology .
+
+ex:Concept a owl:Class .
+ex:example a ex:Concept .
+"#)],
+        text: r#"Initialized @example/literal-iri (https://example.org/@@OWNED_PREFIX@@/x)
+- erden.config.yaml
+- erden.lock
+- ontology.ttl
+"#,
+        json: r#"{"files":[{"bytes":340,"contentDigest":"sha256:4b95e82bab780f4aec827194cbe78e633d3f42bfae4081436a3b6a58fc347661","path":"erden.config.yaml"},{"bytes":616,"contentDigest":"sha256:3b7651e438ac0396f51733fd0584cc6d3af46ab83005af8cd8be46757627118d","path":"erden.lock"},{"bytes":215,"contentDigest":"sha256:174eddeedb888293c0c3bb8f94bf5fb4f74b2862b5c832d5fb9f897370f8bce9","path":"ontology.ttl"}],"manifest":{"alias":"@example/literal-iri","canonicalIri":"https://example.org/@@OWNED_PREFIX@@/x","file":"erden.config.yaml","format":"yaml","ownedIriPrefixes":["https://example.org/@@OWNED_PREFIX@@/x#"]},"outcome":"initialized","schema":"erden.init-report/v1"}
+"#,
+    },
+    InitSample {
+        format: r#"toml"#,
+        canonical_iri: Some(r#"https://example.org/@@OWNED_PREFIX@@/x"#),
+        alias: Some(r#"@example/literal-iri"#),
+        owned_iri_prefixes: &[],
+        files: &[(r#"erden.config.toml"#, r#"schemaVersion = 1
+canonicalIri = "https://example.org/@@OWNED_PREFIX@@/x"
+alias = "@example/literal-iri"
+ownedIriPrefixes = ["https://example.org/@@OWNED_PREFIX@@/x#"]
+title = "Erden project"
+description = "Replace the example.invalid identity before publishing."
+registry = "https://registry.erden.sh"
+
+[sources]
+ontology = ["ontology.ttl"]
+"#), (r#"erden.lock"#, r#"lockfileVersion: 1
+registryOrigin: null
+manifestDependencySha256: "f1ad2e5aaa1a973bb2a9891e850bdd0964fbdbfd4ed0c7aba84a76c82563beea"
+root:
+  canonicalIri: "https://example.org/@@OWNED_PREFIX@@/x"
+  alias: "@example/literal-iri"
+directDependencies: []
+aliasMappings: []
+packages: []
+toolchain:
+  validator:
+    version: "1.0.0"
+    sha256: "6b7bf9de052e8bef68025cc0c6102bb5b4bc04dad929d4278aa1d96ee2584519"
+  reasoner:
+    version: "0.3.0+purrdf.0.12.0.dfb1df7"
+    sha256: "fc444990f8c8c180df359a6beca8811fa3f4f2382f590fcb2f2a56957c19529c"
+counts:
+  directDependencies: 0
+  aliasMappings: 0
+  packages: 0
+  edges: 0
+"#), (r#"ontology.ttl"#, r#"@prefix ex: <https://example.org/@@OWNED_PREFIX@@/x#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+
+<https://example.org/@@OWNED_PREFIX@@/x> a owl:Ontology .
+
+ex:Concept a owl:Class .
+ex:example a ex:Concept .
+"#)],
+        text: r#"Initialized @example/literal-iri (https://example.org/@@OWNED_PREFIX@@/x)
+- erden.config.toml
+- erden.lock
+- ontology.ttl
+"#,
+        json: r#"{"files":[{"bytes":342,"contentDigest":"sha256:7be9f5b4912f7b986cfa908e924437427bcc0bcd9f3df232fb69d4ed80e5d9b8","path":"erden.config.toml"},{"bytes":616,"contentDigest":"sha256:3b7651e438ac0396f51733fd0584cc6d3af46ab83005af8cd8be46757627118d","path":"erden.lock"},{"bytes":215,"contentDigest":"sha256:174eddeedb888293c0c3bb8f94bf5fb4f74b2862b5c832d5fb9f897370f8bce9","path":"ontology.ttl"}],"manifest":{"alias":"@example/literal-iri","canonicalIri":"https://example.org/@@OWNED_PREFIX@@/x","file":"erden.config.toml","format":"toml","ownedIriPrefixes":["https://example.org/@@OWNED_PREFIX@@/x#"]},"outcome":"initialized","schema":"erden.init-report/v1"}
+"#,
+    },
 ];

@@ -270,6 +270,26 @@ mod render {
         (file, text)
     }
 
+    /// The template with each placeholder replaced in one pass, as `ontologyText`'s template literal fills it: a
+    /// value that itself contains a placeholder stays as it is.
+    pub fn fill(template: &str, values: &[(&str, &str)]) -> String {
+        let mut out = String::with_capacity(template.len());
+        let mut rest = template;
+        'scan: while !rest.is_empty() {
+            for (placeholder, value) in values {
+                if let Some(after) = rest.strip_prefix(placeholder) {
+                    out.push_str(value);
+                    rest = after;
+                    continue 'scan;
+                }
+            }
+            let next = rest.chars().next().map_or(1, char::len_utf8);
+            out.push_str(&rest[..next]);
+            rest = &rest[next..];
+        }
+        out
+    }
+
     /// The three files, sorted by path: the manifest, the canonical empty lock and the ontology.
     pub fn files(project: &Project) -> Vec<(String, Vec<u8>)> {
         let (manifest_file, manifest_text) = manifest(project);
@@ -278,9 +298,13 @@ mod render {
             alias: project.alias.clone(),
             native_gate: None,
         });
-        let ontology = ONTOLOGY_TEMPLATE
-            .replace("@@OWNED_PREFIX@@", &project.owned_iri_prefixes[0])
-            .replace("@@CANONICAL_IRI@@", &project.canonical_iri);
+        let ontology = fill(
+            ONTOLOGY_TEMPLATE,
+            &[
+                ("@@OWNED_PREFIX@@", &project.owned_iri_prefixes[0]),
+                ("@@CANONICAL_IRI@@", &project.canonical_iri),
+            ],
+        );
         let mut files = vec![
             (manifest_file, manifest_text.into_bytes()),
             ("erden.lock".to_owned(), lock),

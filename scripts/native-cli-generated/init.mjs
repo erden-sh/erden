@@ -14,6 +14,13 @@ const SAMPLES = Object.freeze([
         alias: '@example/prefixes',
         ownedIriPrefixes: ['https://example.org/onto/core#', 'http://a.example/x/', 'https://example.org/Z/'],
     },
+    // Placeholders of the front's ontology template inside the values, which stay as they are.
+    {
+        canonicalIri: 'https://example.org/core',
+        alias: '@example/literal',
+        ownedIriPrefixes: ['https://example.org/@@CANONICAL_IRI@@#'],
+    },
+    { canonicalIri: 'https://example.org/@@OWNED_PREFIX@@/x', alias: '@example/literal-iri' },
 ]);
 const FORMATS = Object.freeze(['json', 'jsonc', 'yml', 'yaml', 'toml']);
 
