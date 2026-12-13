@@ -108,7 +108,10 @@ fn scalar(value: &ScalarValue) -> Json {
         ScalarValue::Bool(b) => Json::Bool(*b),
         ScalarValue::Number(n) => num(*n),
         ScalarValue::String(s) => Json::String(s.clone()),
+        ScalarValue::IllFormed(units) => Json::String(String::from_utf16_lossy(units)),
         ScalarValue::Opaque(kind) => json!({ "other": format!("[object {kind}]") }),
+        // The goldens record a Buffer by its class; tests/manifest_differential.rs compares its bytes.
+        ScalarValue::Bytes(_) => json!({ "other": "[object Uint8Array]" }),
     }
 }
 
@@ -192,11 +195,16 @@ fn value(v: &Value) -> Json {
         Value::Bool(b) => Json::Bool(*b),
         Value::Number(n) => num(*n),
         Value::String(s) => Json::String(s.clone()),
+        // The goldens hold a lone surrogate as U+FFFD (what a UTF-8 stream from Node.js carries).
+        Value::IllFormed(units) => Json::String(String::from_utf16_lossy(units)),
         Value::Opaque(kind) if kind == "Symbol" => json!({ "other": "symbol" }),
         Value::Opaque(kind) => json!({ "other": format!("[object {kind}]") }),
+        Value::Bytes(_) => json!({ "other": "[object Uint8Array]" }),
         Value::Seq(items) => object(vec![("s", Json::Array(items.iter().map(value).collect()))]),
         Value::Map(entries) => {
-            let mut indexed: Vec<(u32, &(String, Value))> = entries
+            let entries: Vec<(String, &Value)> =
+                entries.iter().map(|(k, v)| (k.lossy(), v)).collect();
+            let mut indexed: Vec<(u32, &(String, &Value))> = entries
                 .iter()
                 .filter_map(|entry| array_index(&entry.0).map(|n| (n, entry)))
                 .collect();

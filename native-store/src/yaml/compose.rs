@@ -738,6 +738,7 @@ fn same_scalar(a: &Node, b: &Node) -> bool {
             (ScalarValue::Bool(x), ScalarValue::Bool(y)) => x == y,
             (ScalarValue::Number(x), ScalarValue::Number(y)) => x == y,
             (ScalarValue::String(x), ScalarValue::String(y)) => x == y,
+            (ScalarValue::IllFormed(x), ScalarValue::IllFormed(y)) => x == y,
             _ => false,
         },
         _ => false,
@@ -1193,10 +1194,10 @@ fn resolve_tag(tag: &ScalarTag, value: &[u16]) -> ScalarValue {
         ScalarTag::IntHex11 => ScalarValue::Number(int_resolve_11(&s, 2, 16)),
         ScalarTag::Float11 => ScalarValue::Number(js_parse_float(&s.replace('_', ""))),
         ScalarTag::IntTime | ScalarTag::FloatTime => ScalarValue::Number(parse_sexagesimal(&s)),
-        // The package builds a Buffer, a Symbol or a Date; the port records which.
+        // The package builds a Buffer (kept as its bytes), a Symbol or a Date (recorded by class).
+        ScalarTag::Known("tag:yaml.org,2002:binary") => ScalarValue::Bytes(node_base64(value)),
         ScalarTag::Known(tag) => ScalarValue::Opaque(
             match *tag {
-                "tag:yaml.org,2002:binary" => "Uint8Array",
                 "tag:yaml.org,2002:merge" => "Symbol",
                 _ => "Date",
             }
@@ -1205,9 +1206,44 @@ fn resolve_tag(tag: &ScalarTag, value: &[u16]) -> ScalarValue {
     }
 }
 
-/// A string from UTF-16 units; a lone surrogate (only an escape can make one) becomes U+FFFD.
+/// Node.js `Buffer.from(source, 'base64')`: each unit of the standard or URL-safe alphabet counts, `=` ends the
+/// data, every other unit is skipped, and a final group of one unit is dropped.
+pub(crate) fn node_base64(source: &[u16]) -> Vec<u8> {
+    let mut bits: u32 = 0;
+    let mut count = 0u32;
+    let mut out = Vec::with_capacity(source.len() * 3 / 4);
+    for &unit in source {
+        let value = match unit {
+            0x41..=0x5a => unit - 0x41,
+            0x61..=0x7a => unit - 0x61 + 26,
+            0x30..=0x39 => unit - 0x30 + 52,
+            0x2b | 0x2d => 62,
+            0x2f | 0x5f => 63,
+            0x3d => break,
+            _ => continue,
+        };
+        bits = (bits << 6) | u32::from(value);
+        count += 1;
+        if count == 4 {
+            out.extend_from_slice(&[(bits >> 16) as u8, (bits >> 8) as u8, bits as u8]);
+            bits = 0;
+            count = 0;
+        }
+    }
+    match count {
+        2 => out.push((bits >> 4) as u8),
+        3 => out.extend_from_slice(&[(bits >> 10) as u8, (bits >> 2) as u8]),
+        _ => {}
+    }
+    out
+}
+
+/// A string from UTF-16 units; one with a lone surrogate (only an escape can make one) keeps its units.
 fn to_scalar_string(value: &[u16]) -> ScalarValue {
-    ScalarValue::String(String::from_utf16_lossy(value))
+    match String::from_utf16(value) {
+        Ok(text) => ScalarValue::String(text),
+        Err(_) => ScalarValue::IllFormed(value.to_vec()),
+    }
 }
 
 /// The default tags of the core schema, in order, whose test the value passes (`findScalarTagByTest`).
@@ -2311,7 +2347,8 @@ fn compose_collection(ctx: &mut Ctx, token: &Tok, props: &Props, errs: &mut Errs
 fn same_value_zero(a: &ScalarValue, b: &ScalarValue) -> bool {
     match (a, b) {
         (ScalarValue::Number(x), ScalarValue::Number(y)) => x == y || (x.is_nan() && y.is_nan()),
-        (ScalarValue::Opaque(_), _) | (_, ScalarValue::Opaque(_)) => false,
+        (ScalarValue::Opaque(_) | ScalarValue::Bytes(_), _)
+        | (_, ScalarValue::Opaque(_) | ScalarValue::Bytes(_)) => false,
         _ => a == b,
     }
 }
@@ -2324,6 +2361,9 @@ fn template(value: &ScalarValue) -> String {
         ScalarValue::Number(n) => erden_package_format::js::number_to_string(*n),
         ScalarValue::String(s) => s.clone(),
         ScalarValue::Opaque(kind) => kind.clone(),
+        // `Buffer.prototype.toString()`: UTF-8, invalid sequences replaced.
+        ScalarValue::Bytes(bytes) => String::from_utf8_lossy(bytes).into_owned(),
+        ScalarValue::IllFormed(units) => String::from_utf16_lossy(units),
     }
 }
 

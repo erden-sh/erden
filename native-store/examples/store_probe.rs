@@ -56,7 +56,7 @@ fn yaml_value(value: &Value) -> erden_store::yaml::Value {
         Value::Object(entries) => Yaml::Map(
             entries
                 .iter()
-                .map(|(key, value)| (key.clone(), yaml_value(value)))
+                .map(|(key, value)| (erden_store::yaml::Key::new(key), yaml_value(value)))
                 .collect(),
         ),
     }
