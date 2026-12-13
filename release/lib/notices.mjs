@@ -7,6 +7,7 @@
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { extname, join, relative } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 
 import { selectLicenses } from '../../reasoner/qualification/license-policy.mjs';
 
@@ -18,8 +19,43 @@ const KEPT = join(LICENSES, 'kept');
 export const DATA_FILE_EXTENSIONS = Object.freeze(['.csv', '.json', '.markdown', '.md', '.tsv', '.txt']);
 /** Files with no extension a data-only package may ship: its license, notice and documentation. */
 const DATA_FILE_NAMES = /^(?:licen[cs]e|copying|notice|readme|authors|changelog|history)$/iu;
-const ENTRY_FIELDS = ['main', 'module', 'browser', 'exports'];
-const INSTALL_SCRIPTS = ['preinstall', 'install', 'postinstall', 'prepare'];
+/**
+ * The package.json fields a data-only package may have: descriptive fields npm and Node.js do not act on as code, and
+ * `main` and `exports` when they name only data files. Any other field (`scripts`, `bin`, `directories`, `imports`,
+ * `gypfile`, `binary`, `type`, `module`, `browser`, `dependencies`, ...) makes the package not data-only.
+ */
+export const DATA_ONLY_PACKAGE_FIELDS = Object.freeze([
+    'author',
+    'bugs',
+    'contributors',
+    'description',
+    'exports',
+    'files',
+    'funding',
+    'homepage',
+    'keywords',
+    'license',
+    'licenses',
+    'main',
+    'maintainers',
+    'name',
+    'repository',
+    'version',
+]);
+const ENTRY_FIELDS = ['main', 'exports'];
+/** The leading bytes of executable formats, refused in a data file whatever its name. */
+const EXECUTABLE_MAGIC = [
+    ['WebAssembly', [0x00, 0x61, 0x73, 0x6d]],
+    ['ELF', [0x7f, 0x45, 0x4c, 0x46]],
+    ['Mach-O', [0xfe, 0xed, 0xfa, 0xce]],
+    ['Mach-O', [0xfe, 0xed, 0xfa, 0xcf]],
+    ['Mach-O', [0xce, 0xfa, 0xed, 0xfe]],
+    ['Mach-O', [0xcf, 0xfa, 0xed, 0xfe]],
+    ['Mach-O universal', [0xca, 0xfe, 0xba, 0xbe]],
+    ['PE', [0x4d, 0x5a]],
+    ['script (#!)', [0x23, 0x21]],
+];
+const utf8 = new TextDecoder('utf-8', { fatal: true });
 
 /** Every string an entry-point field holds, nested in objects and arrays (`exports` conditions) included. */
 function entryTargets(value) {
@@ -35,20 +71,49 @@ function entryTargets(value) {
     return [];
 }
 
+/** Why the bytes of the data file `name` are not data: executable magic, not UTF-8, a NUL byte, or JSON that does not parse. */
+function dataContentProblem(name, bytes) {
+    const magic = EXECUTABLE_MAGIC.find(([, prefix]) => prefix.every((byte, index) => bytes[index] === byte));
+    if (magic !== undefined) {
+        return `it ships ${name}, which is ${magic[0]} code`;
+    }
+    let text;
+    try {
+        text = utf8.decode(bytes);
+    } catch {
+        return `it ships ${name}, which is not UTF-8 text`;
+    }
+    if (text.includes('\0')) {
+        return `it ships ${name}, which holds a NUL byte`;
+    }
+    if (extname(name).toLowerCase() === '.json') {
+        try {
+            JSON.parse(text);
+        } catch {
+            return `it ships ${name}, which is not JSON`;
+        }
+    }
+    return undefined;
+}
+
 /**
  * Why the package at `directory` (with `manifest`, its package.json) is not data-only, or nothing when it is. A
  * data-only package ships only regular, non-executable files whose extension is one of `DATA_FILE_EXTENSIONS` (or that
- * have no extension and are named like a license, notice or readme); it has no `bin`, no install script, and its
- * `main`, `module`, `browser` and `exports` name only such data files. Nested `node_modules` are other packages.
+ * have no extension and are named like a license, notice or readme), each valid UTF-8 text with no NUL byte and no
+ * executable magic, each .json parsing as JSON; no `node_modules` directory anywhere in it; and a package.json with
+ * only `DATA_ONLY_PACKAGE_FIELDS`, whose `main` and `exports` name only data files. `policy.dataOnlyScripts` may name,
+ * for one `name@version`, the exact `scripts` it ships that npm never runs for an installed dependency.
  */
-export function dataOnlyProblems(directory, manifest) {
+export function dataOnlyProblems(directory, manifest, policy = {}) {
     const problems = [];
     function visit(path) {
         for (const entry of readdirSync(path, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
             const child = join(path, entry.name);
             const name = relative(directory, child);
             if (entry.isDirectory()) {
-                if (entry.name !== 'node_modules') {
+                if (entry.name === 'node_modules') {
+                    problems.push(`it has a node_modules directory, ${name}`);
+                } else {
                     visit(child);
                 }
             } else if (!entry.isFile()) {
@@ -60,23 +125,29 @@ export function dataOnlyProblems(directory, manifest) {
                 problems.push(`it ships ${name}, which is not a data file`);
             } else if ((lstatSync(child).mode & 0o111) !== 0) {
                 problems.push(`it ships ${name} as an executable`);
+            } else {
+                const problem = dataContentProblem(name, readFileSync(child));
+                if (problem !== undefined) {
+                    problems.push(problem);
+                }
             }
         }
     }
     visit(directory);
-    if (manifest.bin !== undefined) {
-        problems.push('its package.json has a bin');
+    const scripts = policy.dataOnlyScripts?.[`${String(manifest.name)}@${String(manifest.version)}`]?.scripts;
+    for (const field of Object.keys(manifest).sort()) {
+        if (field === 'scripts' && scripts !== undefined && isDeepStrictEqual(manifest.scripts, scripts)) {
+            continue;
+        }
+        if (!DATA_ONLY_PACKAGE_FIELDS.includes(field)) {
+            problems.push(`its package.json has ${field}, which a data-only package may not have`);
+        }
     }
     for (const field of ENTRY_FIELDS) {
         for (const target of entryTargets(manifest[field])) {
             if (!DATA_FILE_EXTENSIONS.includes(extname(target).toLowerCase())) {
                 problems.push(`its package.json ${field} names ${target}, which is not a data file`);
             }
-        }
-    }
-    for (const script of INSTALL_SCRIPTS) {
-        if (manifest.scripts?.[script] !== undefined) {
-            problems.push(`its package.json has a ${script} script`);
         }
     }
     return problems;
@@ -125,7 +196,12 @@ export function declaredLicense(manifest) {
     return undefined;
 }
 
-/** Every package directory installed under `nodeModules`, nested ones included, sorted by path. */
+/**
+ * Every package directory installed under `nodeModules`, sorted by path: those under a package's own `node_modules`,
+ * and those under a `node_modules` directory anywhere else inside a package (`assets/node_modules/helper`), so no
+ * installed package escapes the license check. A directory in a `node_modules` that is neither a scope nor a package
+ * (no package.json) is refused, since its files would belong to no package.
+ */
 export function installedPackages(nodeModules) {
     const found = [];
     function visit(directory) {
@@ -142,6 +218,24 @@ export function installedPackages(nodeModules) {
             } else if (existsSync(join(path, 'package.json'))) {
                 found.push(path);
                 visit(join(path, 'node_modules'));
+                nested(path, path);
+            } else {
+                throw new Error(`${path} is in a node_modules directory but is not a package (it has no package.json)`);
+            }
+        }
+    }
+    function nested(root, directory) {
+        for (const entry of readdirSync(directory, { withFileTypes: true })) {
+            if (!entry.isDirectory()) {
+                continue;
+            }
+            const path = join(directory, entry.name);
+            if (entry.name === 'node_modules') {
+                if (directory !== root) {
+                    visit(path);
+                }
+            } else {
+                nested(root, path);
             }
         }
     }
@@ -217,7 +311,7 @@ export function writeNpmNotices(nodeModules, out, policy, ownScope = '@erden/') 
         }
         const declared = declaredLicense(manifest);
         const selected = selectLicenses(declared, policy, component, {
-            codeIn: () => dataOnlyProblems(directory, manifest),
+            codeIn: () => dataOnlyProblems(directory, manifest, policy),
         });
         const files = licenseFiles(directory, manifest, nodeModules, policy, component);
         const references = files.map(({ name, path }) => {

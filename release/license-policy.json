@@ -30,6 +30,15 @@
         "identifiers": ["CC0-1.0"],
         "patterns": ["^CC-BY-[0-9]+\\.[0-9]+(?:-[A-Z]+)?$", "^CC-BY-SA-[0-9]+\\.[0-9]+(?:-[A-Z]+)?$"]
     },
+    "dataOnlyScripts": {
+        "spdx-exceptions@2.5.0": {
+            "scripts": {
+                "build": "node build.js",
+                "latest": "node latest.js"
+            },
+            "reason": "development scripts of the package's repository, naming build.js and latest.js, which the package does not ship; npm never runs a dependency's build or latest script"
+        }
+    },
     "selections": {
         "0BSD": ["0BSD"],
         "Apache-2.0": ["Apache-2.0"],

@@ -643,12 +643,21 @@ test('content-only licenses pass only for data-only packages, and kept texts sta
         rmSync(join(data, 'lists', 'index.js'));
         for (const [extra, problem] of [
             [{ main: 'index.js' }, /its package\.json main names index\.js, which is not a data file/u],
-            [{ bin: { data: 'index.json' } }, /its package\.json has a bin/u],
+            [{ bin: { data: 'index.json' } }, /its package\.json has bin, which a data-only package may not have/u],
             [
                 { exports: { '.': { require: './index.cjs', default: './index.json' } } },
                 /exports names \.\/index\.cjs/u,
             ],
-            [{ scripts: { postinstall: 'node -e 1' } }, /has a postinstall script/u],
+            [{ scripts: { postinstall: 'node -e 1' } }, /its package\.json has scripts/u],
+            [{ scripts: { start: 'node -e "console.log(1)"' } }, /its package\.json has scripts/u],
+            [{ imports: { '#data': './index.json' } }, /its package\.json has imports/u],
+            [{ directories: { bin: './lists' } }, /its package\.json has directories/u],
+            [{ gypfile: true }, /its package\.json has gypfile/u],
+            [{ binary: { module_name: 'addon' } }, /its package\.json has binary/u],
+            [{ type: 'module' }, /its package\.json has type/u],
+            [{ module: 'index.json' }, /its package\.json has module/u],
+            [{ browser: 'index.json' }, /its package\.json has browser/u],
+            [{ dependencies: { left: '1.0.0' } }, /its package\.json has dependencies/u],
         ]) {
             manifest('CC-BY-SA-4.0', extra);
             assert.throws(notices, problem);
@@ -667,6 +676,88 @@ test('content-only licenses pass only for data-only packages, and kept texts sta
             rmSync(join(data, name));
         }
         assert.match(notices(), /- data 1\.0\.0: declared `CC-BY-4\.0`/u);
+
+        // Contents, not names, decide what is data: executable formats, binary bytes and broken JSON are refused.
+        for (const [name, bytes, problem] of [
+            [
+                'payload.txt',
+                Buffer.from([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]),
+                /payload\.txt, which is WebAssembly code/u,
+            ],
+            ['notes.md', Buffer.from([0x7f, 0x45, 0x4c, 0x46, 0x02, 0x01]), /notes\.md, which is ELF code/u],
+            ['table.csv', Buffer.from('MZ\u0090\u0000'), /table\.csv, which is PE code/u],
+            ['list.json', Buffer.from([0xcf, 0xfa, 0xed, 0xfe, 0x07]), /list\.json, which is Mach-O code/u],
+            ['run.txt', Buffer.from('#!/bin/sh\necho 1\n'), /run\.txt, which is script \(#!\) code/u],
+            ['latin.txt', Buffer.from([0x63, 0x61, 0x66, 0xe9]), /latin\.txt, which is not UTF-8 text/u],
+            ['nul.txt', Buffer.from('a\u0000b'), /nul\.txt, which holds a NUL byte/u],
+            ['broken.json', Buffer.from('{"a":'), /broken\.json, which is not JSON/u],
+        ]) {
+            writeFileSync(join(data, name), bytes);
+            assert.throws(notices, problem, name);
+            rmSync(join(data, name));
+        }
+
+        // A node_modules directory anywhere in a data-only package is refused.
+        mkdirSync(join(data, 'assets', 'node_modules', 'helper'), { recursive: true });
+        writeFileSync(
+            join(data, 'assets', 'node_modules', 'helper', 'package.json'),
+            JSON.stringify({ name: 'helper', version: '1.0.0', license: 'MIT' }),
+        );
+        writeFileSync(join(data, 'assets', 'node_modules', 'helper', 'index.js'), 'module.exports = 1;\n');
+        writeFileSync(join(data, 'assets', 'node_modules', 'helper', 'LICENSE'), 'MIT text\n');
+        assert.throws(notices, /it has a node_modules directory, assets\/node_modules/u);
+        // And under any license, a package in such a directory is found and checked like any other.
+        manifest('MIT');
+        assert.match(notices(), /- helper 1\.0\.0: declared `MIT`/u);
+        writeFileSync(
+            join(data, 'assets', 'node_modules', 'helper', 'package.json'),
+            JSON.stringify({ name: 'helper', version: '1.0.0', license: 'GPL-3.0-only' }),
+        );
+        assert.throws(notices, /Denied license GPL-3\.0-only: helper 1\.0\.0/u);
+        rmSync(join(data, 'assets'), { recursive: true });
+        mkdirSync(join(modules, 'stray'));
+        writeFileSync(join(modules, 'stray', 'index.js'), 'module.exports = 1;\n');
+        assert.throws(notices, /stray is in a node_modules directory but is not a package/u);
+        rmSync(join(modules, 'stray'), { recursive: true });
+
+        // Compound expressions are evaluated: OR takes any allowed branch, AND needs every part, code licenses first.
+        for (const [license, selected] of [
+            ['CC-BY-4.0 AND MIT', 'CC-BY-4.0, MIT'],
+            ['CC-BY-4.0 OR CC-BY-SA-4.0', 'CC-BY-4.0'],
+            ['CC-BY-SA-4.0 OR MIT', 'MIT'],
+            ['MIT OR CC-BY-NC-4.0', 'MIT'],
+            ['(CC-BY-4.0 OR GPL-3.0-only) AND ISC', 'CC-BY-4.0, ISC'],
+        ]) {
+            manifest(license);
+            const escaped = selected.replace(/[.()]/gu, '\\$&');
+            assert.match(
+                notices(),
+                new RegExp(`- data 1\\.0\\.0: declared \`[^\`]+\`; selected \`${escaped}\``, 'u'),
+                license,
+            );
+        }
+        for (const [license, problem] of [
+            [
+                'CC-BY-4.0 AND GPL-3.0-only',
+                /CC-BY-4\.0 AND GPL-3\.0-only has no allowed choice: data 1\.0\.0 \(Denied license GPL-3\.0-only/u,
+            ],
+            ['CC-BY-4.0 WITH LLVM-exception', /Unknown license exception LLVM-exception: data 1\.0\.0/u],
+            [
+                'CC-BY-NC-4.0 OR CC-BY-ND-4.0',
+                /has no allowed choice: data 1\.0\.0 \(Unknown license CC-BY-NC-4\.0: data 1\.0\.0; Unknown license CC-BY-ND-4\.0/u,
+            ],
+            ['MIT AND', /License expression does not parse: MIT AND: data 1\.0\.0/u],
+        ]) {
+            manifest(license);
+            assert.throws(notices, problem, license);
+        }
+        // With code in the package, AND with a content-only license is refused and OR falls back to the code license.
+        writeFileSync(join(data, 'index.js'), 'module.exports = [];\n');
+        manifest('CC-BY-4.0 AND MIT');
+        assert.throws(notices, /has no allowed choice: data 1\.0\.0 \(License CC-BY-4\.0 is allowed for data only/u);
+        manifest('CC-BY-4.0 OR MIT');
+        assert.match(notices(), /- data 1\.0\.0: declared `CC-BY-4\.0 OR MIT`; selected `MIT`/u);
+        rmSync(join(data, 'index.js'));
 
         // A package with no license file that the policy keeps texts for: the kept texts, checked against PROVENANCE.json.
         rmSync(data, { recursive: true });
