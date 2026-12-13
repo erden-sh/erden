@@ -42,7 +42,12 @@ pub enum Syntax {
 }
 
 /// Parses one source's text (already decoded as strict UTF-8, its first BOM removed as `TextDecoder` does).
-pub fn parse(text: &str, syntax: Syntax, base_iri: &str, blank_prefix: &str) -> Result<Vec<Triple>> {
+pub fn parse(
+    text: &str,
+    syntax: Syntax,
+    base_iri: &str,
+    blank_prefix: &str,
+) -> Result<Vec<Triple>> {
     if matches!(syntax, Syntax::RdfXml | Syntax::JsonLd) {
         return refuse("RDF/XML and JSON-LD are not Turtle");
     }
@@ -272,7 +277,9 @@ impl<'a> Lexer<'a> {
                                 return Ok(Token::Dircode(value.to_owned()));
                             }
                         }
-                        return refuse("a base direction other than --ltr or --rtl is not read natively");
+                        return refuse(
+                            "a base direction other than --ltr or --rtl is not read natively",
+                        );
                     }
                     return refuse("unexpected --");
                 }
@@ -283,7 +290,8 @@ impl<'a> Lexer<'a> {
                     if rest.len() > keyword.len()
                         && rest.is_char_boundary(keyword.len())
                         && rest[..keyword.len()].eq_ignore_ascii_case(keyword)
-                        && rest[keyword.len()..].starts_with(|c: char| is_space(c) || c == '#' || c == '<')
+                        && rest[keyword.len()..]
+                            .starts_with(|c: char| is_space(c) || c == '#' || c == '<')
                     {
                         self.position += keyword.len();
                         return match keyword {
@@ -298,7 +306,8 @@ impl<'a> Lexer<'a> {
             'f' | 't' if !self.line_mode => {
                 for word in ["true", "false"] {
                     if rest.starts_with(word)
-                        && rest[word.len()..].starts_with(|c: char| is_space(c) || ".,;#()[]{}\"'<>".contains(c))
+                        && rest[word.len()..]
+                            .starts_with(|c: char| is_space(c) || ".,;#()[]{}\"'<>".contains(c))
                     {
                         self.position += word.len();
                         return Ok(Token::Typed {
@@ -330,7 +339,9 @@ impl<'a> Lexer<'a> {
                     _ => Token::CloseParen,
                 })
             }
-            '~' | '{' | '}' | '|' => refuse("RDF 1.2 annotations, reifiers and graphs are not read natively"),
+            '~' | '{' | '}' | '|' => {
+                refuse("RDF 1.2 annotations, reifiers and graphs are not read natively")
+            }
             '!' | '=' | '?' => refuse(format!("unexpected {first}")),
             _ if self.line_mode => refuse(format!("unexpected {first}")),
             _ => self.inconclusive(),
@@ -432,13 +443,15 @@ impl<'a> Lexer<'a> {
         let after = &rest[end..];
         let terminated = after.is_empty() || after.starts_with([' ', '\t']) || {
             let after = after.strip_prefix('.').unwrap_or(after);
-            after.is_empty() || after.starts_with(|c: char| is_space(c) || ",;!^#()[]{}\"'<>".contains(c))
+            after.is_empty()
+                || after.starts_with(|c: char| is_space(c) || ",;!^#()[]{}\"'<>".contains(c))
         };
         if !terminated {
             return refuse("expected a prefixed name");
         }
         let prefix = rest[..prefix_end].to_owned();
-        let local = unescape(&rest[local_start..end]).ok_or_else(|| Refusal("invalid escape".into()))?;
+        let local =
+            unescape(&rest[local_start..end]).ok_or_else(|| Refusal("invalid escape".into()))?;
         self.position += end;
         // `[ \t]+` after the name is part of the token; skipping it later is the same.
         Ok(Token::Prefixed { prefix, local })
@@ -505,7 +518,8 @@ impl<'a> Lexer<'a> {
         let after = &label[end..];
         let terminated = after.is_empty() || after.starts_with([' ', '\t']) || {
             let after = after.strip_prefix('.').unwrap_or(after);
-            after.is_empty() || after.starts_with(|c: char| is_space(c) || ",;:#()[]{}\"'<>".contains(c))
+            after.is_empty()
+                || after.starts_with(|c: char| is_space(c) || ",;:#()[]{}\"'<>".contains(c))
         };
         if !terminated {
             return refuse("invalid blank node label");
@@ -519,7 +533,11 @@ impl<'a> Lexer<'a> {
     fn string(&mut self, quote: char) -> Result<Token> {
         let rest = self.rest();
         let triple: &str = if quote == '"' { "\"\"\"" } else { "'''" };
-        let opening = if rest.starts_with(triple) { triple } else { &rest[..1] };
+        let opening = if rest.starts_with(triple) {
+            triple
+        } else {
+            &rest[..1]
+        };
         if opening.len() == 3 && self.line_mode {
             return refuse("long strings are not N-Triples");
         }
@@ -530,7 +548,9 @@ impl<'a> Lexer<'a> {
                 .find(|c: char| c == quote || c == '\\' || c == '\r' || c == '\n')
                 .map(|i| i + 1);
             if let Some(end) = body_end {
-                if rest[end..].starts_with(quote) && rest[end + 1..].chars().next().is_some_and(|c| c != quote) {
+                if rest[end..].starts_with(quote)
+                    && rest[end + 1..].chars().next().is_some_and(|c| c != quote)
+                {
                     let value = rest[1..end].to_owned();
                     self.position += end + 1;
                     return Ok(Token::String(value));
@@ -543,7 +563,11 @@ impl<'a> Lexer<'a> {
         let mut search = opening.len();
         while let Some(found) = rest[search..].find(opening) {
             let closing = search + found;
-            let backslashes = rest[..closing].bytes().rev().take_while(|&b| b == b'\\').count();
+            let backslashes = rest[..closing]
+                .bytes()
+                .rev()
+                .take_while(|&b| b == b'\\')
+                .count();
             if backslashes % 2 == 0 {
                 let raw = &rest[opening.len()..closing];
                 if opening.len() == 1 && raw.contains(['\r', '\n']) {
@@ -568,7 +592,9 @@ impl<'a> Lexer<'a> {
             }
             if end > 0 {
                 loop {
-                    if bytes.get(end) == Some(&b'-') && bytes.get(end + 1).is_some_and(u8::is_ascii_alphanumeric) {
+                    if bytes.get(end) == Some(&b'-')
+                        && bytes.get(end + 1).is_some_and(u8::is_ascii_alphanumeric)
+                    {
                         end += 1;
                         while end < bytes.len() && bytes[end].is_ascii_alphanumeric() {
                             end += 1;
@@ -596,7 +622,9 @@ impl<'a> Lexer<'a> {
         while end < bytes.len() && bytes[end].is_ascii_alphabetic() {
             end += 1;
         }
-        if end == 0 || !rest[end..].starts_with(|c: char| is_space(c) || c == '#' || c == '<' || c == ':') {
+        if end == 0
+            || !rest[end..].starts_with(|c: char| is_space(c) || c == '#' || c == '<' || c == ':')
+        {
             return refuse("unexpected @");
         }
         let keyword = &rest[..end];
@@ -616,11 +644,17 @@ impl<'a> Lexer<'a> {
         }
         let rest = self.rest();
         let bytes = rest.as_bytes();
-        let digits = |from: usize| bytes[from..].iter().take_while(|b| b.is_ascii_digit()).count();
+        let digits = |from: usize| {
+            bytes[from..]
+                .iter()
+                .take_while(|b| b.is_ascii_digit())
+                .count()
+        };
         let terminated = |at: usize| {
             let after = &rest[at..];
             let after = after.strip_prefix('.').unwrap_or(after);
-            after.is_empty() || after.starts_with(|c: char| is_space(c) || ",;:#()[]{}\"'<>".contains(c))
+            after.is_empty()
+                || after.starts_with(|c: char| is_space(c) || ",;:#()[]{}\"'<>".contains(c))
         };
         let start = usize::from(matches!(bytes.first(), Some(b'+' | b'-')));
         // Exponent forms first, as the alternation orders them.
@@ -711,8 +745,8 @@ fn unescape(text: &str) -> Option<String> {
                     None => return None,
                 }
             }
-            '\\' | '\'' | '"' | '_' | '~' | '.' | '-' | '!' | '$' | '&' | '(' | ')' | '*' | '+' | ',' | ';' | '='
-            | '/' | '?' | '#' | '@' | '%' => output.push(escaped),
+            '\\' | '\'' | '"' | '_' | '~' | '.' | '-' | '!' | '$' | '&' | '(' | ')' | '*' | '+'
+            | ',' | ';' | '=' | '/' | '?' | '#' | '@' | '%' => output.push(escaped),
             'n' => output.push('\n'),
             'r' => output.push('\r'),
             't' => output.push('\t'),
@@ -740,7 +774,9 @@ fn scheme_length(iri: &str) -> Option<usize> {
         return None;
     }
     let mut index = 1;
-    while index < bytes.len() && (bytes[index].is_ascii_alphanumeric() || b"+.-".contains(&bytes[index])) {
+    while index < bytes.len()
+        && (bytes[index].is_ascii_alphanumeric() || b"+.-".contains(&bytes[index]))
+    {
         index += 1;
     }
     (bytes.get(index) == Some(&b':')).then_some(index + 1)
@@ -764,7 +800,11 @@ impl Base {
         };
         let mut root_end = scheme_end;
         if base[scheme_end..].starts_with("//") {
-            root_end = scheme_end + 2 + base[scheme_end + 2..].find('/').unwrap_or(base.len() - scheme_end - 2);
+            root_end = scheme_end
+                + 2
+                + base[scheme_end + 2..]
+                    .find('/')
+                    .unwrap_or(base.len() - scheme_end - 2);
         }
         Ok(Base {
             path,
@@ -887,7 +927,11 @@ fn remove_dot_segments(iri: &str) -> String {
                             segment_start = i + 1;
                         }
                         None | Some(b'?' | b'#') => {
-                            return format!("{result}{}{}", sub(segment_start, i), sub(i + 1, length));
+                            return format!(
+                                "{result}{}{}",
+                                sub(segment_start, i),
+                                sub(i + 1, length)
+                            );
                         }
                         Some(b'.') => {
                             i += 1;
@@ -958,7 +1002,10 @@ impl Parser {
     /// The data factory's `blankNode()` without a name.
     fn fresh(&mut self) -> Term {
         self.anonymous += 1;
-        Term::Blank(format!("{}/anonymous/{}", self.blank_prefix, self.anonymous))
+        Term::Blank(format!(
+            "{}/anonymous/{}",
+            self.blank_prefix, self.anonymous
+        ))
     }
 
     fn emit(&mut self, subject: Term, predicate: Term, object: Term) {
@@ -1132,7 +1179,11 @@ impl Parser {
             while *self.peek() == Token::Semicolon {
                 self.next();
             }
-            let ends = if nested { Token::CloseBracket } else { Token::Dot };
+            let ends = if nested {
+                Token::CloseBracket
+            } else {
+                Token::Dot
+            };
             if *self.peek() == ends {
                 return Ok(());
             }
@@ -1155,10 +1206,13 @@ impl Parser {
             }
             Token::OpenParen => self.collection(),
             Token::String(value) => self.literal_tail(value),
-            Token::Typed { lexical, datatype } => {
-                Ok(Term::Literal(Literal::typed(lexical, format!("{XSD}{datatype}"))))
+            Token::Typed { lexical, datatype } => Ok(Term::Literal(Literal::typed(
+                lexical,
+                format!("{XSD}{datatype}"),
+            ))),
+            token @ (Token::Iri(_) | Token::Prefixed { .. } | Token::Blank(_)) => {
+                self.entity(&token)
             }
-            token @ (Token::Iri(_) | Token::Prefixed { .. } | Token::Blank(_)) => self.entity(&token),
             _ => refuse("expected an object"),
         }
     }
@@ -1171,7 +1225,9 @@ impl Parser {
                 let Term::Iri(datatype) = self.entity(&token)? else {
                     unreachable!()
                 };
-                if datatype == format!("{RDF}langString") || datatype == format!("{RDF}dirLangString") {
+                if datatype == format!("{RDF}langString")
+                    || datatype == format!("{RDF}dirLangString")
+                {
                     return refuse("a language-tagged string with an explicit datatype");
                 }
                 Ok(Term::Literal(Literal::typed(value, datatype)))
@@ -1262,7 +1318,9 @@ impl Parser {
                 _ => return refuse("unexpected token in a collection"),
             };
             match &previous {
-                Some(previous) => self.emit(previous.clone(), Term::Iri(rest.clone()), cell.clone()),
+                Some(previous) => {
+                    self.emit(previous.clone(), Term::Iri(rest.clone()), cell.clone())
+                }
                 None => head = Some(cell.clone()),
             }
             previous = Some(cell);
@@ -1286,18 +1344,30 @@ mod tests {
                     "<a:s> <a:p> {} .",
                     format!("{}{}", "( ".repeat(depth), ") ".repeat(depth))
                 );
-                let blanks = format!("<a:s> <a:p> {}<a:o>{} .", "[ <a:p> ".repeat(depth), " ]".repeat(depth));
+                let blanks = format!(
+                    "<a:s> <a:p> {}<a:o>{} .",
+                    "[ <a:p> ".repeat(depth),
+                    " ]".repeat(depth)
+                );
                 let mixed = format!(
                     "<a:s> <a:p> {}<a:o>{} .",
                     "( [ <a:p> ".repeat(depth / 2),
                     " ] )".repeat(depth / 2)
                 );
-                let subject = format!("{}{} <a:p> <a:o> .", "[ <a:p> ".repeat(depth), "<a:o> ]".repeat(depth));
+                let subject = format!(
+                    "{}{} <a:p> <a:o> .",
+                    "[ <a:p> ".repeat(depth),
+                    "<a:o> ]".repeat(depth)
+                );
                 for text in [lists, blanks, mixed, subject] {
                     assert!(parse(&text, Syntax::Turtle, "http://e/", "p_").is_err());
                 }
                 let allowed = MAX_NESTING;
-                let lists = format!("<a:s> <a:p> {}{} .", "( ".repeat(allowed), ") ".repeat(allowed));
+                let lists = format!(
+                    "<a:s> <a:p> {}{} .",
+                    "( ".repeat(allowed),
+                    ") ".repeat(allowed)
+                );
                 assert!(parse(&lists, Syntax::Turtle, "http://e/", "p_").is_ok());
                 let blanks = format!(
                     "<a:s> <a:p> {}<a:o>{} .",
@@ -1305,7 +1375,11 @@ mod tests {
                     " ]".repeat(allowed)
                 );
                 assert!(parse(&blanks, Syntax::Turtle, "http://e/", "p_").is_ok());
-                let deeper = format!("<a:s> <a:p> {}{} .", "( ".repeat(allowed + 1), ") ".repeat(allowed + 1));
+                let deeper = format!(
+                    "<a:s> <a:p> {}{} .",
+                    "( ".repeat(allowed + 1),
+                    ") ".repeat(allowed + 1)
+                );
                 assert!(parse(&deeper, Syntax::Turtle, "http://e/", "p_").is_err());
             })
             .unwrap();
@@ -1318,13 +1392,22 @@ mod tests {
         assert_eq!(remove_dot_segments("http://a/b/c/."), "http://a/b/c/");
         assert_eq!(remove_dot_segments("http://a/b/c/.."), "http://a/b/");
         assert_eq!(remove_dot_segments("http://a/b/../../../g"), "http://a/g");
-        assert_eq!(remove_dot_segments("http://a/b/c?x/../y"), "http://a/b/c?x/../y");
+        assert_eq!(
+            remove_dot_segments("http://a/b/c?x/../y"),
+            "http://a/b/c?x/../y"
+        );
     }
 
     #[test]
     fn numbers_follow_n3() {
         let parse_one = |text: &str| {
-            let triples = parse(&format!("<a:s> <a:p> {text} ."), Syntax::Turtle, "http://e/", "p_").unwrap();
+            let triples = parse(
+                &format!("<a:s> <a:p> {text} ."),
+                Syntax::Turtle,
+                "http://e/",
+                "p_",
+            )
+            .unwrap();
             match &triples[0].object {
                 Term::Literal(literal) => (literal.value.clone(), literal.datatype.clone()),
                 _ => panic!(),

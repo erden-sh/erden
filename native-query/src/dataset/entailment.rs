@@ -132,16 +132,28 @@ impl PreparedQuery {
 
 /// `defaultEntailmentCacheDirectory`: `$XDG_CACHE_HOME/erden/entailments/v1` or `~/.cache/erden/entailments/v1`, and
 /// `%LOCALAPPDATA%\Erden\cache\entailments\v1` on Windows. `home` is `os.homedir()`.
-pub fn default_cache_directory(environment: impl Fn(&str) -> Option<String>, home: Option<&str>) -> Option<PathBuf> {
+pub fn default_cache_directory(
+    environment: impl Fn(&str) -> Option<String>,
+    home: Option<&str>,
+) -> Option<PathBuf> {
     if cfg!(windows) {
         let local = environment("LOCALAPPDATA").filter(|local| !local.is_empty())?;
         let local = PathBuf::from(local);
-        return local
-            .is_absolute()
-            .then(|| local.join("Erden").join("cache").join("entailments").join("v1"));
+        return local.is_absolute().then(|| {
+            local
+                .join("Erden")
+                .join("cache")
+                .join("entailments")
+                .join("v1")
+        });
     }
     if let Some(xdg) = environment("XDG_CACHE_HOME").filter(|xdg| xdg.starts_with('/')) {
-        return Some(PathBuf::from(posix_join(&[&xdg, "erden", "entailments", "v1"])));
+        return Some(PathBuf::from(posix_join(&[
+            &xdg,
+            "erden",
+            "entailments",
+            "v1",
+        ])));
     }
     let home = home.filter(|home| home.starts_with('/'))?;
     Some(PathBuf::from(posix_join(&[
@@ -205,7 +217,12 @@ pub fn cache_key(
             ])
         })
         .collect();
-    let preimage = json!([ENTAILMENT_CACHE_SCHEMA, reasoner.version, reasoner.sha256, sources]);
+    let preimage = json!([
+        ENTAILMENT_CACHE_SCHEMA,
+        reasoner.version,
+        reasoner.sha256,
+        sources
+    ]);
     format!("sha256:{}", seed_hex_bytes(js_json(&preimage).as_bytes()))
 }
 
@@ -235,11 +252,19 @@ pub const MAX_CACHE_ENTRY_BYTES: u64 = 256 * 1_048_576;
 /// CLI would read it (or wait on it) and decide, perhaps to serve it.
 fn read_json(path: &Path) -> Result<Option<Value>, Refusal> {
     match read_regular_file(path, Some(MAX_CACHE_ENTRY_BYTES)) {
-        Ok(bytes) if bytes.len() as u64 > MAX_CACHE_ENTRY_BYTES => {
-            Err(Refusal(format!("{} is larger than this reader reads", path.display())))
-        }
+        Ok(bytes) if bytes.len() as u64 > MAX_CACHE_ENTRY_BYTES => Err(Refusal(format!(
+            "{} is larger than this reader reads",
+            path.display()
+        ))),
         Ok(bytes) => Ok(serde_json::from_str(&String::from_utf8_lossy(&bytes)).ok()),
-        Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::PermissionDenied) => Ok(None),
+        Err(error)
+            if matches!(
+                error.kind(),
+                ErrorKind::NotFound | ErrorKind::PermissionDenied
+            ) =>
+        {
+            Ok(None)
+        }
         Err(error) => Err(Refusal(format!("{}: {error}", path.display()))),
     }
 }
@@ -274,12 +299,17 @@ struct EntailedEntry {
 /// `REASONER_PROFILE_SHA256` of reasoner/protocol/src/profile.ts).
 pub const REASONER_NAME: &str = "erden-reasoner";
 pub const REASONER_PROFILE_ID: &str = "erden-required-constructs-v2";
-pub const REASONER_PROFILE_SHA256: &str = "sha256:ff36438e2500497ed8dc8b955cf7033c9bed781495c214793c0ba6859bbede5f";
+pub const REASONER_PROFILE_SHA256: &str =
+    "sha256:ff36438e2500497ed8dc8b955cf7033c9bed781495c214793c0ba6859bbede5f";
 
 /// `/^sha256:[0-9a-f]{64}$/u`.
 fn qualified_digest(text: &str) -> bool {
-    text.strip_prefix("sha256:")
-        .is_some_and(|hex| hex.len() == 64 && hex.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')))
+    text.strip_prefix("sha256:").is_some_and(|hex| {
+        hex.len() == 64
+            && hex
+                .bytes()
+                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+    })
 }
 
 /// `decodeEntailed`: `None` is a miss. The provenance must be the current reasoner's and profile's.
@@ -331,7 +361,9 @@ fn decode_entailed(value: &Value, key: &str, pin: &ReasonerPin) -> Option<Entail
 /// `decodeUnavailable`: the cause, or `None` for a miss.
 fn decode_unavailable(value: &Value, key: &str, limits: &ReasonerLimits) -> Option<String> {
     let stored = value.get("limits")?;
-    let same = |name: &str, expected: u64| stored.get(name).and_then(Value::as_f64) == Some(expected as f64);
+    let same = |name: &str, expected: u64| {
+        stored.get(name).and_then(Value::as_f64) == Some(expected as f64)
+    };
     if value.get("schema")?.as_str()? != ENTAILMENT_CACHE_SCHEMA
         || value.get("key")?.as_str()? != key
         || value.get("outcome")?.as_str()? != "unavailable"
@@ -393,9 +425,16 @@ pub fn prepare(root: &Path, options: &QueryOptions) -> Result<PreparedQuery, Ref
         });
         return Ok(prepared);
     }
-    let unavailable = directory.join(format!("{hex}.unavailable-{}.json", limits_key(&options.limits)));
-    if let Some(cause) = read_json(&unavailable)?.and_then(|value| decode_unavailable(&value, &key, &options.limits)) {
-        prepared.reasons.push(Reason::EntailmentUnavailable { cause });
+    let unavailable = directory.join(format!(
+        "{hex}.unavailable-{}.json",
+        limits_key(&options.limits)
+    ));
+    if let Some(cause) =
+        read_json(&unavailable)?.and_then(|value| decode_unavailable(&value, &key, &options.limits))
+    {
+        prepared
+            .reasons
+            .push(Reason::EntailmentUnavailable { cause });
         prepared.entailed_unavailable = options.regime == Some(Regime::Entailed);
         return Ok(prepared);
     }

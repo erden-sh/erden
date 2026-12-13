@@ -14,9 +14,9 @@ mod parser;
 
 pub use canonical::serialize;
 pub use model::{
-    AGGREGATES, Ast, CALLS, Element, Expression, Form, GRAPH_DECLARED, GRAPH_INFERRED, Group, GroupKey, LIMIT_REASONS,
-    OrderKey, ParsedReleaseQuery, Path, Predicate, Projection, REJECTION_REASONS, RELEASE_QUERY_LANGUAGE, Rejection,
-    SelectQuery, Term, TriplePattern, limits,
+    AGGREGATES, Ast, CALLS, Element, Expression, Form, GRAPH_DECLARED, GRAPH_INFERRED, Group,
+    GroupKey, LIMIT_REASONS, OrderKey, ParsedReleaseQuery, Path, Predicate, Projection,
+    REJECTION_REASONS, RELEASE_QUERY_LANGUAGE, Rejection, SelectQuery, Term, TriplePattern, limits,
 };
 
 /// `parseReleaseQuery`: parse, validate, and canonicalize, or the closed reason of the first rejection.

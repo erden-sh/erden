@@ -30,7 +30,11 @@ fn now_value(json: &str) -> String {
 #[test]
 fn the_node_cli_now_follows_the_formula() {
     let golden: Value = serde_json::from_str(
-        &std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/goldens/now.json")).unwrap(),
+        &std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/goldens/now.json"
+        ))
+        .unwrap(),
     )
     .unwrap();
     let value = now_value(golden["text"].as_str().unwrap());
@@ -47,7 +51,8 @@ fn native_now_follows_the_formula() {
     };
     // Several samples: a nanosecond clock would round-trip only by chance.
     for _ in 0..5 {
-        let outcomes = erden_query::engine::run_in_process("", std::slice::from_ref(&query), 8 << 20);
+        let outcomes =
+            erden_query::engine::run_in_process("", std::slice::from_ref(&query), 8 << 20);
         let erden_query::Outcome::Complete { text, .. } = &outcomes[0] else {
             panic!("{outcomes:?}")
         };

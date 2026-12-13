@@ -12,12 +12,21 @@ const NONE: i32 = -1;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Token {
     Iri(String),
-    Pname { prefix: String, local: String },
+    Pname {
+        prefix: String,
+        local: String,
+    },
     Variable(String),
     Str(String),
     Language(String),
-    Number { datatype: &'static str, lexical: String },
-    Word { value: String, upper: String },
+    Number {
+        datatype: &'static str,
+        lexical: String,
+    },
+    Word {
+        value: String,
+        upper: String,
+    },
     Punct(&'static str),
     End,
 }
@@ -97,13 +106,16 @@ fn is_absolute_iri(value: &[u16]) -> bool {
 
 /// `/^[A-Za-z]{1,8}(?:-[A-Za-z0-9]{1,8})*$/u`.
 fn is_language_tag(value: &[u16]) -> bool {
-    value.split(|&unit| unit == 45).enumerate().all(|(index, segment)| {
-        (1..=8).contains(&segment.len())
-            && segment.iter().all(|&unit| {
-                let code = i32::from(unit);
-                is_ascii_letter(code) || (index > 0 && is_digit(code))
-            })
-    })
+    value
+        .split(|&unit| unit == 45)
+        .enumerate()
+        .all(|(index, segment)| {
+            (1..=8).contains(&segment.len())
+                && segment.iter().all(|&unit| {
+                    let code = i32::from(unit);
+                    is_ascii_letter(code) || (index > 0 && is_digit(code))
+                })
+        })
 }
 
 /// `decodeReleaseQueryBytes`: strict UTF-8 decoding of a transport body before parsing. A BOM or a malformed byte
@@ -174,7 +186,10 @@ impl<'a> Lexer<'a> {
             if code == 32 || code == 9 || code == 10 || code == 13 {
                 self.position += 1;
             } else if code == 35 {
-                while self.position < self.text.len() && self.at(self.position) != 10 && self.at(self.position) != 13 {
+                while self.position < self.text.len()
+                    && self.at(self.position) != 10
+                    && self.at(self.position) != 13
+                {
                     self.position += 1;
                 }
             } else {
@@ -367,7 +382,9 @@ impl<'a> Lexer<'a> {
         }
         let run = &self.text[self.position..end];
         if self.at(end) == 58
-            && run.first().is_some_and(|&unit| is_ascii_letter(i32::from(unit)))
+            && run
+                .first()
+                .is_some_and(|&unit| is_ascii_letter(i32::from(unit)))
             && run.last() != Some(&46)
             && run.len() <= 128
         {

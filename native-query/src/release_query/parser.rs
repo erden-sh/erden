@@ -5,8 +5,9 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use super::lexer::{Lexer, Token};
 use super::model::{
-    AGGREGATES, Ast, CALLS, Element, Expression, GRAPH_DECLARED, GRAPH_INFERRED, Group, GroupKey, OrderKey, Path,
-    Predicate, Projection, Result, SelectQuery, Term, TriplePattern, XSD, is_cast, limits as L, reject,
+    AGGREGATES, Ast, CALLS, Element, Expression, GRAPH_DECLARED, GRAPH_INFERRED, Group, GroupKey,
+    OrderKey, Path, Predicate, Projection, Result, SelectQuery, Term, TriplePattern, XSD, is_cast,
+    limits as L, reject,
 };
 
 const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
@@ -54,7 +55,8 @@ const MAX_EXPRESSION_NESTING: usize = 64;
 
 fn arity(name: &str) -> (usize, usize) {
     match name {
-        "LANGMATCHES" | "SAMETERM" | "STRSTARTS" | "STRENDS" | "CONTAINS" | "STRBEFORE" | "STRAFTER" => (2, 2),
+        "LANGMATCHES" | "SAMETERM" | "STRSTARTS" | "STRENDS" | "CONTAINS" | "STRBEFORE"
+        | "STRAFTER" => (2, 2),
         "SUBSTR" | "REGEX" => (2, 3),
         "CONCAT" | "COALESCE" => (0, L::MAX_FUNCTION_ARGUMENTS),
         "IF" => (3, 3),
@@ -240,9 +242,15 @@ impl Parser<'_> {
         if token.is_punct("(") {
             return reject("blank-node-forbidden");
         }
-        let signed = if (token.is_punct("+") || token.is_punct("-")) && matches!(self.peek()?, Token::Number { .. }) {
+        let signed = if (token.is_punct("+") || token.is_punct("-"))
+            && matches!(self.peek()?, Token::Number { .. })
+        {
             let number = self.next()?;
-            let sign = if let Token::Punct(sign) = token { sign } else { "" };
+            let sign = if let Token::Punct(sign) = token {
+                sign
+            } else {
+                ""
+            };
             self.literal(&number, sign)?
         } else {
             None
@@ -431,7 +439,10 @@ impl Parser<'_> {
         }
         self.expect_punct("}")?;
         self.node()?;
-        Ok(Element::Values { variables: names, rows })
+        Ok(Element::Values {
+            variables: names,
+            rows,
+        })
     }
 
     fn graph_name(&mut self) -> Result<Term> {
@@ -526,7 +537,10 @@ impl Parser<'_> {
                 let variable = self.expect_variable()?;
                 self.expect_punct(")")?;
                 self.node()?;
-                Ok(Some(Element::Bind { expression, variable }))
+                Ok(Some(Element::Bind {
+                    expression,
+                    variable,
+                }))
             }
             "VALUES" => {
                 self.next()?;
@@ -538,7 +552,11 @@ impl Parser<'_> {
         }
     }
 
-    fn flush(&mut self, elements: &mut Vec<Element>, pending: &mut Option<Vec<TriplePattern>>) -> Result<()> {
+    fn flush(
+        &mut self,
+        elements: &mut Vec<Element>,
+        pending: &mut Option<Vec<TriplePattern>>,
+    ) -> Result<()> {
         if let Some(patterns) = pending.take() {
             self.node()?;
             elements.push(Element::Triples(patterns));
@@ -653,7 +671,9 @@ impl Parser<'_> {
                 (Some(pattern), Some(flags)) => {
                     pattern.len() > L::MAX_REGEX_BYTES
                         || flags.len() > 4
-                        || !flags.bytes().all(|byte| matches!(byte, b'i' | b'm' | b's' | b'x'))
+                        || !flags
+                            .bytes()
+                            .all(|byte| matches!(byte, b'i' | b'm' | b's' | b'x'))
                         || flags.bytes().collect::<HashSet<_>>().len() != flags.len()
                 }
                 _ => true,
@@ -795,7 +815,11 @@ impl Parser<'_> {
         self.primary()
     }
 
-    fn chain(&mut self, operators: &[&str], operand: fn(&mut Self) -> Result<Expression>) -> Result<Expression> {
+    fn chain(
+        &mut self,
+        operators: &[&str],
+        operand: fn(&mut Self) -> Result<Expression>,
+    ) -> Result<Expression> {
         let first = operand(self)?;
         let mut rest = Vec::new();
         loop {
@@ -885,7 +909,10 @@ impl Parser<'_> {
             self.expect_punct(")")?;
             return Ok(value);
         }
-        if matches!(token, Token::Word { .. } | Token::Iri(_) | Token::Pname { .. }) {
+        if matches!(
+            token,
+            Token::Word { .. } | Token::Iri(_) | Token::Pname { .. }
+        ) {
             let saved = self.aggregates;
             self.aggregates = aggregates;
             let value = self.primary()?;
@@ -1059,7 +1086,10 @@ impl Parser<'_> {
                     descending: false,
                     expression: Expression::Term(Term::Variable(name)),
                 });
-            } else if token.is_punct("(") || is_word_in(&token, &CALLS) || is_word_in(&token, &AGGREGATES) {
+            } else if token.is_punct("(")
+                || is_word_in(&token, &CALLS)
+                || is_word_in(&token, &AGGREGATES)
+            {
                 let expression = self.constraint(true)?;
                 self.node()?;
                 keys.push(OrderKey {
@@ -1169,7 +1199,9 @@ pub(crate) fn path_depth(value: &Path) -> usize {
     match value {
         Path::Link(_) => 0,
         Path::Inverse(inner) | Path::ZeroOrOne(inner) => 1 + path_depth(inner),
-        Path::Sequence(items) | Path::Alternative(items) => 1 + items.iter().map(path_depth).max().unwrap_or(0),
+        Path::Sequence(items) | Path::Alternative(items) => {
+            1 + items.iter().map(path_depth).max().unwrap_or(0)
+        }
     }
 }
 

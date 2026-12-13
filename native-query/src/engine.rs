@@ -169,10 +169,17 @@ fn run(store: &Store, query: &Query) -> Result<String, String> {
     for (name, implementation) in spargeo::GEOSPARQL_EXTENSION_FUNCTIONS {
         evaluator = evaluator.with_custom_function(name.into(), implementation);
     }
-    let mut prepared = evaluator.parse_query(&query.text).map_err(|error| error.to_string())?;
+    let mut prepared = evaluator
+        .parse_query(&query.text)
+        .map_err(|error| error.to_string())?;
     prepared.dataset_mut().set_default_graph(default_graph);
-    prepared.dataset_mut().set_available_named_graphs(named_graphs);
-    let results = prepared.on_store(store).execute().map_err(|error| error.to_string())?;
+    prepared
+        .dataset_mut()
+        .set_available_named_graphs(named_graphs);
+    let results = prepared
+        .on_store(store)
+        .execute()
+        .map_err(|error| error.to_string())?;
     let media_type = query.format.media_type();
     match results {
         QueryResults::Solutions(solutions) => {
@@ -182,7 +189,9 @@ fn run(store: &Store, query: &Query) -> Result<String, String> {
                 .map_err(|error| error.to_string())?;
             for solution in solutions {
                 let solution = solution.map_err(|error| error.to_string())?;
-                serializer.serialize(&solution).map_err(|error| error.to_string())?;
+                serializer
+                    .serialize(&solution)
+                    .map_err(|error| error.to_string())?;
             }
             utf8(serializer.finish().map_err(|error| error.to_string())?)
         }
@@ -210,8 +219,9 @@ fn run(store: &Store, query: &Query) -> Result<String, String> {
 }
 
 fn results_format(media_type: &str) -> Result<QueryResultsFormat, String> {
-    QueryResultsFormat::from_media_type(media_type)
-        .ok_or_else(|| format!("Not supported SPARQL query results format media type: {media_type}"))
+    QueryResultsFormat::from_media_type(media_type).ok_or_else(|| {
+        format!("Not supported SPARQL query results format media type: {media_type}")
+    })
 }
 
 fn utf8(bytes: Vec<u8>) -> Result<String, String> {
@@ -230,7 +240,10 @@ pub fn run_in_process(nquads: &str, queries: &[Query], stack_bytes: usize) -> Ve
                 let mut outcomes = Vec::with_capacity(queries.len());
                 evaluate(&seed, nquads, queries, |event| match event {
                     Event::LoadFailed(message) => {
-                        outcomes = queries.iter().map(|_| Outcome::Unavailable(message.clone())).collect();
+                        outcomes = queries
+                            .iter()
+                            .map(|_| Outcome::Unavailable(message.clone()))
+                            .collect();
                     }
                     Event::Answer(outcome) => outcomes.push(outcome),
                 });

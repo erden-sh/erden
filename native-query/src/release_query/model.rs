@@ -123,14 +123,26 @@ pub const CALLS: [&str; 28] = [
 ];
 
 /// `RELEASE_QUERY_AGGREGATES`.
-pub const AGGREGATES: [&str; 7] = ["COUNT", "SUM", "MIN", "MAX", "AVG", "SAMPLE", "GROUP_CONCAT"];
+pub const AGGREGATES: [&str; 7] = [
+    "COUNT",
+    "SUM",
+    "MIN",
+    "MAX",
+    "AVG",
+    "SAMPLE",
+    "GROUP_CONCAT",
+];
 
 pub const XSD: &str = "http://www.w3.org/2001/XMLSchema#";
 
 /// `RELEASE_QUERY_CASTS`.
 pub fn is_cast(iri: &str) -> bool {
-    iri.strip_prefix(XSD)
-        .is_some_and(|name| matches!(name, "string" | "boolean" | "integer" | "decimal" | "double"))
+    iri.strip_prefix(XSD).is_some_and(|name| {
+        matches!(
+            name,
+            "string" | "boolean" | "integer" | "decimal" | "double"
+        )
+    })
 }
 
 /// A closed rejection: the reason is one of [`REJECTION_REASONS`]. Like `ReleaseQueryError`, it never carries the
@@ -279,7 +291,10 @@ pub struct Group {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Projection {
     Variable(String),
-    Expression { expression: Expression, name: String },
+    Expression {
+        expression: Expression,
+        name: String,
+    },
 }
 
 impl Projection {
@@ -293,7 +308,10 @@ impl Projection {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum GroupKey {
     Expression(Expression),
-    Alias { expression: Expression, name: String },
+    Alias {
+        expression: Expression,
+        name: String,
+    },
 }
 
 impl GroupKey {

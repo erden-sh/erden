@@ -206,6 +206,9 @@ mod tests {
             &Term::Iri("x:p".into()),
             &Term::Literal(literal),
         );
-        assert_eq!(line, "<x:\\U0001f600> <x:p> \"a\\\"\u{1a}\\u0001\\U0001f600\" .");
+        assert_eq!(
+            line,
+            "<x:\\U0001f600> <x:p> \"a\\\"\u{1a}\\u0001\\U0001f600\" ."
+        );
     }
 }

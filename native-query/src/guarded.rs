@@ -30,7 +30,8 @@ pub fn read_regular_file(path: &Path, maximum: Option<u64>) -> io::Result<Vec<u8
     let mut bytes = Vec::new();
     match maximum {
         Some(maximum) => {
-            file.take(maximum.saturating_add(1)).read_to_end(&mut bytes)?;
+            file.take(maximum.saturating_add(1))
+                .read_to_end(&mut bytes)?;
         }
         None => {
             (&file).read_to_end(&mut bytes)?;
@@ -75,7 +76,8 @@ mod tests {
 
     #[test]
     fn reads_regular_files_only() {
-        let scratch = std::env::temp_dir().join(format!("erden-query-guarded-{}", std::process::id()));
+        let scratch =
+            std::env::temp_dir().join(format!("erden-query-guarded-{}", std::process::id()));
         let _ = fs::remove_dir_all(&scratch);
         fs::create_dir_all(&scratch).unwrap();
         let file = scratch.join("file");
@@ -98,7 +100,8 @@ mod tests {
 
     #[test]
     fn a_file_larger_than_the_bound_is_read_to_the_bound() {
-        let scratch = std::env::temp_dir().join(format!("erden-query-guarded-grow-{}", std::process::id()));
+        let scratch =
+            std::env::temp_dir().join(format!("erden-query-guarded-grow-{}", std::process::id()));
         let _ = fs::remove_dir_all(&scratch);
         fs::create_dir_all(&scratch).unwrap();
         let file = scratch.join("large");
@@ -159,7 +162,10 @@ mod no_other_reads {
     #[test]
     fn files_are_read_only_through_the_guarded_reader() {
         let mut found = Vec::new();
-        visit(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut found);
+        visit(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+            &mut found,
+        );
         assert!(
             found.is_empty(),
             "read through crate::guarded::read_regular_file instead:\n{}",

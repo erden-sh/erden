@@ -112,7 +112,11 @@ pub struct Checked {
 pub fn check(bytes: &[u8], options: &LocalQueryOptions) -> Option<Result<Checked, Answer>> {
     if bytes.len() as u64 > MAXIMUM_LOCAL_QUERY_BYTES {
         let detail = format!("more than {MAXIMUM_LOCAL_QUERY_BYTES} bytes");
-        return Some(Err(refusal(String::new(), "LOCAL_QUERY_TOO_LARGE", Some(&detail))));
+        return Some(Err(refusal(
+            String::new(),
+            "LOCAL_QUERY_TOO_LARGE",
+            Some(&detail),
+        )));
     }
     if bytes.is_empty() {
         return None;
@@ -158,7 +162,11 @@ pub fn check(bytes: &[u8], options: &LocalQueryOptions) -> Option<Result<Checked
     let mut stderr = String::new();
     if let Some(reason) = &refused {
         if options.registry_compatible {
-            return Some(Err(refusal(String::new(), "RELEASE_QUERY_REJECTED", Some(reason))));
+            return Some(Err(refusal(
+                String::new(),
+                "RELEASE_QUERY_REJECTED",
+                Some(reason),
+            )));
         }
         stderr.push_str(&format!(
             "Warning: the registry's query language refuses this query ({}), so it runs only locally, not on a published release.\n",
@@ -235,7 +243,9 @@ pub fn run_query(
             return Ok(Answer::Failure(Failure {
                 stderr,
                 code: "CLI_QUERY_TIMEOUT",
-                message: format!("Erden query could not complete: no answer within {seconds} s (--timeout)"),
+                message: format!(
+                    "Erden query could not complete: no answer within {seconds} s (--timeout)"
+                ),
                 rendered: format!(
                     "Erden query could not complete [CLI_QUERY_TIMEOUT]: no answer within {seconds} s (--timeout)\n"
                 ),
@@ -246,7 +256,8 @@ pub fn run_query(
             return Ok(Answer::Failure(Failure {
                 stderr,
                 code: "LOCAL_QUERY_ENGINE_UNAVAILABLE",
-                message: "Erden query could not complete: the local query engine is unavailable".into(),
+                message: "Erden query could not complete: the local query engine is unavailable"
+                    .into(),
                 rendered: format!(
                     "Erden query could not complete [LOCAL_QUERY_ENGINE_UNAVAILABLE]: {}\n",
                     terminal_text(&message)
@@ -265,7 +276,9 @@ pub fn run_query(
             let result = if format == Format::NTriples {
                 Json::object([("ntriples", Json::string(answer))])
             } else {
-                Json::parse(&answer).ok_or_else(|| Refusal("the answer holds what this port does not print".into()))?
+                Json::parse(&answer).ok_or_else(|| {
+                    Refusal("the answer holds what this port does not print".into())
+                })?
             };
             let form = match form {
                 Some(Form::Select) => Json::string("select"),
@@ -287,8 +300,14 @@ pub fn run_query(
                 (
                     "project",
                     Json::object([
-                        ("canonicalIri", Json::string(prepared.project.canonical_iri.clone())),
-                        ("manifest", Json::string(prepared.project.manifest_file.clone())),
+                        (
+                            "canonicalIri",
+                            Json::string(prepared.project.canonical_iri.clone()),
+                        ),
+                        (
+                            "manifest",
+                            Json::string(prepared.project.manifest_file.clone()),
+                        ),
                     ]),
                 ),
                 (
@@ -300,16 +319,20 @@ pub fn run_query(
                 ),
                 ("regime", regime_label(&prepared)),
                 ("completeness", completeness(&prepared.reasons)),
-                ("dataset", Json::object([("quadCounts", quad_counts(&prepared))])),
+                (
+                    "dataset",
+                    Json::object([("quadCounts", quad_counts(&prepared))]),
+                ),
                 ("warnings", Json::Array(warnings)),
                 ("result", result),
             ]);
             format!("{}\n", terminal_safe_json(&document.pretty()))
         }
         Output::Table if format == Format::Json => {
-            let results = Json::parse(&answer).ok_or_else(|| Refusal("the answer holds a number".into()))?;
-            let table =
-                render_sparql_table(&results).ok_or_else(|| Refusal("a table this port does not lay out".into()))?;
+            let results =
+                Json::parse(&answer).ok_or_else(|| Refusal("the answer holds a number".into()))?;
+            let table = render_sparql_table(&results)
+                .ok_or_else(|| Refusal("a table this port does not lay out".into()))?;
             format!("{table}{}", label_lines(&prepared))
         }
         _ => {
@@ -335,7 +358,10 @@ pub fn run_query(
 fn quad_counts(prepared: &PreparedQuery) -> Json {
     let count = |value: usize| Json::Integer(i64::try_from(value).unwrap_or(i64::MAX));
     let data = &prepared.project.dataset;
-    Json::object([("declared", count(data.declared)), ("inferred", count(data.inferred))])
+    Json::object([
+        ("declared", count(data.declared)),
+        ("inferred", count(data.inferred)),
+    ])
 }
 
 /// `String(value)` of a term's value as `JSON.parse` gave it.
@@ -351,13 +377,20 @@ fn js_string(value: &Json) -> Option<String> {
 }
 
 fn field<'a>(entries: &'a [(String, Json)], name: &str) -> Option<&'a Json> {
-    entries.iter().find(|(key, _)| key == name).map(|(_, value)| value)
+    entries
+        .iter()
+        .find(|(key, _)| key == name)
+        .map(|(_, value)| value)
 }
 
 /// `termText`, or `None` where this port does not write it (a triple term).
 fn term_text(term: Option<&Json>) -> Option<String> {
-    let Some(term) = term else { return Some(String::new()) };
-    let Json::Object(entries) = term else { return None };
+    let Some(term) = term else {
+        return Some(String::new());
+    };
+    let Json::Object(entries) = term else {
+        return None;
+    };
     let value = field(entries, "value").unwrap_or(&Json::Null);
     match field(entries, "type") {
         Some(Json::String(kind)) if kind == "uri" => Some(format!("<{}>", js_string(value)?)),
@@ -387,7 +420,9 @@ fn simple_width(text: &str) -> bool {
 
 /// `renderSparqlTable`, or `None` where its layout is not decided here.
 fn render_sparql_table(results: &Json) -> Option<String> {
-    let Json::Object(entries) = results else { return None };
+    let Json::Object(entries) = results else {
+        return None;
+    };
     if let Some(boolean) = field(entries, "boolean") {
         return match boolean {
             Json::Bool(value) => Some(format!("{value}\n")),
@@ -400,7 +435,10 @@ fn render_sparql_table(results: &Json) -> Option<String> {
     let Some(Json::Array(vars)) = field(head, "vars") else {
         return None;
     };
-    let columns: Vec<String> = vars.iter().map(|name| js_string(name)).collect::<Option<_>>()?;
+    let columns: Vec<String> = vars
+        .iter()
+        .map(|name| js_string(name))
+        .collect::<Option<_>>()?;
     let Some(Json::Object(results)) = field(entries, "results") else {
         return None;
     };
@@ -409,7 +447,9 @@ fn render_sparql_table(results: &Json) -> Option<String> {
     };
     let mut rows: Vec<Vec<String>> = Vec::with_capacity(bindings.len());
     for binding in bindings {
-        let Json::Object(binding) = binding else { return None };
+        let Json::Object(binding) = binding else {
+            return None;
+        };
         let row = columns
             .iter()
             .map(|name| term_text(field(binding, name)).map(|text| terminal_text(&text)))
@@ -442,7 +482,9 @@ fn render_sparql_table(results: &Json) -> Option<String> {
         // `trimEnd()`: JavaScript's white space and line terminators.
         padded
             .join(" | ")
-            .trim_end_matches(|character: char| u16::try_from(u32::from(character)).is_ok_and(is_js_space))
+            .trim_end_matches(|character: char| {
+                u16::try_from(u32::from(character)).is_ok_and(is_js_space)
+            })
             .to_owned()
     };
     let mut table = String::new();
@@ -452,7 +494,10 @@ fn render_sparql_table(results: &Json) -> Option<String> {
         table = format!("{}\n", lines.join("\n"));
     }
     let count = bindings.len();
-    Some(format!("{table}{count} {}\n", if count == 1 { "row" } else { "rows" }))
+    Some(format!(
+        "{table}{count} {}\n",
+        if count == 1 { "row" } else { "rows" }
+    ))
 }
 
 #[cfg(test)]

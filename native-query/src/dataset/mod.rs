@@ -60,7 +60,9 @@ impl Dataset {
             }
             // The Node.js CLI throws here; the caller runs it to report that.
             let Some(statement) = line.strip_suffix(" .") else {
-                return Err(Refusal("an inferred line is not one N-Triples statement".into()));
+                return Err(Refusal(
+                    "an inferred line is not one N-Triples statement".into(),
+                ));
             };
             self.nquads.push_str(statement);
             self.nquads.push_str(" <");
@@ -117,7 +119,9 @@ fn oxigraph_term(term: &Term) -> Term {
 pub fn parse_source(source: &Source) -> Result<Vec<Triple>, Refusal> {
     let prefix = source_blank_prefix(&source.id);
     match source.syntax {
-        Syntax::Turtle | Syntax::NTriples => turtle::parse(&source.text, source.syntax, &source.base_iri, &prefix),
+        Syntax::Turtle | Syntax::NTriples => {
+            turtle::parse(&source.text, source.syntax, &source.base_iri, &prefix)
+        }
         Syntax::RdfXml => formats::parse(&source.text, formats::RDF_XML, &source.base_iri, &prefix),
         Syntax::JsonLd => formats::parse(&source.text, formats::JSON_LD, &source.base_iri, &prefix),
     }
@@ -131,7 +135,8 @@ pub fn assemble(sources: &[Source]) -> Result<Dataset, Refusal> {
     }
     let mut entries: HashMap<String, Entry> = HashMap::new();
     for (index, source) in sources.iter().enumerate() {
-        let triples = parse_source(source).map_err(|refusal| Refusal(format!("{}: {refusal}", source.id)))?;
+        let triples =
+            parse_source(source).map_err(|refusal| Refusal(format!("{}: {refusal}", source.id)))?;
         for triple in triples {
             let entry = entries.entry(quad_key(&triple)).or_insert_with(|| Entry {
                 triple,

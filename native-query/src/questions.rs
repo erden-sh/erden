@@ -149,9 +149,13 @@ pub fn parse_expectation(value: Option<&str>) -> Option<Expectation> {
         }
         if is_contained_path(file) && expected_results_format(file).is_some() {
             return Some(if kind == "results" {
-                Expectation::Results { file: file.to_owned() }
+                Expectation::Results {
+                    file: file.to_owned(),
+                }
             } else {
-                Expectation::Contains { file: file.to_owned() }
+                Expectation::Contains {
+                    file: file.to_owned(),
+                }
             });
         }
     }
@@ -185,7 +189,10 @@ pub fn parse_metadata(text: &str) -> (Metadata, Vec<(String, String)>) {
     match &metadata.expect {
         None => add("missing-expect", "Missing # @expect metadata.".into()),
         Some(expect) if parse_expectation(Some(expect)).is_none() => {
-            add("invalid-expectation", format!("Unparseable @expect: {expect}"));
+            add(
+                "invalid-expectation",
+                format!("Unparseable @expect: {expect}"),
+            );
         }
         Some(_) => {}
     }
@@ -221,14 +228,17 @@ fn expected_to_fail(metadata: &Metadata) -> bool {
 /// `renderQuestion` with no placeholders (a root project's questions have none): every `{{ key }}` is missing and
 /// becomes `{{key}}`.
 pub fn render_question(text: &str) -> (String, Vec<String>) {
-    let is_key = |character: char| character.is_ascii_alphanumeric() || matches!(character, '_' | '.' | '-');
+    let is_key =
+        |character: char| character.is_ascii_alphanumeric() || matches!(character, '_' | '.' | '-');
     let mut out = String::with_capacity(text.len());
     let mut missing: Vec<String> = Vec::new();
     let mut rest = text;
     while let Some(start) = rest.find("{{") {
         let after = &rest[start + 2..];
         let inner = after.trim_start_matches(is_js_space_char);
-        let key_length = inner.find(|character: char| !is_key(character)).unwrap_or(inner.len());
+        let key_length = inner
+            .find(|character: char| !is_key(character))
+            .unwrap_or(inner.len());
         let tail = inner[key_length..].trim_start_matches(is_js_space_char);
         if key_length > 0 && tail.starts_with("}}") {
             let key = &inner[..key_length];
@@ -261,7 +271,9 @@ fn answer_formats(text: &str, expect: Option<&str>) -> Vec<Format> {
         Format::Json
     };
     let extra = match parse_expectation(expect) {
-        Some(Expectation::Results { file } | Expectation::Contains { file }) => expected_results_format(&file),
+        Some(Expectation::Results { file } | Expectation::Contains { file }) => {
+            expected_results_format(&file)
+        }
         _ => None,
     };
     match extra {
@@ -288,7 +300,9 @@ fn expected_results_locator(locator: &str, expect: Option<&str>) -> Option<Strin
     } else {
         format!(
             "{directory}{separator}{}",
-            file.split('/').collect::<Vec<_>>().join(&separator.to_string())
+            file.split('/')
+                .collect::<Vec<_>>()
+                .join(&separator.to_string())
         )
     })
 }
@@ -332,7 +346,9 @@ fn js_stringify(value: &Value) -> String {
 }
 
 fn term_key(term: Option<&Value>) -> String {
-    let Some(term) = term else { return String::new() };
+    let Some(term) = term else {
+        return String::new();
+    };
     let value = term.get("value").unwrap_or(&Value::Null);
     match term.get("type").and_then(Value::as_str) {
         Some("bnode") => "_:".into(),
@@ -340,7 +356,9 @@ fn term_key(term: Option<&Value>) -> String {
         Some("literal") => {
             let language = term.get("xml:lang").and_then(Value::as_str).unwrap_or("");
             let datatype = if language.is_empty() {
-                term.get("datatype").and_then(Value::as_str).unwrap_or(XSD_STRING)
+                term.get("datatype")
+                    .and_then(Value::as_str)
+                    .unwrap_or(XSD_STRING)
             } else {
                 RDF_LANG_STRING
             };
@@ -379,7 +397,10 @@ fn json_rows(results: &Value) -> Result<Option<(Vec<String>, Vec<String>)>, ()> 
     let rows = bindings
         .iter()
         .map(|binding| {
-            let keys: Vec<String> = vars.iter().map(|name| term_key(binding.get(name))).collect();
+            let keys: Vec<String> = vars
+                .iter()
+                .map(|name| term_key(binding.get(name)))
+                .collect();
             serde_json::to_string(&keys).unwrap_or_default()
         })
         .collect();
@@ -445,10 +466,16 @@ fn delimited_rows(text: &str, csv: bool) -> Vec<String> {
     order.sort_by(|(left, _), (right, _)| compare_utf16(left, right));
     let blank = |cell: &str| -> String {
         let is_blank = cell.starts_with("_:") && (csv || !cell.chars().any(is_js_space_char));
-        if is_blank { "_:".into() } else { cell.to_owned() }
+        if is_blank {
+            "_:".into()
+        } else {
+            cell.to_owned()
+        }
     };
-    let mut rows =
-        vec![serde_json::to_string(&order.iter().map(|(name, _)| name).collect::<Vec<_>>()).unwrap_or_default()];
+    let mut rows = vec![
+        serde_json::to_string(&order.iter().map(|(name, _)| name).collect::<Vec<_>>())
+            .unwrap_or_default(),
+    ];
     for record in records {
         let cells: Vec<String> = order
             .iter()
@@ -491,7 +518,10 @@ fn compare_rows(actual: &[String], expected: &[String], mode: Mode) -> (bool, us
 
 /// `judgeQuestionAnswer`.
 fn judge(expect: Option<&str>, answer: &Answer, expected: Option<&[u8]>, ordered: bool) -> Verdict {
-    let results: Option<Value> = answer.json.as_deref().and_then(|json| serde_json::from_str(json).ok());
+    let results: Option<Value> = answer
+        .json
+        .as_deref()
+        .and_then(|json| serde_json::from_str(json).ok());
     let rows = match &results {
         None => answer
             .ntriples
@@ -514,7 +544,10 @@ fn judge(expect: Option<&str>, answer: &Answer, expected: Option<&[u8]>, ordered
         reason,
     };
     let Some(expectation) = parse_expectation(expect) else {
-        return verdict(false, format!("unparseable @expect: {}", expect.unwrap_or("<missing>")));
+        return verdict(
+            false,
+            format!("unparseable @expect: {}", expect.unwrap_or("<missing>")),
+        );
     };
     let (file, contains) = match expectation {
         Expectation::Rows { operator, count } => {
@@ -526,19 +559,27 @@ fn judge(expect: Option<&str>, answer: &Answer, expected: Option<&[u8]>, ordered
                 ">" => value > count,
                 _ => value < count,
             };
-            return verdict(ok, format!("{rows} rows, expected {operator} {}", js_number(count)));
+            return verdict(
+                ok,
+                format!("{rows} rows, expected {operator} {}", js_number(count)),
+            );
         }
         Expectation::Results { file } => (file, false),
         Expectation::Contains { file } => (file, true),
     };
     let Some(expected) = expected else {
-        return verdict(false, format!("expected results file {file} could not be read"));
+        return verdict(
+            false,
+            format!("expected results file {file} could not be read"),
+        );
     };
     let Ok(expected_text) = std::str::from_utf8(expected) else {
         return verdict(false, format!("expected results file {file} is not UTF-8"));
     };
     // TextDecoder drops one leading BOM.
-    let expected_text = expected_text.strip_prefix('\u{feff}').unwrap_or(expected_text);
+    let expected_text = expected_text
+        .strip_prefix('\u{feff}')
+        .unwrap_or(expected_text);
     let format = expected_results_format(&file);
     let mode = if contains {
         Mode::Contains
@@ -547,7 +588,12 @@ fn judge(expect: Option<&str>, answer: &Answer, expected: Option<&[u8]>, ordered
     } else {
         Mode::Set
     };
-    let invalid = || verdict(false, format!("expected results file {file} is not valid W3C results"));
+    let invalid = || {
+        verdict(
+            false,
+            format!("expected results file {file} is not valid W3C results"),
+        )
+    };
     let (actual_rows, expected_rows) = if format == Some(ResultsFormat::Json) {
         let Ok(parsed) = serde_json::from_str::<Value>(expected_text) else {
             return invalid();
@@ -598,7 +644,10 @@ fn judge(expect: Option<&str>, answer: &Answer, expected: Option<&[u8]>, ordered
             };
             return verdict(false, format!("no {name} answer to compare"));
         };
-        (delimited_rows(actual_text, csv), delimited_rows(expected_text, csv))
+        (
+            delimited_rows(actual_text, csv),
+            delimited_rows(expected_text, csv),
+        )
     };
     if actual_rows[0] != expected_rows[0] {
         return verdict(false, "results differ: the variables differ".into());
@@ -628,14 +677,18 @@ pub struct Question {
 
 fn utf8(bytes: Vec<u8>, path: &str) -> Result<String, Refusal> {
     let text = String::from_utf8(bytes).map_err(|_| Refusal(format!("{path} is not UTF-8")))?;
-    Ok(text.strip_prefix('\u{feff}').map(str::to_owned).unwrap_or(text))
+    Ok(text
+        .strip_prefix('\u{feff}')
+        .map(str::to_owned)
+        .unwrap_or(text))
 }
 
 /// `discoverCompetencyQuestions` over the manifest's `sources.competencyQuestions`.
 fn discover_questions(root: &Path) -> Result<Vec<Question>, Refusal> {
     let manifest: Value = serde_json::from_str(
         &String::from_utf8(
-            read_regular_file(&root.join("erden.config.json"), None).map_err(|error| Refusal(error.to_string()))?,
+            read_regular_file(&root.join("erden.config.json"), None)
+                .map_err(|error| Refusal(error.to_string()))?,
         )
         .map_err(|_| Refusal("the manifest is not UTF-8".into()))?,
     )
@@ -650,7 +703,10 @@ fn discover_questions(root: &Path) -> Result<Vec<Question>, Refusal> {
         let entry = entry
             .as_str()
             .ok_or_else(|| Refusal("a competency question source is not a string".into()))?;
-        if entry.starts_with('/') || entry.contains('\\') || entry.split('/').any(|segment| segment == "..") {
+        if entry.starts_with('/')
+            || entry.contains('\\')
+            || entry.split('/').any(|segment| segment == "..")
+        {
             return Err(Refusal(
                 "a competency question source is outside the native slice".into(),
             ));
@@ -665,7 +721,9 @@ fn discover_questions(root: &Path) -> Result<Vec<Question>, Refusal> {
             vec![(id, locator)]
         } else {
             let mut members: Vec<String> = Vec::new();
-            for item in fs::read_dir(&locator).map_err(|error| Refusal(format!("{entry}: {error}")))? {
+            for item in
+                fs::read_dir(&locator).map_err(|error| Refusal(format!("{entry}: {error}")))?
+            {
                 let item = item.map_err(|error| Refusal(error.to_string()))?;
                 if item.file_type().is_ok_and(|kind| kind.is_file())
                     && let Some(name) = item.file_name().to_str()
@@ -680,12 +738,17 @@ fn discover_questions(root: &Path) -> Result<Vec<Question>, Refusal> {
             members.sort_by(|left, right| compare_utf16(left, right));
             members
                 .into_iter()
-                .map(|member| (format!("{id}:{}", member.rsplit('/').next().unwrap_or("")), member))
+                .map(|member| {
+                    (
+                        format!("{id}:{}", member.rsplit('/').next().unwrap_or("")),
+                        member,
+                    )
+                })
                 .collect()
         };
         for (id, locator) in files {
-            let bytes =
-                read_regular_file(Path::new(&locator), None).map_err(|error| Refusal(format!("{locator}: {error}")))?;
+            let bytes = read_regular_file(Path::new(&locator), None)
+                .map_err(|error| Refusal(format!("{locator}: {error}")))?;
             let text = utf8(bytes, &locator)?;
             let (metadata, diagnostics) = parse_metadata(&text);
             questions.push(Question {
@@ -722,7 +785,10 @@ fn posix_resolve(base: &str, item: &str) -> String {
 
 /// `relativeFile`.
 fn relative_file(root: &str, locator: &str) -> String {
-    match locator.strip_prefix(root).and_then(|rest| rest.strip_prefix('/')) {
+    match locator
+        .strip_prefix(root)
+        .and_then(|rest| rest.strip_prefix('/'))
+    {
         Some(rest) if !rest.is_empty() => rest.to_owned(),
         _ => locator.to_owned(),
     }
@@ -736,7 +802,10 @@ fn reason_json(reason: &Reason) -> Json {
         ]),
         Reason::StatementsOutsideProfile { count } => Json::object([
             ("code", Json::string("statements-outside-profile")),
-            ("count", Json::Integer(i64::try_from(*count).unwrap_or(i64::MAX))),
+            (
+                "count",
+                Json::Integer(i64::try_from(*count).unwrap_or(i64::MAX)),
+            ),
         ]),
     }
 }
@@ -750,7 +819,9 @@ pub fn reason_text(reason: &Reason) -> String {
             )
         }
         Reason::StatementsOutsideProfile { count } => {
-            format!("statements-outside-profile: {count} statements were not reasoned over (outsideProfile: report)")
+            format!(
+                "statements-outside-profile: {count} statements were not reasoned over (outsideProfile: report)"
+            )
         }
     }
 }
@@ -771,7 +842,11 @@ pub fn regime_text(prepared: &PreparedQuery) -> String {
             terminal_text(entailment.profile["id"].as_str().unwrap_or("")),
             terminal_text(entailment.reasoner["name"].as_str().unwrap_or("")),
             terminal_text(entailment.reasoner["version"].as_str().unwrap_or("")),
-            if entailment.cached { ", cached inferences" } else { "" }
+            if entailment.cached {
+                ", cached inferences"
+            } else {
+                ""
+            }
         ),
     }
 }
@@ -795,7 +870,8 @@ pub fn regime_label(prepared: &PreparedQuery) -> Json {
     match &prepared.entailment {
         None => Json::object([("entailmentRegime", Json::string(SIMPLE_ENTAILMENT))]),
         Some(entailment) => {
-            let field = |value: &Value, name: &str| Json::string(value[name].as_str().unwrap_or(""));
+            let field =
+                |value: &Value, name: &str| Json::string(value[name].as_str().unwrap_or(""));
             Json::object([
                 ("entailmentRegime", Json::string(OWL_DIRECT_ENTAILMENT)),
                 (
@@ -810,11 +886,17 @@ pub fn regime_label(prepared: &PreparedQuery) -> Json {
                     Json::object([
                         ("name", field(&entailment.reasoner, "name")),
                         ("version", field(&entailment.reasoner, "version")),
-                        ("calculusDigest", field(&entailment.reasoner, "calculusDigest")),
+                        (
+                            "calculusDigest",
+                            field(&entailment.reasoner, "calculusDigest"),
+                        ),
                     ]),
                 ),
                 ("inputDigest", Json::string(entailment.input_digest.clone())),
-                ("certificateDigest", Json::string(entailment.certificate_digest.clone())),
+                (
+                    "certificateDigest",
+                    Json::string(entailment.certificate_digest.clone()),
+                ),
                 ("method", Json::string("materialized")),
                 ("cached", Json::Bool(entailment.cached)),
             ])
@@ -825,7 +907,10 @@ pub fn regime_label(prepared: &PreparedQuery) -> Json {
 pub fn completeness(reasons: &[Reason]) -> Json {
     Json::object([
         ("complete", Json::Bool(reasons.is_empty())),
-        ("reasons", Json::Array(reasons.iter().map(reason_json).collect())),
+        (
+            "reasons",
+            Json::Array(reasons.iter().map(reason_json).collect()),
+        ),
     ])
 }
 
@@ -884,7 +969,10 @@ pub fn run_questions(
                 "a selection names no competency question (a usage error)".into(),
             ));
         }
-        loaded.into_iter().filter(|question| matches(question)).collect()
+        loaded
+            .into_iter()
+            .filter(|question| matches(question))
+            .collect()
     };
     questions.sort_by(|left, right| compare_utf16(&left.id, &right.id));
     let only_asserted = dataset.regime.is_none()
@@ -903,7 +991,10 @@ pub fn run_questions(
     if prepared.entailed_unavailable {
         return Ok(CommandOutput {
             stdout: String::new(),
-            stderr: format!("Erden query has no entailed answer.\n{}", label_lines(&prepared)),
+            stderr: format!(
+                "Erden query has no entailed answer.\n{}",
+                label_lines(&prepared)
+            ),
             exit: exit::PARTIAL,
         });
     }
@@ -942,12 +1033,14 @@ pub fn run_questions(
             let formats = answer_formats(&rendered, question.metadata.expect.as_deref());
             let mut reasons = Vec::new();
             if asked == Regime::Entailed && regime == Regime::Asserted {
-                reasons.push(unavailable.cloned().unwrap_or_else(|| Reason::EntailmentUnavailable {
-                    cause: if dataset.regime == Some(Regime::Asserted) {
-                        "regime-asserted-requested".into()
-                    } else {
-                        "not-run".into()
-                    },
+                reasons.push(unavailable.cloned().unwrap_or_else(|| {
+                    Reason::EntailmentUnavailable {
+                        cause: if dataset.regime == Some(Regime::Asserted) {
+                            "regime-asserted-requested".into()
+                        } else {
+                            "not-run".into()
+                        },
+                    }
                 }));
             }
             if regime == Regime::Entailed
@@ -1032,7 +1125,10 @@ pub fn run_questions(
                         failure = Some(match other {
                             Some(Outcome::QueryError(message)) => format!("query error: {message}"),
                             Some(Outcome::TimeLimit) => {
-                                format!("no answer within {} s (--timeout)", command.timeout_seconds)
+                                format!(
+                                    "no answer within {} s (--timeout)",
+                                    command.timeout_seconds
+                                )
                             }
                             Some(Outcome::Unavailable(message)) => {
                                 format!("the query engine is unavailable: {message}")
@@ -1052,19 +1148,24 @@ pub fn run_questions(
                 },
                 None => {
                     // `runtime.readFile(locator, MAXIMUM_EXPECTED_RESULTS_BYTES)`, null when it throws.
-                    let expected =
-                        match expected_results_locator(&question.locator, question.metadata.expect.as_deref()) {
-                            None => None,
-                            Some(locator) => {
-                                match read_regular_file(Path::new(&locator), Some(MAXIMUM_EXPECTED_RESULTS_BYTES)) {
-                                    Ok(bytes) => Some(bytes),
-                                    Err(error) if error.kind() == std::io::ErrorKind::Unsupported => {
-                                        return Err(Refusal(error.to_string()));
-                                    }
-                                    Err(_) => None,
+                    let expected = match expected_results_locator(
+                        &question.locator,
+                        question.metadata.expect.as_deref(),
+                    ) {
+                        None => None,
+                        Some(locator) => {
+                            match read_regular_file(
+                                Path::new(&locator),
+                                Some(MAXIMUM_EXPECTED_RESULTS_BYTES),
+                            ) {
+                                Ok(bytes) => Some(bytes),
+                                Err(error) if error.kind() == std::io::ErrorKind::Unsupported => {
+                                    return Err(Refusal(error.to_string()));
                                 }
+                                Err(_) => None,
                             }
-                        };
+                        }
+                    };
                     judge(
                         question.metadata.expect.as_deref(),
                         &answer,
@@ -1075,7 +1176,10 @@ pub fn run_questions(
             }
         };
         let metadata_blocks = !question.diagnostics.is_empty();
-        let documented = expected_to_fail && !verdict.ok && question.metadata.closes.is_some() && !metadata_blocks;
+        let documented = expected_to_fail
+            && !verdict.ok
+            && question.metadata.closes.is_some()
+            && !metadata_blocks;
         let ok = verdict.ok && !metadata_blocks;
         let blocking = metadata_blocks || (!verdict.ok && !documented);
         let reason = if metadata_blocks {
@@ -1100,8 +1204,14 @@ pub fn run_questions(
         let json = Json::object([
             ("id", Json::string(question.id.clone())),
             ("file", Json::string(file.clone())),
-            ("ask", Json::optional_string(question.metadata.ask.as_deref())),
-            ("expect", Json::optional_string(question.metadata.expect.as_deref())),
+            (
+                "ask",
+                Json::optional_string(question.metadata.ask.as_deref()),
+            ),
+            (
+                "expect",
+                Json::optional_string(question.metadata.expect.as_deref()),
+            ),
             ("regime", Json::string(regime_name)),
             (
                 "rows",
@@ -1145,8 +1255,14 @@ pub fn run_questions(
             (
                 "project",
                 Json::object([
-                    ("canonicalIri", Json::string(prepared.project.canonical_iri.clone())),
-                    ("manifest", Json::string(prepared.project.manifest_file.clone())),
+                    (
+                        "canonicalIri",
+                        Json::string(prepared.project.canonical_iri.clone()),
+                    ),
+                    (
+                        "manifest",
+                        Json::string(prepared.project.manifest_file.clone()),
+                    ),
                 ]),
             ),
             ("regime", regime_label(&prepared)),
@@ -1183,41 +1299,51 @@ pub fn run_questions(
     }
     let lines: Vec<String> = results
         .iter()
-        .map(|(_, ok, blocking, complete, file_reason, regime, reasons)| {
-            let status = if *ok {
-                "met"
-            } else if *blocking {
-                "FAILED"
-            } else {
-                "expected to fail"
-            };
-            let (file, reason) = file_reason.split_once('\u{0}').unwrap_or((file_reason, ""));
-            let partial = if *complete {
-                String::new()
-            } else {
+        .map(
+            |(_, ok, blocking, complete, file_reason, regime, reasons)| {
+                let status = if *ok {
+                    "met"
+                } else if *blocking {
+                    "FAILED"
+                } else {
+                    "expected to fail"
+                };
+                let (file, reason) = file_reason.split_once('\u{0}').unwrap_or((file_reason, ""));
+                let partial = if *complete {
+                    String::new()
+                } else {
+                    format!(
+                        " (partial: {})",
+                        reasons
+                            .iter()
+                            .map(reason_code)
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    )
+                };
+                let regime = if *regime == Regime::Entailed {
+                    "entailed"
+                } else {
+                    "asserted"
+                };
                 format!(
-                    " (partial: {})",
-                    reasons.iter().map(reason_code).collect::<Vec<_>>().join(", ")
+                    "{status:<16} {}: {} [{regime}]{partial}",
+                    terminal_text(file),
+                    terminal_text(reason)
                 )
-            };
-            let regime = if *regime == Regime::Entailed {
-                "entailed"
-            } else {
-                "asserted"
-            };
-            format!(
-                "{status:<16} {}: {} [{regime}]{partial}",
-                terminal_text(file),
-                terminal_text(reason)
-            )
-        })
+            },
+        )
         .collect();
     let stdout = format!(
         "{}{}{} {}: {met} met, {failed} failed, {incomplete} partial\n{}",
         lines.join("\n"),
         if lines.is_empty() { "" } else { "\n" },
         results.len(),
-        if results.len() == 1 { "question" } else { "questions" },
+        if results.len() == 1 {
+            "question"
+        } else {
+            "questions"
+        },
         label_lines(&prepared)
     );
     Ok(CommandOutput {
@@ -1257,10 +1383,16 @@ mod tests {
         assert_eq!(parse_expectation(Some("contains ../a.csv")), None);
         assert_eq!(parse_expectation(Some("results a.txt")), None);
         assert_eq!(parse_expectation(Some("results .json")), None);
-        assert_eq!(render_question("a {{ x }} {{{y}} {{z").0, "a {{x}} {{{y}} {{z");
+        assert_eq!(
+            render_question("a {{ x }} {{{y}} {{z").0,
+            "a {{x}} {{{y}} {{z"
+        );
         assert_eq!(js_number(1e21), "1e+21");
         assert_eq!(js_number(1.5e300), "1.5e+300");
-        assert_eq!(js_number(1_000_000_000_000_000_100.0), "1000000000000000100");
+        assert_eq!(
+            js_number(1_000_000_000_000_000_100.0),
+            "1000000000000000100"
+        );
         assert_eq!(js_number(123.0), "123");
         assert_eq!(js_number(0.0), "0");
         assert_eq!(

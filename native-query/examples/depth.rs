@@ -11,13 +11,20 @@ fn main() {
     let nquads = "<http://e/s> <http://e/p> <http://e/o> <urn:g> .\n";
     let shapes: [(&str, fn(usize) -> String); 4] = [
         ("paren", |n| {
-            format!("SELECT * WHERE {{ FILTER({}1{}) }}", "(".repeat(n), ")".repeat(n))
+            format!(
+                "SELECT * WHERE {{ FILTER({}1{}) }}",
+                "(".repeat(n),
+                ")".repeat(n)
+            )
         }),
         ("group", |n| {
             format!("SELECT * WHERE {}?s ?p ?o{}", "{".repeat(n), "}".repeat(n))
         }),
         ("plus", |n| {
-            format!("SELECT * WHERE {{ BIND({} AS ?x) }}", vec!["1"; n].join("+"))
+            format!(
+                "SELECT * WHERE {{ BIND({} AS ?x) }}",
+                vec!["1"; n].join("+")
+            )
         }),
         ("optional", |n| {
             format!(

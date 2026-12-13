@@ -28,14 +28,16 @@ fn form_of(word: &str) -> Option<Form> {
         "ASK" => Form::Ask,
         "CONSTRUCT" => Form::Construct,
         "DESCRIBE" => Form::Describe,
-        "INSERT" | "DELETE" | "LOAD" | "CLEAR" | "CREATE" | "DROP" | "COPY" | "MOVE" | "ADD" | "WITH" => Form::Update,
+        "INSERT" | "DELETE" | "LOAD" | "CLEAR" | "CREATE" | "DROP" | "COPY" | "MOVE" | "ADD"
+        | "WITH" => Form::Update,
         _ => return None,
     })
 }
 
 static NAME_START: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[\p{L}_]$").unwrap());
-static NAME_CHARACTER: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^[\p{L}\p{N}_\-\u{00B7}\u{0300}-\u{036F}\u{203F}-\u{2040}]$").unwrap());
+static NAME_CHARACTER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^[\p{L}\p{N}_\-\u{00B7}\u{0300}-\u{036F}\u{203F}-\u{2040}]$").unwrap()
+});
 
 /// One UTF-16 unit as JavaScript's `/u` regex sees a one-unit string: a lone surrogate matches no class.
 fn unit_char(unit: u16) -> Option<char> {
@@ -78,7 +80,11 @@ fn iri_end(text: &[u16], start: usize) -> Option<usize> {
         if character == unit('>') {
             return Some(index + 1);
         }
-        if character <= unit(' ') || "<\"{}|^`\\".encode_utf16().any(|forbidden| forbidden == character) {
+        if character <= unit(' ')
+            || "<\"{}|^`\\"
+                .encode_utf16()
+                .any(|forbidden| forbidden == character)
+        {
             return None;
         }
     }
@@ -115,7 +121,10 @@ fn local_end(text: &[u16], start: usize) -> usize {
             index += 3;
         } else if is_name_character(character) || character == unit(':') {
             index += 1;
-        } else if character == unit('.') && index + 1 < text.len() && is_name_character(text[index + 1]) {
+        } else if character == unit('.')
+            && index + 1 < text.len()
+            && is_name_character(text[index + 1])
+        {
             index += 1;
         } else {
             break;
@@ -162,7 +171,9 @@ pub fn scan_sparql_query(text: &str) -> SparqlScan {
             previous_word = None;
             continue;
         }
-        if (character == unit('?') || character == unit('$') || character == unit('@')) && index + 1 < text.len() {
+        if (character == unit('?') || character == unit('$') || character == unit('@'))
+            && index + 1 < text.len()
+        {
             let mut end = index + 1;
             while end < text.len() && (is_name_character(text[end]) || text[end] == unit('-')) {
                 end += 1;
@@ -184,7 +195,9 @@ pub fn scan_sparql_query(text: &str) -> SparqlScan {
         if is_name_start(character) {
             let mut end = index + 1;
             while end < text.len() && (is_name_character(text[end]) || text[end] == unit('.')) {
-                if text[end] == unit('.') && !(end + 1 < text.len() && is_name_character(text[end + 1])) {
+                if text[end] == unit('.')
+                    && !(end + 1 < text.len() && is_name_character(text[end + 1]))
+                {
                     break;
                 }
                 end += 1;
@@ -216,7 +229,11 @@ pub fn scan_sparql_query(text: &str) -> SparqlScan {
         }
         index += 1;
     }
-    SparqlScan { form, service, ordered }
+    SparqlScan {
+        form,
+        service,
+        ordered,
+    }
 }
 
 #[cfg(test)]
@@ -236,7 +253,9 @@ mod tests {
                 ordered: true
             }
         );
-        let scan = scan_sparql_query("SELECT * WHERE { SERVICE <x:y> { ?s ?p ?o } { SELECT * WHERE {} ORDER BY ?s } }");
+        let scan = scan_sparql_query(
+            "SELECT * WHERE { SERVICE <x:y> { ?s ?p ?o } { SELECT * WHERE {} ORDER BY ?s } }",
+        );
         assert_eq!(
             scan,
             SparqlScan {

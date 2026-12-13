@@ -39,7 +39,9 @@ impl Json {
             serde_json::Value::Bool(value) => Self::Bool(*value),
             serde_json::Value::Number(number) => Self::Integer(number.as_i64().unwrap_or_default()),
             serde_json::Value::String(text) => Self::String(text.clone()),
-            serde_json::Value::Array(items) => Self::Array(items.iter().map(Self::from_value).collect()),
+            serde_json::Value::Array(items) => {
+                Self::Array(items.iter().map(Self::from_value).collect())
+            }
             serde_json::Value::Object(map) => Self::Object(
                 map.iter()
                     .map(|(key, value)| (key.clone(), Self::from_value(value)))
@@ -69,7 +71,14 @@ impl Json {
             Self::Bool(value) => value.to_string(),
             Self::Integer(value) => value.to_string(),
             Self::String(text) => quote(text),
-            Self::Array(items) => format!("[{}]", items.iter().map(Self::compact).collect::<Vec<_>>().join(",")),
+            Self::Array(items) => format!(
+                "[{}]",
+                items
+                    .iter()
+                    .map(Self::compact)
+                    .collect::<Vec<_>>()
+                    .join(",")
+            ),
             Self::Object(entries) => format!(
                 "{{{}}}",
                 entries
@@ -306,7 +315,8 @@ pub fn terminal_safe_json(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for character in text.chars() {
         let code = u32::from(character);
-        if matches!(code, 0x7F..=0x9F | 0x61C | 0x200E | 0x200F | 0x2028 | 0x2029 | 0x202A..=0x202E | 0x2066..=0x2069) {
+        if matches!(code, 0x7F..=0x9F | 0x61C | 0x200E | 0x200F | 0x2028 | 0x2029 | 0x202A..=0x202E | 0x2066..=0x2069)
+        {
             let _ = write!(out, "\\u{code:04x}");
         } else {
             out.push(character);

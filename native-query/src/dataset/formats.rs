@@ -29,12 +29,19 @@ const PARSER_STACK_BYTES: usize = 64 * 1024 * 1024;
 
 /// `parseOntologySourceText` for an RDF/XML or JSON-LD source: the guard, then the parse, on a thread with a stack
 /// sized for the deepest input the guards let through.
-pub fn parse(text: &str, media_type: &str, base_iri: &str, blank_prefix: &str) -> Result<Vec<Triple>, Refusal> {
+pub fn parse(
+    text: &str,
+    media_type: &str,
+    base_iri: &str,
+    blank_prefix: &str,
+) -> Result<Vec<Triple>, Refusal> {
     std::thread::scope(|scope| {
         std::thread::Builder::new()
             .name("erden-source-parser".into())
             .stack_size(PARSER_STACK_BYTES)
-            .spawn_scoped(scope, || guard_and_parse(text, media_type, base_iri, blank_prefix))
+            .spawn_scoped(scope, || {
+                guard_and_parse(text, media_type, base_iri, blank_prefix)
+            })
             .map_err(|error| Refusal(format!("the source parser thread did not start: {error}")))?
             .join()
             // A WebAssembly trap is a parse error in the TypeScript assembly; a panic here is refused the same way.
@@ -42,7 +49,12 @@ pub fn parse(text: &str, media_type: &str, base_iri: &str, blank_prefix: &str) -
     })
 }
 
-fn guard_and_parse(text: &str, media_type: &str, base_iri: &str, blank_prefix: &str) -> Result<Vec<Triple>, Refusal> {
+fn guard_and_parse(
+    text: &str,
+    media_type: &str,
+    base_iri: &str,
+    blank_prefix: &str,
+) -> Result<Vec<Triple>, Refusal> {
     let units: Vec<u16> = text.encode_utf16().collect();
     match media_type {
         RDF_XML => {
@@ -95,7 +107,11 @@ fn convert(term: OxTerm, relabel: &mut Relabeller) -> Result<Term, Refusal> {
         OxTerm::Literal(literal) => {
             let language = literal.language().unwrap_or_default().to_lowercase();
             if language.is_empty() {
-                Literal::typed(literal.value().to_owned(), literal.datatype().as_str().to_owned()).into()
+                Literal::typed(
+                    literal.value().to_owned(),
+                    literal.datatype().as_str().to_owned(),
+                )
+                .into()
             } else {
                 // n3 reads a tag back by its last `--`; a valid tag has none, and Oxigraph validates them.
                 if language.contains("--") {
@@ -137,7 +153,8 @@ fn parse_with_oxigraph(
     let mut triples = Vec::new();
     // The binding reads an iterable input (`[text]`) through `for_reader`.
     for quad in parser.for_reader(text.as_bytes()) {
-        let quad = quad.map_err(|error| Refusal(format!("Oxigraph does not parse the source: {error}")))?;
+        let quad =
+            quad.map_err(|error| Refusal(format!("Oxigraph does not parse the source: {error}")))?;
         if quad.graph_name != GraphName::DefaultGraph {
             return refuse("named graphs are not read yet; only the default graph is read");
         }
@@ -193,7 +210,8 @@ fn index_of(text: &[u16], needle: &str, from: usize) -> Option<usize> {
     if from > text.len() || needle.len() > text.len() {
         return None;
     }
-    (from..=text.len() - needle.len()).find(|&index| text[index..index + needle.len()] == needle[..])
+    (from..=text.len() - needle.len())
+        .find(|&index| text[index..index + needle.len()] == needle[..])
 }
 
 fn index_of_unit(text: &[u16], unit: u16, from: usize) -> Option<usize> {
@@ -210,10 +228,15 @@ fn positions_ignoring_case(text: &[u16], keyword: &str) -> Vec<usize> {
     let mut found = Vec::new();
     let mut index = 0;
     while index + keyword.len() <= text.len() {
-        let matches = keyword.iter().zip(&text[index..]).all(|(&expected, &actual)| {
-            actual == expected
-                || (actual < 0x80 && (actual as u8).to_ascii_uppercase() == (expected as u8).to_ascii_uppercase())
-        });
+        let matches = keyword
+            .iter()
+            .zip(&text[index..])
+            .all(|(&expected, &actual)| {
+                actual == expected
+                    || (actual < 0x80
+                        && (actual as u8).to_ascii_uppercase()
+                            == (expected as u8).to_ascii_uppercase())
+            });
         if matches {
             found.push(index);
             index += keyword.len();
@@ -264,14 +287,16 @@ fn encoding_refusal(text: &[u16]) -> Option<String> {
         };
         let value_start = index + 1;
         let mut end = value_start;
-        while end < declaration.len() && declaration[end] != QUOTE && declaration[end] != APOSTROPHE {
+        while end < declaration.len() && declaration[end] != QUOTE && declaration[end] != APOSTROPHE
+        {
             end += 1;
         }
         if declaration.get(end) != Some(&quote) {
             continue;
         }
         let name = String::from_utf16_lossy(&declaration[value_start..end]);
-        return (name.to_lowercase() != "utf-8").then(|| format!("the XML declaration names encoding {name}"));
+        return (name.to_lowercase() != "utf-8")
+            .then(|| format!("the XML declaration names encoding {name}"));
     }
     None
 }
@@ -368,7 +393,10 @@ fn read_entity(cursor: &mut Cursor<'_>, entities: &mut EntityDeclarations) -> Re
     if cursor.starts_with("SYSTEM") || cursor.starts_with("PUBLIC") {
         return Err(format!("entity {shown} is an external entity"));
     }
-    let Some(quote) = cursor.current().filter(|&unit| unit == QUOTE || unit == APOSTROPHE) else {
+    let Some(quote) = cursor
+        .current()
+        .filter(|&unit| unit == QUOTE || unit == APOSTROPHE)
+    else {
         return Err(format!("entity {shown} has no quoted value"));
     };
     let Some(end) = index_of_unit(cursor.text, quote, cursor.position + 1) else {
@@ -390,7 +418,10 @@ fn read_entity(cursor: &mut Cursor<'_>, entities: &mut EntityDeclarations) -> Re
     Ok(())
 }
 
-fn read_internal_subset(cursor: &mut Cursor<'_>, entities: &mut EntityDeclarations) -> Result<(), String> {
+fn read_internal_subset(
+    cursor: &mut Cursor<'_>,
+    entities: &mut EntityDeclarations,
+) -> Result<(), String> {
     let start = cursor.position;
     loop {
         if cursor.position - start > MAX_INTERNAL_SUBSET_UNITS {
@@ -413,7 +444,9 @@ fn read_internal_subset(cursor: &mut Cursor<'_>, entities: &mut EntityDeclaratio
             cursor.skip_past("?>", "a processing instruction in the internal subset")?;
         } else if cursor.starts_with("<!ENTITY") {
             read_entity(cursor, entities)?;
-        } else if cursor.starts_with("<!ELEMENT") || cursor.starts_with("<!ATTLIST") || cursor.starts_with("<!NOTATION")
+        } else if cursor.starts_with("<!ELEMENT")
+            || cursor.starts_with("<!ATTLIST")
+            || cursor.starts_with("<!NOTATION")
         {
             cursor.skip_declaration()?;
         } else if unit == PERCENT {
@@ -491,13 +524,16 @@ fn nesting_refusal(text: &[u16], from: usize) -> Option<String> {
                 {
                     depth += 1;
                     if depth > MAX_ELEMENT_DEPTH {
-                        return Some(format!("elements nest more than {MAX_ELEMENT_DEPTH} levels deep"));
+                        return Some(format!(
+                            "elements nest more than {MAX_ELEMENT_DEPTH} levels deep"
+                        ));
                     }
                 }
                 end
             }
             Some((opening, closing)) => {
-                let end = index_of(text, closing, at + opening.len()).map(|terminator| terminator + closing.len() - 1);
+                let end = index_of(text, closing, at + opening.len())
+                    .map(|terminator| terminator + closing.len() - 1);
                 if *opening == "</" {
                     depth -= 1;
                 }
@@ -764,7 +800,8 @@ impl JsonParser<'_> {
                             let digits = self.text.get(self.position..self.position + 4)?;
                             let mut code = 0u16;
                             for &digit in digits {
-                                code = code * 16 + char::from_u32(u32::from(digit))?.to_digit(16)? as u16;
+                                code = code * 16
+                                    + char::from_u32(u32::from(digit))?.to_digit(16)? as u16;
                             }
                             self.position += 4;
                             code
@@ -874,7 +911,9 @@ fn has_remote_context(document: &Json) -> bool {
             Json::Object(members) => {
                 match value.get("@context") {
                     Some(Json::String(_)) => return true,
-                    Some(Json::Array(items)) if items.iter().any(|item| matches!(item, Json::String(_))) => {
+                    Some(Json::Array(items))
+                        if items.iter().any(|item| matches!(item, Json::String(_))) =>
+                    {
                         return true;
                     }
                     _ => {}
@@ -931,7 +970,10 @@ fn longest_chain(members: &[(Vec<u16>, Json)]) -> Option<usize> {
             let mut targets: Vec<usize> = strings
                 .iter()
                 .flat_map(|text| {
-                    let prefix = text.iter().position(|&unit| unit == colon).map(|end| &text[..end]);
+                    let prefix = text
+                        .iter()
+                        .position(|&unit| unit == colon)
+                        .map(|end| &text[..end]);
                     [Some(*text), prefix]
                 })
                 .flatten()
@@ -992,7 +1034,11 @@ fn context_chain_refusal(document: &Json) -> Option<String> {
                 for context in contexts {
                     if let Json::Object(definitions) = context {
                         match longest_chain(definitions) {
-                            None => return Some("an inline context defines its terms in a cycle".into()),
+                            None => {
+                                return Some(
+                                    "an inline context defines its terms in a cycle".into(),
+                                );
+                            }
                             Some(chain) if chain > MAX_CONTEXT_CHAIN => {
                                 return Some(format!(
                                     "an inline context chains {chain} term definitions (at most {MAX_CONTEXT_CHAIN})"
@@ -1063,7 +1109,9 @@ mod tests {
         // Lone surrogates are distinct keys to `JSON.parse`.
         assert!(json_ld("{\"\\ud800\": 1, \"\\udc00\": 2}").is_none());
         assert!(json_ld("{\"\\ud800\": 1, \"\\uD800\": 2}").is_some());
-        let remote = |text: &str| json_document(&units(text)).is_some_and(|document| has_remote_context(&document));
+        let remote = |text: &str| {
+            json_document(&units(text)).is_some_and(|document| has_remote_context(&document))
+        };
         assert!(remote("{\"@context\": \"https://example.invalid/c\"}"));
         assert!(remote("{\"@context\": [{\"a\": \"b:\"}, \"c.jsonld\"]}"));
         assert!(remote("{\"@context\": {\"@import\": \"c.jsonld\"}}"));
@@ -1086,7 +1134,10 @@ mod tests {
                     format!("\"t{index}\": {{\"@id\": \"t{previous}:a\", \"@type\": \"@id\"}}")
                 });
             }
-            let text = format!("{{\"@context\": {{{}}}, \"@id\": \"t0:s\"}}", context.join(", "));
+            let text = format!(
+                "{{\"@context\": {{{}}}, \"@id\": \"t0:s\"}}",
+                context.join(", ")
+            );
             context_chain_refusal(&json_document(&units(&text)).unwrap())
         };
         assert!(chain(MAX_CONTEXT_CHAIN, false).is_none());

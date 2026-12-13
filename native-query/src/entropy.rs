@@ -80,7 +80,13 @@ fn fill_os(buffer: &mut [u8]) -> bool {
     let mut filled = 0;
     while filled < buffer.len() {
         // SAFETY: the pointer and length name the unfilled tail of `buffer`.
-        let read = unsafe { libc::getrandom(buffer[filled..].as_mut_ptr().cast(), buffer.len() - filled, 0) };
+        let read = unsafe {
+            libc::getrandom(
+                buffer[filled..].as_mut_ptr().cast(),
+                buffer.len() - filled,
+                0,
+            )
+        };
         if read < 0 {
             if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
                 continue;
@@ -119,7 +125,10 @@ fn fill_os(buffer: &mut [u8]) -> bool {
 /// # Safety
 /// getrandom calls it with a writable buffer of `len` bytes.
 #[unsafe(no_mangle)]
-unsafe extern "Rust" fn __getrandom_v03_custom(dest: *mut u8, len: usize) -> Result<(), getrandom::Error> {
+unsafe extern "Rust" fn __getrandom_v03_custom(
+    dest: *mut u8,
+    len: usize,
+) -> Result<(), getrandom::Error> {
     if len == 0 {
         return Ok(());
     }
@@ -152,7 +161,9 @@ mod tests {
         let mut bytes = [0u8; 4];
         getrandom::fill(&mut bytes).unwrap();
         let mut state = [0x9e37_79b9; 4];
-        let expected: Vec<u8> = (0..4).map(|_| (next_random(&mut state) & 0xff) as u8).collect();
+        let expected: Vec<u8> = (0..4)
+            .map(|_| (next_random(&mut state) & 0xff) as u8)
+            .collect();
         assert_eq!(bytes.to_vec(), expected);
     }
 }

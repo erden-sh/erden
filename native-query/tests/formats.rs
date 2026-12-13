@@ -19,8 +19,10 @@ fn crate_path(relative: &str) -> PathBuf {
 }
 
 fn read_json(path: &Path) -> Value {
-    serde_json::from_str(&fs::read_to_string(path).unwrap_or_else(|error| panic!("{}: {error}", path.display())))
-        .unwrap()
+    serde_json::from_str(
+        &fs::read_to_string(path).unwrap_or_else(|error| panic!("{}: {error}", path.display())),
+    )
+    .unwrap()
 }
 
 fn base64(text: &str) -> Vec<u8> {
@@ -65,7 +67,12 @@ fn read(bytes: Vec<u8>, syntax: Syntax) -> Result<Vec<String>, Refusal> {
         .iter()
         .map(|triple| {
             let mut line = String::new();
-            ntriples_line(&mut line, &triple.subject, &triple.predicate, &triple.object);
+            ntriples_line(
+                &mut line,
+                &triple.subject,
+                &triple.predicate,
+                &triple.object,
+            );
             line
         })
         .collect())
@@ -102,9 +109,9 @@ fn sources_read_as_the_typescript_assembly_reads_them() {
                     ));
                 }
             }
-            ("statements", Err(refusal)) => {
-                failures.push(format!("{name}: TypeScript reads it, native refused: {refusal}"))
-            }
+            ("statements", Err(refusal)) => failures.push(format!(
+                "{name}: TypeScript reads it, native refused: {refusal}"
+            )),
             (_, Ok(lines)) => failures.push(format!(
                 "{name}: TypeScript reports {} {}, native read {} statements",
                 golden["code"],

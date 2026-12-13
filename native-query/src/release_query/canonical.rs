@@ -5,8 +5,8 @@ use std::collections::HashSet;
 use sha2::{Digest, Sha256};
 
 use super::model::{
-    Ast, Element, Expression, Group, GroupKey, ParsedReleaseQuery, Path, Predicate, Projection, Result, SelectQuery,
-    Term, TriplePattern, limits as L, reject,
+    Ast, Element, Expression, Group, GroupKey, ParsedReleaseQuery, Path, Predicate, Projection,
+    Result, SelectQuery, Term, TriplePattern, limits as L, reject,
 };
 use super::parser::parse_ast;
 
@@ -82,7 +82,12 @@ impl Serializer {
         })
     }
 
-    fn join<T>(&mut self, items: &[T], separator: &str, each: fn(&mut Self, &T) -> Result<String>) -> Result<String> {
+    fn join<T>(
+        &mut self,
+        items: &[T],
+        separator: &str,
+        each: fn(&mut Self, &T) -> Result<String>,
+    ) -> Result<String> {
         let mut parts = Vec::with_capacity(items.len());
         for item in items {
             parts.push(each(self, item)?);
@@ -111,7 +116,9 @@ impl Serializer {
                 };
                 format!("{spelling}({})", self.join(args, ", ", Self::expression)?)
             }
-            Expression::Cast { datatype, arg } => format!("<{datatype}>({})", self.expression(arg)?),
+            Expression::Cast { datatype, arg } => {
+                format!("<{datatype}>({})", self.expression(arg)?)
+            }
             Expression::Unary { operator, arg } => format!("({operator}{})", self.expression(arg)?),
             Expression::Chain { first, rest } => {
                 let mut parts = vec![self.expression(first)?];
@@ -123,7 +130,10 @@ impl Serializer {
             Expression::In { negated, arg, list } => {
                 let arg = self.expression(arg)?;
                 let list = self.join(list, ", ", Self::expression)?;
-                format!("({arg} {} ({list}))", if *negated { "NOT IN" } else { "IN" })
+                format!(
+                    "({arg} {} ({list}))",
+                    if *negated { "NOT IN" } else { "IN" }
+                )
             }
             Expression::Exists { negated, group } => {
                 format!(
@@ -146,7 +156,10 @@ impl Serializer {
                     None => String::new(),
                     Some(separator) => format!(" ; SEPARATOR = {}", quote(separator)),
                 };
-                format!("{name}({}{arg}{separator})", if *distinct { "DISTINCT " } else { "" })
+                format!(
+                    "{name}({}{arg}{separator})",
+                    if *distinct { "DISTINCT " } else { "" }
+                )
             }
         })
     }
@@ -163,7 +176,10 @@ impl Serializer {
                 format!("GRAPH {name} {}", self.group(group)?)
             }
             Element::Filter(expression) => format!("FILTER ({})", self.expression(expression)?),
-            Element::Bind { expression, variable } => format!("BIND ({} AS ?{variable})", self.expression(expression)?),
+            Element::Bind {
+                expression,
+                variable,
+            } => format!("BIND ({} AS ?{variable})", self.expression(expression)?),
             Element::Values { variables, rows } => {
                 let names: Vec<String> = variables.iter().map(|name| format!("?{name}")).collect();
                 let mut serialized = Vec::with_capacity(rows.len());
@@ -177,7 +193,11 @@ impl Serializer {
                     }
                     serialized.push(format!("({})", cells.join(" ")));
                 }
-                format!("VALUES ({}) {{ {} }}", names.join(" "), serialized.join(" "))
+                format!(
+                    "VALUES ({}) {{ {} }}",
+                    names.join(" "),
+                    serialized.join(" ")
+                )
             }
         })
     }
@@ -186,7 +206,10 @@ impl Serializer {
         if value.elements.is_empty() {
             return Ok("{ }".to_owned());
         }
-        Ok(format!("{{ {} }}", self.join(&value.elements, " ", Self::element)?))
+        Ok(format!(
+            "{{ {} }}",
+            self.join(&value.elements, " ", Self::element)?
+        ))
     }
 
     fn select(&mut self, ast: &SelectQuery, limit_override: Option<u32>) -> Result<String> {
@@ -215,9 +238,15 @@ impl Serializer {
             let mut keys = Vec::with_capacity(ast.group_by.len());
             for key in &ast.group_by {
                 keys.push(match key {
-                    GroupKey::Alias { expression, name } => format!("({} AS ?{name})", self.expression(expression)?),
-                    GroupKey::Expression(Expression::Term(Term::Variable(name))) => format!("?{name}"),
-                    GroupKey::Expression(expression) => format!("({})", self.expression(expression)?),
+                    GroupKey::Alias { expression, name } => {
+                        format!("({} AS ?{name})", self.expression(expression)?)
+                    }
+                    GroupKey::Expression(Expression::Term(Term::Variable(name))) => {
+                        format!("?{name}")
+                    }
+                    GroupKey::Expression(expression) => {
+                        format!("({})", self.expression(expression)?)
+                    }
                 });
             }
             parts.push(format!("GROUP BY {}", keys.join(" ")));
@@ -233,7 +262,10 @@ impl Serializer {
             let mut keys = Vec::with_capacity(ast.order_by.len());
             for key in &ast.order_by {
                 let direction = if key.descending { "DESC" } else { "ASC" };
-                keys.push(format!("{direction}({})", self.expression(&key.expression)?));
+                keys.push(format!(
+                    "{direction}({})",
+                    self.expression(&key.expression)?
+                ));
             }
             parts.push(format!("ORDER BY {}", keys.join(" ")));
         }
@@ -257,7 +289,11 @@ pub fn serialize(ast: &Ast, limit_override: Option<u32>) -> Result<String> {
     }
 }
 
-fn expression_variables(value: &Expression, output: &mut HashSet<String>, outside_aggregates: bool) {
+fn expression_variables(
+    value: &Expression,
+    output: &mut HashSet<String>,
+    outside_aggregates: bool,
+) {
     match value {
         Expression::Term(Term::Variable(name)) => {
             output.insert(name.clone());
@@ -306,7 +342,9 @@ fn element_variables(value: &Element, output: &mut HashSet<String>) {
                 }
             }
         }
-        Element::Group(group) | Element::Optional(group) | Element::Minus(group) => group_variables(group, output),
+        Element::Group(group) | Element::Optional(group) | Element::Minus(group) => {
+            group_variables(group, output)
+        }
         Element::Union(groups) => {
             for group in groups {
                 group_variables(group, output);
@@ -319,7 +357,10 @@ fn element_variables(value: &Element, output: &mut HashSet<String>) {
             group_variables(group, output);
         }
         Element::Filter(expression) => expression_variables(expression, output, false),
-        Element::Bind { expression, variable } => {
+        Element::Bind {
+            expression,
+            variable,
+        } => {
             expression_variables(expression, output, false);
             output.insert(variable.clone());
         }
@@ -356,7 +397,10 @@ fn check_bind_scopes(value: &Group) -> Result<()> {
 
 fn nested_groups(value: &Element) -> Vec<&Group> {
     match value {
-        Element::Group(group) | Element::Optional(group) | Element::Minus(group) | Element::Graph { group, .. } => {
+        Element::Group(group)
+        | Element::Optional(group)
+        | Element::Minus(group)
+        | Element::Graph { group, .. } => {
             vec![group]
         }
         Element::Union(groups) => groups.iter().collect(),
@@ -403,7 +447,11 @@ fn solution_expressions(ast: &Ast) -> Vec<&Expression> {
 /// Every group pattern the query evaluates: WHERE plus each EXISTS group reached from a solution expression.
 fn query_groups(ast: &Ast) -> Vec<&Group> {
     let mut groups = vec![ast.where_()];
-    groups.extend(solution_expressions(ast).into_iter().flat_map(exists_groups));
+    groups.extend(
+        solution_expressions(ast)
+            .into_iter()
+            .flat_map(exists_groups),
+    );
     groups
 }
 
@@ -442,10 +490,9 @@ fn check_select(ast: &SelectQuery, grouped: bool) -> Result<()> {
                 if grouped {
                     let mut free = HashSet::new();
                     expression_variables(expression, &mut free, true);
-                    if free
-                        .iter()
-                        .any(|name| !keys.contains(name.as_str()) && !projected.contains(name.as_str()))
-                    {
+                    if free.iter().any(|name| {
+                        !keys.contains(name.as_str()) && !projected.contains(name.as_str())
+                    }) {
                         return reject("query-invalid");
                     }
                 }
@@ -523,7 +570,9 @@ pub fn parse_utf16(text: &[u16]) -> Result<ParsedReleaseQuery> {
     }
     let canonical = serialize(&ast, None)?;
     let engine_query = match &ast {
-        Ast::Select(select) if select.limit.is_none() => serialize(&ast, Some(L::MAX_RESULT_ROWS + 1))?,
+        Ast::Select(select) if select.limit.is_none() => {
+            serialize(&ast, Some(L::MAX_RESULT_ROWS + 1))?
+        }
         _ => canonical.clone(),
     };
     if engine_query.len() > L::MAX_ENGINE_QUERY_BYTES {
@@ -533,7 +582,9 @@ pub fn parse_utf16(text: &[u16]) -> Result<ParsedReleaseQuery> {
     let query_sha256 = digest.iter().map(|byte| format!("{byte:02x}")).collect();
     let projection = match &ast {
         Ast::Ask { .. } => Some(Vec::new()),
-        Ast::Select(SelectQuery { projection: None, .. }) => None,
+        Ast::Select(SelectQuery {
+            projection: None, ..
+        }) => None,
         Ast::Select(SelectQuery {
             projection: Some(items),
             ..

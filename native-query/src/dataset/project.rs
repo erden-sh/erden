@@ -55,7 +55,9 @@ fn refuse<T>(message: impl Into<String>) -> Result<T, Refusal> {
 }
 
 /// Ontology file extensions Erden reads, or refuses by name; anything else is a directory selector.
-const FILE_SELECTOR_EXTENSIONS: [&str; 8] = [".ttl", ".nt", ".rdf", ".owl", ".jsonld", ".nq", ".trig", ".n3"];
+const FILE_SELECTOR_EXTENSIONS: [&str; 8] = [
+    ".ttl", ".nt", ".rdf", ".owl", ".jsonld", ".nq", ".trig", ".n3",
+];
 
 /// `path.extname`, lower-cased: a name that starts with its only dot has none.
 fn lower_extension(locator: &str) -> String {
@@ -67,7 +69,8 @@ fn lower_extension(locator: &str) -> String {
 }
 
 fn regular_file(path: &Path) -> Result<fs::Metadata, Refusal> {
-    let metadata = fs::symlink_metadata(path).map_err(|error| Refusal(format!("{}: {error}", path.display())))?;
+    let metadata = fs::symlink_metadata(path)
+        .map_err(|error| Refusal(format!("{}: {error}", path.display())))?;
     if !metadata.file_type().is_file() {
         return refuse(format!("{} is not a regular file", path.display()));
     }
@@ -129,11 +132,12 @@ pub fn prepare_asserted(root: &Path) -> Result<PreparedProject, Refusal> {
     #[cfg(not(unix))]
     let _ = metadata;
     let manifest_text = decode(
-        read_regular_file(&manifest_path, None).map_err(|error| Refusal(format!("{MANIFEST}: {error}")))?,
+        read_regular_file(&manifest_path, None)
+            .map_err(|error| Refusal(format!("{MANIFEST}: {error}")))?,
         &manifest_path,
     )?;
-    let manifest: Value =
-        serde_json::from_str(&manifest_text).map_err(|error| Refusal(format!("{MANIFEST}: {error}")))?;
+    let manifest: Value = serde_json::from_str(&manifest_text)
+        .map_err(|error| Refusal(format!("{MANIFEST}: {error}")))?;
     if manifest.get("schemaVersion") != Some(&Value::from(1)) {
         return refuse("the manifest schema version is outside the native slice");
     }
@@ -149,14 +153,18 @@ pub fn prepare_asserted(root: &Path) -> Result<PreparedProject, Refusal> {
     if fs::symlink_metadata(&lock_path).is_ok() {
         regular_file(&lock_path)?;
         let lock = String::from_utf8(
-            read_regular_file(&lock_path, None).map_err(|error| Refusal(format!("erden.lock: {error}")))?,
+            read_regular_file(&lock_path, None)
+                .map_err(|error| Refusal(format!("erden.lock: {error}")))?,
         )
         .map_err(|_| Refusal("erden.lock is not UTF-8".into()))?;
         if !lock.lines().any(|line| line == "packages: []") {
             return refuse("a lock with packages is outside the native slice");
         }
     }
-    let Some(entries) = manifest.pointer("/sources/ontology").and_then(Value::as_array) else {
+    let Some(entries) = manifest
+        .pointer("/sources/ontology")
+        .and_then(Value::as_array)
+    else {
         return refuse("the manifest has no ontology sources");
     };
     if entries.is_empty() {
@@ -196,13 +204,19 @@ pub fn prepare_asserted(root: &Path) -> Result<PreparedProject, Refusal> {
                 ".nt" => (Syntax::NTriples, "application/n-triples"),
                 ".rdf" | ".owl" => (Syntax::RdfXml, "application/rdf+xml"),
                 ".jsonld" => (Syntax::JsonLd, "application/ld+json"),
-                _ => return refuse(format!("{entry}: TriG, N-Quads and N3 sources are refused by name")),
+                _ => {
+                    return refuse(format!(
+                        "{entry}: TriG, N-Quads and N3 sources are refused by name"
+                    ));
+                }
             };
-            let (source, descriptor) = read_source(&locator, id, syntax, canonical_iri, media_type)?;
+            let (source, descriptor) =
+                read_source(&locator, id, syntax, canonical_iri, media_type)?;
             sources.push(source);
             descriptors.push(descriptor);
         } else {
-            let listing = fs::read_dir(&locator).map_err(|error| Refusal(format!("{entry}: {error}")))?;
+            let listing =
+                fs::read_dir(&locator).map_err(|error| Refusal(format!("{entry}: {error}")))?;
             let mut members: Vec<PathBuf> = Vec::new();
             // `isOntologyDirectoryMember`: a directory selector reads Turtle only, whatever else it holds.
             for item in listing {
@@ -220,14 +234,19 @@ pub fn prepare_asserted(root: &Path) -> Result<PreparedProject, Refusal> {
             if members.is_empty() {
                 return refuse(format!("{entry}: no Turtle files"));
             }
-            let text = |path: &PathBuf| path.to_str().map(|text| text.replace('\\', "/")).unwrap_or_default();
+            let text = |path: &PathBuf| {
+                path.to_str()
+                    .map(|text| text.replace('\\', "/"))
+                    .unwrap_or_default()
+            };
             members.sort_by(|left, right| compare_utf16(&text(left), &text(right)));
             for member in members {
                 let Some(name) = member.file_name().and_then(|name| name.to_str()) else {
                     return refuse("a file name is not UTF-8");
                 };
                 let id = format!("{id}:{}", name.replace('\\', "/"));
-                let (source, descriptor) = read_source(&member, id, Syntax::Turtle, canonical_iri, "text/turtle")?;
+                let (source, descriptor) =
+                    read_source(&member, id, Syntax::Turtle, canonical_iri, "text/turtle")?;
                 sources.push(source);
                 descriptors.push(descriptor);
             }
@@ -252,7 +271,8 @@ fn read_source(
     media_type: &str,
 ) -> Result<(Source, SourceDescriptor), Refusal> {
     regular_file(path)?;
-    let bytes = read_regular_file(path, None).map_err(|error| Refusal(format!("{}: {error}", path.display())))?;
+    let bytes = read_regular_file(path, None)
+        .map_err(|error| Refusal(format!("{}: {error}", path.display())))?;
     let Some(locator) = path.to_str() else {
         return refuse("a source path is not UTF-8");
     };

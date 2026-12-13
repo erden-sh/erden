@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use erden_query::release_query::{
-    ParsedReleaseQuery, REJECTION_REASONS, Rejection, decode_release_query_bytes, parse_release_query,
-    parse_release_query_utf16, registry_refusal,
+    ParsedReleaseQuery, REJECTION_REASONS, Rejection, decode_release_query_bytes,
+    parse_release_query, parse_release_query_utf16, registry_refusal,
 };
 use serde_json::{Value, json};
 
@@ -16,7 +16,8 @@ fn repository() -> PathBuf {
 }
 
 fn read_text(path: &str) -> Vec<u16> {
-    let bytes = std::fs::read(repository().join(path)).unwrap_or_else(|error| panic!("{path}: {error}"));
+    let bytes =
+        std::fs::read(repository().join(path)).unwrap_or_else(|error| panic!("{path}: {error}"));
     // `readFileSync(path, 'utf8')`: the corpus files are valid UTF-8.
     String::from_utf8(bytes)
         .expect("UTF-8 corpus file")
@@ -125,7 +126,11 @@ fn expand(spec: &Value, output: &mut Vec<Case>) {
             } else {
                 let mut text = Vec::new();
                 part(item, 0, &mut text);
-                bytes.extend(String::from_utf16(&text).expect("well-formed bytes part").into_bytes());
+                bytes.extend(
+                    String::from_utf16(&text)
+                        .expect("well-formed bytes part")
+                        .into_bytes(),
+                );
             }
         }
         output.push(Case::Bytes(bytes));
@@ -133,9 +138,13 @@ fn expand(spec: &Value, output: &mut Vec<Case>) {
         output.push(Case::Text(read_text(file.as_str().expect("file path"))));
     } else if let Some(mutants) = spec.get("mutants") {
         let manifest_path = mutants["manifest"].as_str().expect("manifest path");
-        let manifest: Value =
-            serde_json::from_slice(&std::fs::read(repository().join(manifest_path)).expect("manifest")).unwrap();
-        let directory = Path::new(manifest_path).parent().expect("manifest directory");
+        let manifest: Value = serde_json::from_slice(
+            &std::fs::read(repository().join(manifest_path)).expect("manifest"),
+        )
+        .unwrap();
+        let directory = Path::new(manifest_path)
+            .parent()
+            .expect("manifest directory");
         let bases: Vec<Vec<u16>> = manifest["accepted"]
             .as_array()
             .expect("accepted fixtures")
@@ -156,9 +165,15 @@ fn expand(spec: &Value, output: &mut Vec<Case>) {
             .iter()
             .map(|item| utf16(item.as_str().unwrap()))
             .collect();
-        let mut random = Mulberry32(u32::try_from(mutants["seed"].as_u64().expect("seed")).expect("32-bit seed"));
+        let mut random = Mulberry32(
+            u32::try_from(mutants["seed"].as_u64().expect("seed")).expect("32-bit seed"),
+        );
         for index in 0..mutants["count"].as_u64().expect("count") as usize {
-            output.push(Case::Text(mutate(&bases[index % bases.len()], &mut random, &fragments)));
+            output.push(Case::Text(mutate(
+                &bases[index % bases.len()],
+                &mut random,
+                &fragments,
+            )));
         }
     } else {
         let mut text = Vec::new();
@@ -189,17 +204,26 @@ fn preview(case: &Case) -> String {
                 .collect();
             format!("{shown:?}{}", if text.len() > 100 { "..." } else { "" })
         }
-        Case::Bytes(bytes) => format!("bytes {:?}", String::from_utf8_lossy(&bytes[..bytes.len().min(100)])),
+        Case::Bytes(bytes) => format!(
+            "bytes {:?}",
+            String::from_utf8_lossy(&bytes[..bytes.len().min(100)])
+        ),
     }
 }
 
 fn run() {
     let corpus: Value = serde_json::from_slice(
-        &std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/release-query.json")).unwrap(),
+        &std::fs::read(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus/release-query.json"),
+        )
+        .unwrap(),
     )
     .unwrap();
     let golden: Value = serde_json::from_slice(
-        &std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/goldens/release-query.json")).unwrap(),
+        &std::fs::read(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/goldens/release-query.json"),
+        )
+        .unwrap(),
     )
     .unwrap();
     let mut texts = Vec::new();

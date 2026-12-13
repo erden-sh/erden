@@ -5,7 +5,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use erden_query::dataset::entailment::{DEFAULT_REASONER_LIMITS, QueryOptions, ReasonerPin, Regime, prepare};
+use erden_query::dataset::entailment::{
+    DEFAULT_REASONER_LIMITS, QueryOptions, ReasonerPin, Regime, prepare,
+};
 use erden_query::engine::seed_hex;
 use erden_query::harness::scratch_project;
 use serde_json::Value;
@@ -15,8 +17,10 @@ fn crate_path(relative: &str) -> PathBuf {
 }
 
 fn read_json(path: &Path) -> Value {
-    serde_json::from_str(&fs::read_to_string(path).unwrap_or_else(|error| panic!("{}: {error}", path.display())))
-        .unwrap()
+    serde_json::from_str(
+        &fs::read_to_string(path).unwrap_or_else(|error| panic!("{}: {error}", path.display())),
+    )
+    .unwrap()
 }
 
 #[test]
@@ -25,10 +29,16 @@ fn the_entailment_cache_answers_as_the_node_cli() {
     let goldens = crate_path("tests/goldens/entailment");
     let toolchain = read_json(&goldens.join("toolchain.json"));
     let reasoner = ReasonerPin {
-        version: toolchain["reasoner"]["version"].as_str().unwrap().to_owned(),
+        version: toolchain["reasoner"]["version"]
+            .as_str()
+            .unwrap()
+            .to_owned(),
         sha256: toolchain["reasoner"]["sha256"].as_str().unwrap().to_owned(),
     };
-    let scratch = std::env::temp_dir().join(format!("erden-query-entailment-test-{}", std::process::id()));
+    let scratch = std::env::temp_dir().join(format!(
+        "erden-query-entailment-test-{}",
+        std::process::id()
+    ));
     let _ = fs::remove_dir_all(&scratch);
     let mut failures = Vec::new();
     let mut checked = 0;
@@ -96,7 +106,9 @@ fn the_entailment_cache_answers_as_the_node_cli() {
                         golden["warm"],
                         prepared.summary()
                     ));
-                } else if seed_hex(&prepared.project.dataset.nquads) != golden["warmNquadsSha256"].as_str().unwrap() {
+                } else if seed_hex(&prepared.project.dataset.nquads)
+                    != golden["warmNquadsSha256"].as_str().unwrap()
+                {
                     failures.push(format!("{name} warm: the N-Quads differ"));
                 } else {
                     checked += 1;
@@ -115,10 +127,16 @@ fn entries_the_node_cli_would_not_read_are_misses() {
     let goldens = crate_path("tests/goldens/entailment");
     let toolchain = read_json(&goldens.join("toolchain.json"));
     let reasoner = ReasonerPin {
-        version: toolchain["reasoner"]["version"].as_str().unwrap().to_owned(),
+        version: toolchain["reasoner"]["version"]
+            .as_str()
+            .unwrap()
+            .to_owned(),
         sha256: toolchain["reasoner"]["sha256"].as_str().unwrap().to_owned(),
     };
-    let scratch = std::env::temp_dir().join(format!("erden-query-entailment-miss-{}", std::process::id()));
+    let scratch = std::env::temp_dir().join(format!(
+        "erden-query-entailment-miss-{}",
+        std::process::id()
+    ));
     let _ = fs::remove_dir_all(&scratch);
     let mut cases: Vec<(&str, &str, Box<dyn Fn(&mut Value)>)> = vec![
         (
@@ -154,7 +172,9 @@ fn entries_the_node_cli_would_not_read_are_misses() {
         (
             "pass-default",
             "other calculus digest",
-            Box::new(|entry| entry["reasoner"]["calculusDigest"] = format!("sha256:{}", "0".repeat(64)).into()),
+            Box::new(|entry| {
+                entry["reasoner"]["calculusDigest"] = format!("sha256:{}", "0".repeat(64)).into()
+            }),
         ),
         (
             "pass-default",
@@ -169,7 +189,9 @@ fn entries_the_node_cli_would_not_read_are_misses() {
         (
             "pass-default",
             "other profile digest",
-            Box::new(|entry| entry["profile"]["digest"] = format!("sha256:{}", "0".repeat(64)).into()),
+            Box::new(|entry| {
+                entry["profile"]["digest"] = format!("sha256:{}", "0".repeat(64)).into()
+            }),
         ),
         (
             "pass-default",
@@ -235,11 +257,17 @@ fn entries_through_a_link_or_a_fifo_are_refused() {
     let goldens = crate_path("tests/goldens/entailment");
     let toolchain = read_json(&goldens.join("toolchain.json"));
     let reasoner = ReasonerPin {
-        version: toolchain["reasoner"]["version"].as_str().unwrap().to_owned(),
+        version: toolchain["reasoner"]["version"]
+            .as_str()
+            .unwrap()
+            .to_owned(),
         sha256: toolchain["reasoner"]["sha256"].as_str().unwrap().to_owned(),
     };
     let golden = read_json(&goldens.join("pass-default.json"));
-    let scratch = std::env::temp_dir().join(format!("erden-query-entailment-guarded-{}", std::process::id()));
+    let scratch = std::env::temp_dir().join(format!(
+        "erden-query-entailment-guarded-{}",
+        std::process::id()
+    ));
     let _ = fs::remove_dir_all(&scratch);
     for kind in ["regular", "link", "fifo"] {
         let directory = scratch.join(kind);
@@ -271,7 +299,11 @@ fn entries_through_a_link_or_a_fifo_are_refused() {
                 golden["root"].as_str().unwrap().to_owned(),
             )),
         };
-        assert_eq!(prepare(&root, &options).is_ok(), kind == "regular", "{kind}");
+        assert_eq!(
+            prepare(&root, &options).is_ok(),
+            kind == "regular",
+            "{kind}"
+        );
     }
     let _ = fs::remove_dir_all(&scratch);
 }

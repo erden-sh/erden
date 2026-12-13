@@ -5,7 +5,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use erden_query::dataset::entailment::{DEFAULT_REASONER_LIMITS, QueryOptions, ReasonerPin, Regime};
+use erden_query::dataset::entailment::{
+    DEFAULT_REASONER_LIMITS, QueryOptions, ReasonerPin, Regime,
+};
 use erden_query::harness::scratch_project;
 use erden_query::questions::{QuestionsOptions, run_questions};
 use erden_query::worker::{WORKER_ARGUMENT, WorkerCommand};
@@ -16,8 +18,10 @@ fn crate_path(relative: &str) -> PathBuf {
 }
 
 fn read_json(path: &Path) -> Value {
-    serde_json::from_str(&fs::read_to_string(path).unwrap_or_else(|error| panic!("{}: {error}", path.display())))
-        .unwrap()
+    serde_json::from_str(
+        &fs::read_to_string(path).unwrap_or_else(|error| panic!("{}: {error}", path.display())),
+    )
+    .unwrap()
 }
 
 #[test]
@@ -29,10 +33,14 @@ fn questions_answer_as_the_node_cli() {
     let corpus = read_json(&crate_path("tests/corpus/corpus.json"));
     let toolchain = read_json(&crate_path("tests/goldens/entailment/toolchain.json"));
     let reasoner = ReasonerPin {
-        version: toolchain["reasoner"]["version"].as_str().unwrap().to_owned(),
+        version: toolchain["reasoner"]["version"]
+            .as_str()
+            .unwrap()
+            .to_owned(),
         sha256: toolchain["reasoner"]["sha256"].as_str().unwrap().to_owned(),
     };
-    let scratch = std::env::temp_dir().join(format!("erden-query-questions-test-{}", std::process::id()));
+    let scratch =
+        std::env::temp_dir().join(format!("erden-query-questions-test-{}", std::process::id()));
     let _ = fs::remove_dir_all(&scratch);
     let mut failures = Vec::new();
     let mut answered = 0;
@@ -56,17 +64,22 @@ fn questions_answer_as_the_node_cli() {
             .iter()
             .map(|arg| arg.as_str().unwrap())
             .collect();
-        let regime = args
-            .iter()
-            .position(|arg| *arg == "--regime")
-            .map(|index| match args[index + 1] {
-                "asserted" => Regime::Asserted,
-                _ => Regime::Entailed,
-            });
+        let regime =
+            args.iter()
+                .position(|arg| *arg == "--regime")
+                .map(|index| match args[index + 1] {
+                    "asserted" => Regime::Asserted,
+                    _ => Regime::Entailed,
+                });
         let selection: Vec<String> = case
             .get("selection")
             .and_then(Value::as_array)
-            .map(|items| items.iter().map(|item| item.as_str().unwrap().to_owned()).collect())
+            .map(|items| {
+                items
+                    .iter()
+                    .map(|item| item.as_str().unwrap().to_owned())
+                    .collect()
+            })
             .unwrap_or_default();
         let root_text = root.to_str().unwrap().to_owned();
         let dataset = QueryOptions {
@@ -74,7 +87,10 @@ fn questions_answer_as_the_node_cli() {
             reasoner: reasoner.clone(),
             limits: DEFAULT_REASONER_LIMITS,
             cache_directory: Some(cache),
-            locator_alias: Some((root_text.clone(), golden["root"].as_str().unwrap().to_owned())),
+            locator_alias: Some((
+                root_text.clone(),
+                golden["root"].as_str().unwrap().to_owned(),
+            )),
         };
         let command = QuestionsOptions {
             selection: &selection,
@@ -95,12 +111,22 @@ fn questions_answer_as_the_node_cli() {
                     warm["stderr"].as_str().unwrap_or(""),
                     warm["exit"].as_i64().unwrap_or(-1),
                 );
-                if (output.stdout.as_str(), output.stderr.as_str(), i64::from(output.exit)) == expected {
+                if (
+                    output.stdout.as_str(),
+                    output.stderr.as_str(),
+                    i64::from(output.exit),
+                ) == expected
+                {
                     answered += 1;
                 } else {
                     failures.push(format!(
                         "{name}:\n--- expected (exit {}) ---\n{}{}\n--- got (exit {}) ---\n{}{}",
-                        expected.2, expected.0, expected.1, output.exit, output.stdout, output.stderr
+                        expected.2,
+                        expected.0,
+                        expected.1,
+                        output.exit,
+                        output.stdout,
+                        output.stderr
                     ));
                 }
             }
@@ -122,14 +148,25 @@ fn expected_results_through_a_link_or_a_fifo_cannot_be_read() {
     };
     let toolchain = read_json(&crate_path("tests/goldens/entailment/toolchain.json"));
     let reasoner = ReasonerPin {
-        version: toolchain["reasoner"]["version"].as_str().unwrap().to_owned(),
+        version: toolchain["reasoner"]["version"]
+            .as_str()
+            .unwrap()
+            .to_owned(),
         sha256: toolchain["reasoner"]["sha256"].as_str().unwrap().to_owned(),
     };
-    let scratch = std::env::temp_dir().join(format!("erden-query-questions-guarded-{}", std::process::id()));
+    let scratch = std::env::temp_dir().join(format!(
+        "erden-query-questions-guarded-{}",
+        std::process::id()
+    ));
     let _ = fs::remove_dir_all(&scratch);
     let expected = "questions/expected/names.srj";
     for kind in ["regular", "link", "fifo"] {
-        let root = scratch_project(&crate_path("tests/corpus"), "questions", &scratch.join(kind)).unwrap();
+        let root = scratch_project(
+            &crate_path("tests/corpus"),
+            "questions",
+            &scratch.join(kind),
+        )
+        .unwrap();
         let file = root.join(expected);
         match kind {
             "link" => {

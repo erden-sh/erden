@@ -36,6 +36,9 @@ fn refuses_what_n3_refuses_or_this_reader_does_not_read() {
         "<a:s> <a:p> 1 .",
         "<a:s> <a:p> \"\"\"x\"\"\" .",
     ] {
-        assert!(assemble(&[source(text, Syntax::NTriples)]).is_err(), "{text}");
+        assert!(
+            assemble(&[source(text, Syntax::NTriples)]).is_err(),
+            "{text}"
+        );
     }
 }
