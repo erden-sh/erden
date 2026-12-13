@@ -10,12 +10,12 @@ import { test } from 'node:test';
 import {
     NOTICE_SETS,
     cargoLockDigest,
+    manifestDigests,
     keptLicenseProblems,
     lockedComponents,
     noticeSetOf,
 } from '../../native-cli/qualification/generate-notices.mjs';
 import {
-    ALLOWED_CODE_LICENSES,
     portedDigest,
     portedEntriesFor,
     portedNoticeProblems,
@@ -184,22 +184,6 @@ test('Rust comments are read without string, raw string or character literals', 
 
 test('every Rust file with third-party code is in PORTED.json, with its license kept, pinned and allowed', (context) => {
     assert.deepEqual(portedProblems(root), []);
-    assert.deepEqual([...ALLOWED_CODE_LICENSES].sort(), [
-        '0BSD',
-        'Apache-2.0',
-        'BSD-2-Clause',
-        'BSD-3-Clause',
-        'BSL-1.0',
-        'CC0-1.0',
-        'CDLA-Permissive-2.0',
-        'ISC',
-        'MIT',
-        'MIT-0',
-        'Unicode-3.0',
-        'Unlicense',
-        'Zlib',
-    ]);
-
     const copy = mkdtempSync(join(tmpdir(), 'erden-ported-'));
     context.after(() => rmSync(copy, { recursive: true, force: true }));
     const portedJson = join(copy, 'native-cli', 'qualification', 'ported', 'PORTED.json');
@@ -219,6 +203,10 @@ test('every Rust file with third-party code is in PORTED.json, with its license 
             { recursive: true },
         );
         cpSync(join(root, 'pnpm-lock.yaml'), join(copy, 'pnpm-lock.yaml'));
+        cpSync(
+            join(root, 'native-cli', 'qualification', 'license-policy.json'),
+            join(copy, 'native-cli', 'qualification', 'license-policy.json'),
+        );
         return JSON.parse(readFileSync(portedJson, 'utf8'));
     }
     function edit(change) {
@@ -281,15 +269,37 @@ test('every Rust file with third-party code is in PORTED.json, with its license 
         'rdf-canonize@5.0.0: ported/rdf-canonize@5.0.0/COPYING is not listed',
     ]);
 
-    // A license off the allowed code list, and an entry not pinned to a commit.
+    // Licenses the native front's policy refuses for code (denied, unknown, content-only, alternative-only alone),
+    // and an entry not pinned to a commit. The policy is the crates' own (license-policy.json), not a second list.
+    for (const license of ['GPL-3.0-only', 'SSPL-1.0', 'CC-BY-4.0', 'LGPL-2.1-or-later', 'LicenseRef-Mine']) {
+        edit((ported) => {
+            ported.entries['n3@2.1.1'].license = license;
+        });
+        const problems = portedProblems(copy);
+        assert.equal(problems.length, 1, `${license}: ${problems.join('; ')}`);
+        assert.ok(problems[0].startsWith(`n3@2.1.1: the license policy refuses ${license} (`), problems[0]);
+    }
+    for (const license of ['MIT', 'BSD-3-Clause', 'ISC', 'MIT OR GPL-3.0-only', 'Unlicense', 'BSL-1.0']) {
+        edit((ported) => {
+            ported.entries['n3@2.1.1'].license = license;
+        });
+        assert.deepEqual(portedProblems(copy), [], license);
+    }
     edit((ported) => {
-        ported.entries['n3@2.1.1'].license = 'GPL-3.0-only';
         ported.entries['semver@7.8.5'].commit = 'v7.8.5';
     });
     assert.deepEqual(portedProblems(copy), [
-        'n3@2.1.1: GPL-3.0-only is not on the allowed code license list',
         'semver@7.8.5: no full upstream commit',
         "semver@7.8.5: the URL of LICENSE is not at the entry's commit",
+    ]);
+
+    // Ported code outside the native-* crates, whose notices no front carries.
+    edit((ported) => {
+        ported.entries['rdf-canonize@5.0.0'].files.push('turtle.rs');
+    });
+    cpSync(join(root, 'native-gate', 'src', 'turtle.rs'), join(copy, 'turtle.rs'));
+    assert.deepEqual(portedProblems(copy), [
+        'rdf-canonize@5.0.0: turtle.rs is outside the native-* crates, whose notices the fronts carry',
     ]);
 
     // An entry that no longer lists a file with its code.
@@ -310,24 +320,64 @@ test('each front notice set carries every ported entry of the crates it links, a
         portedDigest(root),
         'ported/PORTED.json changed: run node native-cli/qualification/generate-notices.mjs',
     );
-    // The gate front links the native gate and the engines; the launcher links the front alone.
-    const linked = {
-        gate: ['erden-front', 'erden-gate', 'erden-reasoner', 'erden-shacl'],
-        launcher: ['erden-front'],
-    };
-    assert.deepEqual(Object.keys(index.ported).sort(), Object.keys(linked).sort());
-    for (const [set, crates] of Object.entries(linked)) {
-        const entries = portedEntriesFor(crates, root);
-        const keys = entries.map(({ key }) => key);
+    // Erden's own crates each set links, as generate-notices.mjs read them from `cargo metadata --filter-platform`. Any
+    // change to an own crate's Cargo.toml (a new path dependency, a target cfg) or to Cargo.lock needs a regeneration,
+    // which reads them again, so a crate newly linked into a front cannot go without its PORTED.json notices.
+    assert.deepEqual(
+        index.cargoManifests,
+        manifestDigests(Object.keys(index.cargoManifests), root),
+        'A Cargo.toml of an own crate changed: run node native-cli/qualification/generate-notices.mjs',
+    );
+    assert.ok(Object.hasOwn(index.cargoManifests, 'native-cli/Cargo.toml'));
+    assert.deepEqual(Object.keys(index.ported).sort(), Object.keys(index.linkedCrates).sort());
+    for (const [set, crates] of Object.entries(index.linkedCrates)) {
+        const entries = portedEntriesFor(Object.keys(crates), root);
         assert.deepEqual(
             index.ported[set],
             Object.fromEntries(entries.map(({ key, entry }) => [key, entry.license])),
             set,
         );
-        assert.deepEqual(portedNoticeProblems(join(qualification, set), keys, root), [], set);
+        assert.deepEqual(
+            portedNoticeProblems(
+                join(qualification, set),
+                entries.map(({ key }) => key),
+                root,
+            ),
+            [],
+            set,
+        );
+    }
+
+    // Every release archive with a front (bin/erden) carries its set's notices (release/build-cli-archive.mjs copies
+    // the set to THIRD-PARTY-NOTICES/erden-front/; the npm platform packages are the archives). Only linux-x64's front
+    // links the native gate (native-cli/Cargo.toml: linux, x86_64, glibc), so only it carries n3 and rdf-canonize.
+    const shipsGate = Object.keys(RELEASE_PLATFORMS)
+        .filter((platform) => shipsFront(platform))
+        .filter((platform) => Object.hasOwn(index.linkedCrates[noticeSetOf(frontTargetOf(platform))], 'erden-gate'));
+    assert.deepEqual(shipsGate, ['linux-x64']);
+    for (const platform of Object.keys(RELEASE_PLATFORMS).filter((name) => shipsFront(name))) {
+        const set = noticeSetOf(frontTargetOf(platform));
+        const keys = portedEntriesFor(Object.keys(index.linkedCrates[set]), root).map(({ key }) => key);
+        assert.deepEqual(portedNoticeProblems(join(qualification, set), keys, root), [], platform);
     }
     assert.equal(index.ported.gate['n3@2.1.1'], 'MIT');
     assert.equal(index.ported.gate['rdf-canonize@5.0.0'], 'BSD-3-Clause');
+
+    // Were a front to link another crate with ported code (the launcher the native gate, or any front
+    // native-package-format), its committed notices would lack those entries, and this test fails.
+    for (const [set, crate, missing] of [
+        ['launcher', 'erden-gate', ['n3@2.1.1', 'rdf-canonize@5.0.0']],
+        ['gate', 'erden-package-format', ['semver@7.8.5']],
+    ]) {
+        const keys = portedEntriesFor([...Object.keys(index.linkedCrates[set]), crate], root).map(({ key }) => key);
+        assert.deepEqual(
+            portedNoticeProblems(join(qualification, set), keys, root).filter((problem) =>
+                problem.startsWith('THIRD-PARTY-NOTICES.md has no notice'),
+            ),
+            missing.map((key) => `THIRD-PARTY-NOTICES.md has no notice of ported ${key}`),
+            `${set} + ${crate}`,
+        );
+    }
 
     const copy = mkdtempSync(join(tmpdir(), 'erden-ported-notices-'));
     context.after(() => rmSync(copy, { recursive: true, force: true }));

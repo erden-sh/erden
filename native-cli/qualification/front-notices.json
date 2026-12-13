@@ -1,7 +1,24 @@
 {
     "schemaVersion": 1,
     "cargoLockSha256": "sha256:de8878ed17b8dfcb6455c8fbbd459ea44b7698b7633f3bdab1bd49002c8a5770",
-    "portedSha256": "sha256:63d0d4a756b113441ebc1f9e5249e0a836bd5b7f96ef7a68a24543b2714111b1",
+    "portedSha256": "sha256:bb4d9ab45efedaf973a3d585199c84dfc7b1a4595b6509bcaccc46085158d336",
+    "linkedCrates": {
+        "launcher": {
+            "erden-front": "0.1.0"
+        },
+        "gate": {
+            "erden-front": "0.1.0",
+            "erden-gate": "0.1.0",
+            "erden-reasoner": "0.1.0",
+            "erden-shacl": "0.1.0"
+        }
+    },
+    "cargoManifests": {
+        "native-cli/Cargo.toml": "sha256:c9943c0e7af9b79d5084f593cd26dd3d033a6ce87a474e8200c964a912b2d7df",
+        "native-gate/Cargo.toml": "sha256:5951b7140b857a8f54f2675b7b28e5b2f69ee693d2e9ea9c2d64810e5d23f894",
+        "reasoner/erden-reasoner/Cargo.toml": "sha256:14f2ef55209c6c7719c369e700de75da8f185846c6d945c359deea4bf8669a76",
+        "shacl/erden-shacl/Cargo.toml": "sha256:ce927ae62796d77d38dd0d8bd1f6066523dbafe69de032555911aa17c960a0b3"
+    },
     "ported": {
         "launcher": {},
         "gate": {

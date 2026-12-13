@@ -12,30 +12,26 @@
 // - give a third-party npm package of the lockfile with an exact version (`<name> 1.2.3` or `<name>@1.2.3`) that no
 //   entry names, unless PORTED.json's `mentions` lists the file for that package with why no code came from it.
 // An entry is a problem when a listed file is missing, a license file is missing, unlisted or not of its recorded
-// SHA-256, its license is not on the allowed code list, or it is not pinned to a full commit.
+// SHA-256, its license is refused by the native front's license policy (as code: no content-only license), a listed
+// file is outside the native-* crates, or it is not pinned to a full commit.
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 
+import { selectLicenses } from '../../reasoner/qualification/license-policy.mjs';
+
 const qualification = import.meta.dirname;
 const repository = resolve(qualification, '..', '..');
 
-/** The licenses ported code may carry (the owner's code policy). Kept here, not in PORTED.json, which it checks. */
-export const ALLOWED_CODE_LICENSES = Object.freeze([
-    '0BSD',
-    'Apache-2.0',
-    'BSD-2-Clause',
-    'BSD-3-Clause',
-    'BSL-1.0',
-    'CC0-1.0',
-    'CDLA-Permissive-2.0',
-    'ISC',
-    'MIT',
-    'MIT-0',
-    'Unicode-3.0',
-    'Unlicense',
-    'Zlib',
-]);
+/**
+ * The licenses `entry.license` selects under the native front's license policy (license-policy.json, read with
+ * reasoner/qualification/license-policy.mjs, the release's code and content rules): ported code is code, so a
+ * content-only license is refused as for any crate. Throws when the policy refuses it.
+ */
+export function portedLicenseSelection(key, entry, root = repository) {
+    const policy = JSON.parse(readFileSync(join(root, 'native-cli', 'qualification', 'license-policy.json'), 'utf8'));
+    return selectLicenses(entry.license, policy, `ported ${key}`, { codeIn: () => ['it is ported code'] });
+}
 
 /** Port wording, and the words after it that say where the code came from. */
 const PORT_WORDING =
@@ -191,8 +187,10 @@ export function portedProblems(root = repository) {
         }
     }
     for (const [key, entry] of entries) {
-        if (!ALLOWED_CODE_LICENSES.includes(entry.license)) {
-            problems.push(`${key}: ${String(entry.license)} is not on the allowed code license list`);
+        try {
+            portedLicenseSelection(key, entry, root);
+        } catch (error) {
+            problems.push(`${key}: the license policy refuses ${String(entry.license)} (${error.message})`);
         }
         if (typeof entry.commit !== 'string' || !/^[0-9a-f]{40}$/u.test(entry.commit)) {
             problems.push(`${key}: no full upstream commit`);
@@ -214,6 +212,10 @@ export function portedProblems(root = repository) {
         for (const file of entry.files ?? []) {
             if (!existsSync(join(root, file))) {
                 problems.push(`${key}: ${file} is missing`);
+            }
+            // The fronts' notices carry the native-* crates; an engine binary carries its engine's own notices.
+            if (!/^native-[a-z0-9-]+\//u.test(file)) {
+                problems.push(`${key}: ${file} is outside the native-* crates, whose notices the fronts carry`);
             }
         }
         for (const file of Object.keys(entry.references ?? {})) {
