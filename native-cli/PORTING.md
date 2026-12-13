@@ -97,11 +97,13 @@ serde (derive), serde_json, sha2, crc32fast (the `.erdenpkg` gzip CRC), libc. No
   `prefer-post-quantum`, X25519MLKEM768; see WORKER-RULES.md and tls-audit.md). It is added in one coordinated change,
   never by a port, and never ring. Until then a port that needs the network hands off. Tests use local stub servers.
 - The local query engine: native-query (`erden-query`, linux x64 glibc only, like the native gate) with oxigraph 0.5.9
-  and the WebAssembly build's sparopt (`[patch.crates-io]`). It needs `--cfg getrandom_backend="custom"`
-  (native-cli/.cargo/config.toml; a build that sets RUSTFLAGS must add it, as release/build-front.mjs does). The
-  front's executable is also the query worker (`--erden-internal-query-worker`, dispatched first in main.rs). Crates
-  that publish no license file take a standard text from license-policy.json `withoutLicenseFile`, and the vendored
-  sparopt is recorded as the published crate (`vendored`).
+  and the WebAssembly build's sparopt and spareval (`[patch.crates-io]`). It needs
+  `--cfg getrandom_backend="custom"` in RUSTFLAGS and RUSTDOCFLAGS: no Cargo configuration may reach a front build
+  (release/build-front.mjs refuses one), so scripts/gate.mjs, CI and the Linux release builds pass it; by hand,
+  `RUSTFLAGS='--cfg getrandom_backend="custom"' cargo build`. The front's executable is also the query worker
+  (`--erden-internal-query-worker` with a per-launch token, dispatched first in main.rs). Crates that publish no
+  license file take their upstream texts from qualification/licenses/ (PROVENANCE.json), and the vendored crates are
+  recorded as the published ones (license-policy.json `vendored`).
 - Not here yet: YAML/TOML/JSONC manifest parsers (hand off).
 - License policy for any later addition: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, 0BSD, CC0-1.0, Zlib,
   Unicode-3.0 and CDLA-Permissive-2.0 only, on the full SPDX expression of every transitive crate; no GPL, AGPL, LGPL

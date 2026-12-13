@@ -6,7 +6,8 @@
 //! renames each blank node, `BNODE()`, CONSTRUCT templates) from `rand`'s thread generator, which seeds itself, and
 //! reseeds after 64 KiB of output, from getrandom; so the same stream gives the same labels.
 //!
-//! This crate is built with `--cfg getrandom_backend="custom"` (.cargo/config.toml), so getrandom 0.3 calls
+//! This crate is built with `--cfg getrandom_backend="custom"` (native-query/.cargo/config.toml here, RUSTFLAGS in
+//! native-cli's builds), so getrandom 0.3 calls
 //! `__getrandom_v03_custom` below. While the calling thread has a seed set ([`Seeded`]), it serves the xorshift
 //! stream; otherwise it serves the operating system's entropy, so nothing else in a process that links this crate
 //! becomes predictable. A batch runs on a fresh thread, so `rand`'s thread generator starts from the seed exactly as a

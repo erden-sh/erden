@@ -6,7 +6,7 @@
 // Without this cfg getrandom silently takes OS entropy, and blank-node labels stop matching the Node.js CLI.
 #[cfg(not(getrandom_backend = "custom"))]
 compile_error!(
-    "build with RUSTFLAGS --cfg getrandom_backend=\"custom\" (native-query/.cargo/config.toml sets it)"
+    "build with RUSTFLAGS --cfg getrandom_backend=\"custom\" (native-query/.cargo/config.toml sets it for this crate; native-cli's builds pass it in RUSTFLAGS, as scripts/gate.mjs and release/build-front.mjs do)"
 );
 
 pub mod clock;

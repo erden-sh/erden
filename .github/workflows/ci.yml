@@ -109,8 +109,13 @@ jobs:
             # wall-clock limits that an unoptimized build overruns.
             - run: cargo test --release --locked
               working-directory: native-gate
+            # native-query's getrandom backend, which this front (linux x64 glibc) links; no Cargo configuration may
+            # reach a front build (release/build-front.mjs), so the cfg is passed here (scripts/gate.mjs does the same).
             - run: cargo test --release --locked
               working-directory: native-cli
+              env:
+                  RUSTFLAGS: '--cfg getrandom_backend="custom"'
+                  RUSTDOCFLAGS: '--cfg getrandom_backend="custom"'
 
     distribution-windows:
         # actions: read lets build-from-source.mjs fetch the minted engine binary when this runner image builds other
