@@ -68,7 +68,10 @@ fn questions_answer_as_the_node_cli() {
             selection: &selection,
             cwd: &root_text,
             json: args.contains(&"--json"),
-            timeout_seconds: 60,
+            timeout_seconds: args
+                .iter()
+                .position(|arg| *arg == "--timeout")
+                .map_or(60, |index| args[index + 1].parse().unwrap()),
             allow_incomplete: args.contains(&"--allow-incomplete"),
         };
         let warm = &golden["warm"];

@@ -1,0 +1,11 @@
+{
+    "schemaVersion": 1,
+    "canonicalIri": "https://example.invalid/erden/query-corpus/questions-timeout",
+    "alias": "@example/query-corpus-questions-timeout",
+    "ownedIriPrefixes": ["https://example.invalid/erden/query-corpus/questions-timeout#"],
+    "title": "Query corpus: a question no engine answers within its --timeout",
+    "sources": {
+        "ontology": ["ontology.ttl"],
+        "competencyQuestions": ["heavy.rq"]
+    }
+}

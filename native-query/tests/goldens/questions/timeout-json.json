@@ -1,0 +1,14 @@
+{
+    "root": "/tmp/erden-query-entailment/questions-timeout",
+    "cacheFiles": {},
+    "cold": {
+        "exit": 3,
+        "stdout": "{\n  \"schema\": \"erden.local-questions-result/v1\",\n  \"project\": {\n    \"canonicalIri\": \"https://example.invalid/erden/query-corpus/questions-timeout\",\n    \"manifest\": \"erden.config.json\"\n  },\n  \"regime\": {\n    \"entailmentRegime\": \"http://www.w3.org/ns/entailment/Simple\"\n  },\n  \"completeness\": {\n    \"complete\": true,\n    \"reasons\": []\n  },\n  \"dataset\": {\n    \"quadCounts\": {\n      \"declared\": 1,\n      \"inferred\": 0\n    }\n  },\n  \"summary\": {\n    \"questions\": 1,\n    \"met\": 0,\n    \"failed\": 1,\n    \"incomplete\": 0\n  },\n  \"questions\": [\n    {\n      \"id\": \"root:competency-questions:0000\",\n      \"file\": \"heavy.rq\",\n      \"ask\": \"How many combinations of six numbers below 100 are there?\",\n      \"expect\": \"rows == 1\",\n      \"regime\": \"asserted\",\n      \"rows\": null,\n      \"ok\": false,\n      \"blocking\": true,\n      \"expectedToFail\": false,\n      \"reason\": \"no answer within 1 s (--timeout)\",\n      \"completeness\": {\n        \"complete\": true,\n        \"reasons\": []\n      }\n    }\n  ]\n}\n",
+        "stderr": ""
+    },
+    "warm": {
+        "exit": 3,
+        "stdout": "{\n  \"schema\": \"erden.local-questions-result/v1\",\n  \"project\": {\n    \"canonicalIri\": \"https://example.invalid/erden/query-corpus/questions-timeout\",\n    \"manifest\": \"erden.config.json\"\n  },\n  \"regime\": {\n    \"entailmentRegime\": \"http://www.w3.org/ns/entailment/Simple\"\n  },\n  \"completeness\": {\n    \"complete\": true,\n    \"reasons\": []\n  },\n  \"dataset\": {\n    \"quadCounts\": {\n      \"declared\": 1,\n      \"inferred\": 0\n    }\n  },\n  \"summary\": {\n    \"questions\": 1,\n    \"met\": 0,\n    \"failed\": 1,\n    \"incomplete\": 0\n  },\n  \"questions\": [\n    {\n      \"id\": \"root:competency-questions:0000\",\n      \"file\": \"heavy.rq\",\n      \"ask\": \"How many combinations of six numbers below 100 are there?\",\n      \"expect\": \"rows == 1\",\n      \"regime\": \"asserted\",\n      \"rows\": null,\n      \"ok\": false,\n      \"blocking\": true,\n      \"expectedToFail\": false,\n      \"reason\": \"no answer within 1 s (--timeout)\",\n      \"completeness\": {\n        \"complete\": true,\n        \"reasons\": []\n      }\n    }\n  ]\n}\n",
+        "stderr": ""
+    }
+}

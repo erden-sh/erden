@@ -557,6 +557,26 @@
             "name": "report-json",
             "project": "entail-report",
             "args": ["--json"]
+        },
+        {
+            "name": "timeout-table",
+            "project": "questions-timeout",
+            "args": ["--timeout", "1"]
+        },
+        {
+            "name": "timeout-json",
+            "project": "questions-timeout",
+            "args": ["--json", "--timeout", "1"]
+        },
+        {
+            "name": "unavailable-table",
+            "project": "questions-unavailable",
+            "args": []
+        },
+        {
+            "name": "unavailable-json",
+            "project": "questions-unavailable",
+            "args": ["--json"]
         }
     ],
     "sources": [
