@@ -52,7 +52,11 @@ impl Serializer {
         match value {
             Term::Variable(name) => Ok(format!("?{name}")),
             Term::Iri(iri) => self.charge(format!("<{iri}>")),
-            Term::Literal { value, language, datatype } => {
+            Term::Literal {
+                value,
+                language,
+                datatype,
+            } => {
                 let mut text = quote(value);
                 if let Some(language) = language {
                     text.push('@');
@@ -122,9 +126,18 @@ impl Serializer {
                 format!("({arg} {} ({list}))", if *negated { "NOT IN" } else { "IN" })
             }
             Expression::Exists { negated, group } => {
-                format!("{} {}", if *negated { "NOT EXISTS" } else { "EXISTS" }, self.group(group)?)
+                format!(
+                    "{} {}",
+                    if *negated { "NOT EXISTS" } else { "EXISTS" },
+                    self.group(group)?
+                )
             }
-            Expression::Aggregate { name, distinct, arg, separator } => {
+            Expression::Aggregate {
+                name,
+                distinct,
+                arg,
+                separator,
+            } => {
                 let arg = match arg {
                     None => "*".to_owned(),
                     Some(arg) => self.expression(arg)?,
@@ -177,7 +190,11 @@ impl Serializer {
     }
 
     fn select(&mut self, ast: &SelectQuery, limit_override: Option<u32>) -> Result<String> {
-        let mut parts = vec![if ast.distinct { "SELECT DISTINCT".to_owned() } else { "SELECT".to_owned() }];
+        let mut parts = vec![if ast.distinct {
+            "SELECT DISTINCT".to_owned()
+        } else {
+            "SELECT".to_owned()
+        }];
         parts.push(match &ast.projection {
             None => "*".to_owned(),
             Some(items) => {
@@ -352,13 +369,15 @@ fn exists_groups(value: &Expression) -> Vec<&Group> {
     match value {
         Expression::Exists { group, .. } => vec![group],
         Expression::Call { args, .. } => args.iter().flat_map(exists_groups).collect(),
-        Expression::In { arg, list, .. } => {
-            std::iter::once(arg.as_ref()).chain(list.iter()).flat_map(exists_groups).collect()
-        }
+        Expression::In { arg, list, .. } => std::iter::once(arg.as_ref())
+            .chain(list.iter())
+            .flat_map(exists_groups)
+            .collect(),
         Expression::Cast { arg, .. } | Expression::Unary { arg, .. } => exists_groups(arg),
-        Expression::Chain { first, rest } => {
-            std::iter::once(first.as_ref()).chain(rest.iter().map(|(_, arg)| arg)).flat_map(exists_groups).collect()
-        }
+        Expression::Chain { first, rest } => std::iter::once(first.as_ref())
+            .chain(rest.iter().map(|(_, arg)| arg))
+            .flat_map(exists_groups)
+            .collect(),
         Expression::Aggregate { arg, .. } => arg.as_deref().map(exists_groups).unwrap_or_default(),
         Expression::Term(_) => Vec::new(),
     }
@@ -423,7 +442,10 @@ fn check_select(ast: &SelectQuery, grouped: bool) -> Result<()> {
                 if grouped {
                     let mut free = HashSet::new();
                     expression_variables(expression, &mut free, true);
-                    if free.iter().any(|name| !keys.contains(name.as_str()) && !projected.contains(name.as_str())) {
+                    if free
+                        .iter()
+                        .any(|name| !keys.contains(name.as_str()) && !projected.contains(name.as_str()))
+                    {
                         return reject("query-invalid");
                     }
                 }
@@ -445,7 +467,11 @@ fn expression_depth(value: &Expression) -> usize {
         Expression::Aggregate { arg, .. } => 1 + arg.as_deref().map_or(0, expression_depth),
         Expression::Call { args, .. } => 1 + args.iter().map(expression_depth).max().unwrap_or(0),
         Expression::In { arg, list, .. } => {
-            1 + std::iter::once(arg.as_ref()).chain(list.iter()).map(expression_depth).max().unwrap_or(0)
+            1 + std::iter::once(arg.as_ref())
+                .chain(list.iter())
+                .map(expression_depth)
+                .max()
+                .unwrap_or(0)
         }
         Expression::Cast { arg, .. } | Expression::Unary { arg, .. } => 1 + expression_depth(arg),
         Expression::Chain { first, rest } => {
@@ -475,7 +501,10 @@ fn check_expression_depth(ast: &Ast) -> Result<()> {
         group_expressions(group, &mut roots);
     }
     roots.extend(solution_expressions(ast));
-    if roots.into_iter().any(|root| expression_depth(root) > L::MAX_EXPRESSION_DEPTH) {
+    if roots
+        .into_iter()
+        .any(|root| expression_depth(root) > L::MAX_EXPRESSION_DEPTH)
+    {
         return reject("depth-limit");
     }
     Ok(())
@@ -505,9 +534,10 @@ pub fn parse_utf16(text: &[u16]) -> Result<ParsedReleaseQuery> {
     let projection = match &ast {
         Ast::Ask { .. } => Some(Vec::new()),
         Ast::Select(SelectQuery { projection: None, .. }) => None,
-        Ast::Select(SelectQuery { projection: Some(items), .. }) => {
-            Some(items.iter().map(|item| item.name().to_owned()).collect())
-        }
+        Ast::Select(SelectQuery {
+            projection: Some(items),
+            ..
+        }) => Some(items.iter().map(|item| item.name().to_owned()).collect()),
     };
     Ok(ParsedReleaseQuery {
         form: ast.form(),

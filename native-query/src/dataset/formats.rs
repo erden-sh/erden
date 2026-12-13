@@ -80,7 +80,10 @@ struct Relabeller {
 impl Relabeller {
     fn label(&mut self, value: &str) -> String {
         let next = self.labels.len() + 1;
-        self.labels.entry(value.to_owned()).or_insert_with(|| format!("{}{next}", self.prefix)).clone()
+        self.labels
+            .entry(value.to_owned())
+            .or_insert_with(|| format!("{}{next}", self.prefix))
+            .clone()
     }
 }
 
@@ -98,7 +101,9 @@ fn convert(term: OxTerm, relabel: &mut Relabeller) -> Result<Term, Refusal> {
                 if language.contains("--") {
                     return refuse("a language tag holds --");
                 }
-                let direction = literal.direction().map(|direction| direction.to_string().to_lowercase());
+                let direction = literal
+                    .direction()
+                    .map(|direction| direction.to_string().to_lowercase());
                 Literal::tagged(literal.value().to_owned(), language, direction).into()
             }
         }
@@ -112,7 +117,12 @@ impl From<Literal> for Term {
     }
 }
 
-fn parse_with_oxigraph(text: &str, media_type: &str, base_iri: &str, blank_prefix: &str) -> Result<Vec<Triple>, Refusal> {
+fn parse_with_oxigraph(
+    text: &str,
+    media_type: &str,
+    base_iri: &str,
+    blank_prefix: &str,
+) -> Result<Vec<Triple>, Refusal> {
     // As the JavaScript binding's `rdf_format`: a media type names the format.
     let Some(format) = RdfFormat::from_media_type(media_type) else {
         return refuse(format!("{media_type} is not a format Oxigraph reads"));
@@ -120,7 +130,10 @@ fn parse_with_oxigraph(text: &str, media_type: &str, base_iri: &str, blank_prefi
     let parser = RdfParser::from_format(format)
         .with_base_iri(base_iri)
         .map_err(|error| Refusal(format!("the base IRI is invalid: {error}")))?;
-    let mut relabel = Relabeller { prefix: blank_prefix.to_owned(), labels: HashMap::new() };
+    let mut relabel = Relabeller {
+        prefix: blank_prefix.to_owned(),
+        labels: HashMap::new(),
+    };
     let mut triples = Vec::new();
     // The binding reads an iterable input (`[text]`) through `for_reader`.
     for quad in parser.for_reader(text.as_bytes()) {
@@ -135,7 +148,11 @@ fn parse_with_oxigraph(text: &str, media_type: &str, base_iri: &str, blank_prefi
         let subject = convert(subject, &mut relabel)?;
         let predicate = Term::Iri(quad.predicate.into_string());
         let object = convert(quad.object, &mut relabel)?;
-        triples.push(Triple { subject, predicate, object });
+        triples.push(Triple {
+            subject,
+            predicate,
+            object,
+        });
     }
     Ok(triples)
 }
@@ -180,7 +197,10 @@ fn index_of(text: &[u16], needle: &str, from: usize) -> Option<usize> {
 }
 
 fn index_of_unit(text: &[u16], unit: u16, from: usize) -> Option<usize> {
-    text.get(from..)?.iter().position(|&candidate| candidate == unit).map(|offset| from + offset)
+    text.get(from..)?
+        .iter()
+        .position(|&candidate| candidate == unit)
+        .map(|offset| from + offset)
 }
 
 /// `[...text.matchAll(/<keyword>/giu)]` positions: ASCII letters match either case (no other character folds to the
@@ -236,7 +256,10 @@ fn encoding_refusal(text: &[u16]) -> Option<String> {
         while is_xml_space(declaration.get(index).copied()) {
             index += 1;
         }
-        let Some(&quote) = declaration.get(index).filter(|&&unit| unit == QUOTE || unit == APOSTROPHE) else {
+        let Some(&quote) = declaration
+            .get(index)
+            .filter(|&&unit| unit == QUOTE || unit == APOSTROPHE)
+        else {
             continue;
         };
         let value_start = index + 1;
@@ -390,7 +413,8 @@ fn read_internal_subset(cursor: &mut Cursor<'_>, entities: &mut EntityDeclaratio
             cursor.skip_past("?>", "a processing instruction in the internal subset")?;
         } else if cursor.starts_with("<!ENTITY") {
             read_entity(cursor, entities)?;
-        } else if cursor.starts_with("<!ELEMENT") || cursor.starts_with("<!ATTLIST") || cursor.starts_with("<!NOTATION") {
+        } else if cursor.starts_with("<!ELEMENT") || cursor.starts_with("<!ATTLIST") || cursor.starts_with("<!NOTATION")
+        {
             cursor.skip_declaration()?;
         } else if unit == PERCENT {
             return Err("the internal subset references a parameter entity".into());
@@ -444,13 +468,21 @@ fn tag_end(text: &[u16], start: usize) -> Option<usize> {
     None
 }
 
-const MARKUP_TERMINATORS: [(&str, &str); 5] = [("<!--", "-->"), ("<![CDATA[", "]]>"), ("<?", "?>"), ("<!", ">"), ("</", ">")];
+const MARKUP_TERMINATORS: [(&str, &str); 5] = [
+    ("<!--", "-->"),
+    ("<![CDATA[", "]]>"),
+    ("<?", "?>"),
+    ("<!", ">"),
+    ("</", ">"),
+];
 
 fn nesting_refusal(text: &[u16], from: usize) -> Option<String> {
     let mut depth: i64 = 0;
     let mut index = index_of_unit(text, LESS, from);
     while let Some(at) = index {
-        let markup = MARKUP_TERMINATORS.iter().find(|(opening, _)| starts_with(text, at, opening));
+        let markup = MARKUP_TERMINATORS
+            .iter()
+            .find(|(opening, _)| starts_with(text, at, opening));
         let end = match markup {
             None => {
                 let end = tag_end(text, at);
@@ -492,7 +524,10 @@ fn document_type(text: &[u16]) -> Result<usize, String> {
     if document_types.len() > 1 {
         return Err("the document declares more than one document type".into());
     }
-    let mut cursor = Cursor { text, position: first + "<!DOCTYPE".len() };
+    let mut cursor = Cursor {
+        text,
+        position: first + "<!DOCTYPE".len(),
+    };
     let mut entities = EntityDeclarations::default();
     cursor.skip_whitespace();
     cursor.read_name("the document type")?;
@@ -509,10 +544,16 @@ fn document_type(text: &[u16]) -> Result<usize, String> {
         return Err("the document type declaration is not closed".into());
     }
     cursor.position += 1;
-    if entity_declarations.iter().any(|&position| position < first || position >= cursor.position) {
+    if entity_declarations
+        .iter()
+        .any(|&position| position < first || position >= cursor.position)
+    {
         return Err("an entity is declared outside the internal subset".into());
     }
-    if entity_declarations.iter().any(|position| !entities.positions.contains(position)) {
+    if entity_declarations
+        .iter()
+        .any(|position| !entities.positions.contains(position))
+    {
         return Err("an entity declaration appears where the scan did not read it as one".into());
     }
     if expanded_bytes(text, cursor.position, &entities.sizes) > MAX_EXPANDED_ENTITY_BYTES {
@@ -555,7 +596,11 @@ fn string_end(text: &[u16], start: usize) -> Option<usize> {
 
 /// `JSON.parse` of a string literal (quotes included): lone surrogates are kept, as JavaScript keeps them.
 fn json_string(literal: &[u16]) -> Option<Vec<u16>> {
-    let mut parser = JsonParser { text: literal, position: 0, depth: 0 };
+    let mut parser = JsonParser {
+        text: literal,
+        position: 0,
+        depth: 0,
+    };
     let value = parser.string()?;
     (parser.position == literal.len()).then_some(value)
 }
@@ -588,10 +633,15 @@ fn json_ld_structure_refusal(text: &[u16]) -> Option<String> {
         }
         if unit == u16::from(b'{') || unit == u16::from(b'[') {
             if frames.len() >= MAX_JSON_NESTING {
-                return Some(format!("objects and arrays nest more than {MAX_JSON_NESTING} levels deep"));
+                return Some(format!(
+                    "objects and arrays nest more than {MAX_JSON_NESTING} levels deep"
+                ));
             }
             let object = unit == u16::from(b'{');
-            frames.push(Frame { keys: object.then(HashSet::new), expects_key: object });
+            frames.push(Frame {
+                keys: object.then(HashSet::new),
+                expects_key: object,
+            });
         } else if unit == u16::from(b'}') || unit == u16::from(b']') {
             frames.pop();
         } else if unit == u16::from(b',')
@@ -617,7 +667,11 @@ impl Json {
     fn get(&self, key: &str) -> Option<&Json> {
         let key = units(key);
         match self {
-            Json::Object(members) => members.iter().rev().find(|(name, _)| *name == key).map(|(_, value)| value),
+            Json::Object(members) => members
+                .iter()
+                .rev()
+                .find(|(name, _)| *name == key)
+                .map(|(_, value)| value),
             _ => None,
         }
     }
@@ -800,7 +854,11 @@ impl JsonParser<'_> {
 
 /// `JSON.parse` of the whole text, or `None` when it throws.
 fn json_document(text: &[u16]) -> Option<Json> {
-    let mut parser = JsonParser { text, position: 0, depth: 0 };
+    let mut parser = JsonParser {
+        text,
+        position: 0,
+        depth: 0,
+    };
     let document = parser.value()?;
     parser.whitespace();
     (parser.position == text.len()).then_some(document)
@@ -858,8 +916,11 @@ fn strings_into<'a>(value: &'a Json, output: &mut Vec<&'a [u16]>) {
 
 /// The longest dependency chain in one context object, or `None` for a cycle (an error for Oxigraph as well).
 fn longest_chain(members: &[(Vec<u16>, Json)]) -> Option<usize> {
-    let index: HashMap<&[u16], usize> =
-        members.iter().enumerate().map(|(position, (key, _))| (key.as_slice(), position)).collect();
+    let index: HashMap<&[u16], usize> = members
+        .iter()
+        .enumerate()
+        .map(|(position, (key, _))| (key.as_slice(), position))
+        .collect();
     let colon = u16::from(b':');
     let edges: Vec<Vec<usize>> = members
         .iter()
@@ -902,7 +963,11 @@ fn longest_chain(members: &[(Vec<u16>, Json)]) -> Option<usize> {
                     stack.push((target, 0));
                 }
             } else {
-                let longest = edges[node].iter().filter_map(|&target| length[target]).max().unwrap_or(0);
+                let longest = edges[node]
+                    .iter()
+                    .filter_map(|&target| length[target])
+                    .max()
+                    .unwrap_or(0);
                 length[node] = Some(longest + 1);
                 on_path[node] = false;
                 stack.pop();
@@ -979,7 +1044,11 @@ mod tests {
         let deep = |depth: usize| format!("{}{}", "<a>".repeat(depth), "</a>".repeat(depth));
         assert!(rdf_xml(&deep(128)).is_none());
         assert!(rdf_xml(&deep(129)).is_some());
-        let wide = format!("<!DOCTYPE r [<!ENTITY a \"{}\">]><r>{}</r>", "x".repeat(1024), "&a;".repeat(33 * 1024));
+        let wide = format!(
+            "<!DOCTYPE r [<!ENTITY a \"{}\">]><r>{}</r>",
+            "x".repeat(1024),
+            "&a;".repeat(33 * 1024)
+        );
         assert!(rdf_xml(&wide).is_some());
     }
 
@@ -999,7 +1068,9 @@ mod tests {
         assert!(remote("{\"@context\": [{\"a\": \"b:\"}, \"c.jsonld\"]}"));
         assert!(remote("{\"@context\": {\"@import\": \"c.jsonld\"}}"));
         assert!(remote("[{\"x\": {\"@context\": \"c\"}}]"));
-        assert!(!remote("{\"@context\": {\"a\": \"https://example.invalid/a\"}, \"a\": \"@context\"}"));
+        assert!(!remote(
+            "{\"@context\": {\"a\": \"https://example.invalid/a\"}, \"a\": \"@context\"}"
+        ));
         assert!(!remote("{\"@context\": \"c\""));
     }
 
@@ -1023,9 +1094,13 @@ mod tests {
         assert!(chain(MAX_CONTEXT_CHAIN + 1, true).is_some());
         assert!(chain(50_000, true).is_some());
         // Many terms on one prefix are a chain of two.
-        let flat: Vec<String> =
-            (0..5_000).map(|index| format!("\"t{index}\": \"ex:t{index}\"")).collect();
-        let text = format!("{{\"@context\": {{\"ex\": \"https://example.invalid/x#\", {}}}}}", flat.join(", "));
+        let flat: Vec<String> = (0..5_000)
+            .map(|index| format!("\"t{index}\": \"ex:t{index}\""))
+            .collect();
+        let text = format!(
+            "{{\"@context\": {{\"ex\": \"https://example.invalid/x#\", {}}}}}",
+            flat.join(", ")
+        );
         assert!(context_chain_refusal(&json_document(&units(&text)).unwrap()).is_none());
         let cycle = "{\"@context\": {\"a\": \"b:x\", \"b\": \"a:y\"}}";
         assert!(context_chain_refusal(&json_document(&units(cycle)).unwrap()).is_some());

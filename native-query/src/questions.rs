@@ -58,7 +58,10 @@ pub struct Metadata {
 
 /// `metadataValue`: the first line starting `# @tag`, trimmed, with continuation lines (`#` and ten or more blanks).
 fn metadata_value(text: &str, tag: &str) -> Option<String> {
-    let lines: Vec<&str> = text.split('\n').map(|line| line.strip_suffix('\r').unwrap_or(line)).collect();
+    let lines: Vec<&str> = text
+        .split('\n')
+        .map(|line| line.strip_suffix('\r').unwrap_or(line))
+        .collect();
     let marker = format!("# @{tag}");
     let index = lines.iter().position(|line| line.starts_with(&marker))?;
     let mut value = js_trim(&lines[index][marker.len()..]).to_owned();
@@ -67,7 +70,10 @@ fn metadata_value(text: &str, tag: &str) -> Option<String> {
             Some(rest) => rest,
             None => break,
         };
-        let blanks = rest.chars().take_while(|&character| is_js_space_char(character)).count();
+        let blanks = rest
+            .chars()
+            .take_while(|&character| is_js_space_char(character))
+            .count();
         if blanks < 10 {
             break;
         }
@@ -109,7 +115,9 @@ fn is_contained_path(file: &str) -> bool {
     !file.starts_with('/')
         && !file.contains('\\')
         && !(bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':')
-        && file.split('/').all(|segment| !segment.is_empty() && segment != "." && segment != "..")
+        && file
+            .split('/')
+            .all(|segment| !segment.is_empty() && segment != "." && segment != "..")
 }
 
 /// `parseCompetencyQuestionExpectation`.
@@ -117,15 +125,23 @@ pub fn parse_expectation(value: Option<&str>) -> Option<Expectation> {
     let text = js_trim(value.unwrap_or(""));
     if let Some(rest) = text.strip_prefix("rows") {
         let rest = rest.trim_start_matches(is_js_space_char);
-        let operator = ["==", ">=", "<=", ">", "<"].into_iter().find(|operator| rest.starts_with(operator));
+        let operator = ["==", ">=", "<=", ">", "<"]
+            .into_iter()
+            .find(|operator| rest.starts_with(operator));
         if let Some(operator) = operator {
             let digits = rest[operator.len()..].trim_start_matches(is_js_space_char);
             if !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit()) {
-                return Some(Expectation::Rows { operator, count: digits.parse::<f64>().unwrap_or(f64::INFINITY) });
+                return Some(Expectation::Rows {
+                    operator,
+                    count: digits.parse::<f64>().unwrap_or(f64::INFINITY),
+                });
             }
         }
     }
-    for (kind, rest) in [("results", text.strip_prefix("results")), ("contains", text.strip_prefix("contains"))] {
+    for (kind, rest) in [
+        ("results", text.strip_prefix("results")),
+        ("contains", text.strip_prefix("contains")),
+    ] {
         let Some(rest) = rest else { continue };
         let file = rest.trim_start_matches(is_js_space_char);
         if file.len() == rest.len() || file.is_empty() || file.chars().any(is_js_space_char) {
@@ -144,7 +160,11 @@ pub fn parse_expectation(value: Option<&str>) -> Option<Expectation> {
 
 /// `questionRegime`: entailed unless `# @regime asserted`.
 pub fn question_regime(metadata: &Metadata) -> Regime {
-    if metadata.regime.as_deref().map(js_trim) == Some("asserted") { Regime::Asserted } else { Regime::Entailed }
+    if metadata.regime.as_deref().map(js_trim) == Some("asserted") {
+        Regime::Asserted
+    } else {
+        Regime::Entailed
+    }
 }
 
 /// `parseCompetencyQuestionMetadata`: the values and the `(code, message)` diagnostics.
@@ -173,20 +193,29 @@ pub fn parse_metadata(text: &str) -> (Metadata, Vec<(String, String)>) {
         add("missing-from", "Missing # @from metadata.".into());
     }
     if expected_to_fail(&metadata) && metadata.closes.is_none() {
-        add("missing-closes", "An expected-to-fail question must name # @closes.".into());
+        add(
+            "missing-closes",
+            "An expected-to-fail question must name # @closes.".into(),
+        );
     }
     if let Some(regime) = &metadata.regime
         && regime != "asserted"
         && regime != "entailed"
     {
-        add("invalid-regime", format!("Unknown @regime: {regime} (asserted or entailed)"));
+        add(
+            "invalid-regime",
+            format!("Unknown @regime: {regime} (asserted or entailed)"),
+        );
     }
     (metadata, diagnostics)
 }
 
 /// `/EXPECTED TO FAIL/iu.test(status)`.
 fn expected_to_fail(metadata: &Metadata) -> bool {
-    metadata.status.as_deref().is_some_and(|status| status.to_ascii_uppercase().contains("EXPECTED TO FAIL"))
+    metadata
+        .status
+        .as_deref()
+        .is_some_and(|status| status.to_ascii_uppercase().contains("EXPECTED TO FAIL"))
 }
 
 /// `renderQuestion` with no placeholders (a root project's questions have none): every `{{ key }}` is missing and
@@ -226,7 +255,11 @@ pub fn render_question(text: &str) -> (String, Vec<String>) {
 /// `questionAnswerFormats`.
 fn answer_formats(text: &str, expect: Option<&str>) -> Vec<Format> {
     let form = scan_sparql_query(text).form;
-    let primary = if matches!(form, Some(Form::Construct | Form::Describe)) { Format::NTriples } else { Format::Json };
+    let primary = if matches!(form, Some(Form::Construct | Form::Describe)) {
+        Format::NTriples
+    } else {
+        Format::Json
+    };
     let extra = match parse_expectation(expect) {
         Some(Expectation::Results { file } | Expectation::Contains { file }) => expected_results_format(&file),
         _ => None,
@@ -244,12 +277,19 @@ fn expected_results_locator(locator: &str, expect: Option<&str>) -> Option<Strin
         Expectation::Rows { .. } => return None,
         Expectation::Results { file } | Expectation::Contains { file } => file,
     };
-    let separator = if locator.contains('\\') && !locator.contains('/') { '\\' } else { '/' };
+    let separator = if locator.contains('\\') && !locator.contains('/') {
+        '\\'
+    } else {
+        '/'
+    };
     let directory = &locator[..locator.rfind(separator).unwrap_or(0)];
     Some(if directory.is_empty() {
         file
     } else {
-        format!("{directory}{separator}{}", file.split('/').collect::<Vec<_>>().join(&separator.to_string()))
+        format!(
+            "{directory}{separator}{}",
+            file.split('/').collect::<Vec<_>>().join(&separator.to_string())
+        )
     })
 }
 
@@ -332,7 +372,10 @@ fn json_rows(results: &Value) -> Result<Option<(Vec<String>, Vec<String>)>, ()> 
         .map(|name| name.as_str().map(str::to_owned).ok_or(()))
         .collect::<Result<_, _>>()?;
     vars.sort_by(|left, right| compare_utf16(left, right));
-    let bindings = results.pointer("/results/bindings").and_then(Value::as_array).ok_or(())?;
+    let bindings = results
+        .pointer("/results/bindings")
+        .and_then(Value::as_array)
+        .ok_or(())?;
     let rows = bindings
         .iter()
         .map(|binding| {
@@ -394,16 +437,23 @@ fn delimited_rows(text: &str, csv: bool) -> Vec<String> {
     }
     let mut records = records.into_iter();
     let header = records.next().unwrap_or_default();
-    let mut order: Vec<(String, usize)> = header.into_iter().enumerate().map(|(index, name)| (name, index)).collect();
+    let mut order: Vec<(String, usize)> = header
+        .into_iter()
+        .enumerate()
+        .map(|(index, name)| (name, index))
+        .collect();
     order.sort_by(|(left, _), (right, _)| compare_utf16(left, right));
     let blank = |cell: &str| -> String {
         let is_blank = cell.starts_with("_:") && (csv || !cell.chars().any(is_js_space_char));
         if is_blank { "_:".into() } else { cell.to_owned() }
     };
-    let mut rows = vec![serde_json::to_string(&order.iter().map(|(name, _)| name).collect::<Vec<_>>()).unwrap_or_default()];
+    let mut rows =
+        vec![serde_json::to_string(&order.iter().map(|(name, _)| name).collect::<Vec<_>>()).unwrap_or_default()];
     for record in records {
-        let cells: Vec<String> =
-            order.iter().map(|(_, index)| blank(record.get(*index).map_or("", String::as_str))).collect();
+        let cells: Vec<String> = order
+            .iter()
+            .map(|(_, index)| blank(record.get(*index).map_or("", String::as_str)))
+            .collect();
         rows.push(serde_json::to_string(&cells).unwrap_or_default());
     }
     rows
@@ -443,13 +493,26 @@ fn compare_rows(actual: &[String], expected: &[String], mode: Mode) -> (bool, us
 fn judge(expect: Option<&str>, answer: &Answer, expected: Option<&[u8]>, ordered: bool) -> Verdict {
     let results: Option<Value> = answer.json.as_deref().and_then(|json| serde_json::from_str(json).ok());
     let rows = match &results {
-        None => answer.ntriples.as_deref().unwrap_or("").split('\n').filter(|line| !line.is_empty()).count() as u64,
+        None => answer
+            .ntriples
+            .as_deref()
+            .unwrap_or("")
+            .split('\n')
+            .filter(|line| !line.is_empty())
+            .count() as u64,
         Some(results) => match results.get("boolean") {
             Some(value) => u64::from(value.as_bool().unwrap_or(false)),
-            None => results.pointer("/results/bindings").and_then(Value::as_array).map_or(0, Vec::len) as u64,
+            None => results
+                .pointer("/results/bindings")
+                .and_then(Value::as_array)
+                .map_or(0, Vec::len) as u64,
         },
     };
-    let verdict = |ok: bool, reason: String| Verdict { rows: Some(rows), ok, reason };
+    let verdict = |ok: bool, reason: String| Verdict {
+        rows: Some(rows),
+        ok,
+        reason,
+    };
     let Some(expectation) = parse_expectation(expect) else {
         return verdict(false, format!("unparseable @expect: {}", expect.unwrap_or("<missing>")));
     };
@@ -486,22 +549,36 @@ fn judge(expect: Option<&str>, answer: &Answer, expected: Option<&[u8]>, ordered
     };
     let invalid = || verdict(false, format!("expected results file {file} is not valid W3C results"));
     let (actual_rows, expected_rows) = if format == Some(ResultsFormat::Json) {
-        let Ok(parsed) = serde_json::from_str::<Value>(expected_text) else { return invalid() };
+        let Ok(parsed) = serde_json::from_str::<Value>(expected_text) else {
+            return invalid();
+        };
         if results.is_some() && !parsed.is_object() {
             // `'boolean' in parsed` throws for anything but an object.
             return invalid();
         }
         let Some(results) = &results else {
-            return verdict(false, "a CONSTRUCT or DESCRIBE answer has no SPARQL results to compare".into());
+            return verdict(
+                false,
+                "a CONSTRUCT or DESCRIBE answer has no SPARQL results to compare".into(),
+            );
         };
         let parsed_boolean = parsed.as_object().and_then(|object| object.get("boolean"));
         if parsed_boolean.is_some() || results.get("boolean").is_some() {
             let ok = parsed_boolean.is_some()
                 && results.get("boolean").is_some()
                 && parsed_boolean == results.get("boolean");
-            return verdict(ok, if ok { "results match".into() } else { "results differ: the boolean answer differs".into() });
+            return verdict(
+                ok,
+                if ok {
+                    "results match".into()
+                } else {
+                    "results differ: the boolean answer differs".into()
+                },
+            );
         }
-        let (Ok(Some(actual)), Ok(Some(wanted))) = (json_rows(results), json_rows(&parsed)) else { return invalid() };
+        let (Ok(Some(actual)), Ok(Some(wanted))) = (json_rows(results), json_rows(&parsed)) else {
+            return invalid();
+        };
         let mut actual_rows = vec![serde_json::to_string(&actual.0).unwrap_or_default()];
         actual_rows.extend(actual.1);
         let mut expected_rows = vec![serde_json::to_string(&wanted.0).unwrap_or_default()];
@@ -509,7 +586,11 @@ fn judge(expect: Option<&str>, answer: &Answer, expected: Option<&[u8]>, ordered
         (actual_rows, expected_rows)
     } else {
         let csv = format == Some(ResultsFormat::Csv);
-        let Some(actual_text) = (if csv { answer.csv.as_deref() } else { answer.tsv.as_deref() }) else {
+        let Some(actual_text) = (if csv {
+            answer.csv.as_deref()
+        } else {
+            answer.tsv.as_deref()
+        }) else {
             let name = match format {
                 Some(ResultsFormat::Csv) => "csv",
                 Some(_) => "tsv",
@@ -566,14 +647,20 @@ fn discover_questions(root: &Path) -> Result<Vec<Question>, Refusal> {
     };
     let mut questions = Vec::new();
     for (index, entry) in entries.iter().enumerate() {
-        let entry = entry.as_str().ok_or_else(|| Refusal("a competency question source is not a string".into()))?;
+        let entry = entry
+            .as_str()
+            .ok_or_else(|| Refusal("a competency question source is not a string".into()))?;
         if entry.starts_with('/') || entry.contains('\\') || entry.split('/').any(|segment| segment == "..") {
-            return Err(Refusal("a competency question source is outside the native slice".into()));
+            return Err(Refusal(
+                "a competency question source is outside the native slice".into(),
+            ));
         }
         let id = format!("root:competency-questions:{index:04}");
         let locator = posix_resolve(root.to_str().unwrap_or_default(), entry);
         let base = locator.rsplit('/').next().unwrap_or("");
-        let is_file = base.rfind('.').is_some_and(|dot| dot > 0 && base[dot..].eq_ignore_ascii_case(".rq"));
+        let is_file = base
+            .rfind('.')
+            .is_some_and(|dot| dot > 0 && base[dot..].eq_ignore_ascii_case(".rq"));
         let files: Vec<(String, String)> = if is_file {
             vec![(id, locator)]
         } else {
@@ -601,7 +688,13 @@ fn discover_questions(root: &Path) -> Result<Vec<Question>, Refusal> {
                 read_regular_file(Path::new(&locator), None).map_err(|error| Refusal(format!("{locator}: {error}")))?;
             let text = utf8(bytes, &locator)?;
             let (metadata, diagnostics) = parse_metadata(&text);
-            questions.push(Question { id, locator, text, metadata, diagnostics });
+            questions.push(Question {
+                id,
+                locator,
+                text,
+                metadata,
+                diagnostics,
+            });
         }
     }
     Ok(questions)
@@ -609,7 +702,11 @@ fn discover_questions(root: &Path) -> Result<Vec<Question>, Refusal> {
 
 /// `path.posix.resolve(base, item)` for an absolute base.
 fn posix_resolve(base: &str, item: &str) -> String {
-    let joined = if item.starts_with('/') { item.to_owned() } else { format!("{base}/{item}") };
+    let joined = if item.starts_with('/') {
+        item.to_owned()
+    } else {
+        format!("{base}/{item}")
+    };
     let mut segments: Vec<&str> = Vec::new();
     for segment in joined.split('/') {
         match segment {
@@ -633,9 +730,10 @@ fn relative_file(root: &str, locator: &str) -> String {
 
 fn reason_json(reason: &Reason) -> Json {
     match reason {
-        Reason::EntailmentUnavailable { cause } => {
-            Json::object([("code", Json::string("entailment-unavailable")), ("cause", Json::string(cause.clone()))])
-        }
+        Reason::EntailmentUnavailable { cause } => Json::object([
+            ("code", Json::string("entailment-unavailable")),
+            ("cause", Json::string(cause.clone())),
+        ]),
         Reason::StatementsOutsideProfile { count } => Json::object([
             ("code", Json::string("statements-outside-profile")),
             ("count", Json::Integer(i64::try_from(*count).unwrap_or(i64::MAX))),
@@ -646,7 +744,10 @@ fn reason_json(reason: &Reason) -> Json {
 fn reason_text(reason: &Reason) -> String {
     match reason {
         Reason::EntailmentUnavailable { cause } => {
-            format!("entailment-unavailable: asserted answers only [{}]", terminal_text(cause))
+            format!(
+                "entailment-unavailable: asserted answers only [{}]",
+                terminal_text(cause)
+            )
         }
         Reason::StatementsOutsideProfile { count } => {
             format!("statements-outside-profile: {count} statements were not reasoned over (outsideProfile: report)")
@@ -699,7 +800,10 @@ fn regime_label(prepared: &PreparedQuery) -> Json {
                 ("entailmentRegime", Json::string(OWL_DIRECT_ENTAILMENT)),
                 (
                     "supportedEntailmentProfile",
-                    Json::string(format!("{ERDEN_PROFILE_NAMESPACE}{}", entailment.profile["id"].as_str().unwrap_or(""))),
+                    Json::string(format!(
+                        "{ERDEN_PROFILE_NAMESPACE}{}",
+                        entailment.profile["id"].as_str().unwrap_or("")
+                    )),
                 ),
                 (
                     "reasoner",
@@ -751,27 +855,43 @@ pub fn run_questions(
     command: &QuestionsOptions<'_>,
     worker: &WorkerCommand,
 ) -> Result<CommandOutput, Refusal> {
-    let root_text = root.to_str().ok_or_else(|| Refusal("the project root is not UTF-8".into()))?;
+    let root_text = root
+        .to_str()
+        .ok_or_else(|| Refusal("the project root is not UTF-8".into()))?;
     let loaded = discover_questions(root)?;
     let mut questions: Vec<Question> = if command.selection.is_empty() {
         loaded
     } else {
-        let paths: Vec<String> = command.selection.iter().map(|item| posix_resolve(command.cwd, item)).collect();
+        let paths: Vec<String> = command
+            .selection
+            .iter()
+            .map(|item| posix_resolve(command.cwd, item))
+            .collect();
         let matches = |question: &Question| {
-            command.selection.iter().zip(&paths).any(|(name, path)| question.id == *name || question.locator == *path)
+            command
+                .selection
+                .iter()
+                .zip(&paths)
+                .any(|(name, path)| question.id == *name || question.locator == *path)
         };
         let unknown = command.selection.iter().zip(&paths).any(|(name, path)| {
-            !loaded.iter().any(|question| question.id == *name || question.locator == *path)
+            !loaded
+                .iter()
+                .any(|question| question.id == *name || question.locator == *path)
         });
         if unknown {
-            return Err(Refusal("a selection names no competency question (a usage error)".into()));
+            return Err(Refusal(
+                "a selection names no competency question (a usage error)".into(),
+            ));
         }
         loaded.into_iter().filter(|question| matches(question)).collect()
     };
     questions.sort_by(|left, right| compare_utf16(&left.id, &right.id));
     let only_asserted = dataset.regime.is_none()
         && !questions.is_empty()
-        && questions.iter().all(|question| question_regime(&question.metadata) == Regime::Asserted);
+        && questions
+            .iter()
+            .all(|question| question_regime(&question.metadata) == Regime::Asserted);
     let mut options = dataset.clone();
     if only_asserted {
         options.regime = Some(Regime::Asserted);
@@ -787,8 +907,14 @@ pub fn run_questions(
             exit: exit::PARTIAL,
         });
     }
-    let unavailable = prepared.reasons.iter().find(|reason| matches!(reason, Reason::EntailmentUnavailable { .. }));
-    let outside = prepared.reasons.iter().find(|reason| matches!(reason, Reason::StatementsOutsideProfile { .. }));
+    let unavailable = prepared
+        .reasons
+        .iter()
+        .find(|reason| matches!(reason, Reason::EntailmentUnavailable { .. }));
+    let outside = prepared
+        .reasons
+        .iter()
+        .find(|reason| matches!(reason, Reason::StatementsOutsideProfile { .. }));
 
     struct Plan {
         regime: Regime,
@@ -829,7 +955,14 @@ pub fn run_questions(
             {
                 reasons.push(outside.clone());
             }
-            Plan { regime, rendered, missing, graphs, formats, reasons }
+            Plan {
+                regime,
+                rendered,
+                missing,
+                graphs,
+                formats,
+                reasons,
+            }
         })
         .collect();
     let queries: Vec<Query> = plans
@@ -839,7 +972,12 @@ pub fn run_questions(
             plan.formats.iter().map(|&format| Query {
                 text: plan.rendered.clone(),
                 default_graph: plan.graphs.clone(),
-                named_graphs: plan.graphs.iter().chain(&prepared.project.dataset.source_graphs).cloned().collect(),
+                named_graphs: plan
+                    .graphs
+                    .iter()
+                    .chain(&prepared.project.dataset.source_graphs)
+                    .cloned()
+                    .collect(),
                 format,
             })
         })
@@ -847,7 +985,12 @@ pub fn run_questions(
     let answers = if queries.is_empty() {
         Vec::new()
     } else {
-        run_batch(worker, &prepared.project.dataset.nquads, &queries, command.timeout_seconds * 1000)
+        run_batch(
+            worker,
+            &prepared.project.dataset.nquads,
+            &queries,
+            command.timeout_seconds * 1000,
+        )
     };
 
     let mut cursor = 0;
@@ -862,7 +1005,11 @@ pub fn run_questions(
                 ok: false,
                 reason: format!(
                     "unknown placeholder(s): {}",
-                    plan.missing.iter().map(|key| format!("{{{{{key}}}}}")).collect::<Vec<_>>().join(", ")
+                    plan.missing
+                        .iter()
+                        .map(|key| format!("{{{{{key}}}}}"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
                 ),
             }
         } else {
@@ -898,22 +1045,26 @@ pub fn run_questions(
                 }
             }
             match failure {
-                Some(reason) => Verdict { rows: None, ok: false, reason },
+                Some(reason) => Verdict {
+                    rows: None,
+                    ok: false,
+                    reason,
+                },
                 None => {
                     // `runtime.readFile(locator, MAXIMUM_EXPECTED_RESULTS_BYTES)`, null when it throws.
-                    let expected = match expected_results_locator(&question.locator, question.metadata.expect.as_deref())
-                    {
-                        None => None,
-                        Some(locator) => {
-                            match read_regular_file(Path::new(&locator), Some(MAXIMUM_EXPECTED_RESULTS_BYTES)) {
-                                Ok(bytes) => Some(bytes),
-                                Err(error) if error.kind() == std::io::ErrorKind::Unsupported => {
-                                    return Err(Refusal(error.to_string()));
+                    let expected =
+                        match expected_results_locator(&question.locator, question.metadata.expect.as_deref()) {
+                            None => None,
+                            Some(locator) => {
+                                match read_regular_file(Path::new(&locator), Some(MAXIMUM_EXPECTED_RESULTS_BYTES)) {
+                                    Ok(bytes) => Some(bytes),
+                                    Err(error) if error.kind() == std::io::ErrorKind::Unsupported => {
+                                        return Err(Refusal(error.to_string()));
+                                    }
+                                    Err(_) => None,
                                 }
-                                Err(_) => None,
                             }
-                        }
-                    };
+                        };
                     judge(
                         question.metadata.expect.as_deref(),
                         &answer,
@@ -931,26 +1082,48 @@ pub fn run_questions(
             format!(
                 "{}; {}",
                 verdict.reason,
-                question.diagnostics.iter().map(|(_, message)| message.as_str()).collect::<Vec<_>>().join(" ")
+                question
+                    .diagnostics
+                    .iter()
+                    .map(|(_, message)| message.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" ")
             )
         } else {
             verdict.reason
         };
-        let regime_name = if plan.regime == Regime::Entailed { "entailed" } else { "asserted" };
+        let regime_name = if plan.regime == Regime::Entailed {
+            "entailed"
+        } else {
+            "asserted"
+        };
         let json = Json::object([
             ("id", Json::string(question.id.clone())),
             ("file", Json::string(file.clone())),
             ("ask", Json::optional_string(question.metadata.ask.as_deref())),
             ("expect", Json::optional_string(question.metadata.expect.as_deref())),
             ("regime", Json::string(regime_name)),
-            ("rows", verdict.rows.map_or(Json::Null, |rows| Json::Integer(i64::try_from(rows).unwrap_or(i64::MAX)))),
+            (
+                "rows",
+                verdict.rows.map_or(Json::Null, |rows| {
+                    Json::Integer(i64::try_from(rows).unwrap_or(i64::MAX))
+                }),
+            ),
             ("ok", Json::Bool(ok)),
             ("blocking", Json::Bool(blocking)),
             ("expectedToFail", Json::Bool(expected_to_fail)),
             ("reason", Json::string(reason.clone())),
             ("completeness", completeness(&plan.reasons)),
         ]);
-        results.push((json, ok, blocking, plan.reasons.is_empty(), format!("{file}\u{0}{reason}"), plan.regime, plan.reasons.clone()));
+        results.push((
+            json,
+            ok,
+            blocking,
+            plan.reasons.is_empty(),
+            format!("{file}\u{0}{reason}"),
+            plan.regime,
+            plan.reasons.clone(),
+        ));
     }
     let met = results.iter().filter(|result| result.1).count();
     let failed = results.iter().filter(|result| result.2).count();
@@ -982,7 +1155,10 @@ pub fn run_questions(
                 "dataset",
                 Json::object([(
                     "quadCounts",
-                    Json::object([("declared", count(dataset.declared)), ("inferred", count(dataset.inferred))]),
+                    Json::object([
+                        ("declared", count(dataset.declared)),
+                        ("inferred", count(dataset.inferred)),
+                    ]),
                 )]),
             ),
             (
@@ -994,7 +1170,10 @@ pub fn run_questions(
                     ("incomplete", count(incomplete)),
                 ]),
             ),
-            ("questions", Json::Array(results.iter().map(|result| result.0.clone()).collect())),
+            (
+                "questions",
+                Json::Array(results.iter().map(|result| result.0.clone()).collect()),
+            ),
         ]);
         return Ok(CommandOutput {
             stdout: format!("{}\n", terminal_safe_json(&document.pretty())),
@@ -1016,10 +1195,21 @@ pub fn run_questions(
             let partial = if *complete {
                 String::new()
             } else {
-                format!(" (partial: {})", reasons.iter().map(reason_code).collect::<Vec<_>>().join(", "))
+                format!(
+                    " (partial: {})",
+                    reasons.iter().map(reason_code).collect::<Vec<_>>().join(", ")
+                )
             };
-            let regime = if *regime == Regime::Entailed { "entailed" } else { "asserted" };
-            format!("{status:<16} {}: {} [{regime}]{partial}", terminal_text(file), terminal_text(reason))
+            let regime = if *regime == Regime::Entailed {
+                "entailed"
+            } else {
+                "asserted"
+            };
+            format!(
+                "{status:<16} {}: {} [{regime}]{partial}",
+                terminal_text(file),
+                terminal_text(reason)
+            )
         })
         .collect();
     let stdout = format!(
@@ -1030,7 +1220,11 @@ pub fn run_questions(
         if results.len() == 1 { "question" } else { "questions" },
         label_lines(&prepared)
     );
-    Ok(CommandOutput { stdout, stderr: String::new(), exit })
+    Ok(CommandOutput {
+        stdout,
+        stderr: String::new(),
+        exit,
+    })
 }
 
 #[cfg(test)]
@@ -1039,12 +1233,26 @@ mod tests {
 
     #[test]
     fn expectations_parse_like_the_node_cli() {
-        assert_eq!(parse_expectation(Some(" rows >= 2 ")), Some(Expectation::Rows { operator: ">=", count: 2.0 }));
-        assert_eq!(parse_expectation(Some("rows>2")), Some(Expectation::Rows { operator: ">", count: 2.0 }));
+        assert_eq!(
+            parse_expectation(Some(" rows >= 2 ")),
+            Some(Expectation::Rows {
+                operator: ">=",
+                count: 2.0
+            })
+        );
+        assert_eq!(
+            parse_expectation(Some("rows>2")),
+            Some(Expectation::Rows {
+                operator: ">",
+                count: 2.0
+            })
+        );
         assert_eq!(parse_expectation(Some("rows = 2")), None);
         assert_eq!(
             parse_expectation(Some("results expected/a.SRJ")),
-            Some(Expectation::Results { file: "expected/a.SRJ".into() })
+            Some(Expectation::Results {
+                file: "expected/a.SRJ".into()
+            })
         );
         assert_eq!(parse_expectation(Some("contains ../a.csv")), None);
         assert_eq!(parse_expectation(Some("results a.txt")), None);
@@ -1055,7 +1263,10 @@ mod tests {
         assert_eq!(js_number(1_000_000_000_000_000_100.0), "1000000000000000100");
         assert_eq!(js_number(123.0), "123");
         assert_eq!(js_number(0.0), "0");
-        assert_eq!(metadata_value("# @ask  What?\n#           more\n#  no", "ask").as_deref(), Some("What? more"));
+        assert_eq!(
+            metadata_value("# @ask  What?\n#           more\n#  no", "ask").as_deref(),
+            Some("What? more")
+        );
     }
 
     #[test]
@@ -1064,7 +1275,9 @@ mod tests {
             delimited_rows("b,a\r\n_:x,\"1,2\"\r\n", true),
             vec!["[\"a\",\"b\"]".to_owned(), "[\"1,2\",\"_:\"]".to_owned()]
         );
-        assert_eq!(delimited_rows("?a\n_:b c\n", false), vec!["[\"?a\"]".to_owned(), "[\"_:b c\"]".to_owned()]);
+        assert_eq!(
+            delimited_rows("?a\n_:b c\n", false),
+            vec!["[\"?a\"]".to_owned(), "[\"_:b c\"]".to_owned()]
+        );
     }
-
 }

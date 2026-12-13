@@ -29,7 +29,10 @@ fn base64(text: &str) -> Vec<u8> {
     let mut buffer = 0u32;
     let mut bits = 0;
     for byte in text.bytes().filter(|&byte| byte != b'=') {
-        let value = ALPHABET.iter().position(|&candidate| candidate == byte).expect("base64") as u32;
+        let value = ALPHABET
+            .iter()
+            .position(|&candidate| candidate == byte)
+            .expect("base64") as u32;
         buffer = (buffer << 6) | value;
         bits += 6;
         if bits >= 8 {
@@ -51,7 +54,12 @@ fn syntax(media_type: &str) -> Syntax {
 
 fn read(bytes: Vec<u8>, syntax: Syntax) -> Result<Vec<String>, Refusal> {
     let text = decode_source_text(bytes).ok_or_else(|| Refusal("not UTF-8".into()))?;
-    let source = Source { id: SOURCE_ID.into(), syntax, base_iri: BASE_IRI.into(), text };
+    let source = Source {
+        id: SOURCE_ID.into(),
+        syntax,
+        base_iri: BASE_IRI.into(),
+        text,
+    };
     let triples = parse_source(&source)?;
     Ok(triples
         .iter()
@@ -78,8 +86,12 @@ fn sources_read_as_the_typescript_assembly_reads_them() {
         let native = read(bytes, syntax(case["mediaType"].as_str().unwrap()));
         match (golden["outcome"].as_str().unwrap(), native) {
             ("statements", Ok(lines)) => {
-                let expected: Vec<&str> =
-                    golden["lines"].as_array().unwrap().iter().map(|line| line.as_str().unwrap()).collect();
+                let expected: Vec<&str> = golden["lines"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|line| line.as_str().unwrap())
+                    .collect();
                 if lines == expected {
                     read_cases += 1;
                 } else {
@@ -90,16 +102,23 @@ fn sources_read_as_the_typescript_assembly_reads_them() {
                     ));
                 }
             }
-            ("statements", Err(refusal)) => failures.push(format!("{name}: TypeScript reads it, native refused: {refusal}")),
+            ("statements", Err(refusal)) => {
+                failures.push(format!("{name}: TypeScript reads it, native refused: {refusal}"))
+            }
             (_, Ok(lines)) => failures.push(format!(
                 "{name}: TypeScript reports {} {}, native read {} statements",
-                golden["code"], golden["reason"], lines.len()
+                golden["code"],
+                golden["reason"],
+                lines.len()
             )),
             (_, Err(_)) => refused_cases += 1,
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
-    assert!(read_cases > 0 && refused_cases > 0, "{read_cases} read, {refused_cases} refused");
+    assert!(
+        read_cases > 0 && refused_cases > 0,
+        "{read_cases} read, {refused_cases} refused"
+    );
 }
 
 #[test]

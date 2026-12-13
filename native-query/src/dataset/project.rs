@@ -13,8 +13,8 @@ use std::path::{Component, Path, PathBuf};
 use serde_json::Value;
 
 use super::term::compare_utf16;
-use crate::guarded::read_regular_file;
 use super::{Dataset, Refusal, Source, Syntax, assemble};
+use crate::guarded::read_regular_file;
 
 /// A project's asserted dataset and the fields of the answer that name the project.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,7 +43,12 @@ pub struct SourceDescriptor {
 }
 
 const MANIFEST: &str = "erden.config.json";
-const OTHER_MANIFESTS: [&str; 4] = ["erden.config.jsonc", "erden.config.yml", "erden.config.yaml", "erden.config.toml"];
+const OTHER_MANIFESTS: [&str; 4] = [
+    "erden.config.jsonc",
+    "erden.config.yml",
+    "erden.config.yaml",
+    "erden.config.toml",
+];
 
 fn refuse<T>(message: impl Into<String>) -> Result<T, Refusal> {
     Err(Refusal(message.into()))
@@ -88,7 +93,10 @@ fn relative_entry(entry: &str) -> Result<PathBuf, Refusal> {
         return refuse(format!("source {entry:?} is outside the native slice"));
     }
     let path = Path::new(entry);
-    if path.components().any(|component| !matches!(component, Component::Normal(_) | Component::CurDir)) {
+    if path
+        .components()
+        .any(|component| !matches!(component, Component::Normal(_) | Component::CurDir))
+    {
         return refuse(format!("source {entry:?} is outside the native slice"));
     }
     Ok(path.to_path_buf())
@@ -201,7 +209,10 @@ pub fn prepare_asserted(root: &Path) -> Result<PreparedProject, Refusal> {
                 let item = item.map_err(|error| Refusal(format!("{entry}: {error}")))?;
                 // `Dirent.isFile()`: a symbolic link is not a file.
                 if item.file_type().is_ok_and(|kind| kind.is_file())
-                    && item.file_name().to_str().is_some_and(|name| name.to_lowercase().ends_with(".ttl"))
+                    && item
+                        .file_name()
+                        .to_str()
+                        .is_some_and(|name| name.to_lowercase().ends_with(".ttl"))
                 {
                     members.push(item.path());
                 }
@@ -251,5 +262,13 @@ fn read_source(
         media_type: media_type.to_owned(),
         content_digest: format!("sha256:{}", crate::engine::seed_hex_bytes(&bytes)),
     };
-    Ok((Source { id, syntax, base_iri: base_iri.to_owned(), text: decode(bytes, path)? }, descriptor))
+    Ok((
+        Source {
+            id,
+            syntax,
+            base_iri: base_iri.to_owned(),
+            text: decode(bytes, path)?,
+        },
+        descriptor,
+    ))
 }

@@ -41,5 +41,7 @@ pub fn decode_release_query_bytes(bytes: &[u8]) -> Result<&str, Rejection> {
 /// such exception. The TypeScript parser's recursion is bounded by its nesting limits, and none of the corpus's cases
 /// (5,000 seeded mutations among them) throws anything else, so every refusal here is the closed reason itself.
 pub fn registry_refusal(text: &str) -> Option<String> {
-    parse_release_query(text).err().map(|rejection| rejection.reason.to_owned())
+    parse_release_query(text)
+        .err()
+        .map(|rejection| rejection.reason.to_owned())
 }

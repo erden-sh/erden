@@ -32,8 +32,9 @@ impl Token {
 }
 
 const TWO_CHARACTER: [&str; 6] = ["^^", "!=", "<=", ">=", "&&", "||"];
-const ONE_CHARACTER: [&str; 18] =
-    ["{", "}", "(", ")", ".", ";", ",", "*", "/", "|", "^", "?", "!", "=", "<", ">", "+", "-"];
+const ONE_CHARACTER: [&str; 18] = [
+    "{", "}", "(", ")", ".", ";", ",", "*", "/", "|", "^", "?", "!", "=", "<", ">", "+", "-",
+];
 
 fn is_ascii_letter(code: i32) -> bool {
     (65..=90).contains(&code) || (97..=122).contains(&code)
@@ -69,7 +70,9 @@ pub fn is_well_formed(text: &[u16]) -> bool {
 
 /// `Buffer.byteLength` of well-formed UTF-16: its UTF-8 length.
 fn utf8_length(text: &[u16]) -> usize {
-    char::decode_utf16(text.iter().copied()).map(|decoded| decoded.map_or(3, char::len_utf8)).sum()
+    char::decode_utf16(text.iter().copied())
+        .map(|decoded| decoded.map_or(3, char::len_utf8))
+        .sum()
 }
 
 /// `/^[A-Za-z][A-Za-z0-9+.-]*:/u`.
@@ -153,7 +156,12 @@ pub struct Lexer<'a> {
 impl<'a> Lexer<'a> {
     pub fn new(text: &'a [u16]) -> Result<Self> {
         check_text(text)?;
-        Ok(Lexer { text, position: 0, count: 0, buffer: VecDeque::new() })
+        Ok(Lexer {
+            text,
+            position: 0,
+            count: 0,
+            buffer: VecDeque::new(),
+        })
     }
 
     fn at(&self, index: usize) -> i32 {
@@ -244,7 +252,11 @@ impl<'a> Lexer<'a> {
                     _ => None,
                 };
                 let Some(decoded) = decoded else {
-                    return reject(if escaped == 98 || escaped == 102 { "escape-forbidden" } else { "syntax" });
+                    return reject(if escaped == 98 || escaped == 102 {
+                        "escape-forbidden"
+                    } else {
+                        "syntax"
+                    });
                 };
                 value.push(decoded);
                 self.position += 2;
@@ -296,7 +308,10 @@ impl<'a> Lexer<'a> {
         if is_name_character(self.at(self.position)) {
             return reject("syntax");
         }
-        Ok(Token::Number { datatype, lexical: ascii(lexical) })
+        Ok(Token::Number {
+            datatype,
+            lexical: ascii(lexical),
+        })
     }
 
     fn variable(&mut self) -> Result<Option<Token>> {
@@ -408,7 +423,11 @@ impl<'a> Lexer<'a> {
             }
             let value = &self.text[position + 1..end];
             if !is_language_tag(&value[..value.len().min(64)]) {
-                return reject(if value.len() > L::MAX_LANGUAGE_BYTES { "term-limit" } else { "syntax" });
+                return reject(if value.len() > L::MAX_LANGUAGE_BYTES {
+                    "term-limit"
+                } else {
+                    "syntax"
+                });
             }
             if value.len() > L::MAX_LANGUAGE_BYTES {
                 return reject("term-limit");
@@ -425,7 +444,10 @@ impl<'a> Lexer<'a> {
         }
         if code == 58 {
             let local = self.local(position + 1)?;
-            return Ok(Token::Pname { prefix: String::new(), local });
+            return Ok(Token::Pname {
+                prefix: String::new(),
+                local,
+            });
         }
         if is_ascii_letter(code) || code == 95 {
             return self.word_or_name();
@@ -434,12 +456,17 @@ impl<'a> Lexer<'a> {
             return reject("syntax");
         }
         let pair = &self.text[position..(position + 2).min(self.text.len())];
-        if let Some(found) = TWO_CHARACTER.iter().find(|candidate| candidate.encode_utf16().eq(pair.iter().copied())) {
+        if let Some(found) = TWO_CHARACTER
+            .iter()
+            .find(|candidate| candidate.encode_utf16().eq(pair.iter().copied()))
+        {
             self.position += 2;
             return Ok(Token::Punct(found));
         }
         let single = &self.text[position..position + 1];
-        if let Some(found) = ONE_CHARACTER.iter().find(|candidate| candidate.encode_utf16().eq(single.iter().copied()))
+        if let Some(found) = ONE_CHARACTER
+            .iter()
+            .find(|candidate| candidate.encode_utf16().eq(single.iter().copied()))
         {
             self.position += 1;
             return Ok(Token::Punct(found));

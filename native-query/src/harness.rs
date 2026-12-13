@@ -54,8 +54,16 @@ pub fn query_text(corpus: &Path, spec: &Value) -> Result<String, String> {
     if let Some(generate) = spec.get("generate") {
         let depth = generate.get("depth").and_then(Value::as_u64).unwrap_or(1) as usize;
         return match string(generate, "kind") {
-            "groups" => Ok(format!("SELECT * WHERE {}?s ?p ?o{}", "{".repeat(depth), "}".repeat(depth))),
-            "parens" => Ok(format!("SELECT * WHERE {{ FILTER({}1{}) }}", "(".repeat(depth), ")".repeat(depth))),
+            "groups" => Ok(format!(
+                "SELECT * WHERE {}?s ?p ?o{}",
+                "{".repeat(depth),
+                "}".repeat(depth)
+            )),
+            "parens" => Ok(format!(
+                "SELECT * WHERE {{ FILTER({}1{}) }}",
+                "(".repeat(depth),
+                ")".repeat(depth)
+            )),
             kind => Err(format!("unknown generated query {kind}")),
         };
     }
@@ -106,8 +114,10 @@ fn csv_records(text: &str) -> Vec<String> {
 pub fn same_multiset(format: Format, left: &str, right: &str) -> bool {
     match format {
         Format::Json => {
-            let (Ok(left), Ok(right)) = (serde_json::from_str::<Value>(left), serde_json::from_str::<Value>(right))
-            else {
+            let (Ok(left), Ok(right)) = (
+                serde_json::from_str::<Value>(left),
+                serde_json::from_str::<Value>(right),
+            ) else {
                 return false;
             };
             if left.get("head") != right.get("head") || left.get("boolean") != right.get("boolean") {
@@ -126,8 +136,11 @@ pub fn same_multiset(format: Format, left: &str, right: &str) -> bool {
         }
         Format::Csv | Format::Tsv | Format::NTriples => {
             let records = |text: &str| -> (Option<String>, Vec<String>) {
-                let mut records =
-                    if format == Format::Csv { csv_records(text) } else { text.lines().map(str::to_owned).collect() };
+                let mut records = if format == Format::Csv {
+                    csv_records(text)
+                } else {
+                    text.lines().map(str::to_owned).collect()
+                };
                 let header = (format != Format::NTriples && !records.is_empty()).then(|| records.remove(0));
                 records.sort();
                 (header, records)
@@ -183,7 +196,11 @@ fn first_difference(expected: &str, actual: &str) -> String {
         }
         format!("{:?}", &text[start..end])
     };
-    format!("at byte {position}: expected {} got {}", window(expected), window(actual))
+    format!(
+        "at byte {position}: expected {} got {}",
+        window(expected),
+        window(actual)
+    )
 }
 
 fn outcome_value(outcome: &Outcome) -> Value {
@@ -255,7 +272,13 @@ impl Tally {
 /// Runs the corpus against the goldens in `goldens`, with `worker` as the query worker.
 pub fn run(goldens: &Path, worker: &WorkerCommand) -> Report {
     let corpus = corpus_directory();
-    let mut tally = Tally { text: String::new(), known: 0, exact: 0, multiset: 0, failed: 0 };
+    let mut tally = Tally {
+        text: String::new(),
+        known: 0,
+        exact: 0,
+        multiset: 0,
+        failed: 0,
+    };
     if let Err(error) = run_cases(&corpus, goldens, worker, &mut tally) {
         tally.failed += 1;
         let _ = writeln!(tally.text, "ERROR     {error}");
@@ -265,7 +288,13 @@ pub fn run(goldens: &Path, worker: &WorkerCommand) -> Report {
         "{} exact, {} as multisets (unordered), {} known divergences, {} differ",
         tally.exact, tally.multiset, tally.known, tally.failed
     );
-    Report { passed: tally.failed == 0, text: tally.text, exact: tally.exact, multiset: tally.multiset, failed: tally.failed }
+    Report {
+        passed: tally.failed == 0,
+        text: tally.text,
+        exact: tally.exact,
+        multiset: tally.multiset,
+        failed: tally.failed,
+    }
 }
 
 struct Prepared {
@@ -275,7 +304,10 @@ struct Prepared {
 }
 
 fn strings(value: &Value) -> Vec<String> {
-    value.as_array().map(|items| items.iter().filter_map(Value::as_str).map(str::to_owned).collect()).unwrap_or_default()
+    value
+        .as_array()
+        .map(|items| items.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+        .unwrap_or_default()
 }
 
 fn run_cases(corpus: &Path, goldens: &Path, worker: &WorkerCommand, tally: &mut Tally) -> Result<(), String> {
@@ -298,7 +330,10 @@ fn run_cases(corpus: &Path, goldens: &Path, worker: &WorkerCommand, tally: &mut 
             };
             let golden = read_json(&goldens.join("projects").join(format!("{name}.json")))?;
             match prepare_asserted(&root) {
-                Err(refusal) => tally.record(&format!("dataset {name}"), Verdict::Differs(format!("refused: {refusal}"))),
+                Err(refusal) => tally.record(
+                    &format!("dataset {name}"),
+                    Verdict::Differs(format!("refused: {refusal}")),
+                ),
                 Ok(prepared) => {
                     let dataset = &prepared.dataset;
                     let mut verdict = match &golden_digest {
@@ -343,7 +378,9 @@ fn run_cases(corpus: &Path, goldens: &Path, worker: &WorkerCommand, tally: &mut 
 
         for case in manifest.get("cli").and_then(Value::as_array).into_iter().flatten() {
             let name = string(case, "name");
-            let project = projects.get(string(case, "project")).ok_or_else(|| format!("{name}: unknown project"))?;
+            let project = projects
+                .get(string(case, "project"))
+                .ok_or_else(|| format!("{name}: unknown project"))?;
             let text = query_text(corpus, case)?;
             let unordered = string(case, "order") == "unordered";
             for output in case.get("outputs").and_then(Value::as_array).into_iter().flatten() {
@@ -390,16 +427,26 @@ fn run_cases(corpus: &Path, goldens: &Path, worker: &WorkerCommand, tally: &mut 
         for case in manifest.get("engine").and_then(Value::as_array).into_iter().flatten() {
             let name = string(case, "name");
             let golden = read_json(&goldens.join("engine").join(format!("{name}.json")))?;
-            let (nquads, default_graph, named_graphs) = if let Some(project) = case.get("project").and_then(Value::as_str)
-            {
-                let project = projects.get(project).ok_or_else(|| format!("{name}: unknown project"))?;
-                (project.nquads.clone(), project.default_graph.clone(), project.named_graphs.clone())
-            } else {
-                let file = string(case, "dataset");
-                let nquads = fs::read_to_string(corpus.join(file)).map_err(|error| format!("{file}: {error}"))?;
-                (nquads, strings(&case["defaultGraph"]), strings(&case["namedGraphs"]))
-            };
-            let specs = case.get("queries").and_then(Value::as_array).cloned().unwrap_or_default();
+            let (nquads, default_graph, named_graphs) =
+                if let Some(project) = case.get("project").and_then(Value::as_str) {
+                    let project = projects
+                        .get(project)
+                        .ok_or_else(|| format!("{name}: unknown project"))?;
+                    (
+                        project.nquads.clone(),
+                        project.default_graph.clone(),
+                        project.named_graphs.clone(),
+                    )
+                } else {
+                    let file = string(case, "dataset");
+                    let nquads = fs::read_to_string(corpus.join(file)).map_err(|error| format!("{file}: {error}"))?;
+                    (nquads, strings(&case["defaultGraph"]), strings(&case["namedGraphs"]))
+                };
+            let specs = case
+                .get("queries")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
             let mut queries = Vec::new();
             for spec in &specs {
                 queries.push(Query {
@@ -413,7 +460,11 @@ fn run_cases(corpus: &Path, goldens: &Path, worker: &WorkerCommand, tally: &mut 
             // A known divergence is reported, not failed: the corpus keeps it so a change on either side shows.
             let known = case.get("known").and_then(Value::as_str);
             let outcomes = run_batch(worker, &nquads, &queries, milliseconds);
-            let expected = golden.get("results").and_then(Value::as_array).cloned().unwrap_or_default();
+            let expected = golden
+                .get("results")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
             if expected.len() != outcomes.len() {
                 tally.record(
                     &format!("engine {name}"),

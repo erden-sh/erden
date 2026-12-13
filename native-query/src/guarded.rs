@@ -44,7 +44,10 @@ fn open(path: &Path) -> io::Result<File> {
     use std::os::unix::fs::OpenOptionsExt;
     // O_NONBLOCK: a FIFO swapped in after the check makes the open return instead of waiting for a writer; the
     // identity check then refuses it. A regular file ignores the flag.
-    fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path)
+    fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
 }
 
 #[cfg(unix)]
@@ -55,7 +58,10 @@ fn same_file(before: &fs::Metadata, opened: &fs::Metadata) -> bool {
 
 #[cfg(not(unix))]
 fn open(_path: &Path) -> io::Result<File> {
-    Err(io::Error::new(io::ErrorKind::Unsupported, "guarded reads are ported for Unix only"))
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "guarded reads are ported for Unix only",
+    ))
 }
 
 #[cfg(not(unix))]
@@ -154,6 +160,10 @@ mod no_other_reads {
     fn files_are_read_only_through_the_guarded_reader() {
         let mut found = Vec::new();
         visit(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut found);
-        assert!(found.is_empty(), "read through crate::guarded::read_regular_file instead:\n{}", found.join("\n"));
+        assert!(
+            found.is_empty(),
+            "read through crate::guarded::read_regular_file instead:\n{}",
+            found.join("\n")
+        );
     }
 }

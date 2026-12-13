@@ -129,7 +129,8 @@ pub const XSD: &str = "http://www.w3.org/2001/XMLSchema#";
 
 /// `RELEASE_QUERY_CASTS`.
 pub fn is_cast(iri: &str) -> bool {
-    iri.strip_prefix(XSD).is_some_and(|name| matches!(name, "string" | "boolean" | "integer" | "decimal" | "double"))
+    iri.strip_prefix(XSD)
+        .is_some_and(|name| matches!(name, "string" | "boolean" | "integer" | "decimal" | "double"))
 }
 
 /// A closed rejection: the reason is one of [`REJECTION_REASONS`]. Like `ReleaseQueryError`, it never carries the
@@ -147,7 +148,11 @@ impl Rejection {
 
 impl std::fmt::Display for Rejection {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "The release query is outside the supported language or limits ({})", self.reason)
+        write!(
+            f,
+            "The release query is outside the supported language or limits ({})",
+            self.reason
+        )
     }
 }
 
@@ -179,7 +184,11 @@ impl Form {
 pub enum Term {
     Variable(String),
     Iri(String),
-    Literal { value: String, language: Option<String>, datatype: Option<String> },
+    Literal {
+        value: String,
+        language: Option<String>,
+        datatype: Option<String>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -207,13 +216,37 @@ pub struct TriplePattern {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Expression {
     Term(Term),
-    Call { name: &'static str, args: Vec<Expression> },
-    Cast { datatype: String, arg: Box<Expression> },
-    Unary { operator: &'static str, arg: Box<Expression> },
-    Chain { first: Box<Expression>, rest: Vec<(&'static str, Expression)> },
-    In { negated: bool, arg: Box<Expression>, list: Vec<Expression> },
-    Exists { negated: bool, group: Group },
-    Aggregate { name: &'static str, distinct: bool, arg: Option<Box<Expression>>, separator: Option<String> },
+    Call {
+        name: &'static str,
+        args: Vec<Expression>,
+    },
+    Cast {
+        datatype: String,
+        arg: Box<Expression>,
+    },
+    Unary {
+        operator: &'static str,
+        arg: Box<Expression>,
+    },
+    Chain {
+        first: Box<Expression>,
+        rest: Vec<(&'static str, Expression)>,
+    },
+    In {
+        negated: bool,
+        arg: Box<Expression>,
+        list: Vec<Expression>,
+    },
+    Exists {
+        negated: bool,
+        group: Group,
+    },
+    Aggregate {
+        name: &'static str,
+        distinct: bool,
+        arg: Option<Box<Expression>>,
+        separator: Option<String>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -223,10 +256,19 @@ pub enum Element {
     Optional(Group),
     Union(Vec<Group>),
     Minus(Group),
-    Graph { name: Term, group: Group },
+    Graph {
+        name: Term,
+        group: Group,
+    },
     Filter(Expression),
-    Bind { expression: Expression, variable: String },
-    Values { variables: Vec<String>, rows: Vec<Vec<Option<Term>>> },
+    Bind {
+        expression: Expression,
+        variable: String,
+    },
+    Values {
+        variables: Vec<String>,
+        rows: Vec<Vec<Option<Term>>>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Default)]

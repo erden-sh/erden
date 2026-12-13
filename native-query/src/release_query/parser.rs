@@ -10,8 +10,9 @@ use super::model::{
 };
 
 const RDF_TYPE: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
-const UPDATE_WORDS: [&str; 11] =
-    ["INSERT", "DELETE", "LOAD", "CLEAR", "CREATE", "DROP", "COPY", "MOVE", "ADD", "WITH", "USING"];
+const UPDATE_WORDS: [&str; 11] = [
+    "INSERT", "DELETE", "LOAD", "CLEAR", "CREATE", "DROP", "COPY", "MOVE", "ADD", "WITH", "USING",
+];
 const NONDETERMINISTIC: [&str; 5] = ["NOW", "RAND", "UUID", "STRUUID", "BNODE"];
 const FORBIDDEN_FUNCTIONS: [&str; 28] = [
     "REPLACE",
@@ -195,7 +196,11 @@ impl Parser<'_> {
         if let Token::Language(language) = after {
             self.next()?;
             self.node()?;
-            return Ok(Some(Term::Literal { value: value.clone(), language: Some(language), datatype: None }));
+            return Ok(Some(Term::Literal {
+                value: value.clone(),
+                language: Some(language),
+                datatype: None,
+            }));
         }
         if after.is_punct("^^") {
             self.next()?;
@@ -204,11 +209,23 @@ impl Parser<'_> {
                 return reject("syntax");
             };
             self.node()?;
-            let datatype = if datatype == format!("{XSD}string") { None } else { Some(datatype) };
-            return Ok(Some(Term::Literal { value: value.clone(), language: None, datatype }));
+            let datatype = if datatype == format!("{XSD}string") {
+                None
+            } else {
+                Some(datatype)
+            };
+            return Ok(Some(Term::Literal {
+                value: value.clone(),
+                language: None,
+                datatype,
+            }));
         }
         self.node()?;
-        Ok(Some(Term::Literal { value: value.clone(), language: None, datatype: None }))
+        Ok(Some(Term::Literal {
+            value: value.clone(),
+            language: None,
+            datatype: None,
+        }))
     }
 
     /// Term in a triple, VALUES row, or GRAPH name. Signed numbers are accepted where SPARQL allows them.
@@ -337,7 +354,11 @@ impl Parser<'_> {
                     return reject("pattern-limit");
                 }
                 self.node()?;
-                output.push(TriplePattern { subject: subject.clone(), predicate: predicate.clone(), object });
+                output.push(TriplePattern {
+                    subject: subject.clone(),
+                    predicate: predicate.clone(),
+                    object,
+                });
                 if !self.peek_punct(",")? {
                     break;
                 }
@@ -612,14 +633,22 @@ impl Parser<'_> {
         let args = self.argument_list()?;
         let (minimum, maximum) = arity(name);
         if args.len() < minimum || args.len() > maximum {
-            return reject(if args.len() > L::MAX_FUNCTION_ARGUMENTS { "complexity-limit" } else { "syntax" });
+            return reject(if args.len() > L::MAX_FUNCTION_ARGUMENTS {
+                "complexity-limit"
+            } else {
+                "syntax"
+            });
         }
         if name == "BOUND" && !matches!(args.first(), Some(Expression::Term(Term::Variable(_)))) {
             return reject("syntax");
         }
         if name == "REGEX" {
             let pattern = simple_string(args.get(1));
-            let flags = if args.len() == 3 { simple_string(args.get(2)) } else { Some("") };
+            let flags = if args.len() == 3 {
+                simple_string(args.get(2))
+            } else {
+                Some("")
+            };
             let forbidden = match (pattern, flags) {
                 (Some(pattern), Some(flags)) => {
                     pattern.len() > L::MAX_REGEX_BYTES
@@ -675,7 +704,12 @@ impl Parser<'_> {
         self.expect_punct(")")?;
         self.aggregates = true;
         self.node()?;
-        Ok(Expression::Aggregate { name, distinct, arg, separator })
+        Ok(Expression::Aggregate {
+            name,
+            distinct,
+            arg,
+            separator,
+        })
     }
 
     fn exists(&mut self, negated: bool) -> Result<Expression> {
@@ -733,7 +767,10 @@ impl Parser<'_> {
             }
             let arg = args.pop().expect("one argument");
             self.node()?;
-            return Ok(Expression::Cast { datatype: resolved, arg: Box::new(arg) });
+            return Ok(Expression::Cast {
+                datatype: resolved,
+                arg: Box::new(arg),
+            });
         }
         if let Some(value) = self.literal(&token, "")? {
             return Ok(Expression::Term(value));
@@ -750,7 +787,10 @@ impl Parser<'_> {
             self.next()?;
             let arg = self.primary()?;
             self.node()?;
-            return Ok(Expression::Unary { operator, arg: Box::new(arg) });
+            return Ok(Expression::Unary {
+                operator,
+                arg: Box::new(arg),
+            });
         }
         self.primary()
     }
@@ -772,7 +812,10 @@ impl Parser<'_> {
             return Ok(first);
         }
         self.node()?;
-        Ok(Expression::Chain { first: Box::new(first), rest })
+        Ok(Expression::Chain {
+            first: Box::new(first),
+            rest,
+        })
     }
 
     fn multiplicative(&mut self) -> Result<Expression> {
@@ -791,7 +834,10 @@ impl Parser<'_> {
             let right = self.additive()?;
             self.node()?;
             self.node()?;
-            return Ok(Expression::Chain { first: Box::new(left), rest: vec![(operator, right)] });
+            return Ok(Expression::Chain {
+                first: Box::new(left),
+                rest: vec![(operator, right)],
+            });
         }
         let negated = token.is_word("NOT") && self.lexer.peek_at(1)?.is_word("IN");
         if negated || token.is_word("IN") {
@@ -801,7 +847,11 @@ impl Parser<'_> {
             }
             let list = self.argument_list()?;
             self.node()?;
-            return Ok(Expression::In { negated, arg: Box::new(left), list });
+            return Ok(Expression::In {
+                negated,
+                arg: Box::new(left),
+                list,
+            });
         }
         Ok(left)
     }
@@ -927,7 +977,11 @@ impl Parser<'_> {
     }
 
     fn bounded_integer(&mut self, reason: &'static str, maximum: u32) -> Result<u32> {
-        let Token::Number { datatype: "integer", lexical } = self.next()? else {
+        let Token::Number {
+            datatype: "integer",
+            lexical,
+        } = self.next()?
+        else {
             return reject("syntax");
         };
         // `lexical.replace(/^0+(?=\d)/u, '')`: drop leading zeros but keep the last digit.
@@ -993,16 +1047,25 @@ impl Parser<'_> {
                 let expression = self.expression_root(true)?;
                 self.expect_punct(")")?;
                 self.node()?;
-                keys.push(OrderKey { descending: token.is_word("DESC"), expression });
+                keys.push(OrderKey {
+                    descending: token.is_word("DESC"),
+                    expression,
+                });
             } else if let Token::Variable(name) = token {
                 self.next()?;
                 let name = self.variable(name)?;
                 self.node()?;
-                keys.push(OrderKey { descending: false, expression: Expression::Term(Term::Variable(name)) });
+                keys.push(OrderKey {
+                    descending: false,
+                    expression: Expression::Term(Term::Variable(name)),
+                });
             } else if token.is_punct("(") || is_word_in(&token, &CALLS) || is_word_in(&token, &AGGREGATES) {
                 let expression = self.constraint(true)?;
                 self.node()?;
-                keys.push(OrderKey { descending: false, expression });
+                keys.push(OrderKey {
+                    descending: false,
+                    expression,
+                });
             } else {
                 break;
             }
@@ -1063,7 +1126,16 @@ impl Parser<'_> {
             }
         }
         self.node()?;
-        Ok(Ast::Select(SelectQuery { distinct, projection, where_, group_by, having, order_by, limit, offset }))
+        Ok(Ast::Select(SelectQuery {
+            distinct,
+            projection,
+            where_,
+            group_by,
+            having,
+            order_by,
+            limit,
+            offset,
+        }))
     }
 
     fn ask_query(&mut self) -> Result<Ast> {
@@ -1084,7 +1156,11 @@ fn starts_constraint(token: &Token) -> bool {
 
 fn simple_string(value: Option<&Expression>) -> Option<&str> {
     match value {
-        Some(Expression::Term(Term::Literal { value, language: None, datatype: None })) => Some(value),
+        Some(Expression::Term(Term::Literal {
+            value,
+            language: None,
+            datatype: None,
+        })) => Some(value),
         _ => None,
     }
 }
@@ -1139,5 +1215,9 @@ pub fn parse_ast(text: &[u16]) -> Result<ParsedAst> {
         Ast::Select(select) => !select.group_by.is_empty() || parser.saw_aggregate,
         Ast::Ask { .. } => false,
     };
-    Ok(ParsedAst { ast, variables: parser.variables.into_iter().collect(), grouped })
+    Ok(ParsedAst {
+        ast,
+        variables: parser.variables.into_iter().collect(),
+        grouped,
+    })
 }
