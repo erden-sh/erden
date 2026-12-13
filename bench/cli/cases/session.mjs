@@ -1,5 +1,5 @@
 // The session cases: telemetry and the update notice around the commands the front answers, the front from a release
-// layout against bench/cli/session-reference.mjs. `runs`, `env`, `state`, `update`, `queue` and `tty` are described in
+// layout against bench/cli/session-reference.mjs. `runs`, `env`, `state`, `update`, `queue`, `tty` and `notices` are described in
 // bench/cli/diff.mjs.
 
 export const SESSION_CASES = [
@@ -33,18 +33,21 @@ export const SESSION_CASES = [
         name: 'session update notice on a terminal',
         runs: [['--version'], ['--version'], ['help']],
         tty: true,
+        notices: [false, true, true],
         update: '{\n    "schema": "erden.update-check/v1",\n    "checkedAt": 1,\n    "channel": "stable",\n    "latest": "0.9.0"\n}\n',
     },
     {
         name: 'session update checked today on a terminal',
         runs: [['--version'], ['--version']],
         tty: true,
+        notices: [false, true],
         update: `{\n    "schema": "erden.update-check/v1",\n    "checkedAt": ${String(Date.now())},\n    "channel": "stable",\n    "latest": "0.9.0"\n}\n`,
     },
     {
         name: 'session update notice off on a terminal',
         runs: [['--version'], ['--version']],
         tty: true,
+        notices: [false, false],
         env: { ERDEN_NO_UPDATE_NOTIFIER: '1' },
         update: '{\n    "schema": "erden.update-check/v1",\n    "checkedAt": 1,\n    "channel": "stable",\n    "latest": "0.9.0"\n}\n',
     },
