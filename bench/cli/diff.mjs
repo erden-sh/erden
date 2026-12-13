@@ -52,7 +52,13 @@ import { join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
+import { isolateProcessHome } from '../../scripts/lib/isolated-home.mjs';
+
 import { FIXTURES, GATE, REPO, sha256 } from './helpers.mjs';
+
+// Run with an environment built from scratch and a temporary home (scripts/lib/isolated-home.mjs), so that neither
+// this script nor the CLI it runs touches this user's Erden store, caches or settings.
+isolateProcessHome();
 
 const BIN = join(REPO, 'apps/cli/dist/bin.js');
 

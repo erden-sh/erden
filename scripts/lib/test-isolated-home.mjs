@@ -9,11 +9,31 @@
 // the whole file; each test gets a fresh one on top of it.
 import { afterAll, afterEach, beforeEach } from 'vitest';
 
-import { applyEnvironment, toolchainEnvironment, userDirectoriesUnder } from './isolated-home.mjs';
+import { replaceEnvironment, testEnvironment, userDirectoriesUnder } from './isolated-home.mjs';
 import { cleanupTestTempRoot, makeTestTempRoot } from './test-temp-root.mjs';
 
-// The toolchains keep their installations and the tool caches stay out of the home (see toolchainEnvironment).
-applyEnvironment(process.env, toolchainEnvironment(process.env));
+/** The variables vitest sets in its workers and reads back (vitest's own, and the import.meta.env ones). */
+const RUNNER_VARIABLES = [
+    'VITEST',
+    'VITEST_MODE',
+    'VITEST_POOL_ID',
+    'VITEST_WORKER_ID',
+    'VITEST_VM_POOL',
+    'VITEST_MAX_WORKERS',
+    'VITEST_MODULE_DIRECTORIES',
+    'VITEST_SKIP_INSTALL_CHECKS',
+    'VITE_NAME',
+    'NODE_ENV',
+    'TEST',
+    'MODE',
+    'BASE_URL',
+    'DEV',
+    'PROD',
+    'SSR',
+];
+
+// The worker's environment, built from scratch: only what testEnvironment lists, and vitest's own variables.
+replaceEnvironment(process.env, testEnvironment(process.env, { keep: RUNNER_VARIABLES }));
 
 /** Points every user directory at a fresh temporary root and returns the root and the values it replaced. */
 function isolate() {

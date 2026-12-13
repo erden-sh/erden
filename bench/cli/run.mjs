@@ -30,7 +30,13 @@ import { appendFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'no
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 
+import { isolateProcessHome } from '../../scripts/lib/isolated-home.mjs';
+
 import { REPO, commit, environment, load, percentile, scratch, targets, timeRun } from './lib.mjs';
+
+// Run with an environment built from scratch and a temporary home (scripts/lib/isolated-home.mjs), so that neither
+// this script nor the CLI it runs touches this user's Erden store, caches or settings.
+isolateProcessHome();
 
 const { values } = parseArgs({
     options: {

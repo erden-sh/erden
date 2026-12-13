@@ -14,13 +14,12 @@ import { join, resolve } from 'node:path';
 
 import { cacheRoot, hostTarget } from './engine-cache.mjs';
 import {
-    ISOLATED_HOME_VARIABLE,
     applyEnvironment,
     changedEntries,
     installedPnpmStore,
     otherTestRuns,
     snapshotDirectories,
-    toolchainEnvironment,
+    testEnvironment,
     userDirectoriesUnder,
     userErdenDirectories,
 } from './lib/isolated-home.mjs';
@@ -265,14 +264,41 @@ function listed(paths) {
     return `${shown.join('')}${paths.length > 20 ? `  and ${String(paths.length - 20)} more\n` : ''}`;
 }
 
-function runStep(step, environment) {
+/**
+ * The only steps that run with the gate's own environment instead of the tests' (testEnvironment and a temporary
+ * home): the workspace install, which runs no test and no Erden command. Every other step, the cargo tests, the
+ * determinism and qualification scripts included, runs in the tests' environment (scripts/test/gate-steps.test.mjs).
+ */
+export const UNISOLATED_STEPS = Object.freeze(['pnpm run bootstrap:workspace']);
+
+/** Names a step's own `env` must not set: they would take a step back out of the tests' environment. */
+const ISOLATION_VARIABLE =
+    /^(?:home|userprofile|appdata|localappdata|xdg_.*|erden_isolated_home|tmpdir|temp|tmp|npm_config_.*|pnpm_.*|corepack_.*|yarn_.*)$/iu;
+
+/** The environment `step` runs with: `isolated` (the tests'), or `shared` for an UNISOLATED_STEPS step. */
+export function stepEnvironment(step, { shared, isolated }) {
+    for (const name of Object.keys(step.env ?? {})) {
+        if (ISOLATION_VARIABLE.test(name)) {
+            throw new Error(`gate step ${step.name} sets ${name}, which only the tests' environment may set`);
+        }
+    }
+    if (step.isolated === false) {
+        if (!UNISOLATED_STEPS.includes(step.name)) {
+            throw new Error(`gate step ${step.name} is not one that may run outside the tests' environment`);
+        }
+        return { ...shared, ...step.env };
+    }
+    return { ...isolated, ...step.env };
+}
+
+function runStep(step, environments) {
     const started = Date.now();
     process.stdout.write(`\ngate: step ${step.name}\n`);
     const argv = typeof step.argv === 'function' ? step.argv() : step.argv;
     const result = spawnSync(argv[0], argv.slice(1), {
         cwd: join(repository, step.cwd ?? ''),
         stdio: 'inherit',
-        env: { ...environment, ...step.env },
+        env: stepEnvironment(step, environments),
     });
     const seconds = Math.round((Date.now() - started) / 1000);
     const ok = result.status === 0;
@@ -314,9 +340,8 @@ function main() {
     sampleOtherRuns();
     const home = mkdtempSync(join(TEMPORARY, 'erden-gate-home-'));
     const shared = { ...process.env, PATH: path, TMPDIR: TEMPORARY };
-    const environment = { ...shared };
-    applyEnvironment(environment, toolchainEnvironment(environment, { pnpmStore: true }));
-    applyEnvironment(environment, { ...userDirectoriesUnder(home), [ISOLATED_HOME_VARIABLE]: home });
+    // Every other step runs with an environment built from scratch (testEnvironment) and the temporary home.
+    const environment = applyEnvironment(testEnvironment(shared, { pnpmStore: true }), userDirectoriesUnder(home));
     const scratch = mkdtempSync(join(TEMPORARY, 'erden-gate-'));
     const steps = mode === 'check' ? checkSteps() : testSteps({ scratch });
     environment.ERDEN_REASONER_BIN = join(repository, 'reasoner', 'source-build', hostTarget(), 'erden-reasoner');
@@ -327,7 +352,7 @@ function main() {
             sampleOtherRuns();
             // The store the workspace install used, once it has run in a fresh worktree.
             environment.pnpm_config_store_dir = installedPnpmStore() ?? environment.pnpm_config_store_dir;
-            if (!runStep(step, step.isolated === false ? shared : environment)) {
+            if (!runStep(step, { shared, isolated: environment })) {
                 failures.push(step.name);
                 if (step.fatal) {
                     break;

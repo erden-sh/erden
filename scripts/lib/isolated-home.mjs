@@ -2,10 +2,9 @@
 // $XDG_DATA_HOME/erden or ~/.local/share/erden, the entailment and native-gate caches in $XDG_CACHE_HOME/erden or
 // ~/.cache/erden, the CLI state and credentials in $XDG_CONFIG_HOME/erden or ~/.config/erden, and %LOCALAPPDATA%\Erden
 // on Windows. A test that runs the real CLI or its services with this process's environment would read and write the
-// user's own, and share them with every other run on the host. Pointing these variables at a temporary root keeps each
-// run apart. See toolchainEnvironment for the tools that keep a location outside it.
+// user's own, and share them with every other run on the host. A test run therefore gets an environment built from
+// scratch (testEnvironment): the few variables it needs, copied by name, and every user directory in a temporary root.
 import {
-    existsSync,
     lstatSync,
     mkdirSync,
     mkdtempSync,
@@ -14,9 +13,10 @@ import {
     readlinkSync,
     realpathSync,
     rmSync,
+    statSync,
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { delimiter, isAbsolute, join, posix, relative, resolve, win32 } from 'node:path';
+import { join, posix, resolve, win32 } from 'node:path';
 
 /** Each variable that names a user directory, and the directory under the temporary root it gets. */
 export const USER_DIRECTORIES = Object.freeze({
@@ -30,119 +30,291 @@ export const USER_DIRECTORIES = Object.freeze({
     APPDATA: 'roaming',
 });
 
-/** Set by isolateProcessHome, so that a script a run starts keeps the run's home instead of making another. */
+/** Set to the temporary root, so that a script a run starts keeps the run's home instead of making another. */
 export const ISOLATED_HOME_VARIABLE = 'ERDEN_ISOLATED_HOME';
 
 /** The worktree whose node_modules holds the test runs' own tool caches. */
 const worktree = resolve(import.meta.dirname, '..', '..');
 
-/** Where test runs keep npm's and pnpm's caches: in this worktree, never in the user's home. */
+/** Where test runs keep npm's, pnpm's and Corepack's caches and logs: in this worktree, never in the user's home. */
 export const TOOL_CACHE_ROOT = join(worktree, 'node_modules', '.cache', 'erden-test-tools');
 
 /**
- * The variables a run with a temporary home sets or removes, besides the user directories themselves. It decides by
- * exact name, never by where a path lies:
- *
- * - Shared on purpose (SHARED_VARIABLES), each kept as the environment has it or set to its real default:
- *   - RUSTUP_HOME, CARGO_HOME, NVM_DIR (and nvm's NVM_BIN, NVM_INC), PATH, RUSTC_WRAPPER: the toolchains themselves.
- *     Only rustup and cargo write there (a toolchain that a rust-toolchain.toml names, a crate download), as every
- *     build on this host does; moving them would download every toolchain and crate again for each worktree.
- *   - SCCACHE_DIR: the host's content-addressed build cache, which the gates and lanes share on purpose; a cache per
- *     worktree would compile every crate cold on each worktree's first gate. It is not Erden user data.
- *   - DOCKER_CONFIG: read only. `docker run` reads its registry credentials there; no test writes it.
- *   - pnpm_config_store_dir, with `pnpmStore`: the store this worktree was installed from, read from pnpm's own record
- *     of the install (node_modules/.modules.yaml) without running a package manager. pnpm only adds
- *     content-addressed files to it.
- *   - npm_execpath, npm_node_execpath, NODE, NODE_EXTRA_CA_CERTS, SSL_CERT_FILE, SSL_CERT_DIR: executables and
- *     certificates, read only. TMPDIR, TMP, TEMP: the temporary directory the run makes its own roots in.
- * - Redirected to TOOL_CACHE_ROOT, whatever the environment says: npm_config_cache (npm also writes its logs there),
- *   pnpm_config_cache_dir and COREPACK_HOME, for the package-manager commands the test scripts run; and
- *   COREPACK_ENABLE_DOWNLOAD_PROMPT=0, so a Corepack shim never waits for an answer.
- * - Removed: every other variable whose value names a path in the real home outside this worktree (its value is undefined in the result; apply it with applyEnvironment). npm_config_logs_dir, PNPM_HOME,
- *   YARN_CACHE_FOLDER, XDG_DATA_DIRS and the like then fall back to locations in the temporary home.
- *
- * Git keeps no location: it runs without the user's global configuration. The gate's own workspace install runs
- * outside this environment, as an install outside the gate does (scripts/gate.mjs).
+ * The variables a test run copies from its environment as they are: none names a location a test could write.
  */
-export function toolchainEnvironment(
-    environment = process.env,
-    { home = homedir(), pnpmStore = false, cacheRoot = TOOL_CACHE_ROOT, root = worktree } = {},
-) {
-    const tools = {};
-    const realCache = environment.XDG_CACHE_HOME ?? join(home, '.cache');
-    for (const [name, path] of Object.entries({
-        RUSTUP_HOME: join(home, '.rustup'),
-        CARGO_HOME: join(home, '.cargo'),
-        NVM_DIR: join(home, '.nvm'),
-        SCCACHE_DIR: join(realCache, 'sccache'),
-        DOCKER_CONFIG: join(home, '.docker'),
-    })) {
-        if (environment[name] === undefined && existsSync(path)) {
-            tools[name] = path;
-        }
-    }
-    if (pnpmStore && environment.pnpm_config_store_dir === undefined) {
-        // Without a record of the install, a store of the run's own rather than one under the temporary home.
-        tools.pnpm_config_store_dir = installedPnpmStore(root) ?? join(cacheRoot, 'pnpm-store');
-    }
-    const own = [root];
-    for (const [name, value] of Object.entries(environment)) {
-        if (
-            !SHARED_VARIABLES.has(name) &&
-            !(name in USER_DIRECTORIES) &&
-            name !== ISOLATED_HOME_VARIABLE &&
-            typeof value === 'string' &&
-            value
-                .split(delimiter)
-                .some(
-                    (path) =>
-                        isAbsolute(path) && isInside(path, home) && !own.some((location) => isInside(path, location)),
-                )
-        ) {
-            tools[name] = undefined;
-        }
-    }
-    tools.npm_config_cache = join(cacheRoot, 'npm');
-    tools.pnpm_config_cache_dir = join(cacheRoot, 'pnpm');
-    tools.COREPACK_HOME = join(cacheRoot, 'corepack');
-    tools.COREPACK_ENABLE_DOWNLOAD_PROMPT = '0';
-    return tools;
-}
-
-/** The variables that keep naming a shared location in the real home (see toolchainEnvironment). */
-const SHARED_VARIABLES = new Set([
-    'PATH',
-    'TMPDIR',
-    'TMP',
-    'TEMP',
-    'RUSTUP_HOME',
-    'CARGO_HOME',
-    'RUSTC_WRAPPER',
-    'NVM_DIR',
-    'NVM_BIN',
-    'NVM_INC',
-    'SCCACHE_DIR',
-    'DOCKER_CONFIG',
-    'pnpm_config_store_dir',
-    'npm_execpath',
-    'npm_node_execpath',
-    'NODE',
-    'NODE_EXTRA_CA_CERTS',
-    'SSL_CERT_FILE',
-    'SSL_CERT_DIR',
+export const COPIED_VARIABLES = Object.freeze([
+    // Locale, time zone and terminal: how tools format their output.
+    'LANG',
+    'LC_ALL',
+    'LC_CTYPE',
+    'TZ',
+    'TERM',
+    'COLORTERM',
+    'NO_COLOR',
+    'FORCE_COLOR',
+    // Continuous integration (apps/cli/src/telemetry.ts CI_VARIABLES): the CLI turns telemetry and update checks off.
+    'CI',
+    'CONTINUOUS_INTEGRATION',
+    'BUILD_NUMBER',
+    'RUN_ID',
+    'GITHUB_ACTIONS',
+    'GITLAB_CI',
+    'TF_BUILD',
+    'BUILDKITE',
+    'CIRCLECI',
+    'JENKINS_URL',
+    'TEAMCITY_VERSION',
+    'CODEBUILD_BUILD_ID',
+    'BITBUCKET_BUILD_NUMBER',
+    // The user's opt-outs: keeping them can only stop a request.
+    'DO_NOT_TRACK',
+    'ERDEN_TELEMETRY_DISABLED',
+    'ERDEN_NO_UPDATE_NOTIFIER',
+    'NO_UPDATE_NOTIFIER',
+    // The network the builds' downloads (crates, toolchains) go through.
+    'HTTP_PROXY',
+    'HTTPS_PROXY',
+    'NO_PROXY',
+    'http_proxy',
+    'https_proxy',
+    'no_proxy',
+    // The Docker daemon the archive test's builder image runs on (its configuration is DOCKER_CONFIG, below).
+    'DOCKER_HOST',
+    'DOCKER_CONTEXT',
+    // The Rust builds: their parallelism, and the shared sccache server's settings (its cache is SCCACHE_DIR, below).
+    'CARGO_BUILD_JOBS',
+    'CARGO_INCREMENTAL',
+    'SCCACHE_CACHE_SIZE',
+    'SCCACHE_SERVER_PORT',
+    'SCCACHE_IDLE_TIMEOUT',
+    // Set by the gate in its own scope, so that an engine build does not wrap itself in another (scripts/engine-cache.mjs).
+    'ERDEN_GATE_WRAPPED',
+    // Windows: what the system, cmd.exe and the programs it finds need to run at all.
+    'SystemRoot',
+    'SystemDrive',
+    'windir',
+    'ComSpec',
+    'PATHEXT',
+    'OS',
+    'NUMBER_OF_PROCESSORS',
+    'PROCESSOR_ARCHITECTURE',
+    'PROCESSOR_IDENTIFIER',
+    'ProgramData',
+    'ProgramFiles',
+    'ProgramFiles(x86)',
+    'ProgramW6432',
+    'CommonProgramFiles',
+    'CommonProgramFiles(x86)',
+    'CommonProgramW6432',
 ]);
 
-/** The store pnpm installed `root` from, as its install record names it, without the store's layout version. */
-export function installedPnpmStore(root = worktree) {
+/**
+ * The variables a test run keeps that name a location, each with what it must be. A kept value must be an absolute
+ * path (after resolving `..`), of the kind given when one is, and outside the user's Erden directories; otherwise
+ * building the environment fails, naming the variable. `fallback` is the location used when the environment does not
+ * name one (and it exists), since the temporary home would otherwise move it.
+ */
+export const SHARED_LOCATIONS = Object.freeze([
+    // The toolchains themselves: rustup's toolchains, cargo's binaries and crate registry, the pinned Node.js. Only
+    // rustup and cargo write there (a toolchain a rust-toolchain.toml names, a crate download), as every build on the
+    // host does; moving them would download every toolchain and crate again for each run.
+    { name: 'RUSTUP_HOME', kind: 'directory', fallback: ({ home, paths }) => paths.join(home, '.rustup') },
+    { name: 'CARGO_HOME', kind: 'directory', fallback: ({ home, paths }) => paths.join(home, '.cargo') },
+    { name: 'NVM_DIR', kind: 'directory', fallback: ({ home, paths }) => paths.join(home, '.nvm') },
+    // The host's content-addressed build cache, which its gates and lanes share on purpose: a cache per run would
+    // compile every crate cold. It is not Erden user data.
+    {
+        name: 'SCCACHE_DIR',
+        fallback: ({ source, home, paths }) =>
+            paths.join(source('XDG_CACHE_HOME') ?? paths.join(home, '.cache'), 'sccache'),
+    },
+    // Read only: `docker run` reads its registry credentials there; no test runs `docker login` or anything else
+    // that writes it.
+    { name: 'DOCKER_CONFIG', kind: 'directory', fallback: ({ home, paths }) => paths.join(home, '.docker') },
+    // The compiler wrapper that sends the Rust builds to that cache: an executable, or a command name found on PATH.
+    { name: 'RUSTC_WRAPPER', kind: 'file', command: true },
+    // The pnpm store the workspace was installed from. pnpm only adds content-addressed files to it.
+    { name: 'pnpm_config_store_dir' },
+    // Certificates, read only.
+    { name: 'NODE_EXTRA_CA_CERTS', kind: 'file' },
+    { name: 'SSL_CERT_FILE', kind: 'file' },
+    { name: 'SSL_CERT_DIR', kind: 'directory' },
+    // What a run is told to test with: the engines, the archive test's Node.js and front, and the shared engine and
+    // front caches (scripts/gate.mjs, .github/workflows/ci.yml, scripts/test-cli-archive.mjs).
+    { name: 'ERDEN_REASONER_BIN' },
+    { name: 'ERDEN_SHACL_BIN' },
+    { name: 'ERDEN_TEST_SHACL_BIN' },
+    { name: 'ERDEN_TEST_NODE' },
+    { name: 'ERDEN_TEST_FRONT' },
+    { name: 'ERDEN_TEST_FRONT_RECORD' },
+    { name: 'ERDEN_NODE_CLI' },
+    { name: 'ERDEN_ENGINE_CACHE' },
+    { name: 'ERDEN_FRONT_CACHE' },
+    // Where a developer asks the report fixtures to be recorded or dumped
+    // (packages/project/test/check-main-reports.test.ts).
+    { name: 'ERDEN_CHECK_MAIN_REPORTS_RECORD' },
+    { name: 'ERDEN_CHECK_MAIN_REPORTS_DUMP' },
+]);
+
+/** The temporary-directory variables: kept when outside the user's home, otherwise moved into TOOL_CACHE_ROOT. */
+const TEMPORARY_VARIABLES = Object.freeze(['TMPDIR', 'TEMP', 'TMP']);
+
+/**
+ * A test run's environment, built from scratch out of `source` (by default this process's). Nothing is inherited
+ * unless it is listed here, whatever its value:
+ *
+ * - COPIED_VARIABLES, and the names in `keep` (a test runner's own), as they are.
+ * - PATH, to find node, pnpm, cargo and docker, without its relative entries.
+ * - SHARED_LOCATIONS: the toolchains, the shared build cache, the pnpm store (with `pnpmStore`, read from pnpm's record
+ *   of the workspace install when the environment names none), certificates, and the engines a run is told to use;
+ *   each checked as SHARED_LOCATIONS says.
+ * - TMPDIR, TEMP and TMP, kept when they name an absolute directory outside the user's home, and otherwise moved into
+ *   TOOL_CACHE_ROOT (on Windows they are under the home by default).
+ * - npm's cache and logs, pnpm's cache and Corepack's home, set to TOOL_CACHE_ROOT; and Corepack's download prompt off,
+ *   so that a Corepack shim never waits for an answer.
+ *
+ * Everything else is dropped: npm_config_*, NPM_CONFIG_*, pnpm_config_*, PNPM_*, COREPACK_*, YARN_*, XDG_*, GIT_*,
+ * NODE_OPTIONS, credentials such as GH_TOKEN, and the user directories. The caller then points the user directories
+ * (USER_DIRECTORIES) at a temporary root of its own (userDirectoriesUnder): git, npm and every other tool then find
+ * no configuration of the user's. `platform` and `home` (the user's real home) say how to read paths; `kind` says what
+ * a path names ('directory', 'file' or undefined), and `create` whether to make the directories set here.
+ */
+export function testEnvironment(
+    source = process.env,
+    {
+        home = homedir(),
+        platform = process.platform,
+        cacheRoot = TOOL_CACHE_ROOT,
+        root = worktree,
+        pnpmStore = false,
+        keep = [],
+        kind = pathKind,
+        create = true,
+    } = {},
+) {
+    const paths = platform === 'win32' ? win32 : posix;
+    const read = variableReader(source, platform);
+    const result = {};
+    for (const name of [...COPIED_VARIABLES, ...keep]) {
+        const value = read(name);
+        if (value !== undefined) {
+            result[name] = value;
+        }
+    }
+    const path = read('PATH');
+    if (path !== undefined) {
+        result.PATH = path
+            .split(paths.delimiter)
+            .filter((entry) => paths.isAbsolute(entry))
+            .join(paths.delimiter);
+    }
+    const protectedDirectories = userErdenDirectories(
+        Object.fromEntries(
+            ['XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'XDG_DATA_HOME', 'LOCALAPPDATA'].map((n) => [n, read(n)]),
+        ),
+        home,
+        platform,
+    );
+    for (const location of SHARED_LOCATIONS) {
+        const value = read(location.name);
+        if (value !== undefined) {
+            result[location.name] = sharedLocation(location, value, { paths, kind, protectedDirectories });
+            continue;
+        }
+        const fallback = location.fallback?.({ source: read, home, paths });
+        if (fallback !== undefined && kind(fallback) === 'directory') {
+            result[location.name] = fallback;
+        }
+    }
+    if (pnpmStore && result.pnpm_config_store_dir === undefined) {
+        // Without a record of the install, a store of the run's own rather than one in the temporary home.
+        result.pnpm_config_store_dir = installedPnpmStore(root, paths) ?? paths.join(cacheRoot, 'pnpm-store');
+    }
+    const ownTemporary = paths.join(cacheRoot, 'tmp');
+    for (const name of TEMPORARY_VARIABLES) {
+        const value = read(name);
+        if (value === undefined) {
+            continue;
+        }
+        const resolved = paths.isAbsolute(value) ? paths.resolve(value) : undefined;
+        const kept = resolved !== undefined && !isInside(resolved, home, paths) && kind(resolved) === 'directory';
+        result[name] = kept ? resolved : ownTemporary;
+        if (!kept && create) {
+            mkdirSync(ownTemporary, { recursive: true });
+        }
+    }
+    result.npm_config_cache = paths.join(cacheRoot, 'npm');
+    result.npm_config_logs_dir = paths.join(cacheRoot, 'npm', '_logs');
+    result.pnpm_config_cache_dir = paths.join(cacheRoot, 'pnpm');
+    result.COREPACK_HOME = paths.join(cacheRoot, 'corepack');
+    result.COREPACK_ENABLE_DOWNLOAD_PROMPT = '0';
+    return result;
+}
+
+/** A kept location's value, resolved, after checking it as SHARED_LOCATIONS says. */
+function sharedLocation({ name, kind: expected, command }, value, { paths, kind, protectedDirectories }) {
+    if (command === true && /^[\w.-]+$/u.test(value)) {
+        return value;
+    }
+    function refuse(reason) {
+        throw new Error(
+            `${name}=${value} ${reason}; a test run keeps it only as an absolute path` +
+                `${expected === undefined ? '' : ` to an existing ${expected}`} outside the user's Erden directories`,
+        );
+    }
+    if (!paths.isAbsolute(value)) {
+        refuse('is not an absolute path');
+    }
+    const resolved = paths.resolve(value);
+    if (expected !== undefined && kind(resolved) !== expected) {
+        refuse(`is not an existing ${expected}`);
+    }
+    if (protectedDirectories.some((directory) => isInside(resolved, directory, paths))) {
+        refuse("is in the user's Erden directories");
+    }
+    return resolved;
+}
+
+/** Reads a variable of `source` by name; on Windows, whatever its case, as Windows itself does. */
+function variableReader(source, platform) {
+    if (platform !== 'win32') {
+        return (name) => source[name];
+    }
+    const names = new Map(Object.keys(source).map((name) => [name.toUpperCase(), name]));
+    return (name) => {
+        const actual = names.get(name.toUpperCase());
+        return actual === undefined ? undefined : source[actual];
+    };
+}
+
+/** What `path` names on this host: 'directory', 'file', or undefined. */
+function pathKind(path) {
+    const stats = statSync(path, { throwIfNoEntry: false });
+    return stats === undefined ? undefined : stats.isDirectory() ? 'directory' : 'file';
+}
+
+/**
+ * The store pnpm installed `root` from, as its install record (node_modules/.modules.yaml) names it, without the
+ * store's layout version. pnpm writes the record as JSON, which is YAML; the store path is read as a JSON string.
+ */
+export function installedPnpmStore(root = worktree, paths = process.platform === 'win32' ? win32 : posix) {
     let record;
     try {
         record = readFileSync(join(root, 'node_modules', '.modules.yaml'), 'utf8');
     } catch {
         return undefined;
     }
-    const match = /^\s*"?storeDir"?\s*:\s*"?([^"\n]+?)"?\s*,?\s*$/mu.exec(record);
-    const store = match?.[1].replace(/[\\/]v\d+$/u, '');
-    return store !== undefined && isAbsolute(store) ? store : undefined;
+    const match = /"storeDir"\s*:\s*("(?:[^"\\]|\\.)*")/u.exec(record);
+    if (match === null) {
+        return undefined;
+    }
+    let store;
+    try {
+        store = String(JSON.parse(match[1])).replace(/[\\/]v\d+$/u, '');
+    } catch {
+        return undefined;
+    }
+    return paths.isAbsolute(store) ? store : undefined;
 }
 
 /** Sets each variable of `changes` in `target`, and removes each whose value is undefined. */
@@ -157,7 +329,17 @@ export function applyEnvironment(target, changes) {
     return target;
 }
 
-/** Makes the user directories under `root` and returns the variables that point at them. */
+/** Makes `target` hold exactly the variables of `environment`: every other one is removed. */
+export function replaceEnvironment(target, environment) {
+    for (const name of Object.keys(target)) {
+        if (!Object.hasOwn(environment, name)) {
+            delete target[name];
+        }
+    }
+    return Object.assign(target, environment);
+}
+
+/** Makes the user directories under `root` and returns the variables that point at them, with the root's own. */
 export function userDirectoriesUnder(root) {
     const variables = {};
     for (const [name, directory] of Object.entries(USER_DIRECTORIES)) {
@@ -165,21 +347,28 @@ export function userDirectoriesUnder(root) {
         mkdirSync(path, { recursive: true, mode: 0o700 });
         variables[name] = path;
     }
+    variables[ISOLATED_HOME_VARIABLE] = root;
     return variables;
 }
 
 /**
- * Gives this process, and every process it starts, a temporary home that is removed when it exits, unless a run that
- * started it has already given it one. Returns the root.
+ * Gives this process, and every process it starts, an environment built from scratch (testEnvironment) with a
+ * temporary home that is removed when it exits, unless a run that started it has already given it one: the home
+ * variables then name the root that ERDEN_ISOLATED_HOME does. `keep` names the script's own inputs, kept as they are.
+ * Returns the root.
  */
-export function isolateProcessHome(prefix = 'erden-isolated-home-') {
+export function isolateProcessHome({ prefix = 'erden-isolated-home-', keep = [] } = {}) {
     const inherited = process.env[ISOLATED_HOME_VARIABLE];
-    if (inherited !== undefined && inherited.length > 0) {
+    if (
+        inherited !== undefined &&
+        inherited.length > 0 &&
+        Object.entries(USER_DIRECTORIES).every(([name, directory]) => process.env[name] === join(inherited, directory))
+    ) {
         return inherited;
     }
+    replaceEnvironment(process.env, testEnvironment(process.env, { pnpmStore: true, keep }));
     const root = mkdtempSync(join(tmpdir(), prefix));
-    applyEnvironment(process.env, toolchainEnvironment(process.env, { pnpmStore: true }));
-    applyEnvironment(process.env, { ...userDirectoriesUnder(root), [ISOLATED_HOME_VARIABLE]: root });
+    applyEnvironment(process.env, userDirectoriesUnder(root));
     process.on('exit', () => {
         rmSync(root, { recursive: true, force: true, maxRetries: 3 });
     });
@@ -250,9 +439,9 @@ export function changedEntries(before, after) {
 const TEST_RUN =
     /(?:^|[\s/])(?:gate\.mjs|vitest(?:\.mjs)?|test-cli-packed-install\.mjs|test-cli-archive\.mjs|test-clean-install\.mjs)(?:\s|$)/u;
 
-function isInside(path, root) {
-    const rest = relative(root, path);
-    return rest === '' || (!rest.startsWith('..') && !isAbsolute(rest));
+function isInside(path, root, paths = process.platform === 'win32' ? win32 : posix) {
+    const rest = paths.relative(root, path);
+    return rest === '' || (!rest.startsWith('..') && !paths.isAbsolute(rest));
 }
 
 /**
