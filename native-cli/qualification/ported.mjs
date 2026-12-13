@@ -16,7 +16,7 @@
 // file is outside the native-* crates, or it is not pinned to a full commit.
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 import { parseLicenseExpression, selectLicenses } from '../../reasoner/qualification/license-policy.mjs';
 
@@ -170,7 +170,16 @@ export function ownSource(source, sourceRoot = repository) {
             continue;
         }
         const path = resolve(sourceRoot, token);
-        if (path.startsWith(`${sourceRoot}/`) && existsSync(path)) {
+        // Inside the repository by path components, with the platform's separator: on Windows `resolve` gives
+        // backslashes, so a `/` prefix test would place every path outside it.
+        const inside = relative(resolve(sourceRoot), path);
+        if (
+            inside !== '' &&
+            inside !== '..' &&
+            !inside.startsWith(`..${sep}`) &&
+            !isAbsolute(inside) &&
+            existsSync(path)
+        ) {
             return true;
         }
     }
