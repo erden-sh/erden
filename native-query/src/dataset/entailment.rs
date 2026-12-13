@@ -236,8 +236,20 @@ struct EntailedEntry {
     statement_count: u64,
 }
 
-/// `decodeEntailed`: `None` is a miss.
-fn decode_entailed(value: &Value, key: &str) -> Option<EntailedEntry> {
+/// The reasoner's name, profile id and profile digest an entry must record (`REASONER_PROFILE_ID`,
+/// `REASONER_PROFILE_SHA256` of reasoner/protocol/src/profile.ts).
+pub const REASONER_NAME: &str = "erden-reasoner";
+pub const REASONER_PROFILE_ID: &str = "erden-required-constructs-v2";
+pub const REASONER_PROFILE_SHA256: &str = "sha256:ff36438e2500497ed8dc8b955cf7033c9bed781495c214793c0ba6859bbede5f";
+
+/// `/^sha256:[0-9a-f]{64}$/u`.
+fn qualified_digest(text: &str) -> bool {
+    text.strip_prefix("sha256:")
+        .is_some_and(|hex| hex.len() == 64 && hex.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')))
+}
+
+/// `decodeEntailed`: `None` is a miss. The provenance must be the current reasoner's and profile's.
+fn decode_entailed(value: &Value, key: &str, pin: &ReasonerPin) -> Option<EntailedEntry> {
     if value.get("schema")?.as_str()? != ENTAILMENT_CACHE_SCHEMA
         || value.get("key")?.as_str()? != key
         || value.get("outcome")?.as_str()? != "entailed"
@@ -250,19 +262,24 @@ fn decode_entailed(value: &Value, key: &str) -> Option<EntailedEntry> {
     }
     let statement_count = safe_integer(value.get("statementCount")?)?;
     let outside_profile_statements = safe_integer(value.get("outsideProfileStatements")?)?;
-    let input_digest = text(value.get("inputDigest")?)?;
-    let certificate_digest = text(value.get("certificateDigest")?)?;
+    let input_digest = value.get("inputDigest")?.as_str().filter(|digest| qualified_digest(digest))?;
+    let certificate_digest = value.get("certificateDigest")?.as_str().filter(|digest| qualified_digest(digest))?;
     let reasoner = value.get("reasoner")?;
     let profile = value.get("profile")?;
-    let (name, version, calculus) = (
-        text(reasoner.get("name")?)?,
-        text(reasoner.get("version")?)?,
-        text(reasoner.get("calculusDigest")?)?,
-    );
-    let (id, digest) = (text(profile.get("id")?)?, text(profile.get("digest")?)?);
+    let calculus = format!("sha256:{}", pin.sha256);
+    if !reasoner.is_object()
+        || reasoner.get("name")?.as_str()? != REASONER_NAME
+        || reasoner.get("version")?.as_str()? != pin.version
+        || reasoner.get("calculusDigest")?.as_str()? != calculus
+        || !profile.is_object()
+        || profile.get("id")?.as_str()? != REASONER_PROFILE_ID
+        || profile.get("digest")?.as_str()? != REASONER_PROFILE_SHA256
+    {
+        return None;
+    }
     Some(EntailedEntry {
-        reasoner: json!({ "name": name, "version": version, "calculusDigest": calculus }),
-        profile: json!({ "id": id, "digest": digest }),
+        reasoner: json!({ "name": REASONER_NAME, "version": pin.version, "calculusDigest": calculus }),
+        profile: json!({ "id": REASONER_PROFILE_ID, "digest": REASONER_PROFILE_SHA256 }),
         input_digest: input_digest.to_owned(),
         certificate_digest: certificate_digest.to_owned(),
         outside_profile_statements,
@@ -304,7 +321,7 @@ pub fn prepare(root: &Path, options: &QueryOptions) -> Result<PreparedQuery, Ref
     };
     let key = cache_key(&project, &options.reasoner, options.locator_alias.as_ref());
     let hex = &key["sha256:".len()..];
-    if let Some(entry) = read_json(&directory.join(format!("{hex}.json"))).and_then(|value| decode_entailed(&value, &key)) {
+    if let Some(entry) = read_json(&directory.join(format!("{hex}.json"))).and_then(|value| decode_entailed(&value, &key, &options.reasoner)) {
         project.dataset.add_inferred(&entry.ntriples, usize::try_from(entry.statement_count).unwrap_or(usize::MAX))?;
         prepared.project = project;
         if entry.outside_profile_statements > 0 {
@@ -353,4 +370,3 @@ mod tests {
         assert_eq!(limits_key(&DEFAULT_REASONER_LIMITS), "b329b57ddcd5b26d");
     }
 }
-

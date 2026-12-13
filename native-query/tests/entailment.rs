@@ -118,6 +118,21 @@ fn entries_the_node_cli_would_not_read_are_misses() {
         ("pass-default", "fractional count", Box::new(|entry| entry["statementCount"] = 1.5.into())),
         ("pass-default", "empty digest", Box::new(|entry| entry["inputDigest"] = "".into())),
         ("pass-default", "no profile", Box::new(|entry| entry["profile"] = Value::Null)),
+        ("pass-default", "other reasoner version", Box::new(|entry| entry["reasoner"]["version"] = "0.0.1".into())),
+        (
+            "pass-default",
+            "other calculus digest",
+            Box::new(|entry| entry["reasoner"]["calculusDigest"] = format!("sha256:{}", "0".repeat(64)).into()),
+        ),
+        ("pass-default", "other reasoner name", Box::new(|entry| entry["reasoner"]["name"] = "another".into())),
+        ("pass-default", "other profile", Box::new(|entry| entry["profile"]["id"] = "another-profile".into())),
+        (
+            "pass-default",
+            "other profile digest",
+            Box::new(|entry| entry["profile"]["digest"] = format!("sha256:{}", "0".repeat(64)).into()),
+        ),
+        ("pass-default", "unqualified input digest", Box::new(|entry| entry["inputDigest"] = "forged".into())),
+        ("pass-default", "unqualified certificate digest", Box::new(|entry| entry["certificateDigest"] = "forged".into())),
         ("inconsistent-default", "other limits", Box::new(|entry| entry["limits"]["maxInferences"] = 1.into())),
         ("inconsistent-default", "empty cause", Box::new(|entry| entry["cause"] = "".into())),
     ];
