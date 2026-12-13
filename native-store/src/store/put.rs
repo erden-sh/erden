@@ -185,8 +185,11 @@ impl ExtractionOps for TokenOps {
     fn rmdir(&self, path: &str) -> std::io::Result<()> {
         NodeOps.rmdir(path)
     }
-    fn chmod(&self, path: &str, mode: u32) -> std::io::Result<()> {
-        NodeOps.chmod(path, mode)
+    fn open_directory(&self, path: &str) -> std::io::Result<(File, Stat)> {
+        NodeOps.open_directory(path)
+    }
+    fn fchmod(&self, file: &File, mode: u32) -> std::io::Result<()> {
+        NodeOps.fchmod(file, mode)
     }
     fn token(&self) -> String {
         self.token.clone()

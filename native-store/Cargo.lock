@@ -71,6 +71,7 @@ name = "erden-package-format"
 version = "0.1.0"
 dependencies = [
  "icu_normalizer",
+ "libc",
  "regex",
  "sha2",
  "url",
