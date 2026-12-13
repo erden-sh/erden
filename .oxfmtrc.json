@@ -20,6 +20,7 @@
         "sortSideEffects": false
     },
     "ignorePatterns": [
+        "native-query/vendor/**",
         ".agents/**",
         ".claude/**",
         "**/build/**",

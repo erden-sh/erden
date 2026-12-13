@@ -443,7 +443,6 @@
             "name": "datetime-arithmetic",
             "project": "pass",
             "milliseconds": 60000,
-            "known": "dateTime + dayTimeDuration with a timezone: the WebAssembly and native builds of the same Oxigraph disagree (bench/cli/divergences.md)",
             "queries": [
                 {
                     "format": "json",

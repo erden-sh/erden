@@ -29,14 +29,21 @@ of bounds`) at a nesting depth that depends on the query's shape: 626 nested gro
 answer` result for the query after the trap). Its limits are deeper, so a query nested between the two limits is
    answered natively and refused by the Node.js CLI. Both trap on clearly deep queries (the corpus uses depth 200,000)
    and both answer moderate ones (depth 100).
-3. **dateTime + dayTimeDuration with a time zone.** The two builds of the same Oxigraph disagree on adding a
-   `xsd:dayTimeDuration` to an `xsd:dateTime` that has a time zone, when the dateTime is a query constant:
-   `"2023-03-10T12:30:00Z"^^xsd:dateTime + "PT1S"^^xsd:dayTimeDuration` is `2023-03-10T12:30:01Z` in WebAssembly and
-   unbound natively, while `"2024-02-29T12:30:00+05:30"^^xsd:dateTime + "P1DT2H"^^xsd:dayTimeDuration` is unbound in
-   WebAssembly and `2024-03-01T14:30:00+05:30` natively. Both answer the same for a dateTime without a time zone, and
-   both leave `xsd:dateTime("…Z") + xsd:dayTimeDuration("PT1S")` unbound. oxsdatatypes computes these sums correctly on
-   its own, so the difference is in the evaluator; its cause was not found. The corpus keeps the case
-   (`datetime-arithmetic`) and the harness reports it as a known divergence.
+3. **Not a divergence any more: `+` with a dateTime and a dayTimeDuration (an upstream bug both CLIs share).**
+   Per XPath Functions 3.1 (op:add-dayTimeDuration-to-dateTime, which SPARQL takes through SEP-0002),
+   `"2023-03-10T12:30:00Z"^^xsd:dateTime + "P1DT2H"^^xsd:dayTimeDuration` is `"2023-03-11T14:30:00Z"^^xsd:dateTime`
+   (the time zone is kept), and every such sum is bound. Oxigraph 0.5.9 leaves some of them unbound, and which ones
+   depends on the platform. sparopt's optimizer orders the two operands of every `+` by a SipHash of the expressions
+   (`order_pair` in sparopt 0.3.6 algebra.rs), treating `+` as commutative, and spareval has no case for
+   `dayTimeDuration + dateTime`, so a swapped sum is an error and the variable is unbound. The hash covers `usize`
+   length prefixes and enum discriminants, which are 4 bytes on wasm32 and 8 natively, so the npm WebAssembly build
+   and a native build swap different sums. Before the fix, `"2023-03-10T12:30:00Z"^^xsd:dateTime + "PT1S"` was
+   bound in Node and unbound natively, and the `+05:30` + `P1DT2H` sum was the reverse. Neither build is spec-correct.
+   native-query keeps the parity bar: it vendors sparopt (native-query/vendor/sparopt) with the hash writing `usize`
+   and `isize` as wasm32 does. Over 20 sums (5 dateTimes with Z, +05:30 or no time zone, times PT1S, P1DT2H, PT2H and
+   P1D), native and Node now agree, including the 9 that both leave unbound (for example `…Z + P1DT2H`). The corpus
+   case `datetime-arithmetic` checks it. A spec-correct answer would need an upstream fix (keep the written operand
+   order of `+`, or add the commuted cases to spareval) in both builds.
 4. **Limits.** WebAssembly's 4 GiB memory ceiling does not apply natively: a dataset or query that exhausts it in the
    Node.js CLI (a trap, `unavailable`) may be answered natively.
 5. **`NOW()`.** Both compute it from the clock's whole milliseconds through a double (`…T12:00:12.18199999525421056Z`),

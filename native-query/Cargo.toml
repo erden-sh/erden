@@ -35,3 +35,10 @@ strip = "symbols"
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(getrandom_backend, values("custom"))'] }
+
+
+# sparopt 0.3.6 (MIT OR Apache-2.0, by Tpt) with one change, marked "Erden" in vendor/sparopt/src/algebra.rs: its
+# operand-order hashes treat usize and isize as wasm32 does. The patch applies only where this is the workspace root:
+# a binary that builds this crate (native-cli) needs the same [patch.crates-io] entry.
+[patch.crates-io]
+sparopt = { path = "vendor/sparopt" }
