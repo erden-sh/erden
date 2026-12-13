@@ -10,6 +10,7 @@ pub mod doctor;
 pub mod engines;
 pub mod flags;
 pub mod help;
+pub mod init;
 pub mod known_answers;
 pub mod lock;
 pub mod recovery;
