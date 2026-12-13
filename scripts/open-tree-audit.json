@@ -117,8 +117,8 @@
         {
             "check": "email",
             "path": "native-cli/qualification/gate/licenses/",
-            "pattern": "site-policy@w3\\.org|paudley@blackcatinformatics\\.ca",
-            "reason": "third-party license texts of the engine crates the native front links, copied byte for byte, as in shacl/qualification/licenses/"
+            "pattern": "site-policy@w3\\.org|paudley@blackcatinformatics\\.ca|das@freebsd\\.org",
+            "reason": "third-party license texts of the engine crates the native front links, copied byte for byte, as in shacl/qualification/licenses/, and the copyright line of David Schultz's notice in libm's sources (exp2), extracted as the sources carry it"
         },
         {
             "check": "email",
