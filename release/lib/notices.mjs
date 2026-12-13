@@ -1,17 +1,20 @@
 // The CLI archive's third-party notices, generated from the deployed tree: every installed package's name, version,
-// declared license and license files, under the same policy code as the reasoner's (license-policy.mjs). An unknown,
-// denied or unlicensed package fails the build, and so does one with no license file unless the policy names it
-// (`withoutLicenseFile`) with the file that covers it. License files are copied byte for byte and named by their SHA-256
-// digest, as in the engines' notices. A package under a content-only license (the policy's `content` set, such as
-// CC-BY-4.0) passes only if it is data-only (`dataOnlyProblems`).
+// declared license and license and NOTICE files, judged by Erden's third-party IP policy
+// (release/third-party-ip/policy.json, through release/third-party-ip/licenses.mjs) under the use the archive makes
+// of the package: incorporated when the bundle holds its code, redistributed otherwise. A banned, unknown or
+// unlicensed package fails the build, and so does one with no license file unless release/license-policy.json names
+// it (`withoutLicenseFile`) with the file that covers it. License and NOTICE files are copied byte for byte and named by
+// their SHA-256 digest, as in the engines' notices. A CC-BY license is for data: a package under one must be data-only
+// (`dataOnlyProblems`) or have a ccByOnCode entry. The evaluator of the built tree (release/third-party-ip/evaluate.mjs)
+// checks the same rules against the archive itself.
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import nodePath, { extname, isAbsolute, join, relative } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
-import { selectLicenses } from '../../reasoner/qualification/license-policy.mjs';
+import { loadPolicy, selectLicenses } from '../third-party-ip/licenses.mjs';
 
-const LICENSE_FILE = /^(?:licen[cs]e|copying|unlicense)(?:[-._].*)?$/iu;
+const LICENSE_FILE = /^(?:licen[cs]e|copying|copyright|notice|unlicense)(?:[-._].*)?$/iu;
 const LICENSES = join(import.meta.dirname, '..', 'licenses');
 const KEPT = join(LICENSES, 'kept');
 
@@ -353,9 +356,14 @@ function licenseFiles(directory, manifest, nodeModules, policy, component) {
 
 /**
  * Writes `<out>/npm/THIRD-PARTY-NOTICES.md` and its `licenses/` for every package in `nodeModules` except the
- * workspace's own (`ownScope`, covered by the archive's LICENSE and NOTICE). Returns the package count.
+ * workspace's own (`ownScope`, covered by the archive's LICENSE and NOTICE). `policy` is release/license-policy.json
+ * (`withoutLicenseFile`, `dataOnlyScripts`); `options.incorporated` holds the `name@version` of each package the
+ * archive incorporates (the bundle's), and `options.ipPolicy` the third-party IP policy (default: the shared one).
+ * Returns the package count.
  */
-export function writeNpmNotices(nodeModules, out, policy, ownScope = '@erden/') {
+export function writeNpmNotices(nodeModules, out, policy, ownScope = '@erden/', options = {}) {
+    const ipPolicy = options.ipPolicy ?? loadPolicy();
+    const incorporated = options.incorporated ?? new Set();
     const licenses = join(out, 'npm', 'licenses');
     mkdirSync(licenses, { recursive: true });
     const seen = new Map();
@@ -367,8 +375,12 @@ export function writeNpmNotices(nodeModules, out, policy, ownScope = '@erden/') 
         const component = `${manifest.name} ${String(manifest.version)}`;
         // Every copy is checked; only the notice is written once per name and version.
         const declared = declaredLicense(manifest);
-        const selected = selectLicenses(declared, policy, component, {
-            codeIn: () => dataOnlyProblems(directory, manifest, policy),
+        const id = `${manifest.name}@${String(manifest.version)}`;
+        const codeReasons = dataOnlyProblems(directory, manifest, policy);
+        const selected = selectLicenses(declared, ipPolicy, component, {
+            use: incorporated.has(id) ? 'incorporated' : 'redistributed',
+            data: codeReasons.length === 0,
+            codeReasons,
         });
         const files = licenseFiles(directory, manifest, nodeModules, policy, component).map(({ name, path }) => {
             const bytes = readFileSync(path);
@@ -397,7 +409,7 @@ export function writeNpmNotices(nodeModules, out, policy, ownScope = '@erden/') 
     const lines = [
         '# Third-party notices: npm packages',
         '',
-        "Generated from the CLI's deployed dependency tree. The policy rejects unknown, denied or unlicensed packages and packages with no license file. Each license file is copied byte for byte and named by its SHA-256 digest.",
+        "Generated from the CLI's deployed dependency tree. The third-party IP policy rejects banned, unknown or unlicensed packages and packages with no license file. Each license and NOTICE file is copied byte for byte and named by its SHA-256 digest.",
         '',
         ...[...seen.keys()].sort().map((key) => `${seen.get(key).line}\n`),
     ];

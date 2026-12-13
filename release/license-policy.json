@@ -1,54 +1,6 @@
 {
     "schemaVersion": 1,
-    "description": "The license policy of the CLI archive's npm dependencies (release/lib/notices.mjs, with the reasoner's policy code). Code is under allowedIdentifiers (MIT, Apache-2.0 and licenses as permissive or more); content-only licenses (content) are accepted only for data-only packages. A package whose license is not allowed, or that ships no license file and is not listed under withoutLicenseFile, fails the build.",
-    "allowedIdentifiers": [
-        "0BSD",
-        "Apache-2.0",
-        "BSD-2-Clause",
-        "BSD-3-Clause",
-        "BSL-1.0",
-        "CC0-1.0",
-        "CDLA-Permissive-2.0",
-        "ISC",
-        "MIT",
-        "MIT-0",
-        "Unicode-3.0",
-        "Unlicense",
-        "Zlib"
-    ],
-    "alternativeOnlyIdentifiers": [],
-    "preferredIdentifiers": [
-        "MIT",
-        "Apache-2.0",
-        "BSD-2-Clause",
-        "BSD-3-Clause",
-        "ISC",
-        "0BSD",
-        "Zlib",
-        "Unicode-3.0",
-        "CDLA-Permissive-2.0",
-        "CC0-1.0",
-        "MIT-0",
-        "BSL-1.0",
-        "Unlicense"
-    ],
-    "deniedIdentifiers": [
-        "AGPL-1.0-only",
-        "AGPL-3.0-only",
-        "AGPL-3.0-or-later",
-        "GPL-2.0-only",
-        "GPL-2.0-or-later",
-        "GPL-3.0-only",
-        "GPL-3.0-or-later",
-        "LGPL-2.1-only",
-        "LGPL-3.0-only",
-        "SSPL-1.0"
-    ],
-    "content": {
-        "description": "Licenses for content (data, not code): Creative Commons Attribution (CC-BY-*) and Attribution-ShareAlike (CC-BY-SA-*), every version and port, and CC0-1.0. NonCommercial and NoDerivatives licenses are not in the set. A license here that is not also in allowedIdentifiers is content-only: a component selected under it passes only if it is data-only (for npm packages, release/lib/notices.mjs dataOnlyProblems).",
-        "identifiers": ["CC0-1.0"],
-        "patterns": ["^CC-BY-[0-9]+\\.[0-9]+(?:-[A-Z]+)?$", "^CC-BY-SA-[0-9]+\\.[0-9]+(?:-[A-Z]+)?$"]
-    },
+    "description": "How the CLI archive's npm notices (release/lib/notices.mjs) find each package's license texts and judge whether it is data-only. The license rules themselves are Erden's third-party IP policy (release/third-party-ip/policy.json), shared with the native front's notices and the evaluator of a built archive. withoutLicenseFile names the packages that ship no license file, with the text that covers each; dataOnlyScripts names the exact scripts a data-only package may ship that npm never runs.",
     "dataOnlyScripts": {
         "spdx-exceptions@2.5.0": {
             "scripts": {
@@ -57,19 +9,6 @@
             },
             "reason": "development scripts of the package's repository, naming build.js and latest.js, which the package does not ship; npm never runs a dependency's build or latest script"
         }
-    },
-    "selections": {
-        "0BSD": ["0BSD"],
-        "Apache-2.0": ["Apache-2.0"],
-        "BSD-2-Clause": ["BSD-2-Clause"],
-        "BSD-3-Clause": ["BSD-3-Clause"],
-        "CC0-1.0": ["CC0-1.0"],
-        "CDLA-Permissive-2.0": ["CDLA-Permissive-2.0"],
-        "ISC": ["ISC"],
-        "MIT": ["MIT"],
-        "MIT OR Apache-2.0": ["MIT"],
-        "Unicode-3.0": ["Unicode-3.0"],
-        "Zlib": ["Zlib"]
     },
     "withoutLicenseFile": {
         "@msgpackr-extract/msgpackr-extract-*": {

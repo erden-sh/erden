@@ -1,155 +1,496 @@
 {
-    "description": "Shared test vectors for selectLicenses under the release policy (release/license-policy.json, npm packages, release/lib/notices.mjs) and the native front's (native-cli/qualification/license-policy.json, crates, native-cli/qualification/generate-notices.mjs). Each vector names an expression, whether the component is data-only, and per policy either the selected licenses or a pattern of the refusal. Native components are crates, never data-only, so their vectors are evaluated as generate-notices.mjs calls selectLicenses, with no inspection.",
+    "description": "Shared test vectors for Erden's third-party IP policy (release/third-party-ip/policy.json, judged by release/third-party-ip/licenses.mjs judgeLicense). Each vector names an expression, whether the component contributes only data, and per use (incorporated, redistributed) either the selected licenses or the rule that refuses it. The notices generators (release/lib/notices.mjs, native-cli/qualification/generate-notices.mjs) and the evaluator of a built archive (release/third-party-ip/evaluate.mjs) all judge through it.",
     "vectors": [
         {
             "expression": "MIT",
-            "release": ["MIT"],
-            "native": ["MIT"]
+            "incorporated": ["MIT"],
+            "redistributed": ["MIT"]
         },
         {
             "expression": "MIT OR Apache-2.0",
-            "release": ["MIT"],
-            "native": ["MIT"]
+            "incorporated": ["MIT"],
+            "redistributed": ["MIT"]
         },
         {
             "expression": "Apache-2.0 OR MIT",
-            "release": ["MIT"],
-            "native": ["MIT"]
+            "incorporated": ["MIT"],
+            "redistributed": ["MIT"]
+        },
+        {
+            "expression": "MIT/Apache-2.0",
+            "incorporated": ["MIT"],
+            "redistributed": ["MIT"]
+        },
+        {
+            "expression": "(MIT OR Apache-2.0) AND Unicode-3.0",
+            "incorporated": ["MIT", "Unicode-3.0"],
+            "redistributed": ["MIT", "Unicode-3.0"]
+        },
+        {
+            "expression": "Apache-2.0 OR BSL-1.0",
+            "incorporated": ["Apache-2.0"],
+            "redistributed": ["Apache-2.0"]
+        },
+        {
+            "expression": "Unlicense OR MIT",
+            "incorporated": ["MIT"],
+            "redistributed": ["MIT"]
+        },
+        {
+            "expression": "MIT-0",
+            "incorporated": ["MIT-0"],
+            "redistributed": ["MIT-0"]
+        },
+        {
+            "expression": "BSL-1.0",
+            "incorporated": ["BSL-1.0"],
+            "redistributed": ["BSL-1.0"]
+        },
+        {
+            "expression": "Unlicense",
+            "incorporated": ["Unlicense"],
+            "redistributed": ["Unlicense"]
+        },
+        {
+            "expression": "0BSD",
+            "incorporated": ["0BSD"],
+            "redistributed": ["0BSD"]
+        },
+        {
+            "expression": "ISC",
+            "incorporated": ["ISC"],
+            "redistributed": ["ISC"]
+        },
+        {
+            "expression": "Zlib",
+            "incorporated": ["Zlib"],
+            "redistributed": ["Zlib"]
+        },
+        {
+            "expression": "CDLA-Permissive-2.0",
+            "incorporated": ["CDLA-Permissive-2.0"],
+            "redistributed": ["CDLA-Permissive-2.0"]
+        },
+        {
+            "expression": "CC0-1.0",
+            "incorporated": ["CC0-1.0"],
+            "redistributed": ["CC0-1.0"]
+        },
+        {
+            "expression": "BSD-2-Clause",
+            "incorporated": ["BSD-2-Clause"],
+            "redistributed": ["BSD-2-Clause"]
+        },
+        {
+            "expression": "BSD-3-Clause",
+            "incorporated": ["BSD-3-Clause"],
+            "redistributed": ["BSD-3-Clause"]
         },
         {
             "expression": "MIT OR LGPL-2.1-or-later",
-            "release": ["MIT"],
-            "native": ["MIT"]
+            "incorporated": ["MIT"],
+            "redistributed": ["MIT"]
         },
         {
             "expression": "LGPL-2.1-or-later OR MIT",
-            "release": ["MIT"],
-            "native": ["MIT"]
+            "incorporated": ["MIT"],
+            "redistributed": ["MIT"]
+        },
+        {
+            "expression": "MIT OR MPL-2.0",
+            "incorporated": ["MIT"],
+            "redistributed": ["MIT"]
         },
         {
             "expression": "LGPL-2.1-or-later",
-            "release": {
-                "error": "Unknown license LGPL-2\\.1-or-later"
+            "incorporated": {
+                "rule": "copyleft-incorporated"
             },
-            "native": {
-                "error": "LGPL-2\\.1-or-later is permitted only as an alternative that is not selected"
+            "redistributed": ["LGPL-2.1-or-later"]
+        },
+        {
+            "expression": "LGPL-3.0-only",
+            "incorporated": {
+                "rule": "copyleft-incorporated"
+            },
+            "redistributed": ["LGPL-3.0-only"]
+        },
+        {
+            "expression": "MPL-2.0",
+            "incorporated": {
+                "rule": "copyleft-incorporated"
+            },
+            "redistributed": ["MPL-2.0"]
+        },
+        {
+            "expression": "CDDL-1.0",
+            "incorporated": {
+                "rule": "copyleft-incorporated"
+            },
+            "redistributed": ["CDDL-1.0"]
+        },
+        {
+            "expression": "CC-BY-SA-4.0",
+            "data": true,
+            "incorporated": {
+                "rule": "copyleft-incorporated"
+            },
+            "redistributed": ["CC-BY-SA-4.0"]
+        },
+        {
+            "expression": "CC-BY-SA-3.0-IGO",
+            "data": true,
+            "incorporated": {
+                "rule": "copyleft-incorporated"
+            },
+            "redistributed": ["CC-BY-SA-3.0-IGO"]
+        },
+        {
+            "expression": "CC-BY-4.0",
+            "data": true,
+            "incorporated": ["CC-BY-4.0"],
+            "redistributed": ["CC-BY-4.0"]
+        },
+        {
+            "expression": "CC-BY-3.0",
+            "data": true,
+            "incorporated": ["CC-BY-3.0"],
+            "redistributed": ["CC-BY-3.0"]
+        },
+        {
+            "expression": "CC-BY-4.0",
+            "incorporated": {
+                "rule": "cc-by-on-code"
+            },
+            "redistributed": {
+                "rule": "cc-by-on-code"
+            }
+        },
+        {
+            "expression": "CC-BY-4.0 OR MIT",
+            "incorporated": ["MIT"],
+            "redistributed": ["MIT"]
+        },
+        {
+            "expression": "MIT OR GPL-3.0-only",
+            "incorporated": {
+                "rule": "license-banned"
+            },
+            "redistributed": {
+                "rule": "license-banned"
             }
         },
         {
             "expression": "GPL-3.0-only AND MIT",
-            "release": {
-                "error": "has no allowed choice: .*Denied license GPL-3\\.0-only"
+            "incorporated": {
+                "rule": "license-banned"
             },
-            "native": {
-                "error": "has no allowed choice: .*Denied license GPL-3\\.0-only"
+            "redistributed": {
+                "rule": "license-banned"
             }
         },
         {
-            "expression": "MIT OR GPL-3.0-only",
-            "release": ["MIT"],
-            "native": ["MIT"]
-        },
-        {
-            "expression": "(MIT OR Apache-2.0) AND Unicode-3.0",
-            "release": ["MIT", "Unicode-3.0"],
-            "native": ["MIT", "Unicode-3.0"]
-        },
-        {
-            "expression": "Apache-2.0 OR BSL-1.0",
-            "release": ["Apache-2.0"],
-            "native": ["Apache-2.0"]
-        },
-        {
-            "expression": "MIT-0",
-            "release": ["MIT-0"],
-            "native": ["MIT-0"]
-        },
-        {
-            "expression": "BSL-1.0",
-            "release": ["BSL-1.0"],
-            "native": ["BSL-1.0"]
-        },
-        {
-            "expression": "Unlicense",
-            "release": ["Unlicense"],
-            "native": ["Unlicense"]
-        },
-        {
-            "expression": "Unlicense OR MIT",
-            "release": ["MIT"],
-            "native": ["MIT"]
-        },
-        {
-            "expression": "MulanPSL-2.0",
-            "release": {
-                "error": "Unknown license MulanPSL-2\\.0"
+            "expression": "MIT OR EPL-2.0",
+            "incorporated": {
+                "rule": "license-banned"
             },
-            "native": {
-                "error": "MulanPSL-2\\.0 is permitted only as an alternative that is not selected"
+            "redistributed": {
+                "rule": "license-banned"
             }
         },
         {
-            "expression": "MIT/Apache-2.0",
-            "release": {
-                "error": "does not parse and has no approved selection"
+            "expression": "MIT OR AGPL-3.0-or-later",
+            "incorporated": {
+                "rule": "license-banned"
             },
-            "native": ["MIT"]
-        },
-        {
-            "expression": "CC-BY-4.0",
-            "release": {
-                "error": "CC-BY-4\\.0 is allowed for data only"
-            },
-            "native": {
-                "error": "CC-BY-4\\.0 is allowed for data only"
+            "redistributed": {
+                "rule": "license-banned"
             }
         },
         {
-            "expression": "CC-BY-4.0",
-            "dataOnly": true,
-            "release": ["CC-BY-4.0"]
+            "expression": "SSPL-1.0",
+            "incorporated": {
+                "rule": "license-banned"
+            },
+            "redistributed": {
+                "rule": "license-banned"
+            }
         },
         {
-            "expression": "CC-BY-4.0 AND MIT",
-            "dataOnly": true,
-            "release": ["CC-BY-4.0", "MIT"]
+            "expression": "BUSL-1.1",
+            "incorporated": {
+                "rule": "license-banned"
+            },
+            "redistributed": {
+                "rule": "license-banned"
+            }
         },
         {
-            "expression": "CC-BY-4.0 OR MIT",
-            "dataOnly": true,
-            "release": ["MIT"]
+            "expression": "Elastic-2.0",
+            "incorporated": {
+                "rule": "license-banned"
+            },
+            "redistributed": {
+                "rule": "license-banned"
+            }
         },
         {
-            "expression": "CC-BY-4.0 OR CC-BY-SA-4.0",
-            "dataOnly": true,
-            "release": ["CC-BY-4.0"]
+            "expression": "CPAL-1.0",
+            "incorporated": {
+                "rule": "license-banned"
+            },
+            "redistributed": {
+                "rule": "license-banned"
+            }
         },
         {
-            "expression": "MIT OR CC-BY-NC-4.0",
-            "release": ["MIT"],
-            "native": ["MIT"]
+            "expression": "OSL-3.0",
+            "incorporated": {
+                "rule": "license-banned"
+            },
+            "redistributed": {
+                "rule": "license-banned"
+            }
+        },
+        {
+            "expression": "EUPL-1.2",
+            "incorporated": {
+                "rule": "license-banned"
+            },
+            "redistributed": {
+                "rule": "license-banned"
+            }
+        },
+        {
+            "expression": "RPL-1.5",
+            "incorporated": {
+                "rule": "license-banned"
+            },
+            "redistributed": {
+                "rule": "license-banned"
+            }
+        },
+        {
+            "expression": "FSL-1.1-MIT",
+            "incorporated": {
+                "rule": "license-banned"
+            },
+            "redistributed": {
+                "rule": "license-banned"
+            }
+        },
+        {
+            "expression": "gpl-3.0-only",
+            "incorporated": {
+                "rule": "license-banned"
+            },
+            "redistributed": {
+                "rule": "license-banned"
+            }
+        },
+        {
+            "expression": "Commons-Clause",
+            "incorporated": {
+                "rule": "license-banned"
+            },
+            "redistributed": {
+                "rule": "license-banned"
+            }
+        },
+        {
+            "expression": "GPL-2.0+",
+            "incorporated": {
+                "rule": "license-banned"
+            },
+            "redistributed": {
+                "rule": "license-banned"
+            }
+        },
+        {
+            "expression": "GPL-2.0-with-classpath-exception",
+            "incorporated": {
+                "rule": "license-banned"
+            },
+            "redistributed": {
+                "rule": "license-banned"
+            }
+        },
+        {
+            "expression": "LGPL-2.1-only OR GPL-2.0-only",
+            "incorporated": {
+                "rule": "license-banned"
+            },
+            "redistributed": {
+                "rule": "license-banned"
+            }
         },
         {
             "expression": "CC-BY-NC-4.0",
-            "dataOnly": true,
-            "release": {
-                "error": "Unknown license CC-BY-NC-4\\.0"
+            "incorporated": {
+                "rule": "license-banned"
+            },
+            "redistributed": {
+                "rule": "license-banned"
             }
         },
         {
-            "expression": "CC-BY-4.0 WITH LLVM-exception",
-            "dataOnly": true,
-            "release": {
-                "error": "Unknown license exception LLVM-exception"
+            "expression": "CC-BY-ND-4.0",
+            "incorporated": {
+                "rule": "license-banned"
+            },
+            "redistributed": {
+                "rule": "license-banned"
+            }
+        },
+        {
+            "expression": "CC-BY-NC-SA-4.0",
+            "incorporated": {
+                "rule": "license-banned"
+            },
+            "redistributed": {
+                "rule": "license-banned"
+            }
+        },
+        {
+            "expression": "CC-BY-SA-4.0 OR CC-BY-NC-4.0",
+            "incorporated": {
+                "rule": "license-banned"
+            },
+            "redistributed": {
+                "rule": "license-banned"
+            }
+        },
+        {
+            "expression": "MIT WITH Commons-Clause",
+            "incorporated": {
+                "rule": "license-banned"
+            },
+            "redistributed": {
+                "rule": "license-banned"
+            }
+        },
+        {
+            "expression": "LicenseRef-Sustainable-Use-License",
+            "incorporated": {
+                "rule": "license-banned"
+            },
+            "redistributed": {
+                "rule": "license-banned"
+            }
+        },
+        {
+            "expression": "LicenseRef-foo",
+            "incorporated": {
+                "rule": "license-unknown"
+            },
+            "redistributed": {
+                "rule": "license-unknown"
+            }
+        },
+        {
+            "expression": "MIT OR LicenseRef-foo",
+            "incorporated": {
+                "rule": "license-unknown"
+            },
+            "redistributed": {
+                "rule": "license-unknown"
+            }
+        },
+        {
+            "expression": "WTFPL",
+            "incorporated": {
+                "rule": "license-unknown"
+            },
+            "redistributed": {
+                "rule": "license-unknown"
+            }
+        },
+        {
+            "expression": "CPL-1.0",
+            "incorporated": {
+                "rule": "license-unknown"
+            },
+            "redistributed": {
+                "rule": "license-unknown"
+            }
+        },
+        {
+            "expression": "MS-RL",
+            "incorporated": {
+                "rule": "license-unknown"
+            },
+            "redistributed": {
+                "rule": "license-unknown"
+            }
+        },
+        {
+            "expression": "MulanPSL-2.0",
+            "incorporated": {
+                "rule": "license-unknown"
+            },
+            "redistributed": {
+                "rule": "license-unknown"
+            }
+        },
+        {
+            "expression": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+            "incorporated": ["MIT"],
+            "redistributed": ["MIT"]
+        },
+        {
+            "expression": "(MIT OR Apache-2.0 OR MulanPSL-2.0) AND Unicode-3.0",
+            "incorporated": ["MIT", "Unicode-3.0"],
+            "redistributed": ["MIT", "Unicode-3.0"]
+        },
+        {
+            "expression": "MIT AND MulanPSL-2.0",
+            "incorporated": {
+                "rule": "license-unknown"
+            },
+            "redistributed": {
+                "rule": "license-unknown"
+            }
+        },
+        {
+            "expression": "Apache-2.0 WITH LLVM-exception OR MIT",
+            "incorporated": ["MIT"],
+            "redistributed": ["MIT"]
+        },
+        {
+            "expression": "Apache-2.0 WITH LLVM-exception",
+            "incorporated": ["Apache-2.0 WITH LLVM-exception"],
+            "redistributed": ["Apache-2.0 WITH LLVM-exception"]
+        },
+        {
+            "expression": "CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception",
+            "incorporated": ["Apache-2.0"],
+            "redistributed": ["Apache-2.0"]
+        },
+        {
+            "expression": "MIT WITH Foo-exception",
+            "incorporated": {
+                "rule": "license-unknown"
+            },
+            "redistributed": {
+                "rule": "license-unknown"
+            }
+        },
+        {
+            "expression": "",
+            "incorporated": {
+                "rule": "license-undeclared"
+            },
+            "redistributed": {
+                "rule": "license-undeclared"
             }
         },
         {
             "expression": "MIT AND",
-            "release": {
-                "error": "does not parse"
+            "incorporated": {
+                "rule": "license-unparseable"
             },
-            "native": {
-                "error": "does not parse"
+            "redistributed": {
+                "rule": "license-unparseable"
             }
         }
     ]

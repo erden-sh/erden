@@ -1,8 +1,9 @@
 // The third-party notices and CycloneDX SBOM of the native front (native-cli/), for every target it is built for
 // (release/build-front.mjs). Generated from the exact locked dependency graph that `cargo metadata --filter-platform`
-// gives for each target, under the front's license policy (license-policy.json, the union of the engines' policies,
-// applied by reasoner/qualification/license-policy.mjs): an unknown, denied or unlicensed crate, or one whose complete
-// license terms are not found, fails the generation. License files are copied with LF line endings (as git checks
+// gives for each target, under Erden's third-party IP policy (release/third-party-ip/policy.json, applied by
+// release/third-party-ip/licenses.mjs): a crate linked into the executable is incorporated, a build-time crate is not
+// shipped. A banned, unknown or unlicensed crate, or one whose complete license terms are not found, fails the
+// generation. license-policy.json here keeps only what is the front's own: the crates it vendors. License files are copied with LF line endings (as git checks
 // them out) and named by their SHA-256 digest, as in the engines' notices.
 //
 // Two inventories result, and every target must have one of them:
@@ -23,12 +24,22 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, wri
 import { basename, dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
-import { selectLicenses } from '../../reasoner/qualification/license-policy.mjs';
 import { FRONT_TARGETS } from '../../release/build-front.mjs';
+import {
+    detectLicenses,
+    loadPolicy,
+    markerKey,
+    parseStrictJson,
+    selectLicenses,
+} from '../../release/third-party-ip/licenses.mjs';
 
 const qualification = import.meta.dirname;
 const crate = resolve(qualification, '..');
-const policy = JSON.parse(readFileSync(join(qualification, 'license-policy.json'), 'utf8'));
+const policy = parseStrictJson(
+    readFileSync(join(qualification, 'license-policy.json'), 'utf8'),
+    'native-cli/qualification/license-policy.json',
+);
+const ipPolicy = loadPolicy();
 /** Erden's own crates: the archive's LICENSE and NOTICE cover them. */
 const OWN_CRATES = Object.freeze(['erden-front', 'erden-gate', 'erden-query', 'erden-reasoner', 'erden-shacl']);
 /** The inventory each target must have. */
@@ -219,18 +230,24 @@ function inventory(target, offline) {
 /** The record of one crate: its selected licenses and its license files, checked for complete terms. */
 function record({ item, linked }) {
     const component = `${item.name}@${item.version}`;
-    const selected = selectLicenses(item.license, policy, component);
     const files = licenseFilesOf(item).map((path) => {
         // LF line endings: the repository checks every text file out with LF, so a CRLF original would not keep its name.
         const bytes = Buffer.from(readFileSync(path, 'utf8').replaceAll('\r\n', '\n'), 'utf8');
         return { originalName: basename(path), path, bytes, sha256: hash(bytes), text: bytes.toString('utf8') };
     });
+    const detected = new Set(files.flatMap((file) => detectLicenses(file.text, ipPolicy)));
+    // A crate linked into the executable is incorporated; a build-time crate is not shipped. Among the allowed
+    // choices, one whose texts the crate ships is preferred.
+    const selected = selectLicenses(item.license, ipPolicy, component, {
+        use: linked ? 'incorporated' : 'redistributed',
+        hasText: (license) => detected.has(markerKey(license, ipPolicy)),
+    });
     if (files.length === 0) {
         throw new Error(`No license or notice file found for ${component}`);
     }
     for (const identifier of selected) {
-        const markers = policy.completeTextMarkers[identifier];
-        if (!Array.isArray(markers) || !files.some((file) => markers.every((marker) => file.text.includes(marker)))) {
+        const key = markerKey(identifier, ipPolicy);
+        if (key === undefined || !files.some((file) => detectLicenses(file.text, ipPolicy).includes(key))) {
             throw new Error(`The complete ${identifier} terms of ${component} were not found`);
         }
     }

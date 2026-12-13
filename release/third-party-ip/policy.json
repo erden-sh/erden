@@ -1,0 +1,184 @@
+{
+    "spdxLicenseList": {
+        "description": "The SPDX license list the Creative Commons identifiers are taken from, jurisdiction ports included (CC-BY-3.0-DE, CC-BY-SA-2.1-JP): classes.permissive.ccBy and classes.conditional.ccBySa are exactly its CC-BY-<version>[-<jurisdiction>] and CC-BY-SA-* identifiers, so an identifier the list does not have is in no class and is refused. Pinned to the spdx-license-ids version pnpm-lock.yaml locks; the tests check both lists against it.",
+        "package": "spdx-license-ids",
+        "version": "3.0.24"
+    },
+    "schemaVersion": 1,
+    "description": "Erden's third-party IP policy: the license classes the owner approved on 2026-12-13, and the entries that change how one pinned component is judged. Every license check of what Erden ships uses this file through release/third-party-ip/licenses.mjs: the CLI archive's npm notices (release/lib/notices.mjs), the native front's notices (native-cli/qualification/generate-notices.mjs), PORTED.json, and the evaluator of a built archive (release/third-party-ip/evaluate.mjs). It never applies to the licenses of the packages and layers users publish. A component is incorporated when it is linked, bundled, embedded or ported into what we ship, and redistributed only when its published files ship byte for byte as separate files with its notice.",
+    "classes": {
+        "permissive": {
+            "description": "Owner, 2026-12-13: attribution only. Allowed incorporated and redistributed, with the notice shipped. CC-BY-* is for data: a code component (a crate, or an npm package that contributes code) under CC-BY needs a ccByOnCode entry, since CC licenses are not designed for software and grant no patent rights.",
+            "identifiers": [
+                "0BSD",
+                "Apache-2.0",
+                "BSD-2-Clause",
+                "BSD-3-Clause",
+                "BSL-1.0",
+                "CC0-1.0",
+                "CDLA-Permissive-2.0",
+                "ISC",
+                "MIT",
+                "MIT-0",
+                "Unicode-3.0",
+                "Unlicense",
+                "Zlib"
+            ],
+            "patterns": [],
+            "ccBy": [
+                "CC-BY-1.0",
+                "CC-BY-2.0",
+                "CC-BY-2.5",
+                "CC-BY-2.5-AU",
+                "CC-BY-3.0",
+                "CC-BY-3.0-AT",
+                "CC-BY-3.0-AU",
+                "CC-BY-3.0-DE",
+                "CC-BY-3.0-IGO",
+                "CC-BY-3.0-NL",
+                "CC-BY-3.0-US",
+                "CC-BY-4.0"
+            ]
+        },
+        "conditional": {
+            "description": "Owner, 2026-12-13: weak or file-level copyleft and share-alike content. Redistributed (verbatim and separate): allowed. Incorporated: only as an unselected alternative, or through a copyleftExceptions entry; never for ported code.",
+            "identifiers": [],
+            "patterns": ["^LGPL-", "^MPL-", "^CDDL-"],
+            "ccBySa": [
+                "CC-BY-SA-1.0",
+                "CC-BY-SA-2.0",
+                "CC-BY-SA-2.0-UK",
+                "CC-BY-SA-2.1-JP",
+                "CC-BY-SA-2.5",
+                "CC-BY-SA-3.0",
+                "CC-BY-SA-3.0-AT",
+                "CC-BY-SA-3.0-DE",
+                "CC-BY-SA-3.0-IGO",
+                "CC-BY-SA-4.0"
+            ]
+        },
+        "banned": {
+            "description": "Owner, 2026-12-13: never allowed, in any use, anywhere in an expression, even as an unselected alternative. A closed, explicit list: GPL, AGPL, SSPL, EPL, EUPL, OSL, CPAL, RPL, the Functional Source License (FSL), the Sustainable Use License, BUSL, the Elastic License, Commons Clause, and any NonCommercial (NC) or NoDerivatives (ND) license. Patterns match without regard to case, as SPDX identifiers do, and apply to licenses and to the exceptions after WITH. Never use or consult code under these licenses.",
+            "identifiers": ["Commons-Clause", "Elastic-2.0", "SSPL-1.0"],
+            "patterns": [
+                "^GPL-",
+                "^AGPL-",
+                "^SSPL-",
+                "^EPL-",
+                "^EUPL-",
+                "^OSL-",
+                "^CPAL-",
+                "^RPL-",
+                "^FSL-",
+                "^BUSL-",
+                "^Elastic-",
+                "^Commons-Clause",
+                "^LicenseRef-.*(?:Sustainable-Use|Commons-Clause|Elastic|Business-Source|Functional-Source)",
+                "(?:^|-)NC(?:-|$)",
+                "(?:^|-)ND(?:-|$)",
+                "NonCommercial",
+                "NoDerivatives"
+            ]
+        },
+        "alternativeOnly": {
+            "description": "Identifiers the owner has not put in a class yet, carried over from the native front's policy on main (native-cli/qualification/license-policy.json, alternativeOnlyIdentifiers, before 2026-12-13), and listed in every report as awaiting a class: allowed only as an alternative that is not selected (MIT OR Apache-2.0 OR MulanPSL-2.0 selects MIT), refused when it would be selected. Any identifier in no class is refused anywhere in an expression.",
+            "identifiers": ["MulanPSL-2.0"]
+        }
+    },
+    "allowedExceptions": {
+        "description": "SPDX exceptions (after WITH) that may be selected, carried over from the native front's policy on main (native-cli/qualification/license-policy.json allowed LLVM-exception), and listed in every report as awaiting the owner's class. Any other exception is refused anywhere in an expression; a banned one (Commons-Clause) is banned.",
+        "identifiers": ["LLVM-exception"]
+    },
+    "preferred": [
+        "MIT",
+        "Apache-2.0",
+        "BSD-2-Clause",
+        "BSD-3-Clause",
+        "ISC",
+        "0BSD",
+        "Zlib",
+        "Unicode-3.0",
+        "CDLA-Permissive-2.0",
+        "CC0-1.0",
+        "MIT-0",
+        "BSL-1.0",
+        "Unlicense"
+    ],
+    "licenseTexts": {
+        "description": "Phrases that each identify a license's text. A license file detected as some license here, none of which the component declares, contradicts its declaration; every selected license must have its complete text among the component's license files.",
+        "markers": {
+            "0BSD": [
+                "Permission to use, copy, modify, and/or distribute this software for any purpose",
+                "THE SOFTWARE IS PROVIDED \"AS IS\""
+            ],
+            "Apache-2.0": ["Apache License", "Version 2.0"],
+            "BSD-2-Clause": [
+                "Redistribution and use in source and binary forms",
+                "Redistributions in binary form must reproduce"
+            ],
+            "BSD-3-Clause": [
+                "Redistribution and use in source and binary forms",
+                "Redistributions in binary form must reproduce",
+                "endorse or promote products"
+            ],
+            "BSL-1.0": ["Boost Software License - Version 1.0"],
+            "CC-BY": ["Creative Commons", "Attribution"],
+            "CC-BY-SA": ["Creative Commons", "ShareAlike"],
+            "CC0-1.0": ["CC0 1.0 Universal"],
+            "ISC": ["Permission to use, copy, modify, and/or distribute this software for any purpose"],
+            "LGPL": ["GNU LESSER GENERAL PUBLIC LICENSE"],
+            "MIT": ["Permission is hereby granted, free of charge"],
+            "MIT-0": ["Permission is hereby granted, free of charge"],
+            "MPL": ["Mozilla Public License"],
+            "Unicode-3.0": ["COPYRIGHT AND PERMISSION NOTICE", "Unicode"],
+            "Unlicense": ["This is free and unencumbered software released into the public domain"],
+            "Zlib": ["This software is provided 'as-is'", "Altered source versions"]
+        },
+        "families": {
+            "description": "A versioned identifier matched by these patterns is identified by its family's markers.",
+            "CC-BY": "^CC-BY-[0-9]",
+            "CC-BY-SA": "^CC-BY-SA-",
+            "LGPL": "^LGPL-",
+            "MPL": "^MPL-"
+        }
+    },
+    "copyleftExceptions": [],
+    "copyleftExceptionSchema": {
+        "description": "An owner-approved use of a conditional (share-alike or copyleft) license by an incorporated component. Every field is required. The entry applies only to that exact component: when the resolved version or checksum differs, the evaluation fails, so an approval never carries over to another release. It never applies to ported code.",
+        "fields": {
+            "ecosystem": "npm or cargo",
+            "component": "name@version",
+            "checksum": "the lockfile's checksum of that version (pnpm-lock integrity, Cargo.lock checksum)",
+            "license": "the SPDX identifier selected",
+            "noAlternative": "why no permissive alternative exists",
+            "replacementNotRealistic": "why we cannot realistically write a replacement",
+            "copyleftNotTriggered": "how the use does not trigger the copyleft (unmodified, kept separate, not statically linked or copied into our code)",
+            "approved": "the owner's approval date, YYYY-MM-DD"
+        }
+    },
+    "resolutions": [],
+    "resolutionSchema": {
+        "description": "An owner-approved resolution of a component's missing or contradictory license metadata. Pinned like a copyleft exception: it fails when the resolved version or checksum differs.",
+        "fields": {
+            "ecosystem": "npm or cargo",
+            "component": "name@version",
+            "checksum": "the lockfile's checksum of that version",
+            "problem": "license-undeclared or license-contradiction",
+            "license": "the SPDX expression that applies",
+            "evidence": "the quoted text that establishes it, with where it is",
+            "approved": "the owner's approval date, YYYY-MM-DD"
+        }
+    },
+    "ccByOnCode": [],
+    "ccByOnCodeSchema": {
+        "description": "An owner-approved use of a CC-BY license for a code component. Pinned like a copyleft exception.",
+        "fields": {
+            "ecosystem": "npm or cargo",
+            "component": "name@version",
+            "checksum": "the lockfile's checksum of that version",
+            "license": "the CC-BY identifier selected",
+            "reason": "why the code component is accepted under a CC-BY license",
+            "approved": "the owner's approval date, YYYY-MM-DD"
+        }
+    }
+}
