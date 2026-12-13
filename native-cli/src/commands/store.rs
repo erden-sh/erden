@@ -1,10 +1,11 @@
 //! `erden store <path|status|prune>`: `storeCommand` in apps/cli/src/main.ts, over native-store.
 //!
 //! Usage errors are answered on every platform. `store path`, `store status` and `store prune --dry-run` only read:
-//! their reports are answered, and every failure (whose causes the store's errors do not carry) is the Node.js CLI's.
-//! `store prune` writes: it is answered only when a read-only status shows a store the prune takes as it is (no
-//! transaction, nothing busy, stale or corrupt), so that what it then does, and the report or failure it gives, is the
-//! CLI's. The rest is the Node.js CLI's.
+//! their reports are answered, and every failure is the Node.js CLI's. `store prune` writes: it is answered only when a
+//! read-only status shows a store the prune takes as it is (no transaction, nothing busy, stale or corrupt). It then
+//! writes the CLI's warning first, and finishes as the CLI would, with the report or the failure and the errors below
+//! it. The bundled engines are verified (and the verification recorded) only when the CLI would inspect the toolchain,
+//! a registered project, and only once the command answers. The rest is the Node.js CLI's.
 
 use super::install::common::{mark_once, usage};
 use super::{Invocation, Outcome};
@@ -81,7 +82,8 @@ fn native(arguments: &StoreArguments) -> Option<super::Answer> {
 
     use super::Answer;
     use super::install::common::{
-        current_toolchain, cwd, default_store_root, failure, now_ms, store_environment, token,
+        causes_of, cwd, default_store_root, failure, now_ms, pinned_toolchain, store_environment, token,
+        verify_engines,
     };
     use crate::contracts::exit;
     use crate::generated::store::STORE_PRUNE_REACQUISITION_WARNING;
@@ -94,10 +96,15 @@ fn native(arguments: &StoreArguments) -> Option<super::Answer> {
             render_store_path_report(&report)
         }));
     }
-    let toolchain = current_toolchain()?;
     let store_root = default_store_root()?;
     let root_fn = move || Some(store_root.clone());
-    let toolchain_fn = move || Some(toolchain.clone());
+    // `CurrentToolchain.inspect` runs only when a registered project is inspected; the engines are verified then, once
+    // the command has decided to answer.
+    let toolchain_used = std::cell::Cell::new(false);
+    let toolchain_fn = || {
+        toolchain_used.set(true);
+        Some(pinned_toolchain())
+    };
     let mut token_fn = token;
     let mut runtime = StoreMaintenanceRuntime {
         default_store_root: &root_fn,
@@ -113,6 +120,9 @@ fn native(arguments: &StoreArguments) -> Option<super::Answer> {
     // Read-only: the status.
     let status = store_status(&states, &runtime).ok()?;
     if arguments.command == "status" {
+        if toolchain_used.get() {
+            verify_engines()?;
+        }
         let mut answer = Answer::stdout(if arguments.json {
             encode_store_status_report(&status)
         } else {
@@ -126,6 +136,9 @@ fn native(arguments: &StoreArguments) -> Option<super::Answer> {
     if arguments.dry_run {
         // Read-only too: the plan, from a status of its own.
         let report = store_prune(&states, &mut runtime, true).ok()?;
+        if toolchain_used.get() {
+            verify_engines()?;
+        }
         return Some(Answer::stdout(if arguments.json {
             encode_store_prune_report(&report)
         } else {
@@ -138,11 +151,18 @@ fn native(arguments: &StoreArguments) -> Option<super::Answer> {
         && status.busy_registrations.is_empty()
         && status.busy_objects.is_empty()
         && status.corrupt_objects.is_empty();
-    if !takes_as_is {
+    if !takes_as_is || (toolchain_used.get() && verify_engines().is_none()) {
         return None;
     }
-    // From here the prune writes, and finishes as the CLI would: the warning first, then the report or the failure.
-    let mut answer = match store_prune(&states, &mut runtime, false) {
+    // From here the prune writes, and finishes as the CLI would: the CLI writes the warning before it starts, then the
+    // report or the failure.
+    {
+        use std::io::Write;
+        let mut stderr = std::io::stderr().lock();
+        let _ = stderr.write_all(format!("{STORE_PRUNE_REACQUISITION_WARNING}\n").as_bytes());
+        let _ = stderr.flush();
+    }
+    Some(match store_prune(&states, &mut runtime, false) {
         Ok(report) => Answer::stdout(if arguments.json {
             encode_store_prune_report(&report)
         } else {
@@ -154,10 +174,7 @@ fn native(arguments: &StoreArguments) -> Option<super::Answer> {
             error.code.as_str(),
             &error.message,
             &render_store_maintenance_error(&error),
+            &causes_of(&error.causes),
         )?,
-    };
-    let mut stderr = format!("{STORE_PRUNE_REACQUISITION_WARNING}\n").into_bytes();
-    stderr.append(&mut answer.stderr);
-    answer.stderr = stderr;
-    Some(answer)
+    })
 }

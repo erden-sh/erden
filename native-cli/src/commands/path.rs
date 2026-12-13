@@ -1,7 +1,7 @@
 //! `erden path <layer>`: `pathCommand` in apps/cli/src/main.ts, over native-store.
 //!
-//! Usage errors are answered on every platform. The path itself only reads: its report is answered, and every failure
-//! (whose causes the store's errors do not carry) is the Node.js CLI's.
+//! Usage errors are answered on every platform. The path itself only reads: its report is answered (once the bundled
+//! engines verify, as the CLI's toolchain inspection does), and every failure is the Node.js CLI's.
 
 use super::install::common::{json_config_arguments, usage};
 use super::{Invocation, Outcome};
@@ -35,9 +35,9 @@ fn native(identifier: &str, config: Option<&str>, json: bool) -> Option<super::A
     };
     use erden_store::store::fsops::Ops;
 
-    use super::install::common::{current_toolchain, cwd, selection};
+    use super::install::common::{cwd, pinned_toolchain, selection, verify_engines};
 
-    let toolchain = current_toolchain()?;
+    let toolchain = pinned_toolchain();
     let cwd = cwd()?;
     let (from, manifest_path) = selection(&cwd, None, config);
     let options = ProjectPathOptions {
@@ -48,6 +48,8 @@ fn native(identifier: &str, config: Option<&str>, json: bool) -> Option<super::A
         tools_version: Some(crate::CLI_VERSION.to_owned()),
     };
     let report = project_path(&options, &move || Some(toolchain.clone()), &Ops::default()).ok()?;
+    // The path inspected the toolchain: the CLI verifies the engines then.
+    verify_engines()?;
     Some(super::Answer::stdout(if json {
         encode_project_path_report(&report)
     } else {

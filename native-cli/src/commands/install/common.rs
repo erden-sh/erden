@@ -3,13 +3,14 @@
 //! and the failure a command writes once it has started to write.
 //!
 //! A store-backed command answers only what it can decide in full before it writes: it inspects the project and the
-//! store read-only first, and hands off every outcome but the one it then produces (an error the CLI would report
-//! with the coded causes below it, which the store's errors do not carry, is the CLI's). Past its first write it
-//! finishes as the CLI would, including the failure it reports.
+//! store read-only first (with the generated toolchain, which reads nothing), and hands off every outcome but the one
+//! it then produces. Only then does it verify the bundled engines, which records the verification as the CLI does,
+//! and past its first write it finishes as the CLI would, including the failure it reports and the coded errors below
+//! it (`Caused by:`), which native-store's errors carry.
 
 use super::super::{Answer, Outcome};
 use crate::contracts::exit;
-use crate::contracts::recovery::{Failure, usage_failure, write_failure};
+use crate::contracts::recovery::{Cause, Failure, usage_failure, write_failure};
 
 /// `usageFailure(runtime, message, command, json)` of `runCli`: `json` is whether any argument is `--json`.
 pub fn usage(name: &str, rest: &[String], message: &str) -> Outcome {
@@ -69,13 +70,21 @@ pub fn json_config_arguments(command: &str, rest: &[String]) -> Result<JsonConfi
     Ok(parsed)
 }
 
-/// The failure `fail(runtime, { command, json, code, message, rendered })` writes, with the operational exit code: for
-/// a command past its first write, which can no longer hand off. None where the catalog cannot render it.
+/// The failure `fail(runtime, { command, json, code, message, rendered, cause })` writes, with the operational exit
+/// code: for a command past its first write, which can no longer hand off. `causes` are the errors below it, outermost
+/// first. None where the catalog cannot render it (every code these commands report is in it).
 #[cfg_attr(
     not(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu")),
     allow(dead_code)
 )]
-pub fn failure(command: &str, json: bool, code: &str, message: &str, rendered: &str) -> Option<Answer> {
+pub fn failure(
+    command: &str,
+    json: bool,
+    code: &str,
+    message: &str,
+    rendered: &str,
+    causes: &[Cause],
+) -> Option<Answer> {
     let stderr = write_failure(&Failure {
         command,
         json,
@@ -83,6 +92,7 @@ pub fn failure(command: &str, json: bool, code: &str, message: &str, rendered: &
         message,
         exit_code: exit::OPERATIONAL,
         rendered,
+        causes,
         ..Failure::default()
     })?;
     Some(Answer {
@@ -103,11 +113,11 @@ mod native {
 
     use crate::generated::store::{REASONER_SHA256, REASONER_VERSION, VALIDATOR_SHA256, VALIDATOR_VERSION};
 
-    /// `CurrentToolchain.inspect` of the CLI: the bundled reasoner must be the pinned one (src/engines.rs), and the
-    /// lock's toolchain is then the generated one. None where the engines are not where and what the CLI expects.
-    pub fn current_toolchain() -> Option<LockToolchain> {
-        crate::engines::verified()?;
-        Some(LockToolchain {
+    /// The lock toolchain `CurrentToolchain.inspect` gives when the bundled engines are the pinned ones: the generated
+    /// one. It reads nothing, so the read-only checks that decide between answering and handing off can use it; the
+    /// engines themselves are verified by [`verify_engines`], once the command has committed to answering.
+    pub fn pinned_toolchain() -> LockToolchain {
+        LockToolchain {
             validator: LockToolRequirement {
                 version: VALIDATOR_VERSION.to_owned(),
                 sha256: VALIDATOR_SHA256.to_owned(),
@@ -116,7 +126,67 @@ mod native {
                 version: REASONER_VERSION.to_owned(),
                 sha256: REASONER_SHA256.to_owned(),
             },
-        })
+        }
+    }
+
+    /// The rest of `CurrentToolchain.inspect`: the bundled engines are where and what the CLI expects (src/engines.rs).
+    /// It records its verifications in the state directory, as the CLI does, so a command calls it only after every
+    /// check that could still hand off, and hands off only if it fails (the Node.js CLI then fails the same way).
+    pub fn verify_engines() -> Option<()> {
+        crate::engines::verified()
+    }
+
+    /// The errors below a native-store failure, as `causesBelow` visits them: at most `MAXIMUM_CAUSE_DEPTH` (8) links,
+    /// coded or not.
+    pub fn causes_of(chain: &[erden_store::store::error::Cause]) -> Vec<super::Cause> {
+        chain
+            .iter()
+            .take(8)
+            .map(|cause| super::Cause {
+                code: cause.code.clone(),
+                message: cause.message.clone(),
+            })
+            .collect()
+    }
+
+    /// Whether the materialization an install runs after its first write starts from what it can take, as far as a
+    /// read-only look tells (`materializeLock`'s checks before it writes): no interrupted materialization stage or
+    /// backup and no other spelling of `.erden` beside it, and either no `.erden` or one that authenticates as an
+    /// install (of `lock`, or of an earlier lock it replaces) that is neither busy nor in need of repair. Anything else
+    /// fails or recovers in ways the command leaves to the CLI.
+    pub fn installed_closure_takes(project_root: &str, lock: &erden_store::contracts::lock::LockfileV1) -> bool {
+        use erden_store::store::fsops::Ops;
+        use erden_store::store::install::{inspect_install_detailed, verify_install_at};
+        let Ok(entries) = std::fs::read_dir(project_root) else {
+            return false;
+        };
+        let mut install_present = false;
+        for entry in entries {
+            let Ok(name) = entry.map(|entry| entry.file_name()) else {
+                return false;
+            };
+            let Some(name) = name.to_str() else {
+                continue;
+            };
+            let folded = name.to_lowercase();
+            if folded.starts_with(".erden.stage-") || folded.starts_with(".erden.backup-") {
+                return false;
+            }
+            if folded == ".erden" {
+                if name != ".erden" {
+                    return false;
+                }
+                install_present = true;
+            }
+        }
+        if !install_present {
+            return true;
+        }
+        let ops = Ops::default();
+        let install_root = format!("{}/.erden", project_root.trim_end_matches('/'));
+        verify_install_at(&ops, &install_root, None).is_ok()
+            && inspect_install_detailed(&ops, project_root, lock)
+                .is_ok_and(|(inspection, _)| inspection.status != "busy" && inspection.status != "repair-required")
     }
 
     /// `process.cwd()`, when it is UTF-8.

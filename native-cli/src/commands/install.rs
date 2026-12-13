@@ -1,11 +1,13 @@
 //! `erden install [<project>]`: `installCommand` in apps/cli/src/main.ts, over native-store.
 //!
 //! Usage errors are answered on every platform. An install is answered when a read-only look at the project and the
-//! store shows it needs nothing from the network and succeeds: the project's dependency state inspects cleanly (no
-//! transaction left behind), its lock is canonical and current (or the manifest has no dependencies and frozen
-//! lockfile mode is off), and every package the lock names is in the store, verified and not busy. A networked install
-//! of a manifest that names a registry is the Node.js CLI's too (`refuseWebsiteRegistry`). Past its first write the
-//! install finishes as the CLI would, including the failure it reports. The rest is the Node.js CLI's.
+//! store shows it needs nothing from the network: the project's dependency state inspects cleanly (no transaction left
+//! behind), its lock is canonical and current (or the manifest has no dependencies and frozen lockfile mode is off),
+//! every package the lock names is in the store, verified and not busy, and the project's `.erden` is absent or an
+//! authenticated install the materialization takes (no interrupted stage or backup). A networked install of a manifest
+//! that names a registry is the Node.js CLI's too (`refuseWebsiteRegistry`). Only then are the bundled engines
+//! verified; past the first write the install finishes as the CLI would, including the failure it reports and the
+//! errors below it. The rest is the Node.js CLI's.
 
 pub mod common;
 
@@ -96,9 +98,12 @@ fn native(arguments: &InstallArguments) -> Option<super::Answer> {
     use erden_store::store::fsops::Ops;
     use erden_store::store::txn::verify_lock_availability;
 
-    use self::common::{current_toolchain, cwd, default_store_root, failure, now_ms, selection, token};
+    use self::common::{
+        causes_of, cwd, default_store_root, failure, installed_closure_takes, now_ms, pinned_toolchain, selection,
+        token, verify_engines,
+    };
 
-    let toolchain = current_toolchain()?;
+    let toolchain = pinned_toolchain();
     let cwd = cwd()?;
     let store_root = default_store_root()?;
     let (from, manifest_path) = selection(&cwd, arguments.project.as_deref(), arguments.config.as_deref());
@@ -126,6 +131,11 @@ fn native(arguments: &InstallArguments) -> Option<super::Answer> {
     if availability.status != "available" || !availability.busy.is_empty() {
         return None;
     }
+    if !installed_closure_takes(&state.project.project_root, &lock) {
+        return None;
+    }
+    // The CLI inspected the toolchain: the engines must be the pinned ones, as it verifies them.
+    verify_engines()?;
 
     // From here the install writes, and finishes as the CLI would. The registry is never asked: every package is in
     // the store.
@@ -172,6 +182,7 @@ fn native(arguments: &InstallArguments) -> Option<super::Answer> {
             error.code.as_str(),
             &error.message,
             &render_install_error(&error),
+            &causes_of(&error.causes),
         )?,
     })
 }

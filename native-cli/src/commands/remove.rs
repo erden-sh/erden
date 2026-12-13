@@ -3,9 +3,10 @@
 //! Usage errors are answered on every platform. A removal is answered when a read-only look at the project and the
 //! store shows it succeeds without the network: the identifier is an alias or canonical IRI, the project's dependency
 //! state inspects cleanly (no transaction left behind) with a canonical current lock, exactly one direct dependency is
-//! the one named and the manifest authors it, and every package of the lock is in the store, verified and not busy
-//! (the install after the commit then needs nothing else). Past its first write the removal finishes as the CLI would,
-//! including the failure it reports. The rest is the Node.js CLI's.
+//! the one named and the manifest authors it, every package of the lock is in the store, verified and not busy (the
+//! install after the commit then needs nothing else), and the project's `.erden` is absent or an authenticated install
+//! the materialization takes. Only then are the bundled engines verified; past the first write the removal finishes as
+//! the CLI would, including the failure it reports and the errors below it. The rest is the Node.js CLI's.
 
 use super::install::common::{json_config_arguments, usage};
 use super::{Invocation, Outcome};
@@ -47,12 +48,15 @@ fn native(identifier: &str, config: Option<&str>, json: bool) -> Option<super::A
     use erden_store::store::fsops::Ops;
     use erden_store::store::txn::verify_lock_availability;
 
-    use super::install::common::{current_toolchain, cwd, default_store_root, failure, now_ms, selection, token};
+    use super::install::common::{
+        causes_of, cwd, default_store_root, failure, installed_closure_takes, now_ms, pinned_toolchain, selection,
+        token, verify_engines,
+    };
 
     if !(is_scoped_alias(identifier) || is_canonical_ontology_iri(identifier)) {
         return None;
     }
-    let toolchain = current_toolchain()?;
+    let toolchain = pinned_toolchain();
     let cwd = cwd()?;
     let store_root = default_store_root()?;
     let (from, manifest_path) = selection(&cwd, None, config);
@@ -99,6 +103,11 @@ fn native(identifier: &str, config: Option<&str>, json: bool) -> Option<super::A
     if availability.status != "available" || !availability.busy.is_empty() {
         return None;
     }
+    if !installed_closure_takes(&state.project.project_root, lock) {
+        return None;
+    }
+    // The CLI inspected the toolchain: the engines must be the pinned ones, as it verifies them.
+    verify_engines()?;
 
     // From here the removal writes, and finishes as the CLI would. The registry is never asked: every package of the
     // pruned lock is in the store.
@@ -145,6 +154,7 @@ fn native(identifier: &str, config: Option<&str>, json: bool) -> Option<super::A
             error.code.as_str(),
             &error.message,
             &render_dependencies_error(&error),
+            &causes_of(&error.causes),
         )?,
     })
 }
