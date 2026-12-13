@@ -5,11 +5,11 @@
 //!
 //! The gate links both engines and never executes these binaries; checking them keeps the front's answer the CLI's:
 //! where the CLI would refuse for a missing or altered engine, the front hands the command to it. The two manifests
-//! are held to their committed bytes (src/generated.rs), which implies every field the resolvers check, on every run.
+//! are held to their committed bytes (src/generated/engines.rs), which implies every field the resolvers check, on every run.
 //!
 //! A binary's digest is reused while its file is unchanged. After hashing a binary to its pin, the front records the
 //! file's identity (device, inode, size, mode, mtime and ctime to the nanosecond, its canonical path) and the pin it
-//! matched, in `<state>/engines/` of the CLI's state directory (src/session.rs `state_directory`), written to a
+//! matched, in `<state>/engines/` of the CLI's state directory (src/dirs.rs `state_directory`), written to a
 //! temporary file and renamed. A later run that finds the same identity and the same pin skips the hash. Any
 //! difference, a missing or unreadable record, or one naming another pin, means a hash and a new record. Without a
 //! state directory every run hashes. Rewriting a file's bytes changes its ctime, which no user can set back. ctime
@@ -31,7 +31,7 @@ use std::path::{Path, PathBuf};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
-use crate::generated::{EnginePackage, REASONER_PACKAGE, SHACL_PACKAGE};
+use crate::generated::engines::{EnginePackage, REASONER_PACKAGE, SHACL_PACKAGE};
 use crate::hex;
 use crate::session;
 
@@ -237,7 +237,7 @@ fn stage_record(path: &Path) -> Option<(PathBuf, File, (i64, i64))> {
 
 /// Where this user's verifications are recorded: `<state>/engines`, or None without a state directory.
 fn records_directory() -> Option<PathBuf> {
-    session::state_directory().map(|state| state.join("engines"))
+    crate::dirs::state_directory().map(|state| state.join("engines"))
 }
 
 /// Both engines are where the CLI would find them and are the pinned binaries; None when either is not.
@@ -263,7 +263,7 @@ mod tests {
     use sha2::{Digest, Sha256};
 
     use super::{Verification, verify_package};
-    use crate::generated::{EnginePackage, REASONER_PACKAGE, SHACL_PACKAGE};
+    use crate::generated::engines::{EnginePackage, REASONER_PACKAGE, SHACL_PACKAGE};
     use crate::hex;
 
     fn leak(text: String) -> &'static str {

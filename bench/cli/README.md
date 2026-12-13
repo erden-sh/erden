@@ -210,3 +210,9 @@ and recorded again, and a binary altered at the same size, its mtime set back, g
 identical. The differences it leaves out on purpose are the two engine verification records: the erden-gate executable's
 pin cache (`pins/` in the cache directory) and the front's records (`engines/` in the state directory, and the state
 directory itself when it holds nothing else).
+
+The cases live in `bench/cli/cases/<area>.mjs`, one file per command or area, found by name; their shared helpers are in
+`bench/cli/helpers.mjs`, and `diff.mjs` is the harness. `--only <exact case name>` and `--area <file name without .mjs>`
+are repeatable and select cases (both apply to the session cases too); `--list` prints the selected cases without
+running them. A deliberate difference is allowed only when `bench/cli/divergences.md` lists its case (see that file).
+native-cli/PORTING.md says how a port adds its cases.

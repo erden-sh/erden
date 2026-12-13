@@ -7,10 +7,8 @@ use std::fmt;
 
 use serde::de::{self, Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 
-use crate::generated::{EMPTY_LOCK_TAIL, FUTURE_FLAGS_SINCE};
-use crate::hex;
+use crate::generated::flags::FUTURE_FLAGS_SINCE;
 
 const SCHEMA_URL: &str = "https://erden.dev/schemas/manifest/v1.json";
 /// `LOCKFILE_LIMITS.maxScalarBytes`: the canonical IRI and alias are lock scalars.
@@ -183,25 +181,6 @@ fn future_flag_name(name: &str) -> bool {
         && bytes.all(|byte| byte.is_ascii_alphanumeric())
 }
 
-/// The canonical erden.lock of a project without dependencies, as `erden install` writes it for this toolchain. A
-/// lock with these exact bytes is canonical and current; any other lock goes to the Node.js CLI.
-pub fn empty_lock(identity: &Identity) -> Vec<u8> {
-    let canonical_iri = json_string(&identity.canonical_iri);
-    let alias = json_string(&identity.alias);
-    let projection = format!(
-        "{{\"canonicalIri\":{canonical_iri},\"alias\":{alias},\"registryOrigin\":null,\"dependencies\":[]}}\n"
-    );
-    let digest = hex(&Sha256::digest(projection.as_bytes()));
-    format!(
-        "lockfileVersion: 1\nregistryOrigin: null\nmanifestDependencySha256: \"{digest}\"\nroot:\n  canonicalIri: {canonical_iri}\n  alias: {alias}\n{EMPTY_LOCK_TAIL}"
-    )
-    .into_bytes()
-}
-
-fn json_string(value: &str) -> String {
-    serde_json::to_string(value).unwrap_or_default()
-}
-
 /// Non-empty with nothing to trim: no leading or trailing character that `String.prototype.trim` removes. Rust's
 /// `White_Space` plus U+FEFF covers the JavaScript set (and U+0085 besides, which only makes this stricter).
 fn trimmed_text(value: &str) -> bool {
@@ -360,7 +339,8 @@ impl<'de> Visitor<'de> for StrictVisitor {
 
 #[cfg(test)]
 mod tests {
-    use super::{Identity, accepted, canonical_iri_shape, empty_lock, plain_version, scoped_alias};
+    use super::{Identity, accepted, canonical_iri_shape, plain_version, scoped_alias};
+    use crate::contracts::lock::empty_lock;
 
     /// The release on main before the one that reads `futureFlags`, and that release.
     const BEFORE: &str = "0.3.0";
@@ -487,10 +467,7 @@ mod tests {
             None
         );
         assert_eq!(plain_version("10.20.30"), Some((10, 20, 30)));
-        assert_eq!(
-            plain_version("0.10.0").unwrap() > plain_version("0.9.0").unwrap(),
-            true
-        );
+        assert!(plain_version("0.10.0").unwrap() > plain_version("0.9.0").unwrap());
     }
 
     #[test]
