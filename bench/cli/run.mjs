@@ -60,6 +60,12 @@ function expectPassedCheck(run) {
     }
 }
 
+function expectPassedText(run) {
+    if (!/^Erden check \S+: PASSED\n/u.test(run.stdout) || run.stderr !== '') {
+        throw new Error(`check: ${run.stdout.slice(0, 200)}, stderr ${JSON.stringify(run.stderr)}`);
+    }
+}
+
 function expectPath(dirs, native) {
     const legacy = existsSync(join(dirs.root, 'cache', 'erden', 'entailments'));
     const gate = existsSync(join(dirs.root, 'cache', 'erden-native-gate'));
@@ -100,6 +106,24 @@ const COMMANDS = [
         env: { ERDEN_FUTURE_FLAGS: 'nativeGate' },
         check: (run, dirs) => {
             expectPassedCheck(run);
+            expectPath(dirs, true);
+        },
+    },
+    {
+        name: 'check-text-off',
+        args: ['check', '--offline'],
+        env: { ERDEN_FUTURE_FLAGS: 'nativeGate=false' },
+        check: (run, dirs) => {
+            expectPassedText(run);
+            expectPath(dirs, false);
+        },
+    },
+    {
+        // The text report, what people type, with the flag at its default (on).
+        name: 'check-text-on',
+        args: ['check', '--offline'],
+        check: (run, dirs) => {
+            expectPassedText(run);
             expectPath(dirs, true);
         },
     },
