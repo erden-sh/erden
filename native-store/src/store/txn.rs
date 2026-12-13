@@ -66,6 +66,14 @@ pub fn capture_owned_path(tree: &mut OwnedTree, root: &str, logical: &str) -> Ou
     Ok(())
 }
 
+/// `chmodOwnedPath`: [`chmod_owned`] of a logical path of the tree, against the identity captured for it.
+pub fn chmod_owned_path(tree: &OwnedTree, root: &str, logical: &str, mode: u32) -> Outcome<()> {
+    let Some(expected) = tree.entries.get(logical) else {
+        return plain("an owned path has no captured identity");
+    };
+    chmod_owned(&safe_join(root, logical)?, mode, expected)
+}
+
 /// `captureOwnedSubtree`.
 pub fn capture_owned_subtree(tree: &mut OwnedTree, root: &str, logical_root: &str) -> Outcome<()> {
     capture_owned_path(tree, root, logical_root)?;
@@ -130,12 +138,12 @@ fn remove_owned_tree_inner(
     if !same_identity(&owned.root, &lstat(root)?) {
         return Ok(false);
     }
-    chmod(root, 0o700)?;
+    chmod_owned(root, 0o700, &owned.root)?;
     for (_, entry) in &directories {
         if !same_identity(&entry.identity, &lstat(&entry.path)?) {
             return Ok(false);
         }
-        chmod(&entry.path, 0o700)?;
+        chmod_owned(&entry.path, 0o700, &entry.identity)?;
     }
     let mut ordered: Vec<(&String, &ClosureEntry)> = actual.iter().collect();
     ordered.sort_by(|(left_path, left), (right_path, right)| {

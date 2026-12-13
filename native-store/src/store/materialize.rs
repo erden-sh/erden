@@ -471,7 +471,12 @@ fn import_package_tree(
                 .iter()
                 .find(|file| file.path == path)
                 .map_or(0o644, |file| file.logical_mode);
-            chmod(&destination, if logical == 0o755 { 0o555 } else { 0o444 })?;
+            chmod_owned_path(
+                owned,
+                stage_root,
+                &relative_to(stage_root, &destination),
+                if logical == 0o755 { 0o555 } else { 0o444 },
+            )?;
         }
     }
     let mut by_length = directories;
@@ -479,12 +484,20 @@ fn import_package_tree(
     // observable.
     by_length.sort_by_key(|directory| std::cmp::Reverse(directory.encode_utf16().count()));
     for directory in by_length {
-        chmod(
-            &safe_join(destination_root, &directory)?,
+        let physical = safe_join(destination_root, &directory)?;
+        chmod_owned_path(
+            owned,
+            stage_root,
+            &relative_to(stage_root, &physical),
             INSTALL_DIRECTORY_MODE,
         )?;
     }
-    chmod(destination_root, INSTALL_DIRECTORY_MODE)?;
+    chmod_owned_path(
+        owned,
+        stage_root,
+        &relative_to(stage_root, destination_root),
+        INSTALL_DIRECTORY_MODE,
+    )?;
     verify_package_tree(ops, source_root, marker, false)?;
     verify_package_tree(ops, destination_root, marker, true)?;
     verify_package_tree(ops, source_root, marker, false)?;
@@ -651,7 +664,12 @@ fn run(
             totals.copy += counts.copy;
             verify_object_at(ops, &object_root, &layer.archive_sha256, None)?;
         }
-        chmod(&join(&stage_root, LAYERS_DIRECTORY), INSTALL_DIRECTORY_MODE)?;
+        chmod_owned_path(
+            &owned,
+            &stage_root,
+            LAYERS_DIRECTORY,
+            INSTALL_DIRECTORY_MODE,
+        )?;
         let marker_path = join(&stage_root, INSTALL_MARKER);
         let mut handle = OpenOptions::new()
             .write(true)
@@ -666,7 +684,7 @@ fn run(
         // Through the handle: a path-based chmod would follow a symlink swapped in for the marker.
         handle.set_permissions(fs::Permissions::from_mode(0o444))?;
         drop(handle);
-        chmod(&stage_root, INSTALL_DIRECTORY_MODE)?;
+        chmod_owned(&stage_root, INSTALL_DIRECTORY_MODE, &owned.root)?;
         recheck_directory_root(project_root, &project_snapshot)?;
         if let Some(snapshot) = &store_snapshot {
             recheck_directory_root(store_root, snapshot)?;

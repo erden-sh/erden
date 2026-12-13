@@ -187,8 +187,24 @@ pub fn lstat_or_null(path: &str) -> Outcome<Option<Metadata>> {
     }
 }
 
-pub fn chmod(path: &str, mode: u32) -> Outcome<()> {
-    Ok(fs::set_permissions(path, fs::Permissions::from_mode(mode))?)
+/// `chmodOwned`: sets the mode of an entry this operation created or authenticated, through a handle. The path is
+/// opened without following a final symlink (`O_NOFOLLOW`; `O_NONBLOCK` so a FIFO swapped in cannot block), and the
+/// mode changes only when the open handle is the entry `expected` names. A path-based chmod would follow a symlink
+/// swapped in for the entry and change a file outside the store or the project.
+///
+/// Opening needs read permission, so an entry without it fails here (EACCES) where a path-based chmod would not:
+/// the store never makes an entry unreadable, so only a tampered entry can be one, and that stops the operation.
+pub fn chmod_owned(path: &str, mode: u32, expected: &Identity) -> Outcome<()> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let handle = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
+        .open(path)?;
+    if !same_identity(expected, &handle.metadata()?) {
+        return plain("an owned entry changed before its mode was set");
+    }
+    handle.set_permissions(fs::Permissions::from_mode(mode))?;
+    Ok(())
 }
 
 /// `portableNameKey`.
@@ -571,4 +587,82 @@ pub fn same_closure(left: &Closure, right: &Closure) -> bool {
                 .get(path)
                 .is_some_and(|current| same_snapshot(&current.identity, &entry.identity))
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    fn scratch(name: &str) -> String {
+        let base = std::env::var("TMPDIR").unwrap_or_else(|_| "/tmp".to_owned());
+        let path = format!("{base}/erden-store-chmod-{name}-{}", std::process::id());
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir_all(&path).expect("scratch");
+        path
+    }
+
+    fn mode_of(path: &str) -> u32 {
+        fs::symlink_metadata(path)
+            .expect("lstat")
+            .permissions()
+            .mode()
+            & 0o7777
+    }
+
+    #[test]
+    fn chmod_owned_changes_the_entry_it_was_given() {
+        let root = scratch("plain");
+        let file = format!("{root}/file");
+        fs::write(&file, b"x").expect("write");
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).expect("mode");
+        let expected = identity(&lstat(&file).expect("lstat")).expect("identity");
+        chmod_owned(&file, 0o444, &expected).expect("chmod");
+        assert_eq!(mode_of(&file), 0o444);
+        chmod_owned(
+            &root,
+            0o700,
+            &identity(&lstat(&root).expect("lstat")).expect("identity"),
+        )
+        .expect("chmod directory");
+        fs::remove_dir_all(&root).expect("cleanup");
+    }
+
+    #[test]
+    fn chmod_owned_never_follows_a_swapped_in_symlink() {
+        let root = scratch("symlink");
+        let outside = format!("{root}-outside");
+        fs::write(&outside, b"victim").expect("outside");
+        fs::set_permissions(&outside, fs::Permissions::from_mode(0o600)).expect("mode");
+        for kind in ["file", "directory"] {
+            let entry = format!("{root}/{kind}");
+            if kind == "file" {
+                fs::write(&entry, b"x").expect("write");
+            } else {
+                fs::create_dir(&entry).expect("mkdir");
+            }
+            let expected = identity(&lstat(&entry).expect("lstat")).expect("identity");
+            // The swap: the entry moves away and a symlink to a file outside takes its name.
+            fs::rename(&entry, format!("{entry}.moved")).expect("move");
+            symlink(&outside, &entry).expect("symlink");
+            assert!(chmod_owned(&entry, 0o444, &expected).is_err());
+            assert_eq!(mode_of(&outside), 0o600);
+        }
+        fs::remove_dir_all(&root).expect("cleanup");
+        fs::remove_file(&outside).expect("cleanup");
+    }
+
+    #[test]
+    fn chmod_owned_refuses_another_entry_under_the_same_name() {
+        let root = scratch("replaced");
+        let entry = format!("{root}/directory");
+        fs::create_dir(&entry).expect("mkdir");
+        let expected = identity(&lstat(&entry).expect("lstat")).expect("identity");
+        fs::rename(&entry, format!("{entry}.moved")).expect("move");
+        fs::create_dir(&entry).expect("replacement");
+        fs::set_permissions(&entry, fs::Permissions::from_mode(0o700)).expect("mode");
+        assert!(chmod_owned(&entry, 0o555, &expected).is_err());
+        assert_eq!(mode_of(&entry), 0o700);
+        fs::remove_dir_all(&root).expect("cleanup");
+    }
 }
