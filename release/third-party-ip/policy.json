@@ -95,12 +95,12 @@
         },
         "alternativeOnly": {
             "description": "Identifiers the owner has not put in a class yet, carried over from the native front's policy on main (native-cli/qualification/license-policy.json, alternativeOnlyIdentifiers, before 2026-12-13), and listed in every report as awaiting a class: allowed only as an alternative that is not selected (MIT OR Apache-2.0 OR MulanPSL-2.0 selects MIT), refused when it would be selected. Any identifier in no class is refused anywhere in an expression.",
-            "identifiers": ["MulanPSL-2.0"]
+            "identifiers": []
         }
     },
     "allowedExceptions": {
         "description": "SPDX exceptions (after WITH) that may be selected, carried over from the native front's policy on main (native-cli/qualification/license-policy.json allowed LLVM-exception), and listed in every report as awaiting the owner's class. Any other exception is refused anywhere in an expression; a banned one (Commons-Clause) is banned.",
-        "identifiers": ["LLVM-exception"]
+        "identifiers": []
     },
     "preferred": [
         "MIT",

@@ -434,13 +434,21 @@
         },
         {
             "expression": "MIT OR Apache-2.0 OR MulanPSL-2.0",
-            "incorporated": ["MIT"],
-            "redistributed": ["MIT"]
+            "incorporated": {
+                "rule": "license-unknown"
+            },
+            "redistributed": {
+                "rule": "license-unknown"
+            }
         },
         {
             "expression": "(MIT OR Apache-2.0 OR MulanPSL-2.0) AND Unicode-3.0",
-            "incorporated": ["MIT", "Unicode-3.0"],
-            "redistributed": ["MIT", "Unicode-3.0"]
+            "incorporated": {
+                "rule": "license-unknown"
+            },
+            "redistributed": {
+                "rule": "license-unknown"
+            }
         },
         {
             "expression": "MIT AND MulanPSL-2.0",
@@ -453,18 +461,30 @@
         },
         {
             "expression": "Apache-2.0 WITH LLVM-exception OR MIT",
-            "incorporated": ["MIT"],
-            "redistributed": ["MIT"]
+            "incorporated": {
+                "rule": "license-unknown"
+            },
+            "redistributed": {
+                "rule": "license-unknown"
+            }
         },
         {
             "expression": "Apache-2.0 WITH LLVM-exception",
-            "incorporated": ["Apache-2.0 WITH LLVM-exception"],
-            "redistributed": ["Apache-2.0 WITH LLVM-exception"]
+            "incorporated": {
+                "rule": "license-unknown"
+            },
+            "redistributed": {
+                "rule": "license-unknown"
+            }
         },
         {
             "expression": "CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception",
-            "incorporated": ["Apache-2.0"],
-            "redistributed": ["Apache-2.0"]
+            "incorporated": {
+                "rule": "license-unknown"
+            },
+            "redistributed": {
+                "rule": "license-unknown"
+            }
         },
         {
             "expression": "MIT WITH Foo-exception",

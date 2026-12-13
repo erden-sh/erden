@@ -81,7 +81,7 @@ test('the banned class is the closed list the owner approved, in any case and an
         ['CC-BY-4.0', 'permissive'],
         ['CC-BY-3.0', 'permissive'],
         ['MIT', 'permissive'],
-        ['MulanPSL-2.0', 'alternativeOnly'],
+        ['MulanPSL-2.0', 'unknown'],
         ['LicenseRef-foo', 'unknown'],
         ['WTFPL', 'unknown'],
     ]) {

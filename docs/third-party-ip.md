@@ -35,10 +35,9 @@ The classes (owner-approved framework, 2026-12-13):
 - The banned class is a closed, explicit list of identifiers and patterns, matched without regard to case, on
   licenses and on the exceptions after `WITH`.
 - An identifier in no class, `LicenseRef-*` included, is refused anywhere in an expression until it is classified.
-- `alternativeOnly` holds identifiers that may only be an unselected alternative. Today that's MulanPSL-2.0
-  (`MIT OR Apache-2.0 OR MulanPSL-2.0` selects MIT). `allowedExceptions` holds the `WITH` exceptions that may be
-  selected: LLVM-exception. Both come from the native front's policy on main before 2026-12-13, and every report lists
-  them under `awaitingClassification` until the owner puts each in a class.
+- `alternativeOnly` holds identifiers that may only be an unselected alternative, and `allowedExceptions` the `WITH`
+  exceptions that may be selected. Both are empty while the owner decides the class of MulanPSL-2.0 and
+  LLVM-exception, so both are refused anywhere in an expression; each is a single entry to add back.
 - The Creative Commons identifiers, jurisdiction ports included (CC-BY-3.0-DE, CC-BY-SA-2.1-JP), and the LGPL, MPL
   and CDDL ones are listed exactly as the pinned SPDX license list (spdx-license-ids, the version pnpm-lock.yaml
   locks) has them: an identifier it does not have (`MPL-999.0`, `CC-BY-SA-9.0`) is in no class and refused.
