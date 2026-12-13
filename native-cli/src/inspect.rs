@@ -11,7 +11,7 @@ use std::fs::{self, File, Metadata};
 use std::io::Read;
 use std::os::unix::fs::MetadataExt;
 
-use crate::manifest;
+use crate::contracts::manifest;
 use crate::paths;
 
 const MANIFEST_FILENAMES: [&str; 5] = [
@@ -366,7 +366,9 @@ pub fn native_gate_project(from: &str, explicit: Option<&str>) -> Option<Project
     }
     let lock_path = paths::join(&root, LOCK_NAME);
     let lock_file = read_file(&lock_path, MAX_LOCK_BYTES)?;
-    if !canonical_mode(&lock_file) || lock_file.bytes != manifest::empty_lock(&identity) {
+    if !canonical_mode(&lock_file)
+        || lock_file.bytes != crate::contracts::lock::empty_lock(&identity)
+    {
         return None;
     }
     no_residues(&root)?;

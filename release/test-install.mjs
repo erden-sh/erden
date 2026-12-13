@@ -37,7 +37,7 @@ export const MUSL_INSTALL_TEST_IMAGE =
     'alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f';
 const DOCKER_PLATFORMS = Object.freeze({ x64: 'linux/amd64', arm64: 'linux/arm64' });
 
-/** The future flag that turns the native check on (native-cli/src/check.rs). */
+/** The future flag that turns the native check on (native-cli/src/commands/check/gate.rs). */
 const NATIVE_CHECK_FLAGS = 'nativeGate=true';
 
 /**

@@ -14,7 +14,7 @@ import { cpSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-/** The future flag that turns the native check on (native-cli/src/check.rs). */
+/** The future flag that turns the native check on (native-cli/src/commands/check/gate.rs). */
 const NATIVE_CHECK_FLAGS = 'nativeGate=true';
 
 function erden(root, args, home, cwd, name = 'erden', extra = {}) {

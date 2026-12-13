@@ -2,10 +2,17 @@
 // The differential of the native CLI front (native-cli/) against the Node.js CLI: every case runs both, each in its own
 // fresh scratch root at the same path (home, cache, config, tmp and the project), and compares standard output,
 // standard error, the exit code, the project files (names, modes, bytes) and the entries written to the home, cache
-// and config directories. Every case must be identical.
+// and config directories. Every case must be identical, except the deliberate divergences bench/cli/divergences.md lists.
 //
-//   node bench/cli/diff.mjs [--front native-cli/target/release/erden] [--only <name>]...
-//                           (--only is repeatable, one exact case name each)
+//   node bench/cli/diff.mjs [--front native-cli/target/release/erden]
+//                           [--only <name>]...   (repeatable, one exact case name each)
+//                           [--area <name>]...   (repeatable, one case file of bench/cli/cases each, without .mjs)
+//                           [--list]             (print the selected cases, one JSON line each, and run nothing)
+//
+// The cases are in bench/cli/cases/<area>.mjs, one file per command or area, each exporting `CASES` (run as below)
+// and/or `SESSION_CASES` (run from a release layout, below). Every .mjs file there is read, in name order; a case name
+// must be unique across them. Their shared helpers are in bench/cli/helpers.mjs.
+//
 //
 // The Node.js CLI is `node apps/cli/dist/bin.js` (build it first); the front runs it for what it does not answer, with
 // ERDEN_NODE_CLI naming the same bin.js. The Node.js CLI finds this checkout's gate build
@@ -20,7 +27,6 @@
 // the Node.js CLI with the session of a release install. Their telemetry.json, queue, update check and background job
 // arguments are compared with the install ID, durations and times masked. No case sends anything over the network.
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import {
     appendFileSync,
     chmodSync,
@@ -31,32 +37,107 @@ import {
     mkdirSync,
     readFileSync,
     readdirSync,
-    openSync,
-    readSync,
     rmSync,
     statSync,
     symlinkSync,
-    utimesSync,
     writeFileSync,
-    writeSync,
-    closeSync,
 } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
-const REPO = resolve(import.meta.dirname, '../..');
+import { FIXTURES, GATE, REPO, sha256 } from './helpers.mjs';
+
 const BIN = join(REPO, 'apps/cli/dist/bin.js');
-const FIXTURES = join(REPO, 'bench/latency/fixtures');
 
 const { values } = parseArgs({
     options: {
         front: { type: 'string', default: join(REPO, 'native-cli/target/release/erden') },
         // Repeatable, one exact case name each, so a name may contain commas.
         only: { type: 'string', multiple: true },
+        // Repeatable: one case file of bench/cli/cases each, by name without .mjs.
+        area: { type: 'string', multiple: true },
+        list: { type: 'boolean', default: false },
         scratch: { type: 'string', default: join(process.env.TMPDIR ?? '/tmp', 'erden-front-diff') },
     },
 });
-const GATE = join(REPO, 'native-gate/target/release/erden-gate');
+
+/**
+ * The cases, from every bench/cli/cases/*.mjs, each with its `area` (the file name without .mjs). A case of `CASES`:
+ * `fixture` is copied as the project (null: an empty project directory); `prepare` edits it; `cwd` is relative to the
+ * scratch root (default `project`); `repeat` runs the command that many times in the same root and compares every run;
+ * `prewarm` first runs the command once with the other implementation; `engines` and `records` are for the engine
+ * verification cases (`side` below); `expect` is whether the front answers it itself (`native`) or runs the Node.js CLI
+ * (`node`). A case of `SESSION_CASES` runs `runs` in sequence from a release layout (the session cases below).
+ */
+const CASE_DIRECTORY = join(REPO, 'bench/cli/cases');
+const CASES = [];
+const SESSION_CASES = [];
+for (const file of readdirSync(CASE_DIRECTORY)
+    .filter((name) => name.endsWith('.mjs'))
+    .sort()) {
+    const area = file.slice(0, -'.mjs'.length);
+    const module = await import(pathToFileURL(join(CASE_DIRECTORY, file)).href);
+    CASES.push(...(module.CASES ?? []).map((testCase) => ({ ...testCase, area })));
+    SESSION_CASES.push(...(module.SESSION_CASES ?? []).map((testCase) => ({ ...testCase, area })));
+}
+{
+    const names = new Set();
+    for (const { name } of [...CASES, ...SESSION_CASES]) {
+        if (names.has(name)) {
+            throw new Error(`two cases are named ${JSON.stringify(name)}`);
+        }
+        names.add(name);
+    }
+    const areas = new Set([...CASES, ...SESSION_CASES].map(({ area }) => area));
+    for (const name of values.only ?? []) {
+        if (!names.has(name)) {
+            throw new Error(`--only ${JSON.stringify(name)} names no case`);
+        }
+    }
+    for (const area of values.area ?? []) {
+        if (!areas.has(area)) {
+            throw new Error(`--area ${JSON.stringify(area)} names no case file in bench/cli/cases`);
+        }
+    }
+}
+function chosen(testCase) {
+    return (
+        (values.only === undefined || values.only.includes(testCase.name)) &&
+        (values.area === undefined || values.area.includes(testCase.area))
+    );
+}
+const selected = CASES.filter(chosen);
+const selectedSessions = SESSION_CASES.filter(chosen);
+if (selected.length + selectedSessions.length === 0) {
+    throw new Error('no case is selected');
+}
+if (values.list) {
+    for (const testCase of [...selected, ...selectedSessions]) {
+        console.log(
+            JSON.stringify(testCase, (_key, value) => (typeof value === 'function' ? value.toString() : value)),
+        );
+    }
+    process.exit(0);
+}
+
+/**
+ * The deliberate divergences: each `## <exact case name>` heading of bench/cli/divergences.md, outside comments. Such a case may differ
+ * (it is reported as DIVERGES, not as a failure); a listed case that no longer differs, or that names no case, fails.
+ */
+const DIVERGENCES = new Set(
+    readFileSync(join(REPO, 'bench/cli/divergences.md'), 'utf8')
+        .replace(/<!--[\s\S]*?-->/gu, '')
+        .split('\n')
+        .filter((line) => line.startsWith('## '))
+        .map((line) => line.slice(3).trim()),
+);
+for (const name of DIVERGENCES) {
+    if (![...CASES, ...SESSION_CASES].some((testCase) => testCase.name === name)) {
+        throw new Error(`bench/cli/divergences.md lists ${JSON.stringify(name)}, which names no case`);
+    }
+}
+
 for (const path of [values.front, GATE, BIN]) {
     if (!existsSync(path)) {
         throw new Error(`${path} does not exist; build it first`);
@@ -70,30 +151,6 @@ writeFileSync(
     MARKER,
     "require('node:fs').appendFileSync(process.env.ERDEN_DIFF_MARK, process.argv.slice(1).join(' ') + '\\n');\n",
 );
-
-function sha256(text) {
-    return createHash('sha256').update(text).digest('hex');
-}
-
-/** A lock for `manifest` as install writes it, from the pass fixture's lock: the identity lines and their digest. */
-function lockFor(canonicalIri, alias) {
-    const template = readFileSync(join(FIXTURES, 'pass/erden.lock'), 'utf8');
-    const projection = `${JSON.stringify({ canonicalIri, alias, registryOrigin: null, dependencies: [] })}\n`;
-    return template
-        .replace(/manifestDependencySha256: ".*"/u, `manifestDependencySha256: "${sha256(projection)}"`)
-        .replace(/ {2}canonicalIri: ".*"/u, `  canonicalIri: ${JSON.stringify(canonicalIri)}`)
-        .replace(/ {2}alias: ".*"/u, `  alias: ${JSON.stringify(alias)}`);
-}
-
-function editManifest(project, edit) {
-    const path = join(project, 'erden.config.json');
-    const manifest = JSON.parse(readFileSync(path, 'utf8'));
-    edit(manifest);
-    writeFileSync(path, `${JSON.stringify(manifest, null, 4)}\n`);
-    writeFileSync(join(project, 'erden.lock'), lockFor(manifest.canonicalIri, manifest.alias));
-    chmodSync(path, 0o644);
-    chmodSync(join(project, 'erden.lock'), 0o644);
-}
 
 /** A fresh scratch root at `path` with a copy of a fixture as `project` at canonical modes. */
 function makeRoot(path, fixture) {
@@ -242,19 +299,6 @@ function pastCtime(packages, scratch) {
     throw new Error('the file clock did not advance');
 }
 
-/** Flips one byte in the middle of `path` and sets its times back: same size, same mtime (to the microsecond). */
-function alterInPlace(path) {
-    const stat = statSync(path);
-    const offset = Math.floor(stat.size / 2);
-    const fd = openSync(path, 'r+');
-    const byte = Buffer.alloc(1);
-    readSync(fd, byte, 0, 1, offset);
-    byte[0] ^= 0xff;
-    writeSync(fd, byte, 0, 1, offset);
-    closeSync(fd);
-    utimesSync(path, stat.atime, stat.mtime);
-}
-
 function run(argv, args, { env, cwd }) {
     const child = spawnSync(argv[0], [...argv.slice(1), ...args], { env, cwd, encoding: 'buffer' });
     return { status: child.status, signal: child.signal, stdout: child.stdout, stderr: child.stderr };
@@ -262,404 +306,6 @@ function run(argv, args, { env, cwd }) {
 
 const NODE = [process.execPath, BIN];
 const FRONT = [resolve(values.front)];
-const FLAG = { ERDEN_FUTURE_FLAGS: 'nativeGate' };
-const FLAG_OFF = { ERDEN_FUTURE_FLAGS: 'nativeGate=false' };
-
-/**
- * The CLI version both sides are built as, and whether it reads the manifest's futureFlags
- * (`MANIFEST_FIELD_SINCE.futureFlags`, 0.4.0). An older CLI refuses a manifest with futureFlags as cli-too-old, so the
- * manifest flag cases are the Node.js CLI's until the release that reads the field.
- */
-const CLI_VERSION = JSON.parse(readFileSync(join(REPO, 'apps/cli/package.json'), 'utf8')).version;
-const READS_FUTURE_FLAGS = (() => {
-    const [major, minor] = CLI_VERSION.split('.').map(Number);
-    return major > 0 || minor >= 4;
-})();
-const WHEN_READ = READS_FUTURE_FLAGS ? 'native' : 'node';
-
-/** A manifest edit that sets `futureFlags` (and the `requires.cli` it needs, unless `requires` is null). */
-function futureFlags(flags, requires = '0.4.0') {
-    return (project) =>
-        editManifest(project, (manifest) => {
-            if (requires !== null) {
-                manifest.requires = { cli: requires };
-            }
-            manifest.futureFlags = flags;
-        });
-}
-
-/**
- * The cases. `fixture` is copied as the project (null: an empty project directory); `prepare` edits it; `cwd` is
- * relative to the scratch root (default `project`); `repeat` runs the command that many times in the same root and
- * compares every run; `prewarm` first runs the command once with the other implementation; `expect` is whether the
- * front answers it itself.
- */
-const CASES = [
-    { name: 'version', args: ['--version'], expect: 'native' },
-    { name: 'version -V', args: ['-V'], expect: 'native' },
-    { name: 'version word', args: ['version'], expect: 'native' },
-    { name: 'version extra', args: ['version', 'extra', '--json'], expect: 'native' },
-    { name: 'help none', args: [], expect: 'native' },
-    { name: 'help', args: ['help'], expect: 'native' },
-    { name: 'help -h', args: ['-h'], expect: 'native' },
-    { name: 'help --help', args: ['--help'], expect: 'native' },
-    { name: 'help extra', args: ['help', 'check'], expect: 'node' },
-    { name: 'help --json', args: ['--help', '--json'], expect: 'node' },
-    // The nativeGate flag is on by default: the front answers without ERDEN_FUTURE_FLAGS.
-    { name: 'check pass, flag on by default', args: ['check', '--offline', '--json'], expect: 'native' },
-    { name: 'check fail, flag on by default', fixture: 'fail', args: ['check', '--json'], expect: 'native' },
-    {
-        name: 'check, other flags only in the environment',
-        args: ['check', '--json'],
-        env: { ERDEN_FUTURE_FLAGS: 'laterFlag' },
-        expect: 'native',
-    },
-    {
-        name: 'check manifest requires this release',
-        prepare: (project) =>
-            editManifest(project, (manifest) => {
-                manifest.requires = { cli: CLI_VERSION };
-            }),
-        args: ['check', '--json'],
-        expect: 'native',
-    },
-    // The manifest's futureFlags, read from 0.4.0 (before that, both sides refuse the manifest as cli-too-old).
-    {
-        name: 'check manifest flag on',
-        prepare: futureFlags({ nativeGate: true }),
-        args: ['check', '--json'],
-        expect: WHEN_READ,
-    },
-    {
-        name: 'check manifest other flags only',
-        prepare: futureFlags({ laterFlag: true }),
-        args: ['check', '--json'],
-        expect: WHEN_READ,
-    },
-    {
-        name: 'check manifest flag off, environment on',
-        prepare: futureFlags({ nativeGate: false }),
-        args: ['check', '--json'],
-        env: FLAG,
-        expect: WHEN_READ,
-    },
-    { name: 'check pass', args: ['check', '--json'], env: FLAG, expect: 'native' },
-    { name: 'check pass offline', args: ['check', '--offline', '--json'], env: FLAG, expect: 'native' },
-    { name: 'check pass warm x3', args: ['check', '--offline', '--json'], env: FLAG, repeat: 3, expect: 'native' },
-    { name: 'check fail', fixture: 'fail', args: ['check', '--json'], env: FLAG, expect: 'native' },
-    { name: 'check fail warm x2', fixture: 'fail', args: ['check', '--json'], env: FLAG, repeat: 2, expect: 'native' },
-    {
-        name: 'check fail, two failure codes',
-        fixture: 'fail',
-        prepare: (project) => {
-            const path = join(project, 'question.rq');
-            writeFileSync(path, readFileSync(path, 'utf8').replace('rows == 1', 'rows == 2'));
-        },
-        args: ['check', '--json'],
-        env: FLAG,
-        expect: 'native',
-    },
-    {
-        name: 'check pass, cross-warm',
-        args: ['check', '--offline', '--json'],
-        env: FLAG,
-        prewarm: true,
-        expect: 'native',
-    },
-    {
-        name: 'check fail, cross-warm',
-        fixture: 'fail',
-        args: ['check', '--offline', '--json'],
-        env: FLAG,
-        prewarm: true,
-        expect: 'native',
-    },
-    {
-        name: 'check from a subdirectory',
-        prepare: (project) => mkdirSync(join(project, 'sub')),
-        cwd: 'project/sub',
-        args: ['check', '--json'],
-        env: FLAG,
-        expect: 'native',
-    },
-    { name: 'check project dir', cwd: '.', args: ['check', 'project', '--json'], env: FLAG, expect: 'native' },
-    {
-        name: 'check --config',
-        cwd: '.',
-        args: ['check', '--config', 'project/erden.config.json', '--json'],
-        env: FLAG,
-        expect: 'native',
-    },
-    { name: 'check-native pass', args: ['check-native', '--json'], expect: 'native' },
-    { name: 'check-native fail', fixture: 'fail', args: ['check-native', '--offline', '--json'], expect: 'native' },
-    {
-        name: 'check sorted owned prefixes',
-        prepare: (project) =>
-            editManifest(project, (manifest) => {
-                manifest.ownedIriPrefixes = [...manifest.ownedIriPrefixes, 'https://example.invalid/z#'];
-            }),
-        args: ['check', '--json'],
-        env: FLAG,
-        expect: 'native',
-    },
-    {
-        name: 'check upper-case host',
-        prepare: (project) =>
-            editManifest(project, (manifest) => {
-                manifest.canonicalIri = manifest.canonicalIri.replace('example.invalid', 'Example.Invalid');
-            }),
-        args: ['check', '--json'],
-        env: FLAG,
-        expect: 'native',
-    },
-    // Everything below is the Node.js CLI's.
-    {
-        name: 'check unsorted owned prefixes',
-        prepare: (project) =>
-            editManifest(project, (manifest) => {
-                manifest.ownedIriPrefixes = ['https://example.invalid/z#', ...manifest.ownedIriPrefixes];
-            }),
-        args: ['check', '--json'],
-        env: FLAG,
-        expect: 'node',
-    },
-    {
-        name: 'check flag off in the environment',
-        args: ['check', '--offline', '--json'],
-        env: FLAG_OFF,
-        expect: 'node',
-    },
-    {
-        name: 'check fail, flag off in the environment',
-        fixture: 'fail',
-        args: ['check', '--json'],
-        env: { ERDEN_FUTURE_FLAGS: 'laterFlag, nativeGate=false' },
-        expect: 'node',
-    },
-    {
-        name: 'check manifest flag off',
-        prepare: futureFlags({ nativeGate: false }),
-        args: ['check', '--json'],
-        expect: 'node',
-    },
-    {
-        name: 'check manifest flag on, environment off',
-        prepare: futureFlags({ nativeGate: true }),
-        args: ['check', '--json'],
-        env: FLAG_OFF,
-        expect: 'node',
-    },
-    {
-        name: 'check manifest flags without requires',
-        prepare: futureFlags({ nativeGate: true }, null),
-        args: ['check', '--json'],
-        expect: 'node',
-    },
-    {
-        name: 'check manifest flag not a boolean',
-        prepare: futureFlags({ nativeGate: 'yes' }),
-        args: ['check', '--json'],
-        expect: 'node',
-    },
-    {
-        name: 'check manifest requires a newer release',
-        prepare: (project) =>
-            editManifest(project, (manifest) => {
-                manifest.requires = { cli: '99.0.0' };
-            }),
-        args: ['check', '--json'],
-        expect: 'node',
-    },
-    {
-        name: 'check flag invalid',
-        args: ['check', '--json'],
-        env: { ERDEN_FUTURE_FLAGS: 'nativeGate=maybe' },
-        expect: 'node',
-    },
-    { name: 'check text report', args: ['check'], env: FLAG, expect: 'node' },
-    { name: 'check fail text report', fixture: 'fail', args: ['check'], env: FLAG, expect: 'node' },
-    {
-        name: 'check without a cache directory',
-        args: ['check', '--json'],
-        env: { ...FLAG, XDG_CACHE_HOME: 'relative-cache' },
-        expect: 'node',
-    },
-    // ERDEN_NATIVE_GATE, whatever it names (an empty value included), leaves the check to the Node.js CLI, which runs
-    // the gate it names or reports it unavailable.
-    {
-        name: 'check with ERDEN_NATIVE_GATE',
-        args: ['check', '--json'],
-        env: { ...FLAG, ERDEN_NATIVE_GATE: GATE },
-        expect: 'node',
-    },
-    {
-        name: 'check-native with ERDEN_NATIVE_GATE naming no file',
-        args: ['check-native', '--json'],
-        env: { ERDEN_NATIVE_GATE: '/nonexistent/erden-gate' },
-        expect: 'node',
-    },
-    {
-        name: 'check with ERDEN_NATIVE_GATE empty',
-        args: ['check', '--json'],
-        env: { ...FLAG, ERDEN_NATIVE_GATE: '' },
-        expect: 'node',
-    },
-    {
-        name: 'check limit at its default',
-        args: ['check', '--json'],
-        env: { ...FLAG, ERDEN_REASONER_MAX_WALL_TIME_MS: '30000' },
-        expect: 'node',
-    },
-    {
-        name: 'check limit invalid',
-        args: ['check', '--json'],
-        env: { ...FLAG, ERDEN_REASONER_MAX_WALL_TIME_MS: 'soon' },
-        expect: 'node',
-    },
-    {
-        name: 'check manifest mode 0664',
-        prepare: (project) => chmodSync(join(project, 'erden.config.json'), 0o664),
-        args: ['check', '--json'],
-        env: FLAG,
-        expect: 'node',
-    },
-    {
-        name: 'check lock mode 0600',
-        prepare: (project) => chmodSync(join(project, 'erden.lock'), 0o600),
-        args: ['check', '--json'],
-        env: FLAG,
-        expect: 'node',
-    },
-    {
-        name: 'check residue',
-        prepare: (project) => writeFileSync(join(project, '.erden.dependencies.transaction.json'), '{}\n'),
-        args: ['check', '--json'],
-        env: FLAG,
-        expect: 'node',
-    },
-    {
-        name: 'check stale lock',
-        prepare: (project) => {
-            const path = join(project, 'erden.lock');
-            writeFileSync(path, readFileSync(path, 'utf8').replace('version: "1.0.0"', 'version: "1.0.1"'));
-        },
-        args: ['check', '--json'],
-        env: FLAG,
-        expect: 'node',
-    },
-    {
-        name: 'check missing lock',
-        prepare: (project) => rmSync(join(project, 'erden.lock')),
-        args: ['check', '--json'],
-        env: FLAG,
-        expect: 'node',
-    },
-    { name: 'check missing manifest', fixture: null, args: ['check', '--json'], env: FLAG, expect: 'node' },
-    {
-        name: 'check through a symlinked ancestor',
-        prepare: (project) => symlinkSync(project, join(project, '..', 'link')),
-        cwd: '.',
-        args: ['check', 'link', '--json'],
-        env: FLAG,
-        expect: 'node',
-    },
-    {
-        name: 'check manifest with registry',
-        prepare: (project) =>
-            editManifest(project, (manifest) => {
-                manifest.registry = 'https://registry.erden.sh';
-            }),
-        args: ['check', '--json'],
-        env: FLAG,
-        expect: 'node',
-    },
-    {
-        name: 'check manifest with a byte order mark',
-        prepare: (project) => {
-            const path = join(project, 'erden.config.json');
-            writeFileSync(path, `\uFEFF${readFileSync(path, 'utf8')}`);
-        },
-        args: ['check', '--json'],
-        env: FLAG,
-        expect: 'node',
-    },
-    {
-        name: 'check manifest without title',
-        prepare: (project) =>
-            editManifest(project, (manifest) => {
-                delete manifest.title;
-            }),
-        args: ['check', '--json'],
-        env: FLAG,
-        expect: 'node',
-    },
-    {
-        name: 'check --config other name',
-        prepare: (project) => copyFileSync(join(project, 'erden.config.json'), join(project, 'other.json')),
-        args: ['check', '--config', 'other.json', '--json'],
-        env: FLAG,
-        expect: 'node',
-    },
-    { name: 'check unknown flag', args: ['check', '--fast', '--json'], env: FLAG, expect: 'node' },
-    { name: 'check --config without value', args: ['check', '--config', '--json'], env: FLAG, expect: 'node' },
-    { name: 'check two directories', args: ['check', 'a', 'b', '--json'], env: FLAG, expect: 'node' },
-    { name: 'check --json twice', args: ['check', '--json', '--json'], env: FLAG, expect: 'node' },
-    {
-        name: 'check-native --config other name',
-        args: ['check-native', '--config', 'other.json', '--json'],
-        expect: 'node',
-    },
-    { name: 'store status', args: ['store', 'status'], expect: 'node' },
-    { name: 'completions bash', args: ['completions', 'bash'], expect: 'node' },
-    { name: 'lint', args: ['lint'], expect: 'node' },
-    { name: 'unknown command', args: ['nope', '--json'], expect: 'node' },
-    // The front's engine verification records (src/engines.rs), with the front's own copy of the engine packages. The
-    // first run of each case hashes both engines and records them (`before` has two records); `records` is whether
-    // the timed run kept both records (no hash) or rewrote one (a hash). The crate tests also set an altered binary's
-    // mtime back to the nanosecond, which shows the ctime is checked; here it is set back to the microsecond.
-    {
-        name: 'engines recorded: warm',
-        args: ['check', '--offline', '--json'],
-        env: FLAG,
-        repeat: 2,
-        engines: () => {},
-        records: 'kept',
-        expect: 'native',
-    },
-    {
-        name: 'engines recorded: binary touched',
-        args: ['check', '--offline', '--json'],
-        env: FLAG,
-        engines: (packages) => {
-            const binary = join(packages.shacl, 'bin/erden-shacl');
-            const { atime, mtime } = statSync(binary);
-            utimesSync(binary, atime, new Date(mtime.getTime() - 60_000));
-        },
-        records: 'rewritten',
-        expect: 'native',
-    },
-    {
-        name: 'engines recorded: binary altered at the same size',
-        args: ['check', '--offline', '--json'],
-        env: FLAG,
-        engines: (packages) => alterInPlace(join(packages.shacl, 'bin/erden-shacl')),
-        records: 'kept',
-        expect: 'node',
-    },
-    {
-        name: 'engines recorded: records corrupt',
-        args: ['check', '--offline', '--json'],
-        env: FLAG,
-        engines: (_packages, records) => {
-            // No records directory means no records to corrupt: the timed run then shows the difference.
-            for (const name of existsSync(records) ? readdirSync(records) : []) {
-                writeFileSync(join(records, name), '{"schema":"erden.engine-verification/v1"');
-            }
-        },
-        records: 'rewritten',
-        expect: 'native',
-    },
-];
 
 function compare(label, left, right, failures) {
     for (const key of ['status', 'signal']) {
@@ -718,9 +364,20 @@ function side(testCase, argv, other, root) {
     };
 }
 
-const selected = values.only === undefined ? CASES : CASES.filter((testCase) => values.only.includes(testCase.name));
 const failures = [];
 const lines = [];
+/** A case's verdict: `same`, `DIFF` (its failures count), or `DIVERGES` for a listed divergence that still differs. */
+function settle(testCase, caseFailures) {
+    if (!DIVERGENCES.has(testCase.name)) {
+        failures.push(...caseFailures);
+        return caseFailures.length === 0 ? 'same' : 'DIFF';
+    }
+    if (caseFailures.length === 0) {
+        failures.push(`${testCase.name}: listed in bench/cli/divergences.md but identical; remove it from the list`);
+        return 'DIFF';
+    }
+    return 'DIVERGES';
+}
 for (const testCase of selected) {
     const root = join(SCRATCH, 'case');
     const node = side(testCase, NODE, FRONT, root);
@@ -752,10 +409,7 @@ for (const testCase of selected) {
     if (answered !== testCase.expect) {
         caseFailures.push(`${testCase.name}: the front answered as ${answered}, expected ${testCase.expect}`);
     }
-    failures.push(...caseFailures);
-    lines.push(
-        `${caseFailures.length === 0 ? 'same' : 'DIFF'}\t${answered}\texit ${String(node.runs[0].status)}\t${testCase.name}`,
-    );
+    lines.push(`${settle(testCase, caseFailures)}\t${answered}\texit ${String(node.runs[0].status)}\t${testCase.name}`);
 }
 
 // Session cases: a release layout for the front, the reference session for Node.js.
@@ -807,61 +461,8 @@ function waitFor(path, milliseconds) {
     }
 }
 
-const SESSION_CASES = [
-    { name: 'session first run (notice)', runs: [['--version']] },
-    { name: 'session second run (event, job)', runs: [['--version'], ['help']] },
-    { name: 'session check (event, job)', runs: [['--version'], ['check-native', '--json']] },
-    // Answered by the native gate on both sides: the queued event names checkPath native, byte for byte.
-    { name: 'session check, native path (event with checkPath)', runs: [['--version'], ['check', '--json']] },
-    {
-        name: 'session --json first runs (nothing)',
-        runs: [
-            ['check-native', '--json'],
-            ['version', '--json'],
-        ],
-    },
-    {
-        name: 'session --json first, then notice, then counted',
-        runs: [['check-native', '--json'], ['help'], ['check-native', '--json']],
-    },
-    { name: 'session DO_NOT_TRACK', runs: [['--version'], ['--version']], env: { DO_NOT_TRACK: '1' } },
-    { name: 'session ERDEN_TELEMETRY_DISABLED', runs: [['help']], env: { ERDEN_TELEMETRY_DISABLED: 'yes' } },
-    { name: 'session opt-out set to 0', runs: [['--version'], ['--version']], env: { DO_NOT_TRACK: '0' } },
-    { name: 'session CI', runs: [['--version'], ['--version']], env: { CI: 'true' } },
-    { name: 'session debug', runs: [['--version'], ['--version']], env: { ERDEN_TELEMETRY_DEBUG: '1' } },
-    {
-        name: 'session stored disable',
-        runs: [['--version']],
-        state: '{\n    "schema": "erden.telemetry/v1",\n    "enabled": false,\n    "installId": "0b0e8c3e-5d0f-4c3e-9a8b-1234567890ab",\n    "noticeShown": true\n}\n',
-    },
-    {
-        name: 'session update notice on a terminal',
-        runs: [['--version'], ['--version'], ['help']],
-        tty: true,
-        update: '{\n    "schema": "erden.update-check/v1",\n    "checkedAt": 1,\n    "channel": "stable",\n    "latest": "0.9.0"\n}\n',
-    },
-    {
-        name: 'session update checked today on a terminal',
-        runs: [['--version'], ['--version']],
-        tty: true,
-        update: `{\n    "schema": "erden.update-check/v1",\n    "checkedAt": ${String(Date.now())},\n    "channel": "stable",\n    "latest": "0.9.0"\n}\n`,
-    },
-    {
-        name: 'session update notice off on a terminal',
-        runs: [['--version'], ['--version']],
-        tty: true,
-        env: { ERDEN_NO_UPDATE_NOTIFIER: '1' },
-        update: '{\n    "schema": "erden.update-check/v1",\n    "checkedAt": 1,\n    "channel": "stable",\n    "latest": "0.9.0"\n}\n',
-    },
-    {
-        name: 'session full queue',
-        runs: [['--version'], ['--version']],
-        queue: `${'x'.repeat(65 * 1024)}\n`,
-    },
-];
-
 const RECORD_WAIT_MS = 3000;
-for (const testCase of SESSION_CASES) {
+for (const testCase of selectedSessions) {
     const outcomes = {};
     for (const [label, makeArgv] of [
         ['node', () => [process.execPath, join(REPO, 'bench/cli/session-reference.mjs')]],
@@ -943,16 +544,18 @@ for (const testCase of SESSION_CASES) {
             caseFailures.push(`${testCase.name}: ${key} differ\n  node : ${left}\n  front: ${right}`);
         }
     }
-    failures.push(...caseFailures);
     const jobCount = outcomes.front.jobs.split('\n').filter((line) => line.startsWith('{')).length;
     lines.push(
-        `${caseFailures.length === 0 ? 'same' : 'DIFF'}\tsession, ${String(jobCount)} job(s)\texit ${String(outcomes.node.results.at(-1).status)}\t${testCase.name}`,
+        `${settle(testCase, caseFailures)}\tsession, ${String(jobCount)} job(s)\texit ${String(outcomes.node.results.at(-1).status)}\t${testCase.name}`,
     );
 }
 
 console.log(lines.join('\n'));
 const same = lines.filter((line) => line.startsWith('same')).length;
-console.log(`\n${String(same)} of ${String(lines.length)} cases identical`);
+const diverging = lines.filter((line) => line.startsWith('DIVERGES')).length;
+console.log(
+    `\n${String(same)} of ${String(lines.length)} cases identical${diverging === 0 ? '' : `, ${String(diverging)} listed divergence(s)`}`,
+);
 if (failures.length > 0) {
     console.log(`\n${failures.join('\n\n')}`);
     process.exitCode = 1;
