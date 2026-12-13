@@ -67,8 +67,13 @@ function escapeRegExp(text) {
     return text.replaceAll(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 }
 
-function wholeWord(name) {
-    return new RegExp(`(?<![A-Za-z0-9_])${escapeRegExp(name)}(?![A-Za-z0-9_])`, 'u');
+/**
+ * `name` as a whole npm name: letters, digits, `-`, `.`, `_`, `@` and `/` are part of a name, so `yaml` is not found in
+ * `js-yaml` or `pnpm-lock.yaml`, nor `toml` in `@iarna/toml`. A `.` ends the name when no name character follows it (a
+ * sentence's full stop).
+ */
+export function wholeWord(name) {
+    return new RegExp(`(?<![A-Za-z0-9_.@/-])${escapeRegExp(name)}(?![A-Za-z0-9_@/-]|\\.[A-Za-z0-9_@/-])`, 'u');
 }
 
 /** The comments of Rust source `text`, each with its line, string, raw string and character literals skipped. */
@@ -200,7 +205,13 @@ export function portedProblems(root = repository, { sourceRoot = root } = {}) {
     const directory = join(root, 'native-cli', 'qualification', 'ported');
     const ported = readPorted(root);
     const entries = Object.entries(ported.entries ?? {});
-    for (const name of readdirSync(directory)) {
+    // A scoped npm package's entry (`@scope/name@1.2.3`) keeps its texts in `@scope/name@1.2.3/`.
+    const keptDirectories = readdirSync(directory).flatMap((name) =>
+        name.startsWith('@') && statSync(join(directory, name)).isDirectory()
+            ? readdirSync(join(directory, name)).map((inner) => `${name}/${inner}`)
+            : [name],
+    );
+    for (const name of keptDirectories) {
         if (name !== 'PORTED.json' && !Object.hasOwn(ported.entries ?? {}, name)) {
             problems.push(`ported/${name} is not an entry of ported/PORTED.json`);
         }
@@ -283,7 +294,7 @@ export function portedProblems(root = repository, { sourceRoot = root } = {}) {
         .filter((name) => !known.has(name.toLowerCase()))
         .map((name) => ({
             name,
-            pattern: new RegExp(`(?<![A-Za-z0-9_@/-])${escapeRegExp(name)}(?:@| v?)\\d+\\.\\d+\\.\\d+`, 'u'),
+            pattern: new RegExp(`(?<![A-Za-z0-9_.@/-])${escapeRegExp(name)}(?:@| v?)\\d+\\.\\d+\\.\\d+`, 'u'),
         }));
     for (const file of nativeRustFiles(root)) {
         const comments = rustComments(readFileSync(join(root, file), 'utf8'));

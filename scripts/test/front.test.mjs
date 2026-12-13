@@ -21,6 +21,7 @@ import {
     portedNoticeProblems,
     portedProblems,
     rustComments,
+    wholeWord,
 } from '../../native-cli/qualification/ported.mjs';
 import { checkedFront } from '../../release/build-cli-archive.mjs';
 import {
@@ -182,6 +183,26 @@ test('Rust comments are read without string, raw string or character literals', 
     ]);
 });
 
+test('an upstream name matches only as a whole npm name', () => {
+    for (const [name, text, found] of [
+        ['yaml', 'as js-yaml loads it', false],
+        ['yaml', 'pnpm-lock.yaml', false],
+        ['yaml', 'yaml/lib/compose', false],
+        ['yaml', 'the yaml package', true],
+        ['yaml', 'as yaml does.', true],
+        ['yaml', "yaml's parser", true],
+        ['toml', '@iarna/toml', false],
+        ['toml', 'toml-edit', false],
+        ['@iarna/toml', 'a port of @iarna/toml.', true],
+        ['@iarna/toml', '@iarna/toml-x', false],
+        ['n3', "n3's lexer", true],
+        ['n3', '`n3-<n>` labels', false],
+        ['N3.js', 'N3.js 2.1.1', true],
+    ]) {
+        assert.equal(wholeWord(name).test(text), found, `${name} in ${text}`);
+    }
+});
+
 test('every Rust file with third-party code is in PORTED.json, with its license kept, pinned and allowed', (context) => {
     assert.deepEqual(portedProblems(root), []);
     const copy = mkdtempSync(join(tmpdir(), 'erden-ported-'));
@@ -260,6 +281,28 @@ test('every Rust file with third-party code is in PORTED.json, with its license 
     });
     writeFileSync(join(copy, 'native-gate', 'src', 'extra.rs'), '// As yaml 2.9.1 reads it.\n');
     assert.deepEqual(portedProblems(copy, { sourceRoot: root }), []);
+
+    // A scoped npm entry keeps its texts one level down, in ported/@scope/name@version/; an unlisted directory there
+    // is still found.
+    edit((ported) => {
+        ported.entries['@iarna/toml@2.2.5'] = {
+            ...structuredClone(ported.entries['semver@7.8.5']),
+            project: '@iarna/toml',
+            names: ['@iarna/toml'],
+            files: ['native-gate/src/extra.rs'],
+            references: {},
+        };
+    });
+    const scoped = join(copy, 'native-cli', 'qualification', 'ported', '@iarna');
+    cpSync(join(copy, 'native-cli', 'qualification', 'ported', 'semver@7.8.5'), join(scoped, 'toml@2.2.5'), {
+        recursive: true,
+    });
+    writeFileSync(join(copy, 'native-gate', 'src', 'extra.rs'), '//! A port of @iarna/toml.\n');
+    assert.deepEqual(portedProblems(copy, { sourceRoot: root }), []);
+    cpSync(join(scoped, 'toml@2.2.5'), join(scoped, 'other@1.0.0'), { recursive: true });
+    assert.deepEqual(portedProblems(copy, { sourceRoot: root }), [
+        'ported/@iarna/other@1.0.0 is not an entry of ported/PORTED.json',
+    ]);
 
     // A listed file that is gone.
     fresh();
