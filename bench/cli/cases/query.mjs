@@ -30,8 +30,7 @@ const DIRECTED = { type: 'literal', value: 'x', 'xml:lang': 'ar', 'its:dir': 'rt
 function tripleResults(value, binding = (t) => ({ t, d: DIRECTED }), vars = ['t', 'd']) {
     return JSON.stringify({ head: { vars }, results: { bindings: [binding({ type: 'triple', value })] } });
 }
-const LITERAL_RESULTS =
-    '{"head":{"vars":["x"]},"results":{"bindings":[{"x":{"type":"literal","value":"a"}}]}}';
+const LITERAL_RESULTS = '{"head":{"vars":["x"]},"results":{"bindings":[{"x":{"type":"literal","value":"a"}}]}}';
 const SYNTAX = 'SELEC ?x WHERE { ?x ?p ?o }\n';
 // Nine copies of the dataset joined: no answer within a second on either side.
 const SLOW = `SELECT (COUNT(*) AS ?n) WHERE { ${Array.from({ length: 9 }, (_, index) => `?s${String(index)} ?p${String(index)} ?o${String(index)} .`).join(' ')} }\n`;
@@ -169,7 +168,10 @@ export const CASES = [
     ...[
         ['CRLF', '# @ask     What?\r\n# @expect  rows == 1\r\n# @from    here.\r\n# @regime  asserted\r\n'],
         ['bare CR', '# @ask     What?\r# @expect  rows == 1\n# @from    here.\n# @regime  asserted\n'],
-        ['NBSP', '# @ask\u00a0What?\n# @expect  rows ==\u00a01\u00a0\n# @from    here.\n# @regime \u00a0asserted\u2028\n'],
+        [
+            'NBSP',
+            '# @ask\u00a0What?\n# @expect  rows ==\u00a01\u00a0\n# @from    here.\n# @regime \u00a0asserted\u2028\n',
+        ],
     ].map(([label, metadata]) => ({
         name: `query question metadata ${label}`,
         prepare: query(`${metadata}SELECT ("a" AS ?x) WHERE {}\n`, 'question.rq'),
