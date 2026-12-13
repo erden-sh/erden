@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 
 import { checkedPaths, pickRun } from '../engine-apply-mint.mjs';
+import { MINT_RECORDS, porcelainPaths, recordsToRestore } from '../engine-mint-finalize.mjs';
 import { decide } from '../engine-mint-status.mjs';
 import {
     ENGINE_PINS_DOC,
@@ -89,5 +92,63 @@ test('a stale-pin failure names the commands and the doc', () => {
                 throw new Error('built X, not the pinned Y');
             }),
         /built X, not the pinned Y[\s\S]*pnpm engine:apply-mint/u,
+    );
+});
+
+test('a mint keeps a new record when the source changed, even with byte-identical binaries', () => {
+    const shaclRecord = MINT_RECORDS.shacl;
+    const reasonerRecord = MINT_RECORDS.reasoner;
+    // A change to shacl/erden-shacl/tests/: the rebuilt binaries are the pinned ones, so only the records changed, but
+    // the committed shacl record names the old crate tree. Its new record (the new tree, the same hashes) is the pin.
+    assert.deepEqual(
+        recordsToRestore({
+            matchedSource: { reasoner: true, shacl: false },
+            changedPaths: [reasonerRecord, shaclRecord],
+        }),
+        ['reasoner'],
+    );
+    // A mint of a source the pins already match: each record changed only its run, so both are put back and nothing
+    // is left to apply.
+    assert.deepEqual(
+        recordsToRestore({
+            matchedSource: { reasoner: true, shacl: true },
+            changedPaths: [reasonerRecord, shaclRecord],
+        }),
+        ['reasoner', 'shacl'],
+    );
+    // New binaries: the record goes with them, whatever the source check said.
+    assert.deepEqual(
+        recordsToRestore({
+            matchedSource: { reasoner: true, shacl: true },
+            changedPaths: [shaclRecord, 'shacl/linux-x64-gnu/metadata.json', 'shacl/distribution/src/artifacts.js'],
+        }),
+        ['reasoner'],
+    );
+    assert.deepEqual(
+        recordsToRestore({ matchedSource: { reasoner: false, shacl: false }, changedPaths: [reasonerRecord] }),
+        [],
+    );
+    assert.deepEqual(porcelainPaths(` M ${shaclRecord}\n?? shacl/new/package.json\nR  a -> ${reasonerRecord}\n`), [
+        shaclRecord,
+        'shacl/new/package.json',
+        reasonerRecord,
+    ]);
+});
+
+test('engine-pins.yml decides from the finalized pins with the mint records counted', () => {
+    const workflow = readFileSync(
+        join(import.meta.dirname, '..', '..', '.github', 'workflows', 'engine-pins.yml'),
+        'utf8',
+    );
+    assert.match(workflow, /node scripts\/engine-mint-finalize\.mjs --artifacts engines --run-id "\$GITHUB_RUN_ID"/u);
+    const changed = /changed=\$\(git status --porcelain -- reasoner shacl([^)]*)\)/u.exec(workflow);
+    assert.ok(changed, 'the changed-pins check');
+    for (const record of Object.values(MINT_RECORDS)) {
+        assert.ok(!changed[1].includes(record), `${record} is excluded from the changed-pins check`);
+    }
+    const mint = readFileSync(join(import.meta.dirname, '..', '..', '.github', 'workflows', 'engine-mint.yml'), 'utf8');
+    assert.ok(
+        mint.includes("- 'scripts/engine-mint-finalize.mjs'"),
+        'engine-mint.yml runs when the finalize step changes',
     );
 });
