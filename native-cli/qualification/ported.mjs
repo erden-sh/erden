@@ -185,7 +185,13 @@ export function portedProblems(root = repository) {
     const directory = join(root, 'native-cli', 'qualification', 'ported');
     const ported = readPorted(root);
     const entries = Object.entries(ported.entries ?? {});
-    for (const name of readdirSync(directory)) {
+    // A scoped npm package's entry (`@scope/name@1.2.3`) keeps its texts in `@scope/name@1.2.3/`.
+    const keptDirectories = readdirSync(directory).flatMap((name) =>
+        name.startsWith('@') && statSync(join(directory, name)).isDirectory()
+            ? readdirSync(join(directory, name)).map((inner) => `${name}/${inner}`)
+            : [name],
+    );
+    for (const name of keptDirectories) {
         if (name !== 'PORTED.json' && !Object.hasOwn(ported.entries ?? {}, name)) {
             problems.push(`ported/${name} is not an entry of ported/PORTED.json`);
         }
