@@ -68,7 +68,9 @@ Each policy file (and PORTED.json) is read strictly: a key given twice in one ob
   alternative exists, why a replacement isn't realistic and how copyleft isn't triggered. It never applies to ported
   code.
 - `resolutions`: missing (`license-undeclared`) or contradictory (`license-contradiction`) license metadata, with the
-  license that applies and the quoted evidence.
+  license that applies and the quoted evidence. The resolved license then stands for the declared one everywhere: it
+  is judged (a resolution naming a banned license fails as `license-banned`), checked against the license files, and
+  its texts must be in the notices.
 - `ccByOnCode`: a code component accepted under a CC-BY license, with the reason.
 
 ## The evaluator
@@ -80,11 +82,12 @@ report (sorted keys): every component, its contributions, its evidence and the r
 ```sh
 node release/build-cli-archive.mjs --tree <tree> --facts <facts> --node-executable "$(command -v node)" \
     --reasoner <binary> --shacl <binary> [--front <binary> --front-record <record>]
+node release/third-party-ip/fetch.mjs --tree <tree> --facts <facts>
 node release/third-party-ip/evaluate.mjs --tree <tree> --facts <facts> --out report.json
 ```
 
 `--facts` writes `facts.json` (every file the build wrote and where it came from, the bundle's esbuild metafile inputs,
-the front's build record) and `bundle.cjs`. The facts:
+the front's build record, the single executable's inputs), `bundle.cjs` and `erden.blob`. The facts:
 
 | Contribution | Derived from                                                                                                                                                                                                                                                                                                                                                               |
 | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -95,9 +98,12 @@ the front's build record) and `bundle.cjs`. The facts:
 
 A component is verified only through its lockfile checksum:
 
-- An npm package's files are read from the pnpm store (`pnpm store path`). The store's index is keyed by the
-  pnpm-lock.yaml integrity, which pnpm checked the downloaded tarball against. Each file is checked against the
-  SHA-512 the index records for it. The store keeps no tarball, so the tarball's own hash isn't recomputed here.
+- An npm package's files are read from its tarball, whose SHA-512 must equal the pnpm-lock.yaml integrity, recomputed
+  on every read. The tarballs are kept in the evaluator's own cache (`node_modules/.cache/erden-third-party-ip/npm`),
+  named by that SHA-512; `fetch.mjs` fills it from the registry pnpm uses, and is the evaluator's only network access
+  (`test:cli:archive` runs it first, so a cold cache downloads the shipped packages' tarballs). The pnpm store can't
+  stand in: it keeps the extracted files and an index naming them, and nothing binds that index to the integrity,
+  which is the hash of the gzip stream alone. Only SHA-512 integrities are accepted.
 - A crates.io crate's `.crate` archive in Cargo's cache is checked against the Cargo.lock checksum.
 - A git crate is read from Cargo's git database at the commit Cargo.lock locks.
 
@@ -105,17 +111,39 @@ A component is verified only through its lockfile checksum:
 
 - LICENSE and NOTICE equal the repository's.
 - The front and the engine binaries are the bytes their build records and pins name.
-- The single executable holds the bundle.
+- The single executable is rebuilt from its inputs by the build's own steps (`rebuild-sea.mjs`: the Node.js
+  executable copied and prepared, the blob injected with postject) and must equal the shipped one byte for byte. Its
+  Node.js must be the executable inside the archive `release/node-runtime.json` pins (fetched into
+  `node_modules/.cache/erden-third-party-ip/node` and checked by size and SHA-256), and the blob must be the SEA
+  header, the bundle (`bundle.cjs`) and the V8 code cache, nothing else. The report names these spans with their
+  offsets and digests (`executable.spans`); stage 2's are Node.js and the code cache.
+- `bin/den` and `bin\den.cmd` are the launchers `release/lib/sea.mjs` writes, byte for byte.
 - Our workspace packages' files are built by us.
 - Every other file under `lib/node_modules` is verbatim.
 
 Anything else fails (`closure-unattributed`). A modified third-party file fails as `verbatim-mismatch`.
 
-**Licenses.** Each component's declared expression is judged under its use. Its license files are cross-checked with
-it (`license-contradiction`):
+**Licenses.** Each component's declared expression (or its resolution) is judged under its use. Its files are then
+read (`release/third-party-ip/texts.mjs`):
 
-- A license file whose text is a license the expression doesn't name contradicts it.
-- Every selected license needs a file with its complete text.
+- Complete terms are found by the SPDX template of each license the policy can select (`spdx-templates/`, from
+  license-list-data v3.29.0, the list version `spdxLicenseList` pins), by the SPDX matching guidelines: case,
+  whitespace, quotes, dashes, `(c)`/`©` and markup don't count, variable parts match their pattern, optional parts may
+  be absent. Every selected license needs a file with its complete terms, and one of `licenseTexts.needsCopyright`
+  (MIT, the BSDs, ISC, Zlib, Unicode-3.0) a copyright line among the license and notice files (`license-text-missing`).
+- Every license-like file (LICENSE\*, COPYING\*, NOTICE\*, COPYRIGHT\*) is classified: by a template, by a title line
+  of a known family (`licenseTexts.titles`, which names the banned families too: a GNU GPL text is GPL-3.0-only, so
+  banned), or, for a short pointer file, by the licenses it names. A file classified as nothing fails as
+  `license-unknown`, one of a banned family as `license-banned`. An own license file (top level, else directly in
+  `licenses/`) of licenses the declaration doesn't name contradicts it (`license-contradiction`); the texts of
+  included material are judged by class.
+
+<!-- REUSE-IgnoreStart -->
+
+- Every `SPDX-License-Identifier` line, in a license file or in a shipped source (the bundled and verbatim files of a
+  package, the Rust sources of a crate), is judged by class.
+- Material a crate's `licenses/inventory.json` lists with paths the published crate doesn't contain (PurRDF's test
+  fixtures) ships nothing: its notices are carried, but not read as the crate's licenses.
 
 Packages that publish no license file use the kept texts their policy names, each checked against the SHA-256 that
 `PROVENANCE.json` records with its source URL.
@@ -149,22 +177,33 @@ the archive's report covers them. Erden publishes no container image.
 - **Determinism:** the evaluator runs twice, each in its own process, and the two reports must be byte-identical.
 - **The mutation suite:** each mutation changes one real input. It must fail for exactly its own rule and no other:
 
-| Mutation                                                                                                                                                                                  | Rule                     |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
-| an MPL-2.0-only crate linked (a real crate's license in the real `cargo metadata`)                                                                                                        | `copyleft-incorporated`  |
-| CC-BY-SA-4.0 bundled (a real bundled package's published package.json)                                                                                                                    | `copyleft-incorporated`  |
-| one byte changed in a verbatim file                                                                                                                                                       | `verbatim-mismatch`      |
-| an unattributed file added to the tree                                                                                                                                                    | `closure-unattributed`   |
-| a copyleft exception approved for another version                                                                                                                                         | `entry-stale`            |
-| a key given twice in a policy object                                                                                                                                                      | `policy-duplicate-key`   |
-| a crate with only MIT text declared Apache-2.0                                                                                                                                            | `license-contradiction`  |
-| `MIT OR GPL-3.0-only`, `MIT OR EPL-2.0`                                                                                                                                                   | `license-banned`         |
-| `LicenseRef-foo`                                                                                                                                                                          | `license-unknown`        |
-| a license text removed from the notices                                                                                                                                                   | `notice-license-missing` |
-| a NOTICE file removed from the notices (purrdf's licenses/NOTICE.txt today), and an Apache NOTICE that a bundled Apache-2.0 package (spdx-correct) is published with but the notices lack | `notice-file-missing`    |
+| Mutation                                                                                                                                                                                  | Rule                                        |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| an MPL-2.0-only crate linked (a real crate's license in the real `cargo metadata`)                                                                                                        | `copyleft-incorporated`                     |
+| CC-BY-SA-4.0 bundled (a real bundled package's published package.json)                                                                                                                    | `copyleft-incorporated`                     |
+| one byte changed in a verbatim file                                                                                                                                                       | `verbatim-mismatch`                         |
+| an unattributed file added to the tree                                                                                                                                                    | `closure-unattributed`                      |
+| a copyleft exception approved for another version                                                                                                                                         | `entry-stale`                               |
+| a key given twice in a policy object                                                                                                                                                      | `policy-duplicate-key`                      |
+| a crate with Apache-2.0 and MIT texts declared Apache-2.0                                                                                                                                 | `license-contradiction`                     |
+| `MIT OR GPL-3.0-only`, `MIT OR EPL-2.0`                                                                                                                                                   | `license-banned`                            |
+| `LicenseRef-foo`                                                                                                                                                                          | `license-unknown`                           |
+| a license text removed from the notices                                                                                                                                                   | `notice-license-missing`                    |
+| a NOTICE file removed from the notices (purrdf's licenses/NOTICE.txt today), and an Apache NOTICE that a bundled Apache-2.0 package (spdx-correct) is published with but the notices lack | `notice-file-missing`                       |
+| a resolution naming GPL-3.0-only for a crate                                                                                                                                              | `license-banned`                            |
+| a LICENSE-GPL beside a crate's MIT text, shipped in its notices                                                                                                                           | `license-banned`                            |
+| an `SPDX-License-Identifier: LicenseRef-Proprietary` line in a crate's source                                                                                                             | `license-unknown`                           |
+| MIT terms cut short, with the copyright line and title kept, shipped in the notices                                                                                                       | `license-text-missing`                      |
+| no license declared; `MIT AND` declared                                                                                                                                                   | `license-undeclared`, `license-unparseable` |
+| CC-BY-4.0 declared for a linked crate                                                                                                                                                     | `cc-by-on-code`                             |
+| a `ccByOnCode` entry without its reason                                                                                                                                                   | `entry-incomplete`                          |
+| one byte changed in a bundled package's cached tarball                                                                                                                                    | `component-unverified`                      |
+| one byte appended to the single executable; the `den` launcher replaced                                                                                                                   | `closure-unattributed`                      |
+
+<!-- REUSE-IgnoreEnd -->
 
 - **Controls:** `MIT OR LGPL-2.1-or-later` on a linked crate (it selects MIT) must pass, and so must an MPL-2.0 crate
-  with an exact `copyleftExceptions` entry and a `resolutions` entry for its texts.
+  whose files are the MPL-2.0 text, shipped in its notices, with an exact `copyleftExceptions` entry.
 
 The release workflow doesn't run the evaluator on each platform's archive yet: the musl archives are built in an
 Alpine container without Cargo.
