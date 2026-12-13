@@ -85,7 +85,8 @@ const { values } = parseArgs({
  * `restamp` first runs it once with the same implementation, then edits the report the native gate stored for it
  * (`restamp` below); `engines` and `records` are for the engine verification cases (`side` below); `frontEngines` runs
  * the front from its own engine packages, changed by it first, with no earlier run (so a record it writes before
- * handing off is a difference); `expect` is whether the front answers it itself (`native`) or runs the Node.js CLI
+ * handing off is a difference), under strace(1), and fails if the front opened anything in the project (the CLI
+ * verifies the engines before it reads the project, and an open can change an access time); `expect` is whether the front answers it itself (`native`) or runs the Node.js CLI
  * (`node`). A case of `SESSION_CASES` runs `runs` in sequence from a release layout (the session cases below).
  */
 const CASE_DIRECTORY = join(REPO, 'bench/cli/cases');
@@ -447,6 +448,42 @@ function handOffDifference(before, after) {
     return undefined;
 }
 
+/**
+ * The opens of the front in `project`: an absolute path in it, or a path relative to the working directory, which is
+ * the project. The front is the first process strace(1) traced, until it executes anything else (it hands off by
+ * executing the Node.js CLI in its place, which then reads the project as the CLI does).
+ */
+function projectOpens(trace, project) {
+    const lines = readFileSync(trace, 'utf8')
+        .split('\n')
+        .filter((line) => line !== '');
+    const front = lines[0]?.split(' ')[0];
+    const opens = [];
+    let executions = 0;
+    for (const line of lines) {
+        if (line.split(' ')[0] !== front) {
+            continue;
+        }
+        if (/^\d+ +execve\(/.test(line)) {
+            executions += 1;
+            if (executions > 1) {
+                break;
+            }
+            continue;
+        }
+        const match = /^(\d+) +open(?:at2?)?\((?:(AT_FDCWD|\d+), )?"((?:[^"\\]|\\.)*)"/.exec(line);
+        if (match === null) {
+            continue;
+        }
+        const [, , directory, path] = match;
+        const relativeToCwd = !path.startsWith('/') && (directory === undefined || directory === 'AT_FDCWD');
+        if (relativeToCwd || path === project || path.startsWith(`${project}/`)) {
+            opens.push(path);
+        }
+    }
+    return opens;
+}
+
 /** One implementation's runs of a case in a fresh root: the outputs, the files, and whether Node.js started. */
 function side(testCase, argv, other, root) {
     const project = makeRoot(root, testCase.fixture === undefined ? 'pass' : testCase.fixture);
@@ -457,9 +494,11 @@ function side(testCase, argv, other, root) {
         run(other, testCase.args, { env, cwd });
         rmSync(env.ERDEN_DIFF_MARK, { force: true });
     }
+    let trace;
     if (testCase.frontEngines !== undefined && argv === FRONT) {
         const engines = engineTree(root);
-        argv = engines.argv;
+        trace = join(root, 'front.strace');
+        argv = ['strace', '-f', '-qq', '-e', 'trace=open,openat,openat2,execve', '-o', trace, ...engines.argv];
         // No earlier run left records, so the stamps only need to precede the edit (which may remove a binary).
         pastCtime(engines.packages, env.TMPDIR);
         testCase.frontEngines(engines.packages);
@@ -506,6 +545,7 @@ function side(testCase, argv, other, root) {
     const nodeRan = existsSync(env.ERDEN_DIFF_MARK);
     const handOff = nodeRan ? readFileSync(env.ERDEN_DIFF_HANDOFF, 'utf8') : before;
     return {
+        projectOpens: trace === undefined ? [] : projectOpens(trace, project),
         handOffChanged: handOffDifference(JSON.parse(before), JSON.parse(handOff)),
         runs,
         files: tree(project),
@@ -571,6 +611,9 @@ for (const testCase of selected) {
         }
     }
     const answered = front.nodeRan ? 'node' : 'native';
+    if (front.projectOpens.length > 0) {
+        caseFailures.push(`${testCase.name}: the front opened ${front.projectOpens.join(', ')} in the project`);
+    }
     if (front.handOffChanged !== undefined) {
         caseFailures.push(`${testCase.name}: the front changed ${front.handOffChanged} before handing off`);
     }

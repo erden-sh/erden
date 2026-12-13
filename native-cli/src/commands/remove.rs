@@ -62,8 +62,10 @@ fn native(identifier: &str, config: Option<&str>, json: bool) -> Option<super::A
     let (from, manifest_path) = selection(&cwd, None, config);
     let tools_version = Some(crate::CLI_VERSION.to_owned());
 
-    // The decide phase reads only: every check that can hand the run off comes before `commit`. The CLI verifies the
-    // engines first; the project and store checks here only read, so their place relative to it changes nothing.
+    // The decide phase reads only: every check that can hand the run off comes before `commit`. The engines come first,
+    // as the CLI's `CurrentToolchain.inspect` does: when they are not the pinned ones, the CLI fails without reading the
+    // project, and the front hands off without having read it either.
+    let records = verify_engines()?;
     let state = inspect_project_dependency_state(&InspectStateInput {
         from: from.clone(),
         explicit_path: manifest_path.clone(),
@@ -100,8 +102,6 @@ fn native(identifier: &str, config: Option<&str>, json: bool) -> Option<super::A
     {
         return None;
     }
-    // The engines must be the pinned ones, as the CLI verifies them (`CurrentToolchain.inspect`).
-    let records = verify_engines()?;
     // Without reclaiming: the removal's install reclaims a stale download stage, as the CLI does, once committed.
     let availability = inspect_lock_availability(&Ops::default(), &store_root, lock).ok()?;
     if availability.status != "available" || !availability.busy.is_empty() {

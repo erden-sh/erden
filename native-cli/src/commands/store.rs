@@ -98,12 +98,20 @@ fn native(arguments: &StoreArguments) -> Option<super::Answer> {
     }
     let store_root = default_store_root()?;
     let root_fn = move || Some(store_root.clone());
-    // `CurrentToolchain.inspect` runs only when a registered project is inspected; the engines are verified then, at the
-    // end of the decide phase (which reads only), and `commit` ends it.
-    let toolchain_used = std::cell::Cell::new(false);
+    // `CurrentToolchain.inspect` runs only when a registered project is inspected, before the project is read: the
+    // engines are verified then (once), and a failure fails the status as the CLI's does, which hands the run off.
+    // `commit` keeps the records at the end of the decide phase, which reads only.
+    let verified: std::cell::Cell<Option<bool>> = std::cell::Cell::new(None);
+    let records: std::cell::RefCell<Option<crate::engines::Records>> = std::cell::RefCell::new(None);
     let toolchain_fn = || {
-        toolchain_used.set(true);
-        Some(pinned_toolchain())
+        let ok = verified.get().unwrap_or_else(|| {
+            let verification = verify_engines();
+            let ok = verification.is_some();
+            *records.borrow_mut() = verification;
+            verified.set(Some(ok));
+            ok
+        });
+        ok.then(pinned_toolchain)
     };
     let mut token_fn = token;
     let mut runtime = StoreMaintenanceRuntime {
@@ -117,14 +125,16 @@ fn native(arguments: &StoreArguments) -> Option<super::Answer> {
         cwd: cwd()?,
         tools_version: Some(crate::CLI_VERSION.to_owned()),
     };
-    let decided = |used: bool| -> Option<erden_store::commit::Committed> {
-        let records = if used { Some(verify_engines()?) } else { None };
-        Some(commit(records))
+    let decided = || -> Option<erden_store::commit::Committed> {
+        if verified.get() == Some(false) {
+            return None;
+        }
+        Some(commit(records.borrow_mut().take()))
     };
     // Read-only: the status.
     let status = store_status(&states, &runtime).ok()?;
     if arguments.command == "status" {
-        decided(toolchain_used.get())?;
+        decided()?;
         let mut answer = Answer::stdout(if arguments.json {
             encode_store_status_report(&status)
         } else {
@@ -138,7 +148,7 @@ fn native(arguments: &StoreArguments) -> Option<super::Answer> {
     if arguments.dry_run {
         // Read-only too: the plan, from a status of its own.
         let report = store_prune(&states, &mut runtime, PruneMode::DryRun).ok()?;
-        decided(toolchain_used.get())?;
+        decided()?;
         return Some(Answer::stdout(if arguments.json {
             encode_store_prune_report(&report)
         } else {
@@ -154,7 +164,7 @@ fn native(arguments: &StoreArguments) -> Option<super::Answer> {
     if !takes_as_is {
         return None;
     }
-    let committed = decided(toolchain_used.get())?;
+    let committed = decided()?;
     // From here the prune writes, and finishes as the CLI would: the CLI writes the warning before it starts, then the
     // report or the failure.
     {

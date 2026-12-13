@@ -47,9 +47,9 @@ fn native(identifier: &str, config: Option<&str>, json: bool) -> Option<super::A
         cwd,
         tools_version: Some(crate::CLI_VERSION.to_owned()),
     };
-    let report = project_path(&options, &move || Some(toolchain.clone()), &Ops::default()).ok()?;
-    // The path inspected the toolchain: the CLI verifies the engines then. Nothing hands the command off after it.
+    // The CLI's path inspects the toolchain (and so verifies the engines) before it reads the project.
     let records = verify_engines()?;
+    let report = project_path(&options, &move || Some(toolchain.clone()), &Ops::default()).ok()?;
     let _committed = commit(Some(records));
     Some(super::Answer::stdout(if json {
         encode_project_path_report(&report)
