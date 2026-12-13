@@ -2,13 +2,20 @@
 // the closed banned list, the entry schemas and their pinning, the license-file cross-check, and the pnpm store reader.
 // The evaluator itself is proven on a built tree by scripts/test-cli-archive.mjs (release/third-party-ip/mutations.mjs).
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { gzipSync } from 'node:zlib';
 
-import { canonicalJson, linkedCrates, readCargoLock } from '../../release/third-party-ip/evaluate.mjs';
+import {
+    canonicalJson,
+    crateUses,
+    linkedCrates,
+    nodeForRebuild,
+    readCargoLock,
+} from '../../release/third-party-ip/evaluate.mjs';
 import {
     duplicateKeys,
     entryFor,
@@ -19,8 +26,9 @@ import {
     parseStrictJson,
     staleEntryFor,
 } from '../../release/third-party-ip/licenses.mjs';
-import { integrityOf, npmTarballs, tarballUrl } from '../../release/third-party-ip/sources.mjs';
+import { integrityOf, npmTarballs, pinnedNodeExecutable, tarballUrl } from '../../release/third-party-ip/sources.mjs';
 import {
+    TEMPLATES,
     completeLicenses,
     hasCopyrightLine,
     licenseFileProblems,
@@ -30,6 +38,16 @@ import {
 
 const root = resolve(import.meta.dirname, '../..');
 const policy = loadPolicy();
+
+/** A license's text as its SPDX template gives it: every variable part as written, every optional part kept. */
+function templateText(id) {
+    return readFileSync(join(TEMPLATES, `${id}.template.txt`), 'utf8')
+        .replaceAll(
+            /<<var;(?:[a-zA-Z]+="(?:[^"\\]|\\.)*";?)*?original="((?:[^"\\]|\\.)*)"(?:;[a-zA-Z]+="(?:[^"\\]|\\.)*")*>>/gu,
+            '$1',
+        )
+        .replaceAll(/<<(?:beginOptional|endOptional)(?:;[^>]*)?>>/gu, '');
+}
 
 test('the banned class is the closed list the owner approved, in any case and any position', () => {
     for (const id of [
@@ -200,10 +218,21 @@ test('license files are read by SPDX template, title and name, and every license
         return licenseFileProblems({
             declared,
             selected,
-            files: files.map(([name, text, extra = {}]) => ({ name, bytes: Buffer.from(text), own: true, ...extra })),
+            files: files.map(([name, text, extra = {}]) => ({
+                name,
+                bytes: Buffer.from(text),
+                own: true,
+                licenseLike: true,
+                use: 'incorporated',
+                ...extra,
+            })),
             policy,
-            incorporated: true,
             ported: false,
+            judgeFile: (expression, file) =>
+                judgeLicense(expression, policy, {
+                    use: file.use === 'incorporated' ? 'incorporated' : 'redistributed',
+                    data: file.use === 'unused',
+                }),
             ...options,
         }).problems.map((problem) => problem.rule);
     }
@@ -248,7 +277,11 @@ test('license files are read by SPDX template, title and name, and every license
             ['MIT'],
             [
                 ['LICENSE', mit],
-                ['src/lib.rs', '// SPDX-License-Identifier: LicenseRef-Proprietary\n', { source: true, own: false }],
+                [
+                    'src/lib.rs',
+                    '// SPDX-License-Identifier: LicenseRef-Proprietary\n',
+                    { licenseLike: false, own: false },
+                ],
             ],
         ),
         ['license-unknown'],
@@ -283,6 +316,84 @@ test('license files are read by SPDX template, title and name, and every license
             ],
         ),
         [],
+    );
+    // Fail closed: what a template does not explain is refused, an identifier in no class among it, a condition, or
+    // anything that is not an attribution line or words pointing to a license.
+    assert.deepEqual(
+        problems(
+            'MIT',
+            ['MIT'],
+            [
+                ['LICENSE', mit],
+                ['LICENSE-other', 'This software is available under MIT OR LicenseRef-Proprietary.'],
+            ],
+        ),
+        ['license-unknown'],
+    );
+    assert.deepEqual(
+        problems('MIT', ['MIT'], [['LICENSE', `${mit}\nAdditional condition: commercial use is prohibited.\n`]]),
+        ['license-unknown'],
+    );
+    assert.deepEqual(problems('MIT', ['MIT'], [['LICENSE', `MIT License\n\n${mit}`]]), []);
+    // A placeholder in braces is the template's in brackets (Apache's appendix as many crates ship it).
+    assert.deepEqual(
+        problems(
+            'Apache-2.0',
+            ['Apache-2.0'],
+            [['LICENSE', apache.replaceAll('[yyyy]', '{yyyy}').replaceAll('"[]"', '"{}"')]],
+        ),
+        [],
+    );
+    // A source file's own SPDX expression governs it: MPL-2.0 alone is not MIT's alternative, and incorporated it
+    // needs an exception; the same file unused is judged by class only.
+    // REUSE-IgnoreStart
+    const mplSource = '// SPDX-License-Identifier: MPL-2.0\n';
+    // REUSE-IgnoreEnd
+    assert.deepEqual(
+        problems(
+            'MIT OR MPL-2.0',
+            ['MIT'],
+            [
+                ['LICENSE', mit],
+                ['src/lib.rs', mplSource, { licenseLike: false, own: false }],
+            ],
+        ),
+        ['copyleft-incorporated'],
+    );
+    assert.deepEqual(
+        problems(
+            'MIT OR MPL-2.0',
+            ['MIT'],
+            [
+                ['LICENSE', mit],
+                ['tests/fixture.rs', mplSource, { licenseLike: false, own: false, use: 'unused' }],
+            ],
+        ),
+        [],
+    );
+    // The complete LGPL-3.0 text, with the GNU GPL it incorporates, is one LGPL-3.0 text: an unselected alternative.
+    assert.deepEqual(
+        problems(
+            'MIT OR LGPL-3.0-only',
+            ['MIT'],
+            [
+                ['LICENSE-MIT', mit],
+                ['LICENSE-LGPL', templateText('LGPL-3.0-only')],
+            ],
+        ),
+        [],
+    );
+    // A notice may attribute and point, but not state a condition.
+    assert.deepEqual(
+        problems(
+            'MIT',
+            ['MIT'],
+            [
+                ['LICENSE', mit],
+                ['vendor/NOTICE', 'Portions by Example Vendor.\nCommercial use is prohibited.', { own: false }],
+            ],
+        ),
+        ['license-unknown'],
     );
     // A notice file is read for titles and SPDX lines only.
     assert.deepEqual(
@@ -396,4 +507,63 @@ test('linked crates follow normal edges only, and mark what only a procedural ma
         canonicalJson({ b: 1, a: [{ d: 1, c: 2 }] }),
         '{\n  "a": [\n    {\n      "c": 2,\n      "d": 1\n    }\n  ],\n  "b": 1\n}\n',
     );
+});
+
+test('what a crate compiles in: its library directory, build script, and what they include', () => {
+    const files = new Map([
+        [
+            'src/lib.rs',
+            Buffer.from('const S: &str = include_str!("../spec/shapes.ttl");\n#[path = "../gen/tables.rs"]\nmod t;\n'),
+        ],
+        ['gen/tables.rs', Buffer.from('pub const T: &[u8] = include_bytes!("data.bin");\n')],
+        ['gen/data.bin', Buffer.from('')],
+        ['spec/shapes.ttl', Buffer.from('')],
+        [
+            'build.rs',
+            Buffer.from('fn main() { println!("{}", std::fs::read_to_string("grammar/rules.txt").unwrap()); }\n'),
+        ],
+        ['grammar/rules.txt', Buffer.from('')],
+        ['tests/fixture.rs', Buffer.from('')],
+        ['examples/demo.rs', Buffer.from('')],
+        ['README.md', Buffer.from('')],
+    ]);
+    const used = crateUses(
+        [
+            { kind: ['lib'], path: 'src/lib.rs' },
+            { kind: ['custom-build'], path: 'build.rs' },
+            { kind: ['test'], path: 'tests/fixture.rs' },
+            { kind: ['example'], path: 'examples/demo.rs' },
+        ],
+        files,
+    );
+    assert.deepEqual([...used].sort(), [
+        'build.rs',
+        'gen/data.bin',
+        'gen/tables.rs',
+        'grammar/rules.txt',
+        'spec/shapes.ttl',
+        'src/lib.rs',
+    ]);
+});
+
+test('the Node.js executable a rebuild uses is the pinned one, by archive or by image', () => {
+    // linux-arm64-musl pins the image's executable: its SHA-256, which the build's copy (facts/node) must have.
+    const musl = pinnedNodeExecutable({ source: root, platform: 'linux-arm64-musl' });
+    const pin = JSON.parse(readFileSync(join(root, 'release/node-runtime.json'), 'utf8')).platforms['linux-arm64-musl'];
+    assert.equal(`sha256:${musl.sha256}`, pin.imageExecutable.sha256);
+    assert.equal(musl.bytes, undefined);
+    const work = mkdtempSync(join(tmpdir(), 'erden-third-party-ip-node-'));
+    try {
+        assert.throws(() => nodeForRebuild(musl, work), /facts\/node/u);
+        writeFileSync(join(work, 'node'), 'not the pinned executable');
+        assert.throws(() => nodeForRebuild(musl, work), /is not/u);
+        const bytes = Buffer.from('an executable');
+        const pinned = { sha256: createHash('sha256').update(bytes).digest('hex'), file: 'image:/node' };
+        writeFileSync(join(work, 'node'), bytes);
+        assert.deepEqual(nodeForRebuild(pinned, work), bytes);
+        // An archive's pin rebuilds from the bytes extracted from the verified archive, not from any file.
+        assert.equal(nodeForRebuild({ ...pinned, bytes: Buffer.from('x') }, work).toString(), 'x');
+    } finally {
+        rmSync(work, { recursive: true, force: true });
+    }
 });

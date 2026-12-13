@@ -217,14 +217,29 @@ export function nodeCachePath(source) {
 }
 
 /**
- * The Node.js executable release/node-runtime.json pins for `platform`, from its archive in `cache` (whose size and
- * SHA-256 must be the pin's; `fetch(url, path)` may fill a missing one, as fetch.mjs does): `{ sha256, version, file }`
- * of the executable inside it. Throws when the archive is missing or not the pinned one, or the pin gives the
- * executable no path inside it.
+ * The Node.js executable release/node-runtime.json pins for `platform`: `{ sha256, version, file, bytes }`.
+ * - A pin of an executable inside the archive (`executable`): from the archive in `cache`, whose size and SHA-256 must
+ *   be the pin's (`fetch(url, path)` may fill a missing one, as fetch.mjs does); `bytes` the executable extracted from
+ *   it, `sha256` theirs.
+ * - A pin of an image's executable (`imageExecutable`, linux-arm64-musl: the digest-pinned image the musl archives
+ *   build in): `sha256` the pin's, and no `bytes`; the build's own copy (facts/node) must have that SHA-256.
+ * Throws when the archive is missing or not the pinned one, or the pin names no executable.
  */
 export function pinnedNodeExecutable({ source, platform, cache = nodeCachePath(source), fetch }) {
     const runtime = JSON.parse(readFileSync(join(source, 'release', 'node-runtime.json'), 'utf8'));
     const pin = runtime.platforms[platform];
+    if (pin !== undefined && pin.imageExecutable !== undefined) {
+        const image = pin.imageExecutable;
+        if (!/^sha256:[0-9a-f]{64}$/u.test(image.sha256 ?? '')) {
+            throw new Error(`release/node-runtime.json pins no SHA-256 of the ${platform} image executable`);
+        }
+        return {
+            sha256: image.sha256.slice('sha256:'.length),
+            version: runtime.version,
+            file: `${image.image}:${image.path}`,
+            bytes: undefined,
+        };
+    }
     if (pin === undefined || typeof pin.executable !== 'string') {
         throw new Error(
             `release/node-runtime.json gives no executable inside the ${platform} archive to verify against`,
@@ -246,5 +261,5 @@ export function pinnedNodeExecutable({ source, platform, cache = nodeCachePath(s
     const top = pin.file.replace(/\.(?:tar\.xz|tar\.gz|zip)$/u, '');
     const flag = pin.file.endsWith('.tar.xz') ? '-xJOf' : pin.file.endsWith('.tar.gz') ? '-xzOf' : '-xOf';
     const executable = execFileSync('tar', [flag, archive, `${top}/${pin.executable}`], { maxBuffer: 1 << 30 });
-    return { sha256: sha256(executable), version: runtime.version, file: pin.file };
+    return { sha256: sha256(executable), version: runtime.version, file: pin.file, bytes: executable };
 }

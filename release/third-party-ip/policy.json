@@ -216,6 +216,11 @@
                 "title": "(?:CREATIVE COMMONS )?ATTRIBUTION-SHAREALIKE"
             },
             {
+                "family": "Unicode-DFS",
+                "identifier": "Unicode-DFS-2016",
+                "title": "UNICODE,? INC\\.? LICENSE AGREEMENT - DATA FILES AND SOFTWARE"
+            },
+            {
                 "family": "MulanPSL",
                 "identifier": "MulanPSL-2.0",
                 "title": "MULAN PERMISSIVE SOFTWARE LICEN[CS]E"
@@ -241,9 +246,23 @@
             {
                 "identifier": "Unlicense",
                 "pattern": "\\bthe Unlicense\\b"
+            },
+            {
+                "identifier": "BSD-3-Clause",
+                "pattern": "\\bNew BSD License(?: \\(3-clause\\))?"
             }
         ],
-        "needsCopyright": ["BSD-2-Clause", "BSD-3-Clause", "ISC", "MIT", "Zlib", "Unicode-3.0"]
+        "needsCopyright": ["BSD-2-Clause", "BSD-3-Clause", "ISC", "MIT", "Zlib", "Unicode-3.0"],
+        "pointers": {
+            "description": "Sentences found in license and notice files beside the license terms that only point to those terms or to contributors, each reviewed as stating no condition of its own; matched whole (normalized like a template). Any other text a template does not explain is refused (release/third-party-ip/texts.mjs).",
+            "sentences": [
+                "You may use this code under the terms of either license.",
+                "Node.js is licensed for use as follows:",
+                "This license applies to parts of Node.js originating from the https://github.com/joyent/node repository:",
+                "Except as otherwise noted (below and/or in individual files), Rand is licensed under the Apache License, Version 2.0 <LICENSE-APACHE> or <http://www.apache.org/licenses/LICENSE-2.0> or the MIT license <LICENSE-MIT> or <http://opensource.org/licenses/MIT>, at your option.",
+                "No copyright assignment is required to contribute to the Rand project."
+            ]
+        }
     },
     "copyleftExceptions": [],
     "copyleftExceptionSchema": {

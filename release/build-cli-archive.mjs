@@ -246,12 +246,13 @@ async function buildStage(source, stage, inputs) {
         platform: inputs.platformName,
         files: [...origins].sort(([a], [b]) => (a < b ? -1 : 1)).map(([path, origin]) => ({ path, origin })),
         bundle: { sha256: bundle.sha256, bytes: bundle.bytes, inputs: bundle.inputs },
-        // The single executable's inputs: the Node.js executable it was built from (its path on this machine, which
-        // the evaluation rebuilds the executable from) and the blob (erden.blob beside facts.json).
+        // The single executable's inputs: the Node.js executable it was built from (its SHA-256; a copy is kept
+        // beside facts.json as node, as the extracted one is removed with the build's temporary directory) and the
+        // blob (erden.blob beside facts.json).
         executable: {
             path: sea.path,
             os: executable.os,
-            node: executable.node,
+            node: { sha256: executable.node.sha256 },
             blob: { sha256: executable.blob.sha256 },
             prepared: sea.executable,
         },
@@ -264,7 +265,12 @@ async function buildStage(source, stage, inputs) {
         packages,
         dependencyLockDigest: deployment.digest,
         sea,
-        facts: { json: canonicalJson(facts), bundle: bundle.path, blob: executable.blob.path },
+        facts: {
+            json: canonicalJson(facts),
+            bundle: bundle.path,
+            blob: executable.blob.path,
+            node: executable.node.path,
+        },
     };
 }
 
@@ -490,6 +496,8 @@ async function main() {
                     writeFileSync(join(values.facts, 'facts.json'), facts.json);
                     copyFileSync(facts.bundle, join(values.facts, 'bundle.cjs'));
                     copyFileSync(facts.blob, join(values.facts, 'erden.blob'));
+                    // Before the build's temporary directory (and the Node.js executable extracted into it) goes.
+                    copyFileSync(facts.node, join(values.facts, 'node'));
                 }
                 process.stdout.write(
                     `${JSON.stringify({ tree, smoke, singleExecutable: sea, front: frontSummary(front) })}\n`,

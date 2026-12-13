@@ -8,8 +8,9 @@
 //   an exact copyleftExceptions entry (and a resolution entry for its MIT and Apache texts, which contradict MPL-2.0).
 //
 // Usage: node release/third-party-ip/mutations.mjs --tree <dir> --facts <dir> [--source <repository>] [--npm-cache <dir>]
+//        [--against-base] (a tree with findings of its own: each mutation must add failures of exactly its rule)
 import { spawnSync } from 'node:child_process';
-import { cpSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -82,7 +83,7 @@ function clone(value) {
  * The mutation suite over the real inputs. Returns `{ base, results }`: the unmutated report, and per mutation its
  * name, the rule it must break, the rules it broke and whether that is exactly its own (`ok`).
  */
-export function mutationSuite({ source, tree, facts, npmCache = npmCachePath(source) }) {
+export function mutationSuite({ source, tree, facts, npmCache = npmCachePath(source), againstBase = false }) {
     // The real inputs, read once and shared: each mutation replaces one of them with a changed copy.
     const policy = loadPolicy(join(source, 'release/third-party-ip/policy.json'));
     const pnpmLock = readPnpmLock(source);
@@ -111,10 +112,10 @@ export function mutationSuite({ source, tree, facts, npmCache = npmCachePath(sou
     }
     // The executable's rebuild and the pinned Node.js, once: every mutation shares them.
     const rebuilt = new Map();
-    function rebuild(node, blob, os) {
-        const key = `${node}\0${blob}\0${os}`;
+    function rebuild(inputs) {
+        const key = [inputs.nodeSha256, sha256(inputs.node), sha256(readFileSync(inputs.blob)), inputs.os].join('\0');
         if (!rebuilt.has(key)) {
-            rebuilt.set(key, rebuildExecutable(node, blob, os));
+            rebuilt.set(key, rebuildExecutable(inputs));
         }
         return rebuilt.get(key);
     }
@@ -139,7 +140,10 @@ export function mutationSuite({ source, tree, facts, npmCache = npmCachePath(sou
         return evaluate({ ...real, ...changes });
     }
     const base = run();
-    if (base.verdict !== 'pass') {
+    // Against a base with findings of its own (`againstBase`, to try the suite before they are settled), a mutation
+    // must add failures of exactly its rule.
+    const baseFailures = new Set(base.failures.map((failure) => JSON.stringify(failure)));
+    if (base.verdict !== 'pass' && !againstBase) {
         throw new Error(
             `The unmutated tree fails the third-party IP evaluation:\n${base.failures.map((failure) => `${failure.rule}: ${failure.subject}: ${failure.reason}`).join('\n')}`,
         );
@@ -293,6 +297,9 @@ export function mutationSuite({ source, tree, facts, npmCache = npmCachePath(sou
         writeFileSync(join(copy, 'facts.json'), JSON.stringify(recorded));
         writeFileSync(join(copy, 'bundle.cjs'), readFileSync(join(facts, 'bundle.cjs')));
         writeFileSync(join(copy, 'erden.blob'), readFileSync(join(facts, 'erden.blob')));
+        if (existsSync(join(facts, 'node'))) {
+            cpSync(join(facts, 'node'), join(copy, 'node'));
+        }
         return {
             facts: copy,
             restore() {
@@ -348,8 +355,10 @@ export function mutationSuite({ source, tree, facts, npmCache = npmCachePath(sou
     const MPL_TEXT = templateText('MPL-2.0');
     const GPL_TEXT =
         'GNU GENERAL PUBLIC LICENSE\nVersion 3, 29 June 2007\n\nCopyright (C) 2007 Free Software Foundation, Inc.\n';
-    const MIT_FRAGMENT =
-        'MIT License\n\nCopyright (c) 2026 Example Authors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software.\n';
+    const LGPL3_TEXT = templateText('LGPL-3.0-only');
+    const PROPRIETARY_TEXT = 'This software is available under MIT OR LicenseRef-Proprietary.\n';
+    // A pointer to MIT, which names it but does not hold its terms (a cut-short text would be refused as unexplained).
+    const MIT_FRAGMENT = 'Copyright (c) 2026 Example Authors\n\nThis project is licensed under the MIT license.\n';
     const mutations = [
         {
             name: `an MPL-2.0-only crate linked (${crateId(anyCrate)})`,
@@ -476,7 +485,7 @@ export function mutationSuite({ source, tree, facts, npmCache = npmCachePath(sou
         },
         // REUSE-IgnoreEnd
         {
-            name: `MIT terms cut short, with the copyright line and title kept (${crateId(mitOnly)}), shipped in its notices`,
+            name: `a pointer to MIT in place of its terms (${crateId(mitOnly)}), shipped in its notices`,
             rule: 'license-text-missing',
             changes: () => {
                 const [name] = mitOnly.license.files.map((file) => file.name);
@@ -540,7 +549,75 @@ export function mutationSuite({ source, tree, facts, npmCache = npmCachePath(sou
             rule: 'closure-unattributed',
             tree: () => inTree('bin/den', (full) => writeFileSync(full, '#!/bin/sh\nexec /tmp/elsewhere "$@"\n')),
         },
+        {
+            name: `a GNU GPL text nested at vendor/LICENSE-GPL in ${bundledOnly.name}@${bundledOnly.version}`,
+            rule: 'license-banned',
+            changes: () => ({
+                npm: withFiles(bundledOnly.name, bundledOnly.version, (files) =>
+                    files.set('vendor/LICENSE-GPL', Buffer.from(GPL_TEXT)),
+                ),
+            }),
+        },
+        {
+            name: `a NOTICE nested at vendor/NOTICE in ${bundledOnly.name}@${bundledOnly.version}, not shipped`,
+            rule: 'notice-file-missing',
+            changes: () => ({
+                npm: withFiles(bundledOnly.name, bundledOnly.version, (files) =>
+                    files.set('vendor/NOTICE', Buffer.from('Portions copyright 2026 Example Vendor.\n')),
+                ),
+            }),
+        },
+        {
+            name: `a LICENSE-other of MIT OR LicenseRef-Proprietary beside the MIT text (${crateId(mitOnly)}), shipped in its notices`,
+            rule: 'license-unknown',
+            changes: () => ({
+                crates: withCrateFiles(mitOnly, (files) => files.set('LICENSE-other', Buffer.from(PROPRIETARY_TEXT))),
+                ...withNotices(noticeSets(mitOnly), [PROPRIETARY_TEXT]),
+            }),
+        },
+        {
+            name: `the MIT text with a condition added ("commercial use is prohibited", ${crateId(mitOnly)}), shipped in its notices`,
+            rule: 'license-unknown',
+            changes: () => {
+                const [name] = mitOnly.license.files.map((file) => file.name);
+                const text = `${crates.registry(mitOnly.name, mitOnly.version, mitOnly.checksum).get(name).toString('utf8')}\nAdditional condition: commercial use is prohibited.\n`;
+                return {
+                    crates: withCrateFiles(mitOnly, (files) => files.set(name, Buffer.from(text))),
+                    ...withNotices(noticeSets(mitOnly), [text]),
+                };
+            },
+        },
+        // REUSE-IgnoreStart
+        {
+            name: `an MPL-2.0-only source file (SPDX-License-Identifier: MPL-2.0) in ${crateId(mitOnly)}, declared MIT OR MPL-2.0`,
+            rule: 'copyleft-incorporated',
+            changes: () => ({
+                metadata: relicensed(crateId(mitOnly), 'MIT OR MPL-2.0'),
+                crates: withCrateFiles(mitOnly, (files) =>
+                    files.set('src/mpl.rs', Buffer.from('// SPDX-License-Identifier: MPL-2.0\npub fn f() {}\n')),
+                ),
+            }),
+        },
+        // REUSE-IgnoreEnd
+        {
+            name: 'the Node.js executable rebuilt from changed in one byte after it was verified',
+            rule: 'closure-unattributed',
+            changes: () => {
+                const bytes = Buffer.from(pinnedNode.bytes);
+                bytes[bytes.length >> 1] ^= 1;
+                return { pinnedNode: { ...pinnedNode, bytes } };
+            },
+        },
         // Controls: these must pass.
+        {
+            name: `MIT OR LGPL-3.0-only declared (${crateId(mitOnly)}) with the complete LGPL-3.0 text, the GNU GPL it incorporates included, shipped in its notices`,
+            rule: null,
+            changes: () => ({
+                metadata: relicensed(crateId(mitOnly), 'MIT OR LGPL-3.0-only'),
+                crates: withCrateFiles(mitOnly, (files) => files.set('LICENSE-LGPL', Buffer.from(LGPL3_TEXT))),
+                ...withNotices(noticeSets(mitOnly), [LGPL3_TEXT]),
+            }),
+        },
         {
             name: `MIT OR LGPL-2.1-or-later declared (${crateId(mitOnly)}), which selects MIT`,
             rule: null,
@@ -580,7 +657,15 @@ export function mutationSuite({ source, tree, facts, npmCache = npmCachePath(sou
                 restore?.();
             }
         }
-        const broken = brokenRules(report);
+        const broken = againstBase
+            ? [
+                  ...new Set(
+                      report.failures
+                          .filter((failure) => !baseFailures.has(JSON.stringify(failure)))
+                          .map((failure) => failure.rule),
+                  ),
+              ].sort()
+            : brokenRules(report);
         const expected = mutation.rule === null ? [] : [mutation.rule];
         results.push({
             name: mutation.name,
@@ -604,6 +689,7 @@ function main() {
             facts: { type: 'string' },
             source: { type: 'string', default: resolve(import.meta.dirname, '..', '..') },
             'npm-cache': { type: 'string' },
+            'against-base': { type: 'boolean', default: false },
         },
     });
     const source = resolve(values.source);
@@ -613,8 +699,10 @@ function main() {
         facts: resolve(values.facts),
         npmCache: values['npm-cache'] ?? npmCachePath(source),
     };
-    checkDeterminism(inputs);
-    const { base, results } = mutationSuite(inputs);
+    if (!values['against-base']) {
+        checkDeterminism(inputs);
+    }
+    const { base, results } = mutationSuite({ ...inputs, againstBase: values['against-base'] });
     for (const result of results) {
         process.stdout.write(
             `${result.ok ? 'ok  ' : 'FAIL'} ${result.name}: expected ${String(result.rule)}, broke ${JSON.stringify(result.broken)}\n`,

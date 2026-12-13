@@ -1,5 +1,5 @@
 {
-    "description": "The SPDX license templates (license-list-data, template/<id>.template.txt) of every identifier release/third-party-ip/policy.json can select, at the tag whose license IDs are exactly those of the spdx-license-ids version pnpm-lock.yaml pins (policy.spdxLicenseList). Read by release/third-party-ip/texts.mjs, which checks each file against its SHA-256 here.",
+    "description": "The SPDX license templates (license-list-data, template/<id>.template.txt) of every identifier release/third-party-ip/policy.json can select (and of each exception it allows, marked `exception`), at the tag whose license IDs are exactly those of the spdx-license-ids version pnpm-lock.yaml pins (policy.spdxLicenseList). Read by release/third-party-ip/texts.mjs, which checks each file against its SHA-256 here.",
     "source": "https://github.com/spdx/license-list-data",
     "tag": "v3.29.0",
     "commit": "31ba1a50e5397e00a304dbadc76531740e89ee48",
@@ -118,6 +118,10 @@
         },
         "LGPL-3.0-or-later.template.txt": {
             "sha256": "5a2d695d75a998223610f949bd7b686bfe77bc61146a61b085cb04ee6ed6ec86"
+        },
+        "LLVM-exception.template.txt": {
+            "sha256": "6c1e641f62c534da83b25e550348c522032098e1e92f7cb8c2d13be1ca8b58cc",
+            "exception": true
         },
         "MIT-0.template.txt": {
             "sha256": "c897e948891e3e587ba8e14acb51743a3ec69a671ce5a0f07f25ddf24f73de7a"

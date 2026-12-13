@@ -11,6 +11,9 @@
 //   License, ...), including those the policy bans, so a banned text is named rather than passed over;
 // - `spdxLines(text)`: the expressions of its `SPDX-License-Identifier:` lines;
 // - `hasCopyrightLine(text)`: whether it has a copyright or attribution line of its own (not the license's wording).
+// - `unexplainedLines(text, ids, pointers)`: what of it neither those templates (with what they may start and end with)
+//   nor a reviewed pointer sentence explains, which a license file may hold only as attribution lines and words that
+//   point to a license (`unaccounted`), and a notice not as a condition (`conditions`).
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -24,17 +27,66 @@ function provenance() {
     return JSON.parse(readFileSync(join(TEMPLATES, 'PROVENANCE.json'), 'utf8'));
 }
 
-/** SPDX's equivalent words (a subset of equivalentwords.txt that license files actually vary in). */
+/** SPDX's equivalent words (a subset of equivalentwords.txt that license files actually vary in), within one word. */
 const EQUIVALENT = [
-    [/\blicence\b/gu, 'license'],
-    [/\blicences\b/gu, 'licenses'],
-    [/\backnowledgement/gu, 'acknowledgment'],
-    [/\bnon-commercial\b/gu, 'noncommercial'],
-    [/\bsublicence\b/gu, 'sublicense'],
-    [/\bper cent\b/gu, 'percent'],
-    [/\bcopyright holder\b/gu, 'copyright owner'],
-    [/\bhttps:\/\//gu, 'http://'],
+    [/(?<![a-z])licence(s?)(?![a-z])/gu, 'license$1'],
+    [/(?<![a-z])acknowledgement/gu, 'acknowledgment'],
+    [/(?<![a-z])non-commercial(?![a-z])/gu, 'noncommercial'],
+    [/(?<![a-z])sublicence(?![a-z])/gu, 'sublicense'],
+    [/(?<![a-z])https:\/\//gu, 'http://'],
 ];
+/** A comment leader at the start of a line (`//`, `#`, ` * `, `;`, `--`), which SPDX ignores. */
+const LEADER = /^[ \t]*(?:\/\/+|#+|\*+|;+|--)[ \t]?/u;
+
+/** One word as the matcher compares it. */
+function foldWord(word) {
+    let folded = word
+        .toLowerCase()
+        .replaceAll(/[‘’‚‛“”„‟«»‹›"`´]/gu, "'")
+        .replaceAll("''", "'")
+        .replaceAll(/[‐-―−]/gu, '-')
+        .replaceAll(/\(c\)|©/gu, 'copyright')
+        // A placeholder's brackets: `{yyyy}` is `[yyyy]`.
+        .replaceAll('{', '[')
+        .replaceAll('}', ']');
+    for (const [pattern, replacement] of EQUIVALENT) {
+        folded = folded.replaceAll(pattern, replacement);
+    }
+    return folded.replaceAll(/[*_]{1,3}/gu, '');
+}
+
+/**
+ * The words of `text`, each `{ raw, line, norm, start, end }`: as written, its line, as the matcher compares it (see
+ * normalize), and the span of `norm` in the normalized text, so what a template match covers maps back to words.
+ */
+export function textWords(text) {
+    const words = [];
+    text.normalize('NFKC')
+        .split(/\r?\n/u)
+        .forEach((line, index) => {
+            for (const raw of line.replace(LEADER, '').split(/\s+/u)) {
+                if (raw.length > 0) {
+                    words.push({ raw, line: index, norm: foldWord(raw) });
+                }
+            }
+        });
+    // The equivalents of two words: "per cent" is "percent", "copyright holder" "copyright owner".
+    for (let index = 0; index + 1 < words.length; index += 1) {
+        if (words[index].norm === 'per' && /^cent\b/u.test(words[index + 1].norm)) {
+            words[index].norm = 'percent';
+            words[index + 1].norm = words[index + 1].norm.slice(4);
+        } else if (words[index].norm.endsWith('copyright') && /^holder/u.test(words[index + 1].norm)) {
+            words[index + 1].norm = words[index + 1].norm.replace(/^holder/u, 'owner');
+        }
+    }
+    let offset = 0;
+    for (const word of words) {
+        word.start = offset;
+        offset += word.norm.length;
+        word.end = offset;
+    }
+    return words;
+}
 
 /**
  * The text as the matcher compares it: lower case, every quote one `'`, every dash one `-`, `(c)`/`©` as `copyright`,
@@ -42,17 +94,9 @@ const EQUIVALENT = [
  * markup; dropping it, rather than collapsing it, also lets a template's ` ) ` match `)`).
  */
 export function normalize(text) {
-    let folded = text
-        .normalize('NFKC')
-        .toLowerCase()
-        .replaceAll(/[‘’‚‛“”„‟«»‹›"`´]/gu, "'")
-        .replaceAll("''", "'")
-        .replaceAll(/[‐-―−]/gu, '-')
-        .replaceAll(/\(c\)|©/gu, 'copyright');
-    for (const [pattern, replacement] of EQUIVALENT) {
-        folded = folded.replaceAll(pattern, replacement);
-    }
-    return folded.replaceAll(/^[ \t]*(?:\/\/+|#+|\*+|;+|--)[ \t]?/gmu, '').replaceAll(/[*_]{1,3}|\s+/gu, '');
+    return textWords(text)
+        .map((word) => word.norm)
+        .join('');
 }
 
 /** The template text's tokens: literals, `var` (with its Java pattern) and the optional-part brackets. */
@@ -110,8 +154,10 @@ export function templateRegExp(id) {
             (token) => token.literal === undefined || normalize(token.literal) !== '',
         );
         // A containment search makes what a template may start or end with freely (a variable, an optional part)
-        // irrelevant: drop it, so the search does not try every offset against `.{0,5000}`.
-        function trim(list) {
+        // irrelevant to whether it matches: drop it, so the search does not try every offset against `.{0,5000}`.
+        // What it ends with is kept apart (`tail`), to find how far a match extends (the GNU GPL the LGPL-3.0 text
+        // carries after its own terms); what it starts with is not, so text before the terms stays unexplained.
+        function lead(list) {
             const out = [...list];
             for (;;) {
                 if (out[0]?.variable !== undefined) {
@@ -131,40 +177,117 @@ export function templateRegExp(id) {
                 }
             }
         }
-        const trimmed = trim(
-            trim(parts)
+        function flip(list) {
+            return [...list]
                 .reverse()
                 .map((token) =>
                     token.beginOptional ? { endOptional: true } : token.endOptional ? { beginOptional: true } : token,
-                ),
-        )
-            .reverse()
-            .map((token) =>
-                token.beginOptional ? { endOptional: true } : token.endOptional ? { beginOptional: true } : token,
-            );
-        let source = '';
-        const required = [];
-        let depth = 0;
-        for (const token of trimmed) {
-            if (token.literal !== undefined) {
-                const literal = normalize(token.literal);
-                source += escape(literal);
-                if (depth === 0 && literal.length >= 12) {
-                    required.push(literal);
-                }
-            } else if (token.beginOptional) {
-                depth += 1;
-                source += '(?:';
-            } else if (token.endOptional) {
-                depth -= 1;
-                source += ')?';
-            } else {
-                const variable = variablePattern(token.variable);
-                // Free text between two literals: as little of it as the next literal allows.
-                source += `(?:${variable}${/^\.\{\d*,\d+\}$/u.test(variable) ? '?' : ''})`;
-            }
+                );
         }
-        compiled.set(id, { pattern: new RegExp(source, 'isu'), required });
+        const afterLead = lead(parts);
+        const core = flip(lead(flip(afterLead)));
+        const tail = afterLead.slice(core.length);
+        // What it starts with, but a variable part it opens with: that would take any text before the terms.
+        const head = parts.slice(0, parts.length - afterLead.length);
+        while (head[0]?.variable !== undefined) {
+            head.shift();
+        }
+        function build(list, reversed = false) {
+            let source = '';
+            let variables = 0;
+            const required = [];
+            let depth = 0;
+            for (const token of list) {
+                if (token.literal !== undefined) {
+                    const literal = reversed
+                        ? [...normalize(token.literal)].reverse().join('')
+                        : normalize(token.literal);
+                    source += escape(literal);
+                    if (depth === 0 && literal.length >= 12) {
+                        required.push(literal);
+                    }
+                } else if (token.beginOptional) {
+                    depth += 1;
+                    source += '(?:';
+                } else if (token.endOptional) {
+                    depth -= 1;
+                    source += ')?';
+                } else {
+                    // Read backwards (what a template starts with, matched from the terms' start back), a variable
+                    // part is any text: its pattern is not reversed, and what it takes is judged as a hole.
+                    const variable = reversed ? '.{0,2000}' : variablePattern(token.variable);
+                    // Free text between two literals: as little of it as the next literal allows. Captured, so what a
+                    // variable part takes is known (a long one does not explain the text it spans).
+                    // Named by whether it is free text (`f`) or a pattern of its own (`s`, as BSD-3-Clause's "Neither
+                    // the name of ... nor the names of its contributors may").
+                    const free = /^\.\{\d*,\d+\}$/u.test(variable);
+                    variables += 1;
+                    source += `(?<v${variables}${free ? 'f' : 's'}>${variable}${free ? '?' : ''})`;
+                }
+            }
+            return { source, required };
+        }
+        /**
+         * The top-level parts of a token list, each a literal, a variable or an optional part (with its own parts), as
+         * sticky expressions; `reversed` for the list read backwards against the reversed text.
+         */
+        function units(list, reversed) {
+            // A literal part sentence by sentence, so a text that has only the first sentences of an optional part (an
+            // appendix cut short) is explained as far as it goes.
+            const sentences = list.flatMap((token) =>
+                token.literal === undefined
+                    ? [token]
+                    : token.literal
+                          .split(/(?<=[.!?:;])\s+/u)
+                          .filter((part) => normalize(part) !== '')
+                          .map((part) => ({ literal: part })),
+            );
+            const ordered = reversed ? flip(sentences) : sentences;
+            const out = [];
+            for (let index = 0; index < ordered.length; index += 1) {
+                let inner = [ordered[index]];
+                let optional = false;
+                if (ordered[index].beginOptional) {
+                    let depth = 0;
+                    let end = index;
+                    for (; end < ordered.length; end += 1) {
+                        depth += ordered[end].beginOptional ? 1 : ordered[end].endOptional ? -1 : 0;
+                        if (depth === 0) {
+                            break;
+                        }
+                    }
+                    inner = ordered.slice(index + 1, end);
+                    optional = true;
+                    index = end;
+                }
+                out.push({
+                    source: build(inner, reversed).source,
+                    optional,
+                    variable: ordered[index].variable !== undefined,
+                    // An optional part's own parts, in reading order (already reversed when `reversed`).
+                    children: optional ? units(reversed ? flip(inner) : inner, reversed) : [],
+                });
+            }
+            // A variable part takes as little as lets the next part follow (or nothing, when none can).
+            return out.map((unit, index) => ({
+                pattern: new RegExp(
+                    unit.variable && index + 1 < out.length
+                        ? `${unit.source}(?=${out[index + 1].source.replaceAll(/\(\?<v\d+[fs]>/gu, '(?:')})`
+                        : unit.source,
+                    'dysu',
+                ),
+                optional: unit.optional || unit.variable,
+                children: unit.children,
+            }));
+        }
+        const { source, required } = build(core);
+        compiled.set(id, {
+            pattern: new RegExp(source, 'isu'),
+            required,
+            spans: new RegExp(source, 'dgisu'),
+            tail: units(tail, false),
+            head: units(head, true),
+        });
     }
     return compiled.get(id);
 }
@@ -176,6 +299,224 @@ function matches(template, normalized) {
         template.required.every((literal) => normalized.includes(literal)) &&
         template.pattern.test(normalized)
     );
+}
+
+/** The longest a variable part may run and still explain what it takes (a holder's name, a year, a URL). */
+const VARIABLE_LIMIT = 120;
+/** What a variable part may not take and still explain it: the words of a grant, a condition or a restriction. */
+const NORMATIVE =
+    /^(?:may|must|shall|not|no|cannot|prohibit\w*|forbid\w*|restrict\w*|(?:non-?)?commercial\w*|requir\w*|condition\w*|except|unless|only|without|grant\w*|terminat\w*|revok\w*|fees?|royalt\w*|pay\w*|sell|use|used|using)$/u;
+
+/** The spans of a match's variable parts, each `{ span, free }` (free text, or a pattern of its own). */
+function variableSpans(match) {
+    return Object.entries(match.indices.groups ?? {})
+        .filter(([, span]) => span !== undefined)
+        .map(([name, span]) => ({ span, free: name.endsWith('f') }));
+}
+
+/**
+ * How far what a template may end with extends a match ending at `cursor`, part by part (what it may start with: the
+ * same, on the reversed text): each literal or variable part must follow, an optional part may, whole or as far as its
+ * own parts follow. Adds the spans of the variable parts taken to `holes`; returns the new end.
+ */
+function extend(list, normalized, cursor, holes) {
+    for (const unit of list) {
+        unit.pattern.lastIndex = cursor;
+        const match = unit.pattern.exec(normalized);
+        if (match !== null && match[0].length > 0) {
+            holes.push(...variableSpans(match));
+            cursor += match[0].length;
+        } else if (match === null && unit.optional) {
+            const partial = extend(unit.children, normalized, cursor, holes);
+            if (partial !== cursor) {
+                return partial;
+            }
+        } else if (match === null) {
+            return cursor;
+        }
+    }
+    return cursor;
+}
+
+/**
+ * The spans of `normalized` the complete terms of `ids` explain: each match of a template, extended by what the
+ * template may start and end with, less what a variable part takes when it is long or normative (a template's
+ * variable parts are a holder's name, a year, a project's name: they explain nothing else).
+ */
+function explainedSpans(words, normalized, ids) {
+    const spans = [];
+    let reversed;
+    function reversedText() {
+        reversed ??= [...normalized].reverse().join('');
+        return reversed;
+    }
+    for (const id of ids) {
+        const template = templateRegExp(id);
+        if (!matches(template, normalized)) {
+            continue;
+        }
+        for (const match of normalized.matchAll(template.spans)) {
+            let start = match.index;
+            let end = match.index + match[0].length;
+            const holes = variableSpans(match);
+            end = extend(template.tail, normalized, end, holes);
+            const before = [];
+            start = normalized.length - extend(template.head, reversedText(), normalized.length - start, before);
+            holes.push(
+                ...before.map(({ span, free }) => ({
+                    span: [normalized.length - span[1], normalized.length - span[0]],
+                    free,
+                })),
+            );
+            let cursor = start;
+            for (const [from, to] of holes
+                .filter(
+                    ({ span, free }) =>
+                        span[1] - span[0] > VARIABLE_LIMIT ||
+                        (free &&
+                            words.some(
+                                (word) =>
+                                    word.end > span[0] &&
+                                    word.start < span[1] &&
+                                    NORMATIVE.test(word.raw.toLowerCase().replaceAll(/^\W+|\W+$/gu, '')),
+                            )),
+                )
+                .map(({ span }) => span)
+                .sort((left, right) => left[0] - right[0])) {
+                if (from > cursor) {
+                    spans.push([cursor, from]);
+                }
+                cursor = Math.max(cursor, to);
+            }
+            if (end > cursor) {
+                spans.push([cursor, end]);
+            }
+        }
+    }
+    return spans;
+}
+
+const unexplainedMemo = new Map();
+/**
+ * The lines of `text` holding words the complete terms of `ids` do not explain, each `{ line, text, words }`: the line
+ * as written, and those of its words. A word is explained when every letter and digit of it is inside what a template
+ * explains.
+ */
+export function unexplainedLines(text, ids, pointers = []) {
+    const key = `${ids.join(' ')}\0${pointers.join('\0')}\0${text}`;
+    if (!unexplainedMemo.has(key)) {
+        unexplainedMemo.set(key, findUnexplained(text, ids, pointers));
+    }
+    return unexplainedMemo.get(key);
+}
+
+function findUnexplained(text, ids, pointers) {
+    const words = textWords(text);
+    const normalized = words.map((word) => word.norm).join('');
+    const covered = new Uint8Array(normalized.length);
+    for (const [from, to] of explainedSpans(words, normalized, ids)) {
+        covered.fill(1, from, to);
+    }
+    // The sentences of policy.licenseTexts.pointers, wherever they are found whole.
+    for (const sentence of pointers.map((pointer) => normalize(pointer))) {
+        for (let at = normalized.indexOf(sentence); at !== -1; at = normalized.indexOf(sentence, at + 1)) {
+            covered.fill(1, at, at + sentence.length);
+        }
+    }
+    const lines = text.normalize('NFKC').split(/\r?\n/u);
+    const found = new Map();
+    for (const word of words) {
+        for (let index = word.start; index < word.end; index += 1) {
+            if (covered[index] === 0 && /[\p{L}\p{N}]/u.test(normalized[index])) {
+                if (!found.has(word.line)) {
+                    found.set(word.line, []);
+                }
+                found.get(word.line).push(word.raw);
+                break;
+            }
+        }
+    }
+    return [...found]
+        .sort(([a], [b]) => a - b)
+        .map(([line, unexplained]) => ({ line, text: lines[line], words: unexplained }));
+}
+
+/**
+ * The words that may remain in a license or notice file beside what its templates explain: those that name a license
+ * and point to it ("Licensed under either of Apache License, Version 2.0 or MIT license at your option", "see
+ * LICENSE-MIT for details"), never those that grant, restrict or condition ("may", "must", "not", "use", "only").
+ */
+const POINTER_WORDS = new Set(
+    `a about all an and any apache are as at attribution be boost both bsd by cc0 commons contents copies copy copyright
+    creative detail details distributed dual dual-licensed each either file files following for found from full here
+    herein in included includes including is isc it its license licensed licenses licensing mit more mozilla of on
+    option options or our over project projects provided public read released see software source text that the
+    these this those to under unicode unlicense version versions which with within you your zlib`.split(/\s+/u),
+);
+
+/** Whether a line is a copyright or attribution line: a copyright line, or "All rights reserved". */
+function isAttributionLine(line) {
+    return hasCopyrightLine(line) || /^\W*all rights reserved\W*$/iu.test(line);
+}
+
+/**
+ * What of the unexplained `lines` (unexplainedLines) of a license file nothing accounts for: on each line that is not
+ * an attribution line, the unexplained words that are not POINTER_WORDS, a license file's name (LICENSE-MIT), a license identifier or name found (`names`,
+ * policy.licenseTexts.names), a version number or year, or a link to a license steward. Returns those lines, as
+ * written; [] when every word is accounted for.
+ */
+export function unaccounted(lines, names, policy) {
+    const result = [];
+    for (const { text, words } of lines) {
+        if (isAttributionLine(text)) {
+            continue;
+        }
+        let rest = words.join(' ').normalize('NFKC');
+        for (const { pattern } of policy.licenseTexts.names) {
+            rest = rest.replaceAll(new RegExp(pattern, 'giu'), ' ');
+        }
+        for (const id of names) {
+            rest = rest.replaceAll(new RegExp(`(?<![\\w.-])${escape(id)}(?![\\w-])`, 'gu'), ' ');
+        }
+        rest = rest.replaceAll(
+            /<?https?:\/\/(?:www\.)?(?:apache\.org|opensource\.org|spdx\.org|creativecommons\.org|mit-license\.org)\/\S*/giu,
+            ' ',
+        );
+        const left = rest
+            .toLowerCase()
+            .split(/[^\p{L}\p{N}'-]+/u)
+            .map((word) => word.replaceAll(/^['-]+|['-]+$/gu, ''))
+            .filter(
+                (word) =>
+                    word.length > 0 &&
+                    !/^v?[0-9][0-9.]*$/u.test(word) &&
+                    !POINTER_WORDS.has(word) &&
+                    !LICENSE_LIKE.test(word),
+            );
+        if (left.length > 0) {
+            result.push(text.trim());
+        }
+    }
+    return result;
+}
+
+/** The words of a condition, a restriction or a grant's limits, which a notice may not state. */
+const CONDITION =
+    /\b(?:may not|must|shall|prohibit\w*|forbid\w*|restrict\w*|(?:non-?)?commercial|requir\w*|condition\w*|unless|except|terminat\w*|revok\w*|fees?|royalt\w*|pay(?:ment)?s?|sell)\b/iu;
+
+/**
+ * The unexplained lines (unexplainedLines) of a notice that state a condition: not an attribution line, with a
+ * CONDITION word among the words no template or pointer sentence explains. Returns those lines, as written.
+ */
+export function conditions(lines) {
+    return lines
+        .filter(({ text, words }) => !isAttributionLine(text) && CONDITION.test(words.join(' ')))
+        .map(({ text }) => text.trim());
+}
+
+/** Whether the template of `id` is an exception's (after WITH), not a license's. */
+export function isExceptionTemplate(id) {
+    return provenance().files[`${id}.template.txt`]?.exception === true;
 }
 
 /** Every identifier with a template. */
@@ -191,12 +532,20 @@ export function hasCompleteText(id, text) {
     return matches(templateRegExp(id.split(' WITH ')[0].replace(/\+$/u, '')), normalize(text));
 }
 
+const completeMemo = new Map();
 /** The identifiers whose complete terms `text` holds. */
 export function completeLicenses(text) {
-    const normalized = normalize(text);
-    return templateIdentifiers().filter((id) => matches(templateRegExp(id), normalized));
+    if (!completeMemo.has(text)) {
+        const normalized = normalize(text);
+        completeMemo.set(
+            text,
+            templateIdentifiers().filter((id) => matches(templateRegExp(id), normalized)),
+        );
+    }
+    return completeMemo.get(text);
 }
 
+const titleMemo = new WeakMap();
 /**
  * The license families whose title `text` has as a line of its own (policy.licenseTexts.titles), each as its
  * representative identifier, which the policy then classes. A title line is the title alone, with at most a version,
@@ -204,6 +553,17 @@ export function completeLicenses(text) {
  * names the GNU GPL) is not found, and "GNU LESSER GENERAL PUBLIC LICENSE" is not the GNU GPL's title.
  */
 export function licenseTitles(text, policy) {
+    if (!titleMemo.has(policy.licenseTexts)) {
+        titleMemo.set(policy.licenseTexts, new Map());
+    }
+    const memo = titleMemo.get(policy.licenseTexts);
+    if (!memo.has(text)) {
+        memo.set(text, findTitles(text, policy));
+    }
+    return memo.get(text);
+}
+
+function findTitles(text, policy) {
     const lines = text
         .normalize('NFKC')
         .split(/\r?\n/u)
@@ -303,28 +663,48 @@ function family(id) {
 }
 
 /**
- * The problems of a component's license, notice and source files, each `{ rule, reason }`, and what each license-like
- * file was read as (`identified`). `files` are `{ name, bytes, own, source }`: `own` for the component's own license
- * files (top level, or directly in licenses/), `source` for a file that is not a license or notice file (only its
- * SPDX lines are read). `declared` is the effective expression, `selected` its selection; `incorporated`, `ported` and
- * `copyleftException(license)` judge a conditional license a secondary text or an SPDX line names.
- * - Every file: an SPDX-License-Identifier line, and every license-like file's title, are classed: banned
- *   (`license-banned`), in no class (`license-unknown`), conditional and incorporated without an exception
- *   (`copyleft-incorporated`); for ported code, awaiting a class too (`license-unknown`).
- * - A license-like file that is not a NOTICE or COPYRIGHT file must be identified: by an SPDX template (complete
- *   terms), a title, or, for a short pointer file, the licenses it names. One identified as nothing is refused
- *   (`license-unknown`); an own file identified only as licenses the declaration does not name contradicts it
- *   (`license-contradiction`).
- * - Every selected license must have its complete terms in a file (`license-text-missing`), and one of
- *   policy.licenseTexts.needsCopyright a copyright line among the license and notice files (`license-text-missing`).
+ * The problems of a component's files, each `{ rule, reason }`, and what each license-like file was read as
+ * (`identified`). `files` are every file of the component, `{ name, bytes, own, use, licenseLike }`: `own` for its own
+ * license files (top level, or directly in licenses/), `use` how the archive uses that file (`incorporated`,
+ * `redistributed`, or `unused` for a file it does not ship), `licenseLike` for a LICENSE, COPYING, NOTICE or COPYRIGHT
+ * file (or a kept or standard text). `declared` is the effective expression, `selected` its selection;
+ * `judgeFile(expression, file)` judges a file's own SPDX expression for that file's use (judgeLicense), and
+ * `copyleftException(license)` is the exact exception entry for a conditional license, and `absentLicenses` the
+ * licenses only material the component does not ship has (a notice or the inventory may name them).
+ * - Every file: each SPDX-License-Identifier line is that file's license. In a source file it is judged as the
+ *   file's own declaration, for the file's use, whatever the package declares (an MPL-2.0-only file is incorporated
+ *   MPL-2.0 in an `MIT OR MPL-2.0` package), and what it selects needs its complete terms like the package's own.
+ *   Every license title line of a family the policy classes is judged by class: banned (`license-banned`), in no
+ *   class (`license-unknown`), conditional in an incorporated file without an exception (`copyleft-incorporated`).
+ * - Every license-like file, at any depth, must be explained completely: the SPDX templates whose complete terms it
+ *   holds, then in what they leave the license titles and the license identifiers or names it gives; each is judged
+ *   by class, and an own file naming only licenses the declaration does not name contradicts it
+ *   (`license-contradiction`). One that is nothing of these is refused (`license-unknown`), and so is any text left
+ *   that is not an attribution line or the words that point to a license (POINTER_WORDS): a condition the terms do
+ *   not have ("commercial use is prohibited"), an identifier in no class (`LicenseRef-...`), an unknown license. The
+ *   text of an alternative that is not selected, known by its title alone, is not read further: its terms bind
+ *   nothing the archive takes.
+ * - Every selected license, the package's and each file's, must have its complete terms in a license file
+ *   (`license-text-missing`), and one of policy.licenseTexts.needsCopyright a copyright line among the license and
+ *   notice files (`license-text-missing`).
  */
-export function licenseFileProblems({ declared, selected, files, policy, incorporated, ported, copyleftException }) {
+export function licenseFileProblems({
+    declared,
+    selected,
+    files,
+    policy,
+    ported,
+    judgeFile,
+    copyleftException,
+    absentLicenses = new Set(),
+}) {
     const problems = [];
     const identified = [];
     const tree = parseExpression(declared ?? '');
     const declaredLeaves = tree === undefined ? [] : leaves(tree).map((leaf) => leaf.license.replace(/\+$/u, ''));
     const declaredFamilies = new Set(declaredLeaves.map((id) => family(id)));
-    function judge(id, where) {
+    const needed = new Map((selected ?? []).map((license) => [license.split(' WITH ')[0], 'the package']));
+    function judge(id, where, use) {
         const kind = licenseClass(id, policy);
         if (kind === 'banned') {
             problems.push({ rule: 'license-banned', reason: `${where} names ${id}, which is banned` });
@@ -335,24 +715,23 @@ export function licenseFileProblems({ declared, selected, files, policy, incorpo
             });
         } else if (kind === 'alternativeOnly' && ported) {
             problems.push({ rule: 'license-unknown', reason: `${where} names ${id}, which awaits the owner's class` });
-        } else if (
-            kind === 'conditional' &&
-            incorporated &&
-            !declaredLeaves.includes(id) &&
-            copyleftException?.(id) === undefined
-        ) {
+        } else if (kind === 'conditional' && use === 'incorporated' && copyleftException?.(id) === undefined) {
             problems.push({
                 rule: 'copyleft-incorporated',
-                reason: `${where} names ${id}, weak copyleft or share-alike, and the component is incorporated`,
+                reason: `${where} names ${id}, weak copyleft or share-alike, and that material is incorporated`,
             });
         }
     }
-    for (const file of files) {
+    // Source files first: what they select is needed before the license files are read.
+    for (const file of [...files.filter((each) => !each.licenseLike), ...files.filter((each) => each.licenseLike)]) {
         const text = file.bytes.toString('utf8');
         const base = file.name
             .replace(/^(?:kept|standard) /u, '')
             .split('/')
             .at(-1);
+        const notice = NOTICE_LIKE.test(base);
+        // A license directory's JSON (PurRDF's licenses/inventory.json) is metadata: what it names is judged.
+        const metadata = /\.json$/iu.test(base);
         for (const expression of spdxLines(text)) {
             const parsed = parseExpression(expression);
             if (parsed === undefined) {
@@ -360,75 +739,144 @@ export function licenseFileProblems({ declared, selected, files, policy, incorpo
                     rule: 'license-unknown',
                     reason: `${file.name} has the SPDX-License-Identifier ${expression}, which is not an SPDX expression`,
                 });
-                continue;
-            }
-            for (const leaf of leaves(parsed)) {
-                judge(leaf.license.replace(/\+$/u, ''), `the SPDX-License-Identifier line of ${file.name}`);
-                if (leaf.exception !== undefined && exceptionClass(leaf.exception, policy) !== 'allowed') {
+            } else if (!file.licenseLike) {
+                // The file's own declaration governs it.
+                const verdict = judgeFile(expression, file);
+                if (verdict.ok && file.use !== 'unused') {
+                    for (const license of verdict.selected) {
+                        if (!needed.has(license.split(' WITH ')[0])) {
+                            needed.set(license.split(' WITH ')[0], file.name);
+                        }
+                    }
+                } else if (!verdict.ok) {
                     problems.push({
-                        rule:
-                            exceptionClass(leaf.exception, policy) === 'banned' ? 'license-banned' : 'license-unknown',
-                        reason: `${file.name} names the exception ${leaf.exception}, which the policy does not allow`,
+                        rule: verdict.rule,
+                        reason: `${file.name} declares SPDX-License-Identifier ${expression} for itself: ${verdict.reasons.join('; ')}`,
                     });
+                }
+            } else {
+                for (const leaf of leaves(parsed)) {
+                    judge(
+                        leaf.license.replace(/\+$/u, ''),
+                        `the SPDX-License-Identifier line of ${file.name}`,
+                        file.use,
+                    );
+                    if (leaf.exception !== undefined && exceptionClass(leaf.exception, policy) !== 'allowed') {
+                        problems.push({
+                            rule:
+                                exceptionClass(leaf.exception, policy) === 'banned'
+                                    ? 'license-banned'
+                                    : 'license-unknown',
+                            reason: `${file.name} names the exception ${leaf.exception}, which the policy does not allow`,
+                        });
+                    }
                 }
             }
         }
-        if (file.source) {
-            continue;
-        }
-        const titles = licenseTitles(text, policy).map((title) => title.identifier);
-        const licenseLike = LICENSE_LIKE.test(base) || file.name.startsWith('standard ');
-        if (!licenseLike) {
-            for (const id of titles) {
-                judge(id, `${file.name} (a ${id} text)`);
+        if (!file.licenseLike) {
+            for (const { identifier } of licenseTitles(text, policy)) {
+                judge(identifier, `${file.name} (a ${identifier} title)`, file.use);
             }
             continue;
         }
-        if (NOTICE_LIKE.test(base)) {
-            for (const id of titles) {
-                judge(id, `the notice ${file.name}`);
-            }
-            identified.push({ name: file.name, as: 'notice' });
-            continue;
-        }
+        // A license-like file: its templates, then what they leave.
         const complete = completeLicenses(text);
-        let ids = [...new Set([...complete, ...titles])];
-        let how = complete.length > 0 ? 'template' : 'title';
-        if (ids.length === 0 && text.length <= 2000) {
-            ids = namedLicenses(text, policy);
-            how = 'names';
+        const left = unexplainedLines(text, complete, policy.licenseTexts.pointers?.sentences ?? []);
+        const leftText = left
+            .filter((line) => !isAttributionLine(line.text))
+            .map((line) => line.text)
+            .join('\n');
+        const titles = licenseTitles(leftText, policy).map((title) => title.identifier);
+        // Names are read in a short pointer file, a notice or metadata; a long license text that is not explained is
+        // refused whatever it names.
+        const names =
+            leftText.length > 0 && (text.length <= 2000 || notice || metadata) ? namedLicenses(leftText, policy) : [];
+        const references = [...leftText.matchAll(/LicenseRef-[A-Za-z0-9.-]+/gu)].map((match) => match[0]);
+        // What only absent material has (a crate's licenses/inventory.json), a notice or metadata may name.
+        const ids = [...new Set([...complete, ...titles, ...names, ...references])]
+            .filter((id) => !((notice || metadata) && absentLicenses.has(id)))
+            .sort();
+        const how = complete.length > 0 ? 'template' : titles.length > 0 ? 'title' : 'names';
+        identified.push({
+            name: file.name,
+            as: notice ? 'notice' : metadata ? 'metadata' : ids.length === 0 ? 'unclassified' : how,
+            licenses: ids,
+        });
+        const where = notice ? `the notice ${file.name}` : file.name;
+        // An exception's text (LLVM-exception) is judged as an exception; it is not a license of its own.
+        for (const id of ids.filter((each) => isExceptionTemplate(each))) {
+            const kind = exceptionClass(id, policy);
+            if (kind !== 'allowed') {
+                problems.push({
+                    rule: kind === 'banned' ? 'license-banned' : 'license-unknown',
+                    reason: `${where} has the ${id} text, an exception the policy does not allow`,
+                });
+            }
         }
-        identified.push({ name: file.name, as: ids.length === 0 ? 'unclassified' : how, licenses: ids });
-        if (ids.length === 0) {
+        const refused = ids.filter(
+            (id) => !isExceptionTemplate(id) && ['banned', 'unknown'].includes(licenseClass(id, policy)),
+        );
+        for (const id of refused) {
+            judge(id, where, file.use);
+        }
+        if (!notice && !metadata && ids.length === 0) {
             problems.push({
                 rule: 'license-unknown',
                 reason: `${file.name} is a license file in no class: no SPDX template, license title or license name matches it`,
             });
             continue;
         }
-        // A text in no class or of a banned family is refused as such, own or not; an own text of allowed licenses
-        // must be of one the declaration names.
-        const refused = ids.filter((id) => ['banned', 'unknown'].includes(licenseClass(id, policy)));
         if (refused.length > 0) {
-            for (const id of refused) {
-                judge(id, file.name);
-            }
-        } else if (file.own) {
-            if (!ids.some((id) => declaredLeaves.includes(id) || declaredFamilies.has(family(id)))) {
+            continue;
+        }
+        if (!notice && !metadata && file.own) {
+            if (
+                !ids.some(
+                    (id) =>
+                        !isExceptionTemplate(id) && (declaredLeaves.includes(id) || declaredFamilies.has(family(id))),
+                )
+            ) {
                 problems.push({
                     rule: 'license-contradiction',
                     reason: `${file.name} is ${ids.join(' or ')} text, which ${String(declared)} does not name`,
                 });
             }
         } else {
-            for (const id of ids) {
-                judge(id, file.name);
+            for (const id of ids.filter((each) => !isExceptionTemplate(each))) {
+                judge(id, where, file.use);
             }
+        }
+        if (metadata) {
+            continue;
+        }
+        // The text of an unselected alternative, known by its title alone, binds nothing the archive takes.
+        const alternativeOnly =
+            !notice &&
+            complete.length === 0 &&
+            titles.length > 0 &&
+            ids.every((id) => titles.includes(id) && !needed.has(id) && declaredLeaves.includes(id));
+        const lines = left.filter(
+            (line) => !licenseTitles(line.text, policy).some(({ identifier }) => ids.includes(identifier)),
+        );
+        // A license file must be explained to the word; a notice, attribution prose, must state no condition.
+        const rest = alternativeOnly
+            ? []
+            : notice
+              ? conditions(lines)
+              : unaccounted(lines, [...names, ...references], policy);
+        if (rest.length > 0) {
+            problems.push({
+                rule: 'license-unknown',
+                reason: `${where} has text ${notice ? 'that states a condition' : `no SPDX template of ${ids.join(', ') || 'a license'} explains`}: ${rest
+                    .slice(0, 3)
+                    .map((line) => JSON.stringify(line.length > 100 ? `${line.slice(0, 100)}...` : line))
+                    .join(', ')}${rest.length > 3 ? `, and ${rest.length - 3} more lines` : ''}`,
+            });
         }
     }
     const texts = files.filter(
         (file) =>
-            !file.source &&
+            file.licenseLike &&
             !NOTICE_LIKE.test(
                 file.name
                     .replace(/^(?:kept|standard) /u, '')
@@ -436,17 +884,16 @@ export function licenseFileProblems({ declared, selected, files, policy, incorpo
                     .at(-1),
             ),
     );
-    for (const license of selected ?? []) {
-        const id = license.split(' WITH ')[0];
+    for (const [id, by] of needed) {
         if (!texts.some((file) => hasCompleteText(id, file.bytes.toString('utf8')))) {
             problems.push({
                 rule: 'license-text-missing',
-                reason: `no license file has the complete ${id} terms (its SPDX template, list ${provenance().licenseListVersion})`,
+                reason: `no license file has the complete ${id} terms (its SPDX template, list ${provenance().licenseListVersion})${by === 'the package' ? '' : `, which ${by} selects`}`,
             });
         }
         if (
             policy.licenseTexts.needsCopyright.includes(id) &&
-            !files.some((file) => !file.source && hasCopyrightLine(file.bytes.toString('utf8')))
+            !files.some((file) => file.licenseLike && hasCopyrightLine(file.bytes.toString('utf8')))
         ) {
             problems.push({
                 rule: 'license-text-missing',

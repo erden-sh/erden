@@ -29,7 +29,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { extname, join, relative, resolve, sep } from 'node:path';
+import { extname, join, posix, relative, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { POSIX_DEN, WINDOWS_DEN } from '../lib/sea.mjs';
@@ -39,8 +39,10 @@ import {
     entryFor,
     entryProblems,
     judgeLicense,
+    leaves,
     licenseClass,
     duplicateKeys,
+    parseExpression,
     staleEntryFor,
 } from './licenses.mjs';
 import { crateSources, npmCachePath, npmTarballs, pinnedNodeExecutable, sha256 } from './sources.mjs';
@@ -339,22 +341,111 @@ function isNoticeName(name) {
     );
 }
 
-/** The SHA-256 of the executable `node` and `blob` rebuild into (rebuild-sea.mjs), in a temporary directory. */
-export function rebuildExecutable(node, blob, os) {
+/**
+ * The files of a crate that a dependent compiles in, by path relative to the crate (`files`: path to bytes): the
+ * directory of its library target (src/ for most), its build script, what their sources name with `include!`,
+ * `include_str!`, `include_bytes!` or `#[path = ...]`, and the files and directories the build script names in a
+ * string. Tests, benches and examples, and documentation no source includes, are not.
+ */
+export function crateUses(targets, files) {
+    const roots = [];
+    const used = new Set();
+    for (const target of targets) {
+        if (target.kind.some((kind) => ['lib', 'rlib', 'dylib', 'cdylib', 'staticlib', 'proc-macro'].includes(kind))) {
+            roots.push(target.path.includes('/') ? target.path.slice(0, target.path.lastIndexOf('/') + 1) : '');
+        }
+        if (target.kind.includes('custom-build')) {
+            used.add(target.path);
+        }
+    }
+    for (const path of files.keys()) {
+        if (roots.some((root) => path.startsWith(root))) {
+            used.add(path);
+        }
+    }
+    const queue = [...used].filter((path) => path.endsWith('.rs'));
+    const build = targets.filter((target) => target.kind.includes('custom-build')).map((target) => target.path);
+    while (queue.length > 0) {
+        const path = queue.pop();
+        const text = files.get(path)?.toString('utf8') ?? '';
+        const directory = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
+        const named = [];
+        for (const match of text.matchAll(/\binclude(?:_str|_bytes)?!\s*\(\s*"([^"]+)"/gu)) {
+            named.push(posix.join(directory, match[1]));
+        }
+        for (const match of text.matchAll(
+            /\binclude(?:_str|_bytes)?!\s*\(\s*concat!\s*\(\s*env!\s*\(\s*"CARGO_MANIFEST_DIR"\s*\)\s*,\s*"\/?([^"]+)"/gu,
+        )) {
+            named.push(posix.normalize(match[1]));
+        }
+        for (const match of text.matchAll(/#\[\s*path\s*=\s*"([^"]+)"/gu)) {
+            named.push(posix.join(directory, match[1]));
+        }
+        if (build.includes(path)) {
+            for (const match of text.matchAll(/"([^"\n]+)"/gu)) {
+                const name = posix.normalize(match[1]).replace(/\/$/u, '');
+                for (const file of files.keys()) {
+                    if (file === name || file.startsWith(`${name}/`)) {
+                        named.push(file);
+                    }
+                }
+            }
+        }
+        for (const file of named) {
+            if (files.has(file) && !used.has(file)) {
+                used.add(file);
+                if (file.endsWith('.rs')) {
+                    queue.push(file);
+                }
+            }
+        }
+    }
+    return used;
+}
+
+/**
+ * Rebuilds the single executable from the Node.js executable `node` (its bytes, written to a private temporary
+ * directory) and the blob at `blob` (rebuild-sea.mjs), which hashes its copy of `node` before use and refuses one
+ * that is not of `nodeSha256`. Returns `{ node, executable }`: the SHA-256 of the Node.js executable the rebuild used
+ * and of the executable it built (undefined when the Node.js executable is not the pinned one).
+ */
+export function rebuildExecutable({ node, nodeSha256, blob, os }) {
     const work = mkdtempSync(join(tmpdir(), 'erden-third-party-ip-sea-'));
     try {
+        const input = join(work, 'node');
+        writeFileSync(input, node, { mode: 0o600 });
         const result = spawnSync(
             process.execPath,
-            [join(import.meta.dirname, 'rebuild-sea.mjs'), node, blob, os, join(work, 'erden-node')],
+            [join(import.meta.dirname, 'rebuild-sea.mjs'), input, nodeSha256, blob, os, join(work, 'erden-node')],
             { encoding: 'utf8', maxBuffer: 1 << 24 },
         );
-        if (result.status !== 0) {
+        if (result.status !== 0 && result.status !== 3) {
             throw new Error(`rebuild-sea.mjs failed: ${result.stderr}`);
         }
-        return result.stdout.trim();
+        return JSON.parse(result.stdout.trim().split('\n').at(-1));
     } finally {
         rmSync(work, { recursive: true, force: true });
     }
+}
+
+/**
+ * The bytes of the Node.js executable to rebuild from: the pinned one's (`pinned.bytes`, extracted from the verified
+ * archive), else, for an image's executable, the build's copy beside facts.json (facts/node), which must have the
+ * pin's SHA-256. Throws when there is none, or it is not the pinned one.
+ */
+export function nodeForRebuild(pinned, factsDirectory) {
+    if (pinned.bytes !== undefined) {
+        return pinned.bytes;
+    }
+    const copy = join(factsDirectory, 'node');
+    if (!existsSync(copy)) {
+        throw new Error(`the facts hold no copy of ${pinned.file} (facts/node) to rebuild from`);
+    }
+    const bytes = readFileSync(copy);
+    if (sha256(bytes) !== pinned.sha256) {
+        throw new Error(`facts/node is not ${pinned.file} (release/node-runtime.json)`);
+    }
+    return bytes;
 }
 
 /**
@@ -491,9 +582,26 @@ export function evaluate(inputs) {
                 `it was built from a Node.js executable that is not ${node.file}'s (release/node-runtime.json)`,
             );
         }
-        const rebuilt = (inputs.rebuildExecutable ?? rebuildExecutable)(recorded.node.path, blobPath, recorded.os);
+        // Rebuilt from the pinned bytes themselves, never from the path the build used: what is hashed is what is used.
+        let rebuilt;
+        try {
+            rebuilt = (inputs.rebuildExecutable ?? rebuildExecutable)({
+                node: nodeForRebuild(node, factsDirectory),
+                nodeSha256: node.sha256,
+                blob: blobPath,
+                os: recorded.os,
+            });
+        } catch (error) {
+            return [...problems, `its Node.js is not verified: ${error.message}`];
+        }
+        if (rebuilt.node !== node.sha256) {
+            return [
+                ...problems,
+                `the Node.js executable the rebuild used (sha256:${rebuilt.node}) is not ${node.file}'s (sha256:${node.sha256})`,
+            ];
+        }
         const shipped = readFileSync(full);
-        if (rebuilt !== sha256(shipped)) {
+        if (rebuilt.executable !== sha256(shipped)) {
             problems.push('it is not the executable its Node.js and blob rebuild into: bytes no input accounts for');
         }
         const offset = shipped.indexOf(blob);
@@ -501,7 +609,8 @@ export function evaluate(inputs) {
             {
                 name: 'Node.js',
                 description: `the ${node.file} executable (${recorded.prepared?.mode ?? 'as built'}), stage 2`,
-                sha256: recorded.node.sha256,
+                // The SHA-256 of the Node.js executable the rebuild used, hashed as it was used.
+                sha256: rebuilt.node,
             },
             { name: 'SEA header', offset, length: at, sha256: sha256(blob.subarray(0, at)) },
             { name: 'bundle', offset: offset + at, length: bundle.length, sha256: sha256(bundle) },
@@ -738,6 +847,11 @@ export function evaluate(inputs) {
             const locked = lock.get(`${item.name}@${item.version}@${item.source}`);
             const crate = component('cargo', item.name, item.version, locked?.checksum ?? null);
             crate.declared = item.license;
+            // Its targets' source paths, relative to the crate: what a dependent compiles (crateUses).
+            crate.targets ??= item.targets.map((target) => ({
+                kind: target.kind,
+                path: relative(resolve(item.manifest_path, '..'), target.src_path).split(sep).join('/'),
+            }));
             crate.contributions.push(contribution);
             if (crate.verified !== null || crate.unverified === true) {
                 continue;
@@ -853,53 +967,133 @@ export function evaluate(inputs) {
     }
     for (const item of components.values()) {
         const subject = `${item.ecosystem}:${item.name}@${item.version}`;
-        // The license and notice files: from the verified published files, else the kept texts a policy names.
+        const kinds = [...new Set(item.contributions.map((contribution) => contribution.kind))].sort(compareStrings);
+        const incorporated = kinds.some((kind) => ['linked', 'bundled', 'embedded', 'ported'].includes(kind));
+        const use = incorporated ? 'incorporated' : 'redistributed';
+        // Every file of the component, at any depth: its license-like files (LICENSE*, COPYING*, NOTICE*, COPYRIGHT*,
+        // and what a licenses/ directory holds), each to be explained, and the rest, whose SPDX lines and license
+        // titles are read. Each with its use: a package's bundled files are incorporated, its verbatim ones
+        // redistributed, and the rest unused; a license file is used as the files of its directory are. Every file
+        // of a crate is used as the crate is (what it compiles in, `include_str!` included, is not told apart).
         let files = [];
+        const others = [];
         let textSource = 'the published package';
+        /** The paths of the component's files, and how to read each. */
+        let all = [];
         if (item.ecosystem === 'npm' && item.published !== undefined) {
             item.declared = declaredOf(JSON.parse(item.published.get('package.json').toString('utf8')));
-            files = [...item.published]
-                .filter(([path]) => !path.includes('/') && LICENSE_NAMES.test(path))
-                .sort(([a], [b]) => compareStrings(a, b))
-                .map(([name, bytes]) => ({ name, bytes }));
-            if (files.length === 0) {
-                const fallback = Object.entries(releasePolicy.withoutLicenseFile ?? {}).find(([pattern]) =>
-                    pattern.endsWith('*') ? item.name.startsWith(pattern.slice(0, -1)) : item.name === pattern,
-                )?.[1];
-                if (fallback?.keptText === `${item.name}@${item.version}`) {
-                    textSource = 'kept texts (release/licenses/kept, PROVENANCE.json)';
-                    files = keptFrom(
+            all = [...item.published.keys()].map((path) => ({ path, read: () => item.published.get(path) }));
+        } else if (item.ecosystem === 'cargo' && item.published !== undefined) {
+            all = [...item.published.keys()].map((path) => ({ path, read: () => item.published.get(path) }));
+        } else if (item.ecosystem === 'cargo' && item.git !== undefined) {
+            // A git crate: its directory at any depth, and the license files of up to four levels above it, as the
+            // notices generator reads them.
+            const segments = item.git.crateDirectory === '' ? [] : item.git.crateDirectory.split('/');
+            const prefix = segments.length === 0 ? '' : `${segments.join('/')}/`;
+            for (const path of item.git.files.keys()) {
+                const inside = path.startsWith(prefix) ? path.slice(prefix.length) : undefined;
+                let above = false;
+                let aboveTop = false;
+                for (let depth = segments.length - 1; depth >= Math.max(0, segments.length - 4); depth -= 1) {
+                    const outer = depth === 0 ? '' : `${segments.slice(0, depth).join('/')}/`;
+                    if (inside === undefined && path.startsWith(outer) && isLicensePath(path.slice(outer.length))) {
+                        above = true;
+                        aboveTop ||= !path.slice(outer.length).includes('/');
+                    }
+                }
+                if (inside !== undefined || above) {
+                    all.push({ path, read: () => item.git.read(path), inside, above, aboveTop });
+                }
+            }
+        }
+        const bundled = new Set(item.bundledFiles ?? []);
+        const verbatim = new Set(item.verbatimFiles ?? []);
+        // What of a crate a dependent compiles in (crateUses): those files are used as the crate is, the rest unused.
+        let compiled;
+        if (item.ecosystem === 'cargo' && item.targets !== undefined && all.length > 0) {
+            const byPath = new Map();
+            for (const entry of all) {
+                if (entry.inside !== undefined || item.git === undefined) {
+                    byPath.set(entry.inside ?? entry.path, entry);
+                }
+            }
+            const contents = new Map(
+                [...byPath].map(([path, entry]) => [path, path.endsWith('.rs') ? entry.read() : Buffer.alloc(0)]),
+            );
+            compiled = new Set([...crateUses(item.targets, contents)].map((path) => byPath.get(path).path));
+        }
+        function fileUse(path) {
+            if (compiled !== undefined) {
+                return compiled.has(path) ? use : 'unused';
+            }
+            if (item.ecosystem !== 'npm') {
+                return use;
+            }
+            return bundled.has(path) ? 'incorporated' : verbatim.has(path) ? 'redistributed' : 'unused';
+        }
+        // A license file at the top or in a licenses/ directory is the component's (used as it is); one beside other
+        // files (src/unicode_tables/LICENSE-UNICODE, vendor/LICENSE) is that directory's, used as its files are.
+        function directoryUse(path) {
+            const directory = path.includes('/') ? `${path.slice(0, path.lastIndexOf('/'))}/` : '';
+            if (
+                directory === '' ||
+                /(?:^|\/)licen[cs]es\//iu.test(directory) ||
+                (item.git !== undefined && !path.startsWith(`${item.git.crateDirectory}/`))
+            ) {
+                return use;
+            }
+            if (compiled !== undefined) {
+                return [...compiled].some((file) => file.startsWith(directory)) ? use : 'unused';
+            }
+            if (item.ecosystem !== 'npm') {
+                return use;
+            }
+            function under(set) {
+                return [...set].some((file) => file.startsWith(directory));
+            }
+            return under(bundled) ? 'incorporated' : under(verbatim) ? 'redistributed' : 'unused';
+        }
+        for (const entry of all.sort((a, b) => compareStrings(a.path, b.path))) {
+            const relative = entry.inside ?? entry.path;
+            const licenseLike =
+                entry.above ||
+                LICENSE_NAMES.test(relative.split('/').at(-1)) ||
+                (item.ecosystem === 'cargo' && isLicensePath(relative));
+            const bytes = entry.read();
+            if (licenseLike) {
+                files.push({
+                    name: entry.path,
+                    bytes,
+                    topLevel: entry.above === true ? entry.aboveTop : !relative.includes('/'),
+                    use: directoryUse(entry.path),
+                });
+            } else if (!bytes.subarray(0, 8000).includes(0)) {
+                others.push({ name: entry.path, bytes, use: fileUse(entry.path) });
+            }
+        }
+        // No license file of its own: the kept texts a policy names.
+        if (!files.some((file) => file.topLevel) && item.ecosystem === 'npm' && item.published !== undefined) {
+            const fallback = Object.entries(releasePolicy.withoutLicenseFile ?? {}).find(([pattern]) =>
+                pattern.endsWith('*') ? item.name.startsWith(pattern.slice(0, -1)) : item.name === pattern,
+            )?.[1];
+            if (fallback?.keptText === `${item.name}@${item.version}`) {
+                textSource = 'kept texts (release/licenses/kept, PROVENANCE.json)';
+                files.push(
+                    ...keptFrom(
                         join(source, 'release/licenses/kept', fallback.keptText),
                         join(source, 'release/licenses/kept/PROVENANCE.json'),
                         fallback.keptText,
                         subject,
-                    );
-                } else if (fallback?.standardText !== undefined) {
-                    textSource = `the standard ${fallback.standardText} text (release/licenses)`;
-                    files = [
-                        {
-                            name: `standard ${fallback.standardText}`,
-                            bytes: readFileSync(join(source, 'release/licenses', `${fallback.standardText}.txt`)),
-                        },
-                    ];
-                }
-            }
-        } else if (item.ecosystem === 'cargo' && item.published !== undefined) {
-            files = [...item.published]
-                .filter(([path]) => isLicensePath(path))
-                .sort(([a], [b]) => compareStrings(a, b))
-                .map(([name, bytes]) => ({ name, bytes, topLevel: !name.includes('/') }));
-        } else if (item.ecosystem === 'cargo' && item.git !== undefined) {
-            // A git crate: its directory and up to four levels above it, as the notices generator reads them.
-            const segments = item.git.crateDirectory === '' ? [] : item.git.crateDirectory.split('/');
-            for (let depth = segments.length; depth >= Math.max(0, segments.length - 4); depth -= 1) {
-                const prefix = depth === 0 ? '' : `${segments.slice(0, depth).join('/')}/`;
-                for (const path of [...item.git.files.keys()].sort(compareStrings)) {
-                    const inside = path.slice(prefix.length);
-                    if (path.startsWith(prefix) && isLicensePath(inside)) {
-                        files.push({ name: path, bytes: item.git.read(path), topLevel: !inside.includes('/') });
-                    }
-                }
+                    ).map((file) => ({ ...file, topLevel: true, use })),
+                );
+            } else if (fallback?.standardText !== undefined) {
+                textSource = `the standard ${fallback.standardText} text (release/licenses)`;
+                files.push({
+                    name: `standard ${fallback.standardText}`,
+                    bytes: readFileSync(join(source, 'release/licenses', `${fallback.standardText}.txt`)),
+                    topLevel: true,
+                    use,
+                });
             }
         }
         if (files.length === 0 && item.keptTexts !== undefined && existsSync(item.keptTexts)) {
@@ -909,7 +1103,7 @@ export function evaluate(inputs) {
                 join(item.keptTexts, '..', 'PROVENANCE.json'),
                 `${item.name}@${item.version}`,
                 subject,
-            );
+            ).map((file) => ({ ...file, topLevel: true, use }));
         }
         if (item.keptFiles !== undefined) {
             textSource =
@@ -921,40 +1115,20 @@ export function evaluate(inputs) {
                 if (sha256(bytes) !== text.sha256) {
                     fail('component-unverified', subject, `the kept ${text.name} does not have its recorded SHA-256`);
                 }
-                return { name: text.name, bytes };
+                return { name: text.name, bytes, topLevel: true, use };
             });
-        }
-        // The files whose SPDX-License-Identifier lines are read too: what the archive ships of a package (bundled or
-        // verbatim), and every Rust source of a crate.
-        const sources = [];
-        if (item.ecosystem === 'npm' && item.published !== undefined) {
-            for (const path of new Set([...(item.bundledFiles ?? []), ...(item.verbatimFiles ?? [])])) {
-                if (item.published.has(path) && !files.some((file) => file.name === path)) {
-                    sources.push({ name: path, bytes: item.published.get(path), source: true });
-                }
-            }
-        } else if (item.ecosystem === 'cargo' && item.published !== undefined) {
-            for (const [path, bytes] of item.published) {
-                if (path.endsWith('.rs')) {
-                    sources.push({ name: path, bytes, source: true });
-                }
-            }
-        } else if (item.ecosystem === 'cargo' && item.git !== undefined) {
-            const prefix = item.git.crateDirectory === '' ? '' : `${item.git.crateDirectory}/`;
-            for (const path of [...item.git.files.keys()].sort(compareStrings)) {
-                if (path.startsWith(prefix) && path.endsWith('.rs')) {
-                    sources.push({ name: path, bytes: item.git.read(path), source: true });
-                }
-            }
         }
         // Material a crate's licenses/inventory.json (PurRDF's format) lists with paths the crate does not contain
         // (its test fixtures stay in the repository) ships nothing: its notices are carried, but not read as the
         // crate's licenses.
         const absent = new Set();
+        /** The licenses only absent material has (a notice or the inventory may name them; nothing shipped has them). */
+        const absentLicenses = new Set();
+        const presentLicenses = new Set();
         const inventory = files.find((file) => /(?:^|\/)licenses\/inventory\.json$/u.test(file.name));
         if (inventory !== undefined && item.ecosystem === 'cargo') {
             const directory = inventory.name.slice(0, -'inventory.json'.length);
-            const paths = [...(item.published?.keys() ?? item.git?.files.keys() ?? [])];
+            const paths = all.map((entry) => entry.path);
             for (const material of JSON.parse(inventory.bytes.toString('utf8')).components ?? []) {
                 const present = (material.paths ?? []).some((glob) => {
                     const prefix = glob.replace(/\*.*$/u, '').replace(/^crates\/[^/]+\//u, '');
@@ -965,11 +1139,11 @@ export function evaluate(inputs) {
                         absent.add(`${directory}${notice}`);
                     }
                 }
+                for (const leaf of leaves(parseExpression(material.license ?? '') ?? { license: '' })) {
+                    (present ? presentLicenses : absentLicenses).add(leaf.license);
+                }
             }
         }
-        const kinds = [...new Set(item.contributions.map((contribution) => contribution.kind))].sort(compareStrings);
-        const incorporated = kinds.some((kind) => ['linked', 'bundled', 'embedded', 'ported'].includes(kind));
-        const use = incorporated ? 'incorporated' : 'redistributed';
         const data =
             item.ecosystem === 'npm' &&
             (item.bundledFiles ?? []).every((path) => extname(path) === '.json') &&
@@ -1024,12 +1198,32 @@ export function evaluate(inputs) {
                     files: [
                         ...files
                             .filter((file) => !absent.has(file.name))
-                            .map((file) => ({ ...file, own: ownNames.has(file.name) })),
-                        ...sources,
+                            .map((file) => ({
+                                ...file,
+                                own: ownNames.has(file.name),
+                                // A kept README (the package states its license there) is read as any other file.
+                                licenseLike: !/^(?:kept )?readme/iu.test(file.name.split('/').at(-1)),
+                            })),
+                        ...others.map((file) => ({ ...file, licenseLike: false })),
                     ],
                     policy,
-                    incorporated,
                     ported: kinds.includes('ported'),
+                    absentLicenses: new Set([...absentLicenses].filter((license) => !presentLicenses.has(license))),
+                    // A file's own SPDX expression, judged for that file's use: an unused file (a package's file the
+                    // archive does not ship) by class only.
+                    judgeFile: (expression, file) =>
+                        judgeLicense(expression, policy, {
+                            use: file.use === 'incorporated' ? 'incorporated' : 'redistributed',
+                            ported: kinds.includes('ported'),
+                            data: file.use === 'unused' || DATA_EXTENSIONS.includes(extname(file.name).toLowerCase()),
+                            hasText: (license) =>
+                                texts.some((text) =>
+                                    hasCompleteText(license.split(' WITH ')[0], text.bytes.toString('utf8')),
+                                ),
+                            copyleftException: (license) => entryFor(policy, 'copyleftExceptions', identity, license),
+                            staleException: (license) => staleEntryFor(policy, 'copyleftExceptions', identity, license),
+                            ccByOnCode: (license) => entryFor(policy, 'ccByOnCode', identity, license),
+                        }),
                     copyleftException: (license) => entryFor(policy, 'copyleftExceptions', identity, license),
                 });
                 identified = read.identified;
@@ -1038,11 +1232,14 @@ export function evaluate(inputs) {
                 }
             }
         }
-        const required = files.map((file) => ({
-            name: file.name,
-            kind: isNoticeName(file.name) ? 'notice' : 'license',
-            sha256: normalizedDigest(file.bytes),
-        }));
+        // What the notices must carry: every NOTICE, at any depth, and the license files of what the archive uses.
+        const required = files
+            .filter((file) => isNoticeName(file.name) || file.use !== 'unused')
+            .map((file) => ({
+                name: file.name,
+                kind: isNoticeName(file.name) ? 'notice' : 'license',
+                sha256: normalizedDigest(file.bytes),
+            }));
         const notices = noticeSetsOf(item).map((name) => {
             const set = noticeSets.get(name) ?? { entries: new Set(), digests: new Set() };
             return {
