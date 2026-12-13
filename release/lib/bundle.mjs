@@ -11,7 +11,8 @@
 // executable's own directory: `bin/` for `bin\erden.exe` (Windows), `lib/` for `lib/erden-node` (Unix, where the native
 // front is `bin/erden`). The modules that do this are listed (SIDECAR_URL_MODULES), so a new one
 // fails the build until it is reviewed. The sidecar tree (sidecarFiles) holds exactly what those modules read.
-import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, relative, sep } from 'node:path';
 
@@ -56,6 +57,28 @@ function owningPackage(file) {
     return { directory, name: JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8')).name };
 }
 
+/**
+ * The package `file` belongs to: the nearest directory above it whose package.json names a package and a version (a
+ * package.json with neither, such as `dist/esm/package.json` holding only `type`, only scopes its directory).
+ */
+function namedPackage(file) {
+    let directory = dirname(file);
+    for (;;) {
+        const path = join(directory, 'package.json');
+        if (existsSync(path)) {
+            const manifest = JSON.parse(readFileSync(path, 'utf8'));
+            if (typeof manifest.name === 'string' && typeof manifest.version === 'string') {
+                return { directory, manifest };
+            }
+        }
+        const parent = dirname(directory);
+        if (parent === directory) {
+            throw new Error(`No package.json with a name and a version above ${file}`);
+        }
+        directory = parent;
+    }
+}
+
 /** Where `file` of the CLI's dependency tree sits under the archive's `lib/`. */
 function libPathOf(file, cliName) {
     const { directory, name } = owningPackage(file);
@@ -66,7 +89,9 @@ function libPathOf(file, cliName) {
 /**
  * Bundles the CLI deployed at `lib` (or any directory laid out as its package, with dependencies resolvable from
  * it) into `outfile`. Refuses if the modules that read files beside themselves are not SIDECAR_URL_MODULES.
- * Returns the bundle's size.
+ * Returns the bundle's size, its SHA-256 and its inputs (from esbuild's metafile): each input's package, version,
+ * path inside the package and SHA-256 as read from the deployment, for the third-party IP evaluation
+ * (release/third-party-ip/evaluate.mjs).
  */
 export async function bundleCli(lib, outfile) {
     const require = createRequire(import.meta.url);
@@ -121,6 +146,7 @@ export async function bundleCli(lib, outfile) {
         external: [...EXTERNAL],
         plugins: [plugin],
         logLevel: 'silent',
+        metafile: true,
     });
     if (result.errors.length > 0) {
         throw new Error(`esbuild failed: ${JSON.stringify(result.errors)}`);
@@ -138,7 +164,24 @@ export async function bundleCli(lib, outfile) {
                 `found ${found.join(', ')}\nlisted ${expected.join(', ')}`,
         );
     }
-    return { bytes: statSync(outfile).size };
+    const inputs = Object.keys(result.metafile.inputs)
+        .sort()
+        .map((input) => {
+            const path = join(lib, input);
+            const { directory, manifest } = namedPackage(path);
+            return {
+                package: manifest.name,
+                version: manifest.version,
+                path: relative(directory, path).split(sep).join('/'),
+                sha256: createHash('sha256').update(readFileSync(path)).digest('hex'),
+            };
+        });
+    const bundle = readFileSync(outfile);
+    return {
+        bytes: bundle.length,
+        sha256: createHash('sha256').update(bundle).digest('hex'),
+        inputs,
+    };
 }
 
 /**

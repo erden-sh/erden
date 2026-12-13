@@ -16,9 +16,9 @@
 // 3. postject injects the blob. On macOS the executable is then signed ad hoc (`codesign -s -`), as Apple silicon runs
 //    only signed code; a Developer ID signature replaces that once there is a certificate.
 import { spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 
 import { bundleCli, sidecarFiles } from './bundle.mjs';
 import { pruneDeployedTree } from './prune.mjs';
@@ -122,7 +122,9 @@ export function singleExecutablePath(os) {
  * Writes the single-executable tree at `stage` (bin/, lib/) from a deployed CLI at `deployed` and the Node.js
  * executable `node` of `os`. `enginePackages` are this platform's engine packages (`@erden/<name>`), already holding
  * their binaries; `work` is an empty directory for the intermediate files. On Unix the tree's `bin/erden`, the native
- * front, is the caller's to write. Returns the build record's details.
+ * front, is the caller's to write. Returns the build record's details (`record`), the bundle with its inputs
+ * (`bundle`: its path under `work`, SHA-256, size and esbuild metafile inputs) and the tree paths of the sidecar files
+ * (`sidecar`).
  */
 export async function writeSeaTree({ deployed, node, os, enginePackages, stage, work }) {
     mkdirSync(work, { recursive: true });
@@ -173,11 +175,18 @@ export async function writeSeaTree({ deployed, node, os, enginePackages, stage, 
         writeFileSync(join(bin, 'den'), POSIX_DEN);
         chmodSync(join(bin, 'den'), 0o755);
     }
-    return {
+    const record = {
         bundleBytes: bundled.bytes,
         blobBytes: readFileSync(blob).length,
         sidecarFiles: files.length,
         path: singleExecutablePath(os),
         executable: prepared,
+    };
+    // The bundle with its inputs, and the sidecar files the pruning kept, for the third-party IP evaluation
+    // (release/third-party-ip/evaluate.mjs).
+    return {
+        record,
+        bundle: { path: bundle, sha256: bundled.sha256, bytes: bundled.bytes, inputs: bundled.inputs },
+        sidecar: files.filter((file) => existsSync(join(lib, file))).map((file) => `lib/${file.split(sep).join('/')}`),
     };
 }

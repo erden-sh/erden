@@ -14,11 +14,15 @@
 //            [--front <binary> --front-record <record>] --out <directory> [--commit <sha>] [--source-date-epoch <seconds>]
 //        node release/build-cli-archive.mjs --tree <directory> (--node <official archive> | --node-executable <node>)
 //            --reasoner <binary> --shacl <binary> [--front <binary> --front-record <record>] [--commit <sha>]
+//            [--facts <directory>]
 //
 // --front and --front-record are required on the platforms that ship a front (every Unix one) and refused on Windows.
 //
 // --tree builds the archive tree once, runs it (smoke.mjs) and leaves it in <directory>, unarchived: the distribution
-// test of the archive layout (scripts/test-cli-archive.mjs). Only there may Node.js come from an executable of the
+// test of the archive layout (scripts/test-cli-archive.mjs). With --facts <directory>, it also writes there the facts the
+// third-party IP evaluation (release/third-party-ip/evaluate.mjs) reads with the tree: facts.json (every file the
+// build wrote and where it came from, the bundle's esbuild metafile inputs, the front) and bundle.cjs. Only there may
+// Node.js come from an executable of the
 // pinned version, such as the one running the test, instead of the pinned archive; that tree has no Node.js notice.
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
@@ -49,6 +53,8 @@ import { copyEngineNotices, writeNpmNotices } from './lib/notices.mjs';
 import { RELEASE_PLATFORMS, archiveName, assertPinned, hostPlatform } from './lib/platforms.mjs';
 import { writeSeaTree } from './lib/sea.mjs';
 import { smokeTest } from './lib/smoke.mjs';
+import { FACTS_SCHEMA, canonicalJson, filesUnder } from './third-party-ip/evaluate.mjs';
+import { loadPolicy, parseStrictJson } from './third-party-ip/licenses.mjs';
 
 const release = import.meta.dirname;
 const repository = resolve(release, '..');
@@ -189,7 +195,11 @@ async function buildStage(source, stage, inputs) {
         inputs.nodeExecutable === undefined
             ? extractNode(inputs.nodeArchive, inputs.nodeRuntime, join(dirname(stage), 'node-runtime'))
             : { executable: inputs.nodeExecutable, license: undefined };
-    const sea = await writeSeaTree({
+    const {
+        record: sea,
+        bundle,
+        sidecar,
+    } = await writeSeaTree({
         deployed: lib,
         node: node.executable,
         os: inputs.platform.os,
@@ -200,9 +210,15 @@ async function buildStage(source, stage, inputs) {
     copyFileSync(join(source, 'LICENSE'), join(stage, 'LICENSE'));
     copyFileSync(join(source, 'NOTICE'), join(stage, 'NOTICE'));
     const notices = join(stage, 'THIRD-PARTY-NOTICES');
-    const policy = JSON.parse(readFileSync(join(source, 'release/license-policy.json'), 'utf8'));
-    // Every package of the deployment: the bundle holds the code of each, and the sidecar some files of each.
-    const packages = writeNpmNotices(nodeModules, notices, policy);
+    const policy = parseStrictJson(
+        readFileSync(join(source, 'release/license-policy.json'), 'utf8'),
+        'release/license-policy.json',
+    );
+    // Every package of the deployment: the bundle holds the code of some (incorporated), the sidecar some files of
+    // others (redistributed), and the notices list each.
+    const incorporated = new Set(bundle.inputs.map((input) => `${input.package}@${input.version}`));
+    const ipPolicy = loadPolicy(join(source, 'release/third-party-ip/policy.json'));
+    const packages = writeNpmNotices(nodeModules, notices, policy, '@erden/', { incorporated, ipPolicy });
     if (node.license !== undefined) {
         mkdirSync(join(notices, 'node.js'));
         copyFileSync(node.license, join(notices, 'node.js', 'LICENSE'));
@@ -212,7 +228,33 @@ async function buildStage(source, stage, inputs) {
     if (inputs.front !== undefined) {
         writeFront(source, stage, notices, inputs.front);
     }
-    return { packages, dependencyLockDigest: deployment.digest, sea };
+    // What the third-party IP evaluation reads besides the tree: where each file the build wrote came from, and the
+    // bundle with its metafile inputs.
+    const origins = new Map([
+        ['LICENSE', 'license'],
+        ['NOTICE', 'license'],
+        [sea.path, 'single-executable'],
+        ...sidecar.map((path) => [path, 'sidecar']),
+        ...filesUnder(notices).map((path) => [`THIRD-PARTY-NOTICES/${path}`, 'notices']),
+        ...['bin/den', 'bin/den.cmd'].filter((path) => existsSync(join(stage, path))).map((path) => [path, 'launcher']),
+        ...(inputs.front === undefined ? [] : [['bin/erden', 'front']]),
+    ]);
+    const facts = {
+        schema: FACTS_SCHEMA,
+        platform: inputs.platformName,
+        files: [...origins].sort(([a], [b]) => (a < b ? -1 : 1)).map(([path, origin]) => ({ path, origin })),
+        bundle: { sha256: bundle.sha256, bytes: bundle.bytes, inputs: bundle.inputs },
+        front:
+            inputs.front === undefined
+                ? null
+                : { path: 'bin/erden', target: inputs.front.record.target, sha256: inputs.front.record.sha256 },
+    };
+    return {
+        packages,
+        dependencyLockDigest: deployment.digest,
+        sea,
+        facts: { json: canonicalJson(facts), bundle: bundle.path },
+    };
 }
 
 /**
@@ -330,6 +372,7 @@ async function main() {
             'node-executable': { type: 'string' },
             commit: { type: 'string', default: 'HEAD' },
             'source-date-epoch': { type: 'string' },
+            facts: { type: 'string' },
         },
     });
     const tree = values.tree === undefined ? undefined : resolve(values.tree);
@@ -343,6 +386,9 @@ async function main() {
     }
     if (tree === undefined && values['node-executable'] !== undefined) {
         throw new Error('--node-executable is only for --tree; an archive ships the pinned Node.js archive');
+    }
+    if (tree === undefined && values.facts !== undefined) {
+        throw new Error('--facts is only for --tree');
     }
     const platformName = hostPlatform();
     if (platformName === undefined) {
@@ -405,12 +451,13 @@ async function main() {
                 assertPinned(engine.binary, engine.pin, engine.packageName);
             }
             const stage = join(temporary, label, prefix);
-            const { packages, dependencyLockDigest, sea } = await buildStage(source, stage, {
+            const { packages, dependencyLockDigest, sea, facts } = await buildStage(source, stage, {
                 engines,
                 nodeArchive: values.node === undefined ? undefined : resolve(values.node),
                 nodeExecutable,
                 nodeRuntime,
                 platform,
+                platformName,
                 store,
                 front,
             });
@@ -426,6 +473,12 @@ async function main() {
             if (tree !== undefined) {
                 rmSync(tree, { recursive: true, force: true });
                 cpSync(stage, tree, { recursive: true });
+                if (values.facts !== undefined) {
+                    rmSync(values.facts, { recursive: true, force: true });
+                    mkdirSync(values.facts, { recursive: true });
+                    writeFileSync(join(values.facts, 'facts.json'), facts.json);
+                    copyFileSync(facts.bundle, join(values.facts, 'bundle.cjs'));
+                }
                 process.stdout.write(
                     `${JSON.stringify({ tree, smoke, singleExecutable: sea, front: frontSummary(front) })}\n`,
                 );
