@@ -93,24 +93,119 @@ enum Verdict {
     Differs(String),
 }
 
-/// JSON with every object's keys sorted by their UTF-8 bytes, whatever serde_json's map keeps.
-fn sorted_json(value: &Value) -> String {
-    match value {
-        Value::Object(map) => {
-            let mut keys: Vec<&String> = map.keys().collect();
-            keys.sort();
-            let fields: Vec<String> = keys
-                .into_iter()
-                .map(|key| format!("{}:{}", Value::String(key.clone()), sorted_json(&map[key])))
-                .collect();
-            format!("{{{}}}", fields.join(","))
+/// A JSON container while `json_parts` scans a document.
+struct Frame {
+    object: bool,
+    /// The keys seen so far in an object, decoded.
+    keys: std::collections::HashSet<String>,
+    /// The key whose value comes next, in an object.
+    key: Option<String>,
+    /// Whether the next string in an object is a key.
+    expect_key: bool,
+    /// Whether this is the top-level object's `results` object.
+    results: bool,
+}
+
+/// The parts of SPARQL JSON results as raw text: the fixed parts (everything up to the `[` of `results.bindings`, the
+/// whitespace around each binding, and everything from the `]` on) and each binding's text. None unless `text` is one
+/// JSON document whose top-level object has exactly one `results.bindings` array, and no object repeats a key.
+fn json_parts(text: &str) -> Option<(Vec<&str>, Vec<&str>)> {
+    serde_json::from_str::<Value>(text).ok()?;
+    let bytes = text.as_bytes();
+    let mut stack: Vec<Frame> = Vec::new();
+    // The `[` of the bindings array, the depth inside it, the commas at that depth and the `]`.
+    let mut open: Option<usize> = None;
+    let mut depth = 0;
+    let mut commas = Vec::new();
+    let mut close: Option<usize> = None;
+    let mut index = 0;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'"' => {
+                let mut end = index + 1;
+                while bytes[end] != b'"' {
+                    end += if bytes[end] == b'\\' { 2 } else { 1 };
+                }
+                if let Some(top) = stack.last_mut()
+                    && top.object
+                    && top.expect_key
+                {
+                    let key: String = serde_json::from_str(&text[index..=end]).ok()?;
+                    if !top.keys.insert(key.clone()) {
+                        return None;
+                    }
+                    top.key = Some(key);
+                    top.expect_key = false;
+                }
+                index = end;
+            }
+            character @ (b'{' | b'[') => {
+                let parent = stack.last();
+                let key = parent.and_then(|frame| frame.key.as_deref());
+                let results = character == b'{'
+                    && stack.len() == 1
+                    && parent.is_some_and(|frame| frame.object)
+                    && key == Some("results");
+                if character == b'['
+                    && parent.is_some_and(|frame| frame.results)
+                    && key == Some("bindings")
+                {
+                    if open.is_some() {
+                        return None;
+                    }
+                    open = Some(index);
+                    depth = stack.len() + 1;
+                }
+                stack.push(Frame {
+                    object: character == b'{',
+                    keys: std::collections::HashSet::new(),
+                    key: None,
+                    expect_key: character == b'{',
+                    results,
+                });
+            }
+            b'}' | b']' => {
+                if open.is_some() && close.is_none() && stack.len() == depth {
+                    close = Some(index);
+                }
+                stack.pop();
+            }
+            b',' => {
+                if let Some(top) = stack.last_mut()
+                    && top.object
+                {
+                    top.expect_key = true;
+                }
+                if open.is_some() && close.is_none() && stack.len() == depth {
+                    commas.push(index);
+                }
+            }
+            _ => {}
         }
-        Value::Array(items) => format!(
-            "[{}]",
-            items.iter().map(sorted_json).collect::<Vec<_>>().join(",")
-        ),
-        other => other.to_string(),
+        index += 1;
     }
+    let (open, close) = (open?, close?);
+    let space: &[char] = &[' ', '\t', '\n', '\r'];
+    let inner = &text[open + 1..close];
+    if inner.trim_matches(space).is_empty() {
+        return Some((vec![&text[..=open], inner, &text[close..]], Vec::new()));
+    }
+    let mut fixed = vec![&text[..=open]];
+    let mut records = Vec::new();
+    let bounds: Vec<usize> = std::iter::once(open)
+        .chain(commas)
+        .chain(std::iter::once(close))
+        .collect();
+    for pair in bounds.windows(2) {
+        let raw = &text[pair[0] + 1..pair[1]];
+        let record = raw.trim_matches(space);
+        let start = raw.len() - raw.trim_start_matches(space).len();
+        fixed.push(&raw[..start]);
+        fixed.push(&raw[start + record.len()..]);
+        records.push(record);
+    }
+    fixed.push(&text[close..]);
+    Some((fixed, records))
 }
 
 /// The CSV records of `text`, each with its CRLF (the last may have none): split at CRLF outside quoted fields.
@@ -138,52 +233,35 @@ fn csv_records(text: &str) -> Vec<&str> {
     records
 }
 
-/// The canonical form of an unordered answer: its header, then its rows sorted by their UTF-8 bytes, each part written
-/// as its byte length, `:` and its bytes. A row keeps its terminator, so a missing final line break or another line
-/// ending is a difference, not a reordering. SPARQL JSON results: the document without its bindings and the text after
-/// it, then each binding, as JSON with sorted keys. CSV and TSV: the header record, then the other records. N-Triples:
-/// the lines. Text that does not parse in its format is its own form. scripts/canonical.mjs computes the same form for
-/// the digests of large sweep answers.
+/// The canonical form of an unordered answer: its fixed parts, then its records sorted by their UTF-8 bytes, each part
+/// written as its byte length, `:` and its bytes. Only the order of the records is free: a record keeps its terminator
+/// and its own bytes, so a missing final line break, another line ending, whitespace, key order or escapes are
+/// differences, not a reordering. SPARQL JSON results: the raw text of each binding, and the rest of the document as it
+/// is (`json_parts`). CSV and TSV: the header record, then the other records. N-Triples: the lines. Text that does not
+/// parse in its format is its own form. scripts/canonical.mjs computes the same form for the digests of large sweep
+/// answers.
 pub fn canonical(text: &str, format: Format) -> String {
-    let (header, mut rows): (String, Vec<String>) = match format {
-        Format::Json => {
-            let document = text.trim_end();
-            match serde_json::from_str::<Value>(document) {
-                Ok(mut value) if value["results"]["bindings"].is_array() => {
-                    let bindings = value["results"]["bindings"].take();
-                    if let Some(results) = value["results"].as_object_mut() {
-                        results.remove("bindings");
-                    }
-                    (
-                        format!("{}{}", sorted_json(&value), &text[document.len()..]),
-                        bindings
-                            .as_array()
-                            .into_iter()
-                            .flatten()
-                            .map(sorted_json)
-                            .collect(),
-                    )
-                }
-                _ => return format!("bytes:{text}"),
-            }
-        }
-        Format::Csv | Format::Tsv | Format::NTriples => {
+    let (fixed, mut rows): (Vec<&str>, Vec<&str>) = match format {
+        Format::Json => match json_parts(text) {
+            Some(parts) => parts,
+            None => return format!("bytes:{text}"),
+        },
+        Format::Csv | Format::Tsv => {
             let records: Vec<&str> = if format == Format::Csv {
                 csv_records(text)
             } else {
                 text.split_inclusive('\n').collect()
             };
-            let mut records = records.into_iter().map(str::to_owned);
-            if format == Format::NTriples {
-                (String::new(), records.collect())
-            } else {
-                (records.next().unwrap_or_default(), records.collect())
+            match records.split_first() {
+                Some((header, rows)) => (vec![*header], rows.to_vec()),
+                None => (vec![""], Vec::new()),
             }
         }
+        Format::NTriples => (vec![""], text.split_inclusive('\n').collect()),
     };
-    rows.sort();
+    rows.sort_unstable();
     let mut out = String::from("canonical:");
-    for part in std::iter::once(&header).chain(&rows) {
+    for part in fixed.iter().chain(&rows) {
         let _ = write!(out, "{}:{part}", part.len());
     }
     out
@@ -706,9 +784,13 @@ mod tests {
     #[test]
     fn an_unordered_answer_matches_in_any_order_and_only_with_the_same_rows() {
         let json = r#"{"head":{"vars":["s","n"]},"results":{"bindings":[{"s":{"type":"uri","value":"a"},"n":{"type":"literal","value":"1"}},{"n":{"type":"literal","value":"2"},"s":{"type":"uri","value":"b"}}]}}"#;
-        let swapped = r#"{"head":{"vars":["s","n"]},"results":{"bindings":[{"s":{"type":"uri","value":"b"},"n":{"type":"literal","value":"2"}},{"s":{"type":"uri","value":"a"},"n":{"type":"literal","value":"1"}}]}}"#;
+        let swapped = r#"{"head":{"vars":["s","n"]},"results":{"bindings":[{"n":{"type":"literal","value":"2"},"s":{"type":"uri","value":"b"}},{"s":{"type":"uri","value":"a"},"n":{"type":"literal","value":"1"}}]}}"#;
         assert!(reordered(json, swapped, Format::Json));
-        assert!(!reordered(json, &swapped.replace("\"2\"", "\"3\""), Format::Json));
+        assert!(!reordered(
+            json,
+            &swapped.replace("\"2\"", "\"3\""),
+            Format::Json
+        ));
         // The head is compared exactly.
         assert!(!reordered(
             json,
@@ -720,23 +802,39 @@ mod tests {
             Verdict::Exact
         ));
 
-        assert!(reordered("s,n\r\na,1\r\nb,2\r\n", "s,n\r\nb,2\r\na,1\r\n", Format::Csv));
+        assert!(reordered(
+            "s,n\r\na,1\r\nb,2\r\n",
+            "s,n\r\nb,2\r\na,1\r\n",
+            Format::Csv
+        ));
         // A quoted field may hold a line break; it stays in its record.
         assert!(reordered(
             "s\r\n\"x\r\ny\"\r\nz\r\n",
             "s\r\nz\r\n\"x\r\ny\"\r\n",
             Format::Csv
         ));
-        assert!(!reordered("s,n\r\na,1\r\nb,2\r\n", "s,n\r\na,1\r\na,1\r\n", Format::Csv));
+        assert!(!reordered(
+            "s,n\r\na,1\r\nb,2\r\n",
+            "s,n\r\na,1\r\na,1\r\n",
+            Format::Csv
+        ));
         // The header is not a row.
-        assert!(!reordered("s\r\na\r\nb\r\n", "a\r\ns\r\nb\r\n", Format::Csv));
+        assert!(!reordered(
+            "s\r\na\r\nb\r\n",
+            "a\r\ns\r\nb\r\n",
+            Format::Csv
+        ));
         assert!(reordered("?s\n<a>\n<b>\n", "?s\n<b>\n<a>\n", Format::Tsv));
         assert!(reordered(
             "<a> <p> <b> .\n<b> <p> <c> .\n",
             "<b> <p> <c> .\n<a> <p> <b> .\n",
             Format::NTriples
         ));
-        assert!(!reordered("<a> <p> <b> .\n", "<a> <p> <c> .\n", Format::NTriples));
+        assert!(!reordered(
+            "<a> <p> <b> .\n",
+            "<a> <p> <c> .\n",
+            Format::NTriples
+        ));
         // A record keeps its terminator: a missing final line break or another line ending is not a reordering.
         assert!(!reordered("?s\n<a>\n<b>\n", "?s\n<b>\n<a>", Format::Tsv));
         assert!(!reordered("s\r\na\r\nb\r\n", "s\r\nb\r\na", Format::Csv));
@@ -745,7 +843,50 @@ mod tests {
             "<b> <p> <c> .\n<a> <p> <b> .",
             Format::NTriples
         ));
-        assert!(!reordered("?s\n<a>\n<b>\n", "?s\r\n<b>\r\n<a>\r\n", Format::Tsv));
+        assert!(!reordered(
+            "?s\n<a>\n<b>\n",
+            "?s\r\n<b>\r\n<a>\r\n",
+            Format::Tsv
+        ));
         assert!(!reordered(json, &format!("{swapped}\n"), Format::Json));
+        // Only the order of the bindings is free: key order, whitespace and escapes are compared byte for byte, even
+        // with a single binding, and a repeated key fails closed.
+        let one = r#"{"head":{"vars":["s"]},"results":{"bindings":[{"s":{"type":"literal","value":"é"}}]}}"#;
+        assert!(!reordered(one, &one.replace('é', "\\u00e9"), Format::Json));
+        assert!(!reordered(
+            one,
+            &one.replace(r#""type":"literal","#, r#""type": "literal","#),
+            Format::Json
+        ));
+        assert!(!reordered(
+            one,
+            &one.replace(
+                r#"{"type":"literal","value":"é"}"#,
+                r#"{"value":"é","type":"literal"}"#
+            ),
+            Format::Json
+        ));
+        assert!(!reordered(
+            one,
+            &one.replace(r#"{"head""#, r#"{ "head""#),
+            Format::Json
+        ));
+        let repeated = r#"{"head":{"vars":["s"]},"results":{"bindings":[{"s":{"type":"uri","value":"a","value":"b"}},{"s":{"type":"uri","value":"c"}}]}}"#;
+        let repeated_swapped = r#"{"head":{"vars":["s"]},"results":{"bindings":[{"s":{"type":"uri","value":"c"}},{"s":{"type":"uri","value":"a","value":"b"}}]}}"#;
+        assert!(canonical(repeated, Format::Json).starts_with("bytes:"));
+        assert!(!reordered(repeated, repeated_swapped, Format::Json));
+        // Pretty-printed results, and a binding holding a comma, a bracket and a quote.
+        let pretty = |bindings: &[&str]| {
+            format!(
+                "{{\n  \"head\": {{\"vars\": [\"s\"]}},\n  \"results\": {{\"bindings\": [\n    {}\n  ]}}\n}}\n",
+                bindings.join(",\n    ")
+            )
+        };
+        let (a, b) = (
+            r#"{"s":{"type":"uri","value":"a"}}"#,
+            r#"{"s":{"type":"literal","value":"x, ] \" ["}}"#,
+        );
+        assert!(reordered(&pretty(&[a, b]), &pretty(&[b, a]), Format::Json));
+        assert!(!reordered(&pretty(&[a, b]), &pretty(&[b, b]), Format::Json));
     }
 }
