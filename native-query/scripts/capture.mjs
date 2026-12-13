@@ -13,6 +13,8 @@
 //   <query> --regime asserted --<output>`; for --sparql-json, --csv and --tsv the script also checks that standard
 //   output is the engine's answer (runLocalQuery over the prepared dataset), so the goldens hold the engine's bytes;
 // - engine/<case>.json: `runLocalQueries` batches (timeouts, traps, errors, entropy across queries);
+// - sources/<case>.json: one RDF/XML or JSON-LD source through packages/ontology's `parseOntologySource`, as its
+//   statements or the error the assembly reports;
 // - now.json: one `NOW()` answer of the WebAssembly engine, for the clock test.
 //
 // The CLI runs with a scratch HOME and XDG directories, telemetry and update notices off, and no network use: the
@@ -32,6 +34,7 @@ import {
     statSync,
     writeFileSync,
 } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -73,6 +76,11 @@ const { nodeQueryProjectService } = await import(pathToFileURL(join(REPO, 'packa
 const { runLocalQuery, runLocalQueries } = await import(
     pathToFileURL(join(REPO, 'packages/ontology/dist/local-query/index.js')).href
 );
+
+const { parseOntologySource } = await import(
+    pathToFileURL(join(REPO, 'packages/ontology/dist/source-formats/parse.js')).href
+);
+const { Writer } = createRequire(join(REPO, 'packages/ontology/package.json'))('n3');
 
 const corpus = JSON.parse(readFileSync(join(CORPUS, 'corpus.json'), 'utf8'));
 
@@ -158,7 +166,7 @@ function resultJson(result) {
 }
 
 // Every golden this script writes; release-query.json is capture-release-query.mjs's.
-for (const name of ['cli', 'engine', 'entailment', 'projects', 'questions', 'now.json']) {
+for (const name of ['cli', 'engine', 'entailment', 'projects', 'questions', 'sources', 'now.json']) {
     rmSync(join(GOLDENS, name), { recursive: true, force: true });
 }
 const prepared = new Map();
@@ -195,6 +203,36 @@ try {
             }),
         );
         process.stdout.write(`dataset ${name}: ${String(project.dataset.quadCounts.declared)} statements\n`);
+    }
+
+    // One RDF/XML or JSON-LD source through `parseOntologySource` (the guards, Oxigraph, the relabelling): its
+    // statements as n3's N-Triples writer prints them, in the parser's order, or the error the assembly would report.
+    const extensions = { 'application/rdf+xml': '.rdf', 'application/ld+json': '.jsonld' };
+    for (const item of corpus.sources) {
+        const descriptor = {
+            id: 'root:ontology:0000',
+            owner: 'root',
+            locator: `/erden-query-corpus/source${extensions[item.mediaType]}`,
+            baseIri: 'https://example.invalid/erden/query-corpus/sources',
+            mediaType: item.mediaType,
+        };
+        const bytes =
+            typeof item.base64 === 'string' ? Buffer.from(item.base64, 'base64') : Buffer.from(item.text, 'utf8');
+        let golden;
+        try {
+            const { quads } = parseOntologySource(descriptor, bytes);
+            const writer = new Writer({ format: 'N-Triples' });
+            golden = {
+                outcome: 'statements',
+                lines: quads.map((quad) => writer.quadToString(quad.subject, quad.predicate, quad.object).trimEnd()),
+            };
+        } catch (cause) {
+            golden = { outcome: 'error', code: cause?.code ?? null, reason: cause?.reason ?? null };
+        }
+        write(join(GOLDENS, 'sources', `${item.name}.json`), json(golden));
+        process.stdout.write(
+            `source ${item.name}: ${golden.outcome === 'error' ? `${golden.code} ${golden.reason}` : `${String(golden.lines.length)} statements`}\n`,
+        );
     }
 
     for (const item of corpus.cli) {
