@@ -20,6 +20,7 @@ import {
     portedEntriesFor,
     portedNoticeProblems,
     portedProblems,
+    commentBody,
     rustComments,
     wholeWord,
 } from '../../native-cli/qualification/ported.mjs';
@@ -183,23 +184,63 @@ test('Rust comments are read without string, raw string or character literals', 
     ]);
 });
 
-test('an upstream name matches only as a whole npm name', () => {
-    for (const [name, text, found] of [
-        ['yaml', 'as js-yaml loads it', false],
-        ['yaml', 'pnpm-lock.yaml', false],
-        ['yaml', 'yaml/lib/compose', false],
-        ['yaml', 'the yaml package', true],
-        ['yaml', 'as yaml does.', true],
-        ['yaml', "yaml's parser", true],
-        ['toml', '@iarna/toml', false],
-        ['toml', 'toml-edit', false],
-        ['@iarna/toml', 'a port of @iarna/toml.', true],
-        ['@iarna/toml', '@iarna/toml-x', false],
-        ['n3', "n3's lexer", true],
-        ['n3', '`n3-<n>` labels', false],
-        ['N3.js', 'N3.js 2.1.1', true],
+test('an upstream name matches as a whole npm name in every comment form, and every earlier match still matches', () => {
+    // The matcher before npm-name boundaries (d5dfc28): word characters only, over the raw comment text.
+    function oldWholeWord(name) {
+        return new RegExp(`(?<![A-Za-z0-9_])${name.replaceAll(/[.*+?^${}()|[\]\\]/gu, '\\$&')}(?![A-Za-z0-9_])`, 'u');
+    }
+    const wrappers = [
+        (body) => `// ${body}`,
+        (body) => `//${body}`,
+        (body) => `/// ${body}`,
+        (body) => `//! ${body}`,
+        (body) => `/* ${body} */`,
+        (body) => `/*${body}*/`,
+        (body) => `/**\n * ${body}\n */`,
+        (body) => `// \`${body}\``,
+        (body) => `// "${body}"`,
+        (body) => `// '${body}'`,
+        (body) => `// (${body})`,
+        (body) => `// as ${body}'s lexer does`,
+    ];
+    const rows = [];
+    for (const name of ['n3', 'yaml', 'rdf-canonize', '@iarna/toml']) {
+        for (const form of [name, `${name}@1.2.3`, `${name}/lib/x.js`]) {
+            for (const period of ['', '.']) {
+                for (const wrap of wrappers) {
+                    rows.push({ name, comment: wrap(`${form}${period}`), found: true });
+                }
+            }
+        }
+    }
+    // Other names that contain the name, which the entry must not claim.
+    for (const [name, text] of [
+        ['yaml', 'js-yaml'],
+        ['yaml', 'js-yaml.'],
+        ['yaml', 'yaml-language'],
+        ['yaml', 'pnpm-lock.yaml'],
+        ['yaml', 'yaml.parse'],
+        ['toml', '@iarna/toml'],
+        ['toml', '@iarna/toml@2.2.5'],
+        ['toml', 'toml-edit'],
+        ['@iarna/toml', '@iarna/toml-x'],
+        ['n3', 'n3x'],
+        ['n3', 'n3-<n>'],
+        ['n3', 'lib/n3'],
     ]) {
-        assert.equal(wholeWord(name).test(text), found, `${name} in ${text}`);
+        for (const wrap of wrappers) {
+            rows.push({ name, comment: wrap(text), found: false });
+        }
+    }
+    for (const { name, comment, found } of rows) {
+        const comments = rustComments(comment);
+        assert.equal(comments.length, 1, comment);
+        const matched = wholeWord(name).test(commentBody(comments[0].text));
+        assert.equal(matched, found, `${name} in ${JSON.stringify(comment)}`);
+        // Every comment the earlier matcher found is still found, unless the table lists it as another name.
+        if (oldWholeWord(name).test(comment) && !matched) {
+            assert.equal(found, false, `${name} in ${JSON.stringify(comment)} matched before`);
+        }
     }
 });
 
@@ -246,6 +287,14 @@ test('every Rust file with third-party code is in PORTED.json, with its license 
     assert.deepEqual(portedProblems(copy, { sourceRoot: root }), [
         'native-gate/src/extra.rs:1 names n3, but n3@2.1.1 does not list native-gate/src/extra.rs',
     ]);
+    for (const comment of ['// Follows n3@2.1.1.', '//n3 lexer behavior.', '/*n3/src/N3Lexer.js*/', '/// `n3`.']) {
+        writeFileSync(join(copy, 'native-gate', 'src', 'extra.rs'), `${comment}\n`);
+        assert.deepEqual(
+            portedProblems(copy, { sourceRoot: root }),
+            ['native-gate/src/extra.rs:1 names n3, but n3@2.1.1 does not list native-gate/src/extra.rs'],
+            comment,
+        );
+    }
 
     // Port wording for a source no entry names. Only an `@erden/` package or a path that exists in this repository is
     // Erden's own: a third-party module path (js-yaml/lib/loader.js) or a missing Erden-looking path is not. Denials

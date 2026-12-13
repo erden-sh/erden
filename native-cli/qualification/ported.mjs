@@ -68,12 +68,30 @@ function escapeRegExp(text) {
 }
 
 /**
- * `name` as a whole npm name: letters, digits, `-`, `.`, `_`, `@` and `/` are part of a name, so `yaml` is not found in
- * `js-yaml` or `pnpm-lock.yaml`, nor `toml` in `@iarna/toml`. A `.` ends the name when no name character follows it (a
- * sentence's full stop).
+ * `name` as a whole npm name in comment text (comment markers stripped, `commentBody`). Letters, digits, `-`, `.`, `_`,
+ * `@` and `/` make up npm names and paths, so the name must not be preceded by one: `yaml` is not found in `js-yaml` or
+ * `pnpm-lock.yaml`, nor `toml` in `@iarna/toml` (a scoped name counts only as the whole scoped name, its own entry).
+ * After the name comes a character outside names, the end, a full stop that ends the sentence, a version specifier
+ * (`n3@2.1.1`) or a path inside the package (`yaml/lib/compose.js`); `yaml-language` and `n3x` are other names.
  */
 export function wholeWord(name) {
-    return new RegExp(`(?<![A-Za-z0-9_.@/-])${escapeRegExp(name)}(?![A-Za-z0-9_@/-]|\\.[A-Za-z0-9_@/-])`, 'u');
+    return new RegExp(
+        `(?<![A-Za-z0-9_.@/-])${escapeRegExp(name)}(?=$|[^A-Za-z0-9_.@/-]|\\.(?![A-Za-z0-9_@/-])|@[0-9^~<>=*vx]|/[A-Za-z0-9_.@-])`,
+        'u',
+    );
+}
+
+// The text of a comment without its markers: `//`, `///` and `//!` before a line comment, and the opening and closing
+// markers and each line's leading `*` in a block comment, so `//n3 lexer` reads as `n3 lexer`.
+export function commentBody(text) {
+    if (text.startsWith('//')) {
+        return text.replace(/^\/\/[/!]?/u, '');
+    }
+    return text
+        .replaceAll(/\/\*[*!]?|\*\//gu, ' ')
+        .split('\n')
+        .map((line) => line.replace(/^\s*\*(?!\/)/u, ''))
+        .join('\n');
 }
 
 /** The comments of Rust source `text`, each with its line, string, raw string and character literals skipped. */
@@ -297,7 +315,10 @@ export function portedProblems(root = repository, { sourceRoot = root } = {}) {
             pattern: new RegExp(`(?<![A-Za-z0-9_.@/-])${escapeRegExp(name)}(?:@| v?)\\d+\\.\\d+\\.\\d+`, 'u'),
         }));
     for (const file of nativeRustFiles(root)) {
-        const comments = rustComments(readFileSync(join(root, file), 'utf8'));
+        const comments = rustComments(readFileSync(join(root, file), 'utf8')).map((comment) => ({
+            line: comment.line,
+            text: commentBody(comment.text),
+        }));
         const reported = new Set();
         for (const { key, entry, name } of named) {
             const listed = (entry.files ?? []).includes(file) || Object.hasOwn(entry.references ?? {}, file);
