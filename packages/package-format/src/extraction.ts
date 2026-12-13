@@ -50,9 +50,10 @@ export interface PackageExtractionOperations {
     /**
      * Sets the mode through an open handle: a directory opened with `O_DIRECTORY | O_NOFOLLOW` whose identity was
      * checked, or a staged file's exclusive handle before it closes. A path-based chmod would follow a symlink swapped
-     * in for the path. The path is for diagnostics and test injection only.
+     * in for the path. The handle is undefined only for a directory on Windows, which has neither flag: there the mode
+     * is set by path, as before (it only toggles the read-only attribute).
      */
-    readonly chmod: (handle: FileHandle, path: string, mode: number) => Promise<void>;
+    readonly chmod: (handle: FileHandle | undefined, path: string, mode: number) => Promise<void>;
     readonly enforcePosixModes: boolean;
     readonly token: () => string;
 }
@@ -78,8 +79,8 @@ const nodeExtractionOperations: PackageExtractionOperations = Object.freeze({
     rename: fs.rename,
     rm: fs.rm,
     rmdir: fs.rmdir,
-    chmod: async (handle: FileHandle, _path: string, mode: number) => {
-        await handle.chmod(mode);
+    chmod: async (handle: FileHandle | undefined, path: string, mode: number) => {
+        await (handle === undefined ? fs.chmod(path, mode) : handle.chmod(mode));
     },
     enforcePosixModes: process.platform !== 'win32',
     token: randomUUID,
@@ -247,21 +248,24 @@ async function captureCreatedDirectory(
 }
 
 /**
- * How a created directory is opened to set its mode: never through a final symlink. Windows has no directory handles
- * and no POSIX directory modes, so there the mode is left as created.
+ * How a created directory is opened to set its mode: never through a final symlink. Windows has neither flag, so
+ * there the mode goes through the chmod operation by path (read per call, so tests can stand in for Windows).
  */
-const DIRECTORY_MODE_OPEN_FLAGS =
-    process.platform === 'win32' ? undefined : constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
+function directoryModeOpenFlags(): number | undefined {
+    return process.platform === 'win32' ? undefined : constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
+}
 
 async function setOwnedDirectoryMode(
     operations: PackageExtractionOperations,
     directory: OwnedDirectory,
     mode: 0o700 | 0o755,
 ): Promise<void> {
-    if (DIRECTORY_MODE_OPEN_FLAGS === undefined) {
+    const flags = directoryModeOpenFlags();
+    if (flags === undefined) {
+        await operations.chmod(undefined, directory.path, mode);
         return;
     }
-    const handle = await operations.open(directory.path, DIRECTORY_MODE_OPEN_FLAGS);
+    const handle = await operations.open(directory.path, flags);
     try {
         if (!sameIdentity(identityFromStats(await operations.stat(handle), 'directory'), directory.identity)) {
             throw new Error('the opened directory is not the created one');

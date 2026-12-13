@@ -269,12 +269,19 @@ describe('transactional package extraction', () => {
         ['target root', 'target-root'],
         ['target nested directory', 'target-nested'],
     ] as const)('tracks a %s before a pre-change or move-then-throw chmod failure', async (_label, phase) => {
-        for (const moveThenThrow of [false, true]) {
+        // Also as on Windows, where a directory's mode goes through the chmod operation by path, with no handle.
+        for (const [platform, moveThenThrow] of [
+            [process.platform, false],
+            [process.platform, true],
+            ['win32', false],
+            ['win32', true],
+        ] as const) {
             const parent = await root();
             const destination = join(parent, 'installed');
             const base = makeNodePackageExtractionOperations();
             let selectedPath: string | undefined;
             let failed = false;
+            let failedWithHandle: boolean | undefined;
             const operations = makeNodePackageExtractionOperations({
                 mkdir: async (path, options) => {
                     await base.mkdir(path, options);
@@ -293,6 +300,7 @@ describe('transactional package extraction', () => {
                 chmod: async (handle, path, mode) => {
                     if (!failed && path === selectedPath) {
                         failed = true;
+                        failedWithHandle = handle !== undefined;
                         if (moveThenThrow) {
                             await base.chmod(handle, path, mode);
                         }
@@ -301,11 +309,20 @@ describe('transactional package extraction', () => {
                     await base.chmod(handle, path, mode);
                 },
             });
-            await expectExtractionError(
-                extractPackageArchive(encodePackage(INPUT).archiveBytes, { destination }, operations),
-                'extraction-io',
-            );
+            const actual = Object.getOwnPropertyDescriptor(process, 'platform');
+            Object.defineProperty(process, 'platform', { value: platform, configurable: true });
+            try {
+                await expectExtractionError(
+                    extractPackageArchive(encodePackage(INPUT).archiveBytes, { destination }, operations),
+                    'extraction-io',
+                );
+            } finally {
+                if (actual !== undefined) {
+                    Object.defineProperty(process, 'platform', actual);
+                }
+            }
             expect(failed).toBe(true);
+            expect(failedWithHandle).toBe(platform !== 'win32');
             expect(await fs.readdir(parent)).toEqual([]);
         }
     });
