@@ -1,6 +1,7 @@
 //! `pruneStore` (store/operation.ts): plan, publish the administration marker, quarantine and delete, and resume an
 //! interrupted prune from its marker. Each step re-proves the filesystem against the authenticated plan.
 
+use crate::store::error::Syscall;
 use std::collections::{BTreeSet, HashMap};
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -290,14 +291,15 @@ pub fn write_verified_file(
             .create_new(true)
             .mode(0o600)
             .open(path)?;
-        created = Some(identity(&file.metadata()?)?);
-        file.write_all(bytes)?;
-        file.sync_all()?;
+        created = Some(identity(&file.metadata().syscall("fstat")?)?);
+        file.write_all(bytes).syscall("write")?;
+        file.sync_all().syscall("fsync")?;
         recheck_directory_root(&parent, &parent_snapshot)?;
         // Through the handle: a path-based chmod would follow a symlink swapped in for the file.
         file.set_permissions(
             <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(mode),
-        )?;
+        )
+        .syscall("fchmod")?;
         drop(file);
         recheck_directory_root(&parent, &parent_snapshot)?;
         let read = read_file_verified(

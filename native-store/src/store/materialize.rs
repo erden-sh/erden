@@ -6,6 +6,7 @@
 //! `ioctl(FICLONE)` on Linux and unsupported elsewhere (Node uses `clonefile` on macOS), so clone counts can differ on
 //! macOS; on Linux they agree, and on a filesystem without reflinks (ext4) both fall through to hardlinks.
 
+use crate::store::error::Syscall;
 use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
@@ -118,7 +119,9 @@ fn copy_file(source: &str, destination: &str, clone: bool) -> io::Result<()> {
         .mode(mode)
         .open(destination)?;
     let copied = (|| -> io::Result<()> {
-        output.set_permissions(fs::Permissions::from_mode(mode))?;
+        output
+            .set_permissions(fs::Permissions::from_mode(mode))
+            .syscall("fchmod")?;
         if clone {
             clone_into(&input, &output)
         } else {
@@ -680,13 +683,16 @@ fn run(
             .create_new(true)
             .mode(0o600)
             .open(&marker_path)?;
-        owned
-            .entries
-            .insert(INSTALL_MARKER.to_owned(), identity(&handle.metadata()?)?);
-        io::Write::write_all(&mut handle, &encode_install_marker(&marker)?)?;
-        handle.sync_all()?;
+        owned.entries.insert(
+            INSTALL_MARKER.to_owned(),
+            identity(&handle.metadata().syscall("fstat")?)?,
+        );
+        io::Write::write_all(&mut handle, &encode_install_marker(&marker)?).syscall("write")?;
+        handle.sync_all().syscall("fsync")?;
         // Through the handle: a path-based chmod would follow a symlink swapped in for the marker.
-        handle.set_permissions(fs::Permissions::from_mode(0o444))?;
+        handle
+            .set_permissions(fs::Permissions::from_mode(0o444))
+            .syscall("fchmod")?;
         drop(handle);
         chmod_owned(&stage_root, INSTALL_DIRECTORY_MODE, &owned.root)?;
         recheck_directory_root(project_root, &project_snapshot)?;

@@ -20,6 +20,8 @@ pub mod put;
 #[cfg(unix)]
 pub mod reference;
 #[cfg(unix)]
+pub mod system_errors;
+#[cfg(unix)]
 pub mod txn;
 
 pub use environment::{StoreEnvironment, current_store_environment, resolve_default_store_root};

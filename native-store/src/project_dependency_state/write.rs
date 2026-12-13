@@ -2,6 +2,7 @@
 //! `erden.lock` together under an active transaction marker, and `recover` finishes or rolls back a transaction a
 //! crash left behind.
 
+use crate::store::error::Syscall;
 use sha2::{Digest, Sha256};
 
 use super::*;
@@ -436,7 +437,7 @@ impl Place<'_> {
         let mut created: Option<LockIdentity> = None;
         let mut written_bytes = 0usize;
         let result = (|| -> StateOutcome<StateFile> {
-            let opened = file.metadata()?;
+            let opened = file.metadata().syscall("fstat")?;
             if !opened.is_file() {
                 return Err(StateFail::Other(None));
             }
@@ -451,12 +452,13 @@ impl Place<'_> {
                 offset += wrote;
                 written_bytes = offset;
             }
-            file.sync_all()?;
+            file.sync_all().syscall("fsync")?;
             #[cfg(test)]
             tests::after_stage_sync(&path);
             recheck_root(self.snapshot)?;
             // Through the handle: a path-based chmod would follow a symlink swapped in for the stage.
-            file.set_permissions(std::fs::Permissions::from_mode(final_mode))?;
+            file.set_permissions(std::fs::Permissions::from_mode(final_mode))
+                .syscall("fchmod")?;
             recheck_root(self.snapshot)?;
             let written = read_file(&path, maximum, kind)?;
             if written.identity.dev != created_identity.dev

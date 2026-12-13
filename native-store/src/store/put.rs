@@ -5,6 +5,7 @@
 //! Divergences: there is no `AbortSignal`; the extractor's transaction token is drawn from the same injected token
 //! source as the store's (the TypeScript's port has a separate `extractionOperations.token`).
 
+use crate::store::error::Syscall;
 use std::cell::RefCell;
 use std::fs::File;
 use std::io::Write;
@@ -347,9 +348,10 @@ fn fill_stage(
         .create_new(true)
         .mode(0o600)
         .open(&archive_path)?;
-    owned
-        .entries
-        .insert(ARCHIVE_FILE.to_owned(), identity(&file.metadata()?)?);
+    owned.entries.insert(
+        ARCHIVE_FILE.to_owned(),
+        identity(&file.metadata().syscall("fstat")?)?,
+    );
     let state = Tee {
         file: RefCell::new(file),
         bytes: RefCell::new(0),
@@ -405,15 +407,20 @@ fn fill_stage(
         .create_new(true)
         .mode(0o600)
         .open(&marker_path)?;
-    owned
-        .entries
-        .insert(STORE_MARKER.to_owned(), identity(&handle.metadata()?)?);
-    handle.write_all(&encode_store_object_marker(&marker)?)?;
-    handle.sync_all()?;
+    owned.entries.insert(
+        STORE_MARKER.to_owned(),
+        identity(&handle.metadata().syscall("fstat")?)?,
+    );
+    handle
+        .write_all(&encode_store_object_marker(&marker)?)
+        .syscall("write")?;
+    handle.sync_all().syscall("fsync")?;
     // Through the handle: a path-based chmod would follow a symlink swapped in for the marker.
-    handle.set_permissions(
-        <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o444),
-    )?;
+    handle
+        .set_permissions(
+            <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o444),
+        )
+        .syscall("fchmod")?;
     drop(handle);
     chmod_owned(stage_root, 0o555, &owned.root)?;
     Ok(marker)

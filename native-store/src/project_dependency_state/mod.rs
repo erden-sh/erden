@@ -4,6 +4,7 @@
 
 pub mod write;
 
+use crate::store::error::Syscall;
 use std::fs::{File, Metadata};
 use std::io::{self, Read};
 use std::os::unix::fs::MetadataExt;
@@ -401,7 +402,7 @@ pub fn read_file(path: &str, maximum: u64, kind: DocumentKind) -> StateOutcome<S
         ));
     }
     let mut file = File::open(path)?;
-    let opened = file.metadata()?;
+    let opened = file.metadata().syscall("fstat")?;
     if !same_node(&expected, &opened) || opened.size() > maximum {
         return Err(fail(
             StateErrorCode::StaleRevision,
@@ -411,7 +412,7 @@ pub fn read_file(path: &str, maximum: u64, kind: DocumentKind) -> StateOutcome<S
     let mut bytes = vec![0u8; opened.size() as usize];
     let mut offset = 0;
     while offset < bytes.len() {
-        let read = file.read(&mut bytes[offset..])?;
+        let read = file.read(&mut bytes[offset..]).syscall("read")?;
         if read == 0 {
             return Err(fail(
                 StateErrorCode::IoFailure,
@@ -420,7 +421,7 @@ pub fn read_file(path: &str, maximum: u64, kind: DocumentKind) -> StateOutcome<S
         }
         offset += read;
     }
-    let after_handle = identity(&file.metadata()?)?;
+    let after_handle = identity(&file.metadata().syscall("fstat")?)?;
     let after_path = identity(&lstat(path)?)?;
     if expected != after_handle || expected != after_path {
         return Err(fail(

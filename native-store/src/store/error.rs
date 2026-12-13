@@ -68,9 +68,18 @@ impl Cause {
         }
     }
 
-    /// The Node.js system error of a failed system call: `code` is libuv's errno name.
+    /// The Node.js system error of a failed system call: `code` is libuv's errno name. Its message is Node.js's
+    /// (`<code>: <description>, <syscall>`) for a descriptor operation tagged with [`Syscall::syscall`], which has no
+    /// path; any other system call's message has the absolute path Node.js adds, which `causesBelow` blanks.
     #[cfg(unix)]
     pub fn io(error: &std::io::Error) -> Self {
+        if let Some(failed) = error
+            .get_ref()
+            .and_then(|inner| inner.downcast_ref::<SyscallError>())
+        {
+            let (code, description) = system_error(failed.errno);
+            return Self::new(code, format!("{code}: {description}, {}", failed.syscall));
+        }
         match error.raw_os_error() {
             Some(errno) => Self::new(errno_name(errno), ""),
             None => Self::new("", error.to_string()),
@@ -78,51 +87,63 @@ impl Cause {
     }
 }
 
+/// A failed descriptor operation: the errno and Node.js's name of the system call.
+#[cfg(unix)]
+#[derive(Debug)]
+pub struct SyscallError {
+    pub errno: i32,
+    pub syscall: &'static str,
+}
+
+#[cfg(unix)]
+impl std::fmt::Display for SyscallError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (code, description) = system_error(self.errno);
+        write!(formatter, "{code}: {description}, {}", self.syscall)
+    }
+}
+
+#[cfg(unix)]
+impl std::error::Error for SyscallError {}
+
+/// Tags a descriptor operation's failure with the system call Node.js names in its message (`fsync`, `fchmod`,
+/// `fstat`, `read`, `write`). The error keeps its kind.
+#[cfg(unix)]
+pub trait Syscall<T> {
+    fn syscall(self, name: &'static str) -> std::io::Result<T>;
+}
+
+#[cfg(unix)]
+impl<T> Syscall<T> for std::io::Result<T> {
+    fn syscall(self, name: &'static str) -> std::io::Result<T> {
+        self.map_err(|error| match error.raw_os_error() {
+            Some(errno) => std::io::Error::new(
+                error.kind(),
+                SyscallError {
+                    errno,
+                    syscall: name,
+                },
+            ),
+            None => error,
+        })
+    }
+}
+
+/// libuv's name and description of a Linux errno (`util.getSystemErrorMap()`, src/store/system_errors.rs).
+#[cfg(unix)]
+fn system_error(errno: i32) -> (&'static str, &'static str) {
+    super::system_errors::SYSTEM_ERRORS
+        .iter()
+        .find(|(number, _, _)| *number == errno)
+        .map_or(("UNKNOWN", "unknown error"), |(_, code, description)| {
+            (code, description)
+        })
+}
+
 /// libuv's name of a Linux errno, as a Node.js system error's `code`.
 #[cfg(unix)]
 pub fn errno_name(errno: i32) -> &'static str {
-    match errno {
-        libc::EPERM => "EPERM",
-        libc::ENOENT => "ENOENT",
-        libc::ESRCH => "ESRCH",
-        libc::EINTR => "EINTR",
-        libc::EIO => "EIO",
-        libc::ENXIO => "ENXIO",
-        libc::E2BIG => "E2BIG",
-        libc::EBADF => "EBADF",
-        libc::EAGAIN => "EAGAIN",
-        libc::ENOMEM => "ENOMEM",
-        libc::EACCES => "EACCES",
-        libc::EFAULT => "EFAULT",
-        libc::EBUSY => "EBUSY",
-        libc::EEXIST => "EEXIST",
-        libc::EXDEV => "EXDEV",
-        libc::ENODEV => "ENODEV",
-        libc::ENOTDIR => "ENOTDIR",
-        libc::EISDIR => "EISDIR",
-        libc::EINVAL => "EINVAL",
-        libc::ENFILE => "ENFILE",
-        libc::EMFILE => "EMFILE",
-        libc::ENOTTY => "ENOTTY",
-        libc::ETXTBSY => "ETXTBSY",
-        libc::EFBIG => "EFBIG",
-        libc::ENOSPC => "ENOSPC",
-        libc::ESPIPE => "ESPIPE",
-        libc::EROFS => "EROFS",
-        libc::EMLINK => "EMLINK",
-        libc::EPIPE => "EPIPE",
-        libc::ERANGE => "ERANGE",
-        libc::ENAMETOOLONG => "ENAMETOOLONG",
-        libc::ENOSYS => "ENOSYS",
-        libc::ENOTEMPTY => "ENOTEMPTY",
-        libc::ELOOP => "ELOOP",
-        libc::EOVERFLOW => "EOVERFLOW",
-        libc::EOPNOTSUPP => "ENOTSUP",
-        libc::ECANCELED => "ECANCELED",
-        libc::EDQUOT => "EDQUOT",
-        libc::EILSEQ => "EILSEQ",
-        _ => "UNKNOWN",
-    }
+    system_error(errno).0
 }
 
 /// `LocalPackageStoreError`: a code, the TypeScript message, and the errors below it (`cause`), outermost first.

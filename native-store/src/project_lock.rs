@@ -1,6 +1,7 @@
 //! packages/project/src/project-lock: reading the project's `erden.lock` with the root, residue and identity checks
 //! of `ProjectLockService.inspect`.
 
+use crate::store::error::Syscall;
 use std::fs::{File, Metadata};
 use std::io::{self, Read};
 use std::os::unix::fs::MetadataExt;
@@ -386,7 +387,7 @@ pub fn read_handle(path: &str, maximum: u64) -> LockOutcome<AuthenticatedFile> {
         ));
     }
     let mut file = File::open(path)?;
-    let opened = file.metadata()?;
+    let opened = file.metadata().syscall("fstat")?;
     if !same_identity(&expected, &opened) || opened.size() > maximum {
         return Err(coded(
             ProjectLockErrorCode::Invalid,
@@ -396,7 +397,7 @@ pub fn read_handle(path: &str, maximum: u64) -> LockOutcome<AuthenticatedFile> {
     let mut bytes = vec![0u8; opened.size() as usize];
     let mut offset = 0;
     while offset < bytes.len() {
-        let read = file.read(&mut bytes[offset..])?;
+        let read = file.read(&mut bytes[offset..]).syscall("read")?;
         if read == 0 {
             return Err(coded(
                 ProjectLockErrorCode::IoFailure,
@@ -405,7 +406,7 @@ pub fn read_handle(path: &str, maximum: u64) -> LockOutcome<AuthenticatedFile> {
         }
         offset += read;
     }
-    let after_handle = identity(&file.metadata()?)?;
+    let after_handle = identity(&file.metadata().syscall("fstat")?)?;
     let after_path = identity(&lstat(path)?)?;
     if expected != after_handle || expected != after_path {
         return Err(coded(
@@ -660,11 +661,13 @@ fn write_handle(path: &str, bytes: &[u8]) -> LockOutcome<AuthenticatedFile> {
             written_bytes = offset;
         }
         let stage = handle.take().expect("open");
-        stage.sync_all()?;
+        stage.sync_all().syscall("fsync")?;
         #[cfg(test)]
         tests::after_stage_sync(path);
         // Through the handle: a path-based chmod would follow a symlink swapped in for the stage.
-        stage.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(0o644))?;
+        stage
+            .set_permissions(std::os::unix::fs::PermissionsExt::from_mode(0o644))
+            .syscall("fchmod")?;
         let written = read_handle(path, bytes.len() as u64)?;
         if created_identity.dev != written.identity.dev
             || created_identity.ino != written.identity.ino

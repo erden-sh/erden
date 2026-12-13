@@ -1,0 +1,6 @@
+{
+    "node": "v26.13.1",
+    "fsync": "EINVAL: invalid argument, fsync",
+    "write": "EBADF: bad file descriptor, write",
+    "read": "EBADF: bad file descriptor, read"
+}
