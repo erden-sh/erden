@@ -45,11 +45,36 @@ export const PORTED_PERMISSIVE = Object.freeze([
 ]);
 
 /**
- * Weak or file-level copyleft and share-alike content (LGPL-*, MPL-*, CDDL-*, CC-BY-SA-*). Incorporated code may carry
- * one only as an alternative that is not selected: the copyleft exceptions the spec allows for crates never apply to
- * ported code.
+ * Licenses ported code may carry only as an alternative that is not selected, as a closed list of SPDX identifiers (an
+ * identifier merely shaped like one, `MPL-999.0`, is unclassified and refused):
+ * - weak or file-level copyleft and share-alike content (LGPL, MPL, CDDL, CC-BY-SA): the copyleft exceptions the spec
+ *   allows for crates never apply to ported code;
+ * - CC-BY, which is permissive but needs the owner's approval for code, so it is never selected for ported code.
  */
-const PORTED_ALTERNATIVE_ONLY = Object.freeze([/^LGPL-/u, /^MPL-/u, /^CDDL-/u, /^CC-BY-SA-/u]);
+const PORTED_ALTERNATIVE_ONLY = Object.freeze([
+    'CC-BY-1.0',
+    'CC-BY-2.0',
+    'CC-BY-2.5',
+    'CC-BY-3.0',
+    'CC-BY-4.0',
+    'CC-BY-SA-1.0',
+    'CC-BY-SA-2.0',
+    'CC-BY-SA-2.5',
+    'CC-BY-SA-3.0',
+    'CC-BY-SA-4.0',
+    'CDDL-1.0',
+    'CDDL-1.1',
+    'LGPL-2.0-only',
+    'LGPL-2.0-or-later',
+    'LGPL-2.1-only',
+    'LGPL-2.1-or-later',
+    'LGPL-3.0-only',
+    'LGPL-3.0-or-later',
+    'MPL-1.0',
+    'MPL-1.1',
+    'MPL-2.0',
+    'MPL-2.0-no-copyleft-exception',
+]);
 
 /**
  * The banned class: strong, network or infectious copyleft and source-available licenses, refused in any position of
@@ -88,7 +113,8 @@ function expressionLeaves(node) {
  * section 3):
  * - no identifier of the banned class may appear anywhere in the expression, not even as an unselected alternative;
  * - every other identifier must be classified: permissive (`PORTED_PERMISSIVE`) or weak copyleft, the latter only as
- *   an alternative that is not selected; an unknown identifier, a `LicenseRef-*` and a `WITH` exception are refused;
+ *   an alternative that is not selected (`PORTED_ALTERNATIVE_ONLY`, CC-BY included); an unknown identifier, a
+ *   `LicenseRef-*` and a `WITH` exception are refused;
  * - the selection is the native front's license policy's (license-policy.json, read with
  *   reasoner/qualification/license-policy.mjs, as code, so no content-only license), and every selected license must
  *   be permissive, whatever that policy or an exception in it allows for crates.
@@ -111,9 +137,7 @@ export function portedLicenseSelection(key, entry, root = repository) {
                 `ported code takes no license exception, not ${leaf.license} WITH ${leaf.exception}: ${component}`,
             );
         }
-        const classified =
-            PORTED_PERMISSIVE.includes(leaf.license) ||
-            PORTED_ALTERNATIVE_ONLY.some((pattern) => pattern.test(leaf.license));
+        const classified = PORTED_PERMISSIVE.includes(leaf.license) || PORTED_ALTERNATIVE_ONLY.includes(leaf.license);
         if (!classified) {
             throw new Error(`${leaf.license} is not a classified license for ported code: ${component}`);
         }

@@ -581,6 +581,10 @@ test('every Rust file with third-party code is in PORTED.json, with its license 
         'MulanPSL-2.0 OR MIT',
         'Apache-2.0 WITH LLVM-exception',
         'MIT AND MPL-2.0',
+        'MIT OR MPL-999.0',
+        'MIT OR LGPL-made-up',
+        'MIT OR CDDL-not-a-license',
+        'MIT OR CC-BY-SA-999.0',
     ]) {
         edit((ported) => {
             ported.entries['n3@2.1.1'].license = license;
@@ -595,6 +599,8 @@ test('every Rust file with third-party code is in PORTED.json, with its license 
         'ISC',
         'MIT OR LGPL-2.1-or-later',
         'MIT OR MPL-2.0',
+        'MIT OR CC-BY-4.0',
+        'MIT OR CC-BY-SA-4.0',
         'Unlicense',
         'BSL-1.0',
     ]) {
