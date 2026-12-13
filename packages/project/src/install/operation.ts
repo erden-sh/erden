@@ -30,6 +30,7 @@ import type { ApplicationOperation } from '../index.js';
 import {
     nodeProjectDependencyStateService,
     isProjectDependencyStateError,
+    type ProjectDependencyStateError,
     type ProjectDependencyStateInspection,
     type ProjectDependencyStateServiceShape,
 } from '../project-dependency-state/index.js';
@@ -87,7 +88,9 @@ export interface InstallProjectRuntime {
 export type InstallProjectStateShape = Pick<
     ProjectDependencyStateServiceShape,
     'inspect' | 'recheck' | 'write' | 'recover'
->;
+> &
+    // The project install lock; a state service without one (a test double) runs unlocked.
+    Partial<Pick<ProjectDependencyStateServiceShape, 'exclusive'>>;
 
 const TRANSACTION_RESIDUE_PREFIX = '.erden.dependencies.';
 const MAXIMUM_RESIDUE_SEARCH_DEPTH = 64;
@@ -797,113 +800,152 @@ function runInstallProject(
             ...(options.manifestPath === undefined ? {} : { explicitPath: options.manifestPath }),
             toolchain,
         };
-        // An interrupted install leaves a transaction that read-only inspection refuses. Install is the writer, so it
-        // runs the existing writer recovery first: authenticated residue rolls back or forward, and install proceeds.
-        let state = yield* states.inspect(selection).pipe(
-            Effect.catch((cause) =>
-                isProjectDependencyStateError(cause) && cause.code === 'PROJECT_DEPENDENCY_STATE_TRANSACTION_PRESENT'
-                    ? states.recover(selection).pipe(
-                          Effect.catch((recoveryCause) =>
-                              Effect.promise(async () =>
-                                  runtime.transactionResidue === undefined
-                                      ? []
-                                      : await runtime
-                                            .transactionResidue({
-                                                ...(options.from === undefined ? {} : { from: options.from }),
-                                                ...(options.manifestPath === undefined
-                                                    ? {}
-                                                    : { manifestPath: options.manifestPath }),
-                                            })
-                                            .catch(() => []),
-                              ).pipe(
-                                  Effect.flatMap((residue) =>
-                                      Effect.fail(new InstallProjectTransactionPendingError(residue, recoveryCause)),
+        // The whole install, from reading the manifest and erden.lock to registering and materializing them, holds
+        // the project's install lock, so another install, add, remove or update of this project never interleaves.
+        return yield* states.exclusive === undefined
+            ? lockedInstall(undefined)
+            : states
+                  .exclusive(selection, (projectRoot) => lockedInstall(projectRoot))
+                  .pipe(Effect.mapError(installLockFailure));
+        function lockedInstall(lockedRoot: string | undefined) {
+            return Effect.gen(function* () {
+                // An interrupted install leaves a transaction that read-only inspection refuses. Install is the writer, so it
+                // runs the existing writer recovery first: authenticated residue rolls back or forward, and install proceeds.
+                let state = yield* states.inspect(selection).pipe(
+                    Effect.catch((cause) =>
+                        isProjectDependencyStateError(cause) &&
+                        cause.code === 'PROJECT_DEPENDENCY_STATE_TRANSACTION_PRESENT'
+                            ? states.recover(selection).pipe(
+                                  Effect.catch((recoveryCause) =>
+                                      Effect.promise(async () =>
+                                          runtime.transactionResidue === undefined
+                                              ? []
+                                              : await runtime
+                                                    .transactionResidue({
+                                                        ...(options.from === undefined ? {} : { from: options.from }),
+                                                        ...(options.manifestPath === undefined
+                                                            ? {}
+                                                            : { manifestPath: options.manifestPath }),
+                                                    })
+                                                    .catch(() => []),
+                                      ).pipe(
+                                          Effect.flatMap((residue) =>
+                                              Effect.fail(
+                                                  new InstallProjectTransactionPendingError(residue, recoveryCause),
+                                              ),
+                                          ),
+                                      ),
                                   ),
-                              ),
-                          ),
-                      )
-                    : Effect.fail(stateInspectFailure(cause)),
-            ),
-        );
-        const prepare = Effect.gen(function* () {
-            let lockStatus: 'existing' | 'written' = 'existing';
-            if (state.lockInspection.status !== 'available') {
-                const rootChange = rootIdentityChange(state.lockInspection, state.project.manifest);
-                if (options.frozenLockfile) {
+                              )
+                            : Effect.fail(stateInspectFailure(cause)),
+                    ),
+                );
+                if (lockedRoot !== undefined && state.project.projectRoot !== lockedRoot) {
                     return yield* Effect.fail(
                         new InstallProjectError(
-                            'INSTALL_PROJECT_FROZEN_LOCK_REQUIRED',
-                            rootChange === ''
-                                ? 'A canonical matching erden.lock is required by frozen-lockfile mode'
-                                : `A canonical matching erden.lock is required by frozen-lockfile mode${rootChange}; run erden install without --frozen-lockfile to re-lock the renamed root, then commit erden.lock`,
+                            'INSTALL_PROJECT_STORE_FAILURE',
+                            'The project changed while install was taking its lock; run the command again',
                         ),
                     );
                 }
-                const dependencyCount = Object.keys(state.project.manifest.dependencies).length;
-                let lock: LockfileV1;
-                if (dependencyCount === 0) {
-                    lock = yield* Effect.try({
-                        try: () => makeEmptyLockfile(state.project.manifest, toolchain),
-                        catch: mapFailure(
-                            'INSTALL_PROJECT_RESOLUTION_FAILED',
-                            'The canonical empty dependency closure could not be resolved',
-                        ),
-                    });
-                } else {
-                    if (options.offline) {
-                        return yield* Effect.fail(
-                            new InstallProjectError(
-                                'INSTALL_PROJECT_OFFLINE_LOCK_REQUIRED',
-                                rootChange === ''
-                                    ? 'Offline install requires a canonical matching erden.lock for nonempty dependencies'
-                                    : `Offline install requires a canonical matching erden.lock for nonempty dependencies${rootChange}; run erden install without --offline to re-lock the renamed root`,
-                            ),
-                        );
+                const prepare = Effect.gen(function* () {
+                    let lockStatus: 'existing' | 'written' = 'existing';
+                    if (state.lockInspection.status !== 'available') {
+                        const rootChange = rootIdentityChange(state.lockInspection, state.project.manifest);
+                        if (options.frozenLockfile) {
+                            return yield* Effect.fail(
+                                new InstallProjectError(
+                                    'INSTALL_PROJECT_FROZEN_LOCK_REQUIRED',
+                                    rootChange === ''
+                                        ? 'A canonical matching erden.lock is required by frozen-lockfile mode'
+                                        : `A canonical matching erden.lock is required by frozen-lockfile mode${rootChange}; run erden install without --frozen-lockfile to re-lock the renamed root, then commit erden.lock`,
+                                ),
+                            );
+                        }
+                        const dependencyCount = Object.keys(state.project.manifest.dependencies).length;
+                        let lock: LockfileV1;
+                        if (dependencyCount === 0) {
+                            lock = yield* Effect.try({
+                                try: () => makeEmptyLockfile(state.project.manifest, toolchain),
+                                catch: mapFailure(
+                                    'INSTALL_PROJECT_RESOLUTION_FAILED',
+                                    'The canonical empty dependency closure could not be resolved',
+                                ),
+                            });
+                        } else {
+                            if (options.offline) {
+                                return yield* Effect.fail(
+                                    new InstallProjectError(
+                                        'INSTALL_PROJECT_OFFLINE_LOCK_REQUIRED',
+                                        rootChange === ''
+                                            ? 'Offline install requires a canonical matching erden.lock for nonempty dependencies'
+                                            : `Offline install requires a canonical matching erden.lock for nonempty dependencies${rootChange}; run erden install without --offline to re-lock the renamed root`,
+                                    ),
+                                );
+                            }
+                            const resolved = yield* resolver
+                                .resolve({
+                                    manifest: state.project.manifest,
+                                    toolchain,
+                                    ...(state.lockInspection.lock === null
+                                        ? {}
+                                        : { existingLock: state.lockInspection.lock }),
+                                })
+                                .pipe(Effect.mapError(resolutionFailure));
+                            lock = resolved.lock;
+                        }
+                        const written = yield* states
+                            .write({
+                                revision: state.revision,
+                                manifest: { kind: 'preserve' },
+                                lock,
+                            })
+                            .pipe(
+                                Effect.mapError(
+                                    stateFailure('The canonical project dependency state could not be published'),
+                                ),
+                            );
+                        state = written.state;
+                        lockStatus = 'written';
                     }
-                    const resolved = yield* resolver
-                        .resolve({
-                            manifest: state.project.manifest,
-                            toolchain,
-                            ...(state.lockInspection.lock === null ? {} : { existingLock: state.lockInspection.lock }),
-                        })
-                        .pipe(Effect.mapError(resolutionFailure));
-                    lock = resolved.lock;
-                }
-                const written = yield* states
-                    .write({
-                        revision: state.revision,
-                        manifest: { kind: 'preserve' },
-                        lock,
-                    })
-                    .pipe(
-                        Effect.mapError(stateFailure('The canonical project dependency state could not be published')),
-                    );
-                state = written.state;
-                lockStatus = 'written';
-            }
-            return Object.freeze({ state, lockStatus });
-        });
-        const initialRevision = state.revision;
-        const prepared = yield* Effect.matchEffect(prepare, {
-            onFailure: (failure) =>
-                states.recheck({ revision: initialRevision }).pipe(
-                    Effect.mapError(
-                        stateFailure('The project dependency state changed while install was preparing its lock'),
-                    ),
-                    Effect.flatMap(() => Effect.fail(failure)),
-                ),
-            onSuccess: Effect.succeed,
-        });
-        return yield* committed.installCommitted({
-            state: prepared.state,
-            toolchain,
-            ...(options.storeRoot === undefined ? {} : { storeRoot: options.storeRoot }),
-            offline: options.offline,
-            frozenLockfile: options.frozenLockfile,
-            lockStatus: prepared.lockStatus,
-            lockCleanup: 'clean',
-        });
+                    return Object.freeze({ state, lockStatus });
+                });
+                const initialRevision = state.revision;
+                const prepared = yield* Effect.matchEffect(prepare, {
+                    onFailure: (failure) =>
+                        states.recheck({ revision: initialRevision }).pipe(
+                            Effect.mapError(
+                                stateFailure(
+                                    'The project dependency state changed while install was preparing its lock',
+                                ),
+                            ),
+                            Effect.flatMap(() => Effect.fail(failure)),
+                        ),
+                    onSuccess: Effect.succeed,
+                });
+                return yield* committed.installCommitted({
+                    state: prepared.state,
+                    toolchain,
+                    ...(options.storeRoot === undefined ? {} : { storeRoot: options.storeRoot }),
+                    offline: options.offline,
+                    frozenLockfile: options.frozenLockfile,
+                    lockStatus: prepared.lockStatus,
+                    lockCleanup: 'clean',
+                });
+            });
+        }
     });
+}
+
+function installLockFailure(error: InstallProjectError | ProjectDependencyStateError): InstallProjectError {
+    if (!isProjectDependencyStateError(error)) {
+        return error;
+    }
+    // Another install or dependency change of this project is running: the store-failure code, whose recovery names a
+    // concurrent Erden process, as a concurrent registration already reports.
+    return error.code === 'PROJECT_DEPENDENCY_STATE_BUSY'
+        ? new InstallProjectError('INSTALL_PROJECT_STORE_FAILURE', error.message, error)
+        : stateInspectFailure(error);
 }
 
 export interface InstallProjectServiceShape {

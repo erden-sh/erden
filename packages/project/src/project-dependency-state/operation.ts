@@ -33,6 +33,7 @@ import {
     type ProjectDependencyStateFileSystemPort,
     type ProjectDependencyStateNodeOperations,
 } from './filesystem.js';
+import { acquireProjectInstallLock } from './install-lock.js';
 import type {
     InspectProjectDependencyStateInput,
     ProjectDependencyStateInspection,
@@ -2576,6 +2577,15 @@ export interface ProjectDependencyStateServiceShape {
     readonly recover: (
         input: RecoverProjectDependencyStateInput,
     ) => Effect.Effect<ProjectDependencyStateInspection, ProjectDependencyStateError>;
+    /**
+     * Runs `use` while holding the install lock of the project `input` selects (install-lock.ts), passing that
+     * project's root; fails with PROJECT_DEPENDENCY_STATE_BUSY while another command holds it. Every writer of a
+     * project's dependency state or install runs inside this, from its first inspect to its last recheck.
+     */
+    readonly exclusive: <Value, Failure>(
+        input: InspectProjectDependencyStateInput,
+        use: (projectRoot: string) => Effect.Effect<Value, Failure>,
+    ) => Effect.Effect<Value, Failure | ProjectDependencyStateError>;
 }
 
 export const ProjectDependencyStateService = Context.Service<ProjectDependencyStateServiceShape>(
@@ -2596,6 +2606,28 @@ export function makeProjectDependencyStateService(
             fromAbortablePromise(async (signal) => await writePromise(input, fileSystem, signal)),
         recover: (input: RecoverProjectDependencyStateInput) =>
             fromAbortablePromise(async (signal) => await recoverPromise(input, fileSystem, signal)),
+        exclusive: <Value, Failure>(
+            input: InspectProjectDependencyStateInput,
+            use: (projectRoot: string) => Effect.Effect<Value, Failure>,
+        ) =>
+            Effect.acquireUseRelease(
+                fromAbortablePromise(async () => {
+                    let options: InspectOptionsSnapshot;
+                    try {
+                        options = inspectOptions(input);
+                    } catch (cause) {
+                        throw new ProjectDependencyStateError(
+                            'PROJECT_DEPENDENCY_STATE_INVALID_INPUT',
+                            'The project dependency state options are invalid',
+                            cause,
+                        );
+                    }
+                    const location = await discoverLocation(fileSystem.operations, options);
+                    return await acquireProjectInstallLock(fileSystem.operations, location.projectRoot);
+                }),
+                (lease) => use(lease.projectRoot),
+                (lease) => Effect.promise(async () => await lease.release()),
+            ),
     });
 }
 

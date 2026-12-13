@@ -149,6 +149,29 @@ refused with `STORE_ROLLBACK_UNSAFE` until the marker was removed by hand (on ma
   its link, and recovers it as before. A younger one still reports `STORE_REFERENCE_BUSY`; a stage that does not
   decode was never complete, so no process can link it, and it is removed.
 
+### One project: the install lock
+
+Two commands that change one project (`install`, `add`, `remove`, `update`) never run at the same time. Each holds
+`.erden.install-lock.json` in the project root from reading the manifest and `erden.lock` until its install is
+registered and materialized, and refuses while another holds it: install with `INSTALL_PROJECT_STORE_FAILURE`, the
+dependency commands with `PROJECT_DEPENDENCIES_STATE_UNAVAILABLE`, both with the message "Another Erden command is
+installing or changing this project; run the command again when it finishes". A refused command has read and written
+nothing. Without it, an install that had read an older `erden.lock` could register it as the successor of a newer
+install's generation, or materialize it over the newer `.erden`, and then fail its final revision check, leaving both
+behind (on main as well).
+
+The lock is created exclusively (`wx`) and holds `{"format":"erden.project-install-lock/v1","token","pid","hostname"}`.
+Its holder touches it every minute. It counts as abandoned when its process is gone (same host, no such process ID) or
+it has not been touched for 10 minutes, the store's rule for its own abandoned stages; an abandoned lock is taken over
+by renaming it to a name of the taker's own and removing it only if that is the same file that was judged abandoned.
+The name starts with neither `.erden.dependencies.` nor `.erden.stage-`/`.erden.backup-`, so released CLIs, which do
+not know the lock, ignore it (and do not take it). Residual risk: a released CLI, or a hand edit of the manifest or
+`erden.lock` during an install, is not serialized; the install's final revision check then fails as before, and the
+registration and `.erden` it wrote stay until the next install. A holder stopped for 10 minutes (for example with
+SIGSTOP, or on another host sharing the project) can lose its lock. `project-install-lock.test.ts` stops an install
+before it registers and before it materializes, and checks that another install and a dependency change are refused
+without a trace, that the first completes with a consistent registration and `.erden`, and the crash and age rules.
+
 ## Migration
 
 None. The first refresh on a store an earlier release wrote reads one file of each registration ID to learn its
@@ -165,6 +188,7 @@ verified the same way (a line counts only when the ID is the digest of its manif
 the named file's `lstat`), the same per-project
 lookup, the same rule for unreadable registrations (refuse under an ID the invocation computes, otherwise ignore with
 the warning) and boundary check for refresh, the same recovery of an abandoned administration stage,
-and the full scan for status and prune. The cross-implementation diff (`bench/cli/diff.mjs`) should cover a store with
+and the full scan for status and prune. It must also take the project install lock (same file, record and abandonment rule) around every
+command that changes a project. The cross-implementation diff (`bench/cli/diff.mjs`) should cover a store with
 unrelated, corrupt and in-flight registrations, a project registered under a non-default manifest name, and a damaged
 cache.
