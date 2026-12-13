@@ -158,18 +158,18 @@ export const SHARED_LOCATIONS = Object.freeze([
     { name: 'ERDEN_FRONT_CACHE' },
     // Where a developer asks the report fixtures to be recorded or dumped
     // (packages/project/test/check-main-reports.test.ts).
-    { name: 'ERDEN_CHECK_MAIN_REPORTS_RECORD' },
-    { name: 'ERDEN_CHECK_MAIN_REPORTS_DUMP' },
+    { name: 'ERDEN_CHECK_MAIN_REPORTS_RECORD', output: true },
+    { name: 'ERDEN_CHECK_MAIN_REPORTS_DUMP', output: true },
     // The optional qualification tests' binaries and the files they write (reasoner/qualification).
     { name: 'ERDEN_REASONER_BASELINE_BIN' },
     { name: 'ERDEN_REASONER_FORCE_HORN_BIN' },
-    { name: 'ERDEN_REASONER_TIMING_REPORT' },
-    { name: 'HORN_DIFFERENTIAL_LOG' },
+    { name: 'ERDEN_REASONER_TIMING_REPORT', output: true },
+    { name: 'HORN_DIFFERENTIAL_LOG', output: true },
     // GitHub Actions' job summary, where a CI run's warnings go (scripts/lib/ci-warning.mjs).
-    { name: 'GITHUB_STEP_SUMMARY' },
+    { name: 'GITHUB_STEP_SUMMARY', output: true },
     // Where the determinism request set is written (pnpm run determinism:requests, in the gate and
     // .github/workflows/reasoner-build.yml).
-    { name: 'ERDEN_DETERMINISM_REQUESTS_OUT' },
+    { name: 'ERDEN_DETERMINISM_REQUESTS_OUT', output: true },
 ]);
 
 /** The temporary-directory variables: kept when outside the user's home, otherwise moved into TOOL_CACHE_ROOT. */
@@ -299,6 +299,19 @@ export function testEnvironment(
                   });
     }
     const ownTemporary = paths.join(cacheRoot, 'tmp');
+    {
+        // The run's own temporary directory is where a refused one is moved: check it as a shared location is.
+        const real = realLocation(ownTemporary, paths);
+        // (The worktree, and so this directory, may itself be under the home; only the Erden directories are refused.)
+        if (
+            protectedDirectories.some(
+                (directory) =>
+                    isInside(real, directory, paths) || isInside(real, realLocation(directory, paths), paths),
+            )
+        ) {
+            throw new Error(`${ownTemporary} leads into the user's Erden directories; remove that link`);
+        }
+    }
     for (const name of TEMPORARY_VARIABLES) {
         const value = read(name);
         if (value === undefined) {
@@ -331,7 +344,11 @@ export function testEnvironment(
 }
 
 /** A kept location's value, resolved, after checking it as SHARED_LOCATIONS says. */
-function sharedLocation({ name, kind: expected, command }, value, { paths, kind, protectedDirectories, realLocation }) {
+function sharedLocation(
+    { name, kind: expected, command, output },
+    value,
+    { paths, kind, protectedDirectories, realLocation },
+) {
     if (command === true && /^[\w.-]+$/u.test(value)) {
         return value;
     }
@@ -361,7 +378,52 @@ function sharedLocation({ name, kind: expected, command }, value, { paths, kind,
     ) {
         refuse("is in the user's Erden directories");
     }
+    // A location a run writes into: an existing link below it that leads into the Erden directories would be followed
+    // by the writer, so it is refused too.
+    if (output === true && kind(resolved) === 'directory') {
+        const linked = linkInto(resolved, paths, protectedDirectories, realLocation);
+        if (linked !== undefined) {
+            refuse(`holds ${linked}, a link into the user's Erden directories`);
+        }
+    }
     return resolved;
+}
+
+/** The first symbolic link below `directory` whose target is in `protectedDirectories`, or undefined. */
+function linkInto(directory, paths, protectedDirectories, realLocation) {
+    const pending = [directory];
+    let visited = 0;
+    while (pending.length > 0) {
+        const current = pending.pop();
+        let entries;
+        try {
+            entries = readdirSync(current, { withFileTypes: true });
+        } catch {
+            continue;
+        }
+        for (const entry of entries) {
+            visited += 1;
+            if (visited > 100_000) {
+                throw new Error(`${directory} holds too many entries to check for links into the Erden directories`);
+            }
+            const path = paths.join(current, entry.name);
+            if (entry.isSymbolicLink()) {
+                const real = realLocation(path, paths);
+                if (
+                    protectedDirectories.some(
+                        (protectedDirectory) =>
+                            isInside(real, protectedDirectory, paths) ||
+                            isInside(real, realLocation(protectedDirectory, paths), paths),
+                    )
+                ) {
+                    return path;
+                }
+            } else if (entry.isDirectory()) {
+                pending.push(path);
+            }
+        }
+    }
+    return undefined;
 }
 
 /**
@@ -520,14 +582,25 @@ export function isolateProcessHome({ prefix = 'erden-isolated-home-', keep = [] 
 /** The Erden directories in the user's real home that a test run must leave alone, for `environment`. */
 export function userErdenDirectories(environment = process.env, home = homedir(), platform = process.platform) {
     if (platform === 'win32') {
-        const local = environment.LOCALAPPDATA ?? win32.join(home, 'AppData', 'Local');
-        return [win32.join(local, 'Erden')];
+        // The default location always, and LOCALAPPDATA's too when the environment moves it.
+        const directories = [win32.join(home, 'AppData', 'Local', 'Erden')];
+        if (environment.LOCALAPPDATA !== undefined && environment.LOCALAPPDATA !== '') {
+            directories.push(win32.join(environment.LOCALAPPDATA, 'Erden'));
+        }
+        return [...new Set(directories)];
     }
-    return [
-        posix.join(environment.XDG_CONFIG_HOME ?? posix.join(home, '.config'), 'erden'),
-        posix.join(environment.XDG_CACHE_HOME ?? posix.join(home, '.cache'), 'erden'),
-        posix.join(environment.XDG_DATA_HOME ?? posix.join(home, '.local', 'share'), 'erden'),
+    // The default locations always, and the XDG ones too when the environment moves them: a run told to use other
+    // XDG directories must still leave the defaults alone.
+    const directories = [
+        posix.join(home, '.config', 'erden'),
+        posix.join(home, '.cache', 'erden'),
+        posix.join(home, '.local', 'share', 'erden'),
+        ...['XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'XDG_DATA_HOME']
+            .map((name) => environment[name])
+            .filter((value) => value !== undefined && value !== '')
+            .map((value) => posix.join(value, 'erden')),
     ];
+    return [...new Set(directories)];
 }
 
 /**

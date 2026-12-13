@@ -444,7 +444,7 @@ test('a real npm install in an isolated script leaves a hostile home untouched',
     });
 });
 
-test('the Erden directories are the XDG ones on Linux and macOS and the LOCALAPPDATA one on Windows', () => {
+test('the Erden directories are the default and XDG ones on Linux and macOS and the default and LOCALAPPDATA ones on Windows', () => {
     const home = posix.join(posix.sep, 'erden-test-root', 'home');
     for (const platform of ['linux', 'darwin']) {
         assert.deepEqual(userErdenDirectories({}, home, platform), [
@@ -460,6 +460,9 @@ test('the Erden directories are the XDG ones on Linux and macOS and the LOCALAPP
         XDG_DATA_HOME: posix.join(xdg, 'd'),
     };
     assert.deepEqual(userErdenDirectories(environment, home, 'linux'), [
+        posix.join(home, '.config', 'erden'),
+        posix.join(home, '.cache', 'erden'),
+        posix.join(home, '.local', 'share', 'erden'),
         posix.join(xdg, 'c', 'erden'),
         posix.join(xdg, 'k', 'erden'),
         posix.join(xdg, 'd', 'erden'),
@@ -470,6 +473,7 @@ test('the Erden directories are the XDG ones on Linux and macOS and the LOCALAPP
     ]);
     const local = win32.join('D:\\', 'local');
     assert.deepEqual(userErdenDirectories({ ...environment, LOCALAPPDATA: local }, windowsHome, 'win32'), [
+        win32.join(windowsHome, 'AppData', 'Local', 'Erden'),
         win32.join(local, 'Erden'),
     ]);
 });
@@ -637,6 +641,47 @@ test(
             mkdirSync(join(config, 'cargo'));
             symlinkSync(join(config, 'cargo'), join(home, '.cargo'));
             assert.throws(() => testEnvironment({}, options), /CARGO_HOME=.* is in the user's Erden directories/u);
+        } finally {
+            rmSync(base, { recursive: true, force: true });
+        }
+    },
+);
+
+test(
+    'the isolation refuses a linked own temporary, links below an output directory, and the defaults under XDG overrides',
+    { skip: process.platform === 'win32' },
+    () => {
+        const base = mkdtempSync(join(tmpdir(), 'erden-isolation-round3-'));
+        try {
+            const home = join(base, 'home');
+            const config = join(home, '.config', 'erden');
+            mkdirSync(config, { recursive: true });
+            const options = { home, platform: 'linux', cacheRoot: join(base, 'tools'), create: false };
+            const refused = /in the user's Erden directories/u;
+            // XDG_CONFIG_HOME elsewhere: the default ~/.config/erden stays protected.
+            assert.throws(
+                () =>
+                    testEnvironment(
+                        {
+                            XDG_CONFIG_HOME: join(base, 'alternate-config'),
+                            ERDEN_REASONER_TIMING_REPORT: join(config, 'timing.json'),
+                        },
+                        options,
+                    ),
+                refused,
+            );
+            // An output directory holding a link into an Erden directory.
+            const dump = join(base, 'reports');
+            mkdirSync(dump);
+            symlinkSync(join(config, 'state.json'), join(dump, 'synthetic-chain.txt'));
+            assert.throws(
+                () => testEnvironment({ ERDEN_CHECK_MAIN_REPORTS_DUMP: dump }, options),
+                /holds .*synthetic-chain\.txt, a link into the user's Erden directories/u,
+            );
+            // The run's own temporary directory linked into an Erden directory, with a refused TMPDIR.
+            mkdirSync(join(base, 'tools'));
+            symlinkSync(config, join(base, 'tools', 'tmp'));
+            assert.throws(() => testEnvironment({ TMPDIR: home }, options), /leads into the user's Erden directories/u);
         } finally {
             rmSync(base, { recursive: true, force: true });
         }
