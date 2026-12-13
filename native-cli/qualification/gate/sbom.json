@@ -5332,6 +5332,10 @@
                 {
                     "name": "erden:selected-licenses",
                     "value": "MIT"
+                },
+                {
+                    "name": "erden:vendored-copy",
+                    "value": "native-query/vendor/spareval"
                 }
             ]
         },
@@ -5431,6 +5435,10 @@
                 {
                     "name": "erden:selected-licenses",
                     "value": "MIT"
+                },
+                {
+                    "name": "erden:vendored-copy",
+                    "value": "native-query/vendor/sparopt"
                 }
             ]
         },

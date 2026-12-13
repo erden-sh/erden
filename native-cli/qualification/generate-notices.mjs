@@ -204,7 +204,10 @@ function inventory(target, offline) {
                 if (expected !== item.manifest_path || vendored.version !== item.version) {
                     throw new Error(`${item.name} is a path dependency that is not one of Erden's own crates`);
                 }
-                return { item: { ...item, source: vendored.source }, linked: linked.has(item.id) };
+                return {
+                    item: { ...item, source: vendored.source, vendoredPath: vendored.path },
+                    linked: linked.has(item.id),
+                };
             }
             return { item, linked: linked.has(item.id) };
         })
@@ -239,6 +242,7 @@ function record({ item, linked }) {
         source: item.source,
         checksum: item.checksum ?? null,
         repository: item.repository ?? null,
+        vendoredPath: item.vendoredPath ?? null,
         linked,
         files: files.map(({ originalName, path, bytes, sha256 }) => ({ originalName, path, bytes, sha256 })),
     };
@@ -253,7 +257,8 @@ function noticeLine(entry) {
     const files = entry.files
         .map((file) => `licenses/${file.sha256}.txt (${file.originalName}, sha256:${file.sha256})`)
         .join(', ');
-    return `- ${entry.name} ${entry.version}: declared \`${entry.license}\`; selected ${entry.selected.map((license) => `\`${license}\``).join(' and ')}; ${files}`;
+    const vendored = entry.vendoredPath === null ? '' : `; a modified copy kept at ${entry.vendoredPath}`;
+    return `- ${entry.name} ${entry.version}: declared \`${entry.license}\`; selected ${entry.selected.map((license) => `\`${license}\``).join(' and ')}; ${files}${vendored}`;
 }
 
 /** Writes one notice set: THIRD-PARTY-NOTICES.md, licenses/ and sbom.json under `<qualification>/<set>/`. */
@@ -314,6 +319,7 @@ function writeSet(set, entries, targets, lock) {
                 { name: 'erden:linked', value: String(entry.linked) },
                 { name: 'erden:locked-source', value: entry.source },
                 { name: 'erden:selected-licenses', value: entry.selected.join(' AND ') },
+                ...(entry.vendoredPath === null ? [] : [{ name: 'erden:vendored-copy', value: entry.vendoredPath }]),
             ],
         })),
     };

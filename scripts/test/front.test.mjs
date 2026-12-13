@@ -330,3 +330,51 @@ test('no Cargo configuration reaches a front build for any release target', () =
         rmSync(scratch, { recursive: true, force: true });
     }
 });
+
+// The crates native-query vendors (license-policy.json `vendored`): the Oxigraph license texts their READMEs link to
+// ship beside them with the source, as native-query/vendor/PROVENANCE.json records them, and the gate front's notices
+// and SBOM carry each as the published crate it was copied from, marked as a modified copy.
+test('vendored crates keep their license texts and reach the gate front notices', () => {
+    const vendor = join(root, 'native-query', 'vendor');
+    const provenance = JSON.parse(readFileSync(join(vendor, 'PROVENANCE.json'), 'utf8'));
+    for (const [name, file] of Object.entries(provenance.files)) {
+        assert.equal(sha256(readFileSync(join(vendor, name))), `sha256:${file.sha256}`, name);
+        assert.ok(file.url.includes(`/${provenance.commit}/${name}`), file.url);
+    }
+    const policy = JSON.parse(readFileSync(join(root, 'native-cli', 'qualification', 'license-policy.json'), 'utf8'));
+    assert.deepEqual(
+        Object.keys(provenance.crates).sort(),
+        Object.entries(policy.vendored)
+            .map(([name, entry]) => `${name}@${entry.version}`)
+            .sort(),
+    );
+    const notices = readFileSync(join(root, 'native-cli', 'qualification', 'gate', 'THIRD-PARTY-NOTICES.md'), 'utf8');
+    const sbom = JSON.parse(readFileSync(join(root, 'native-cli', 'qualification', 'gate', 'sbom.json'), 'utf8'));
+    for (const [key, crate] of Object.entries(provenance.crates)) {
+        const [name, version] = key.split('@');
+        const directory = join(vendor, crate.path);
+        for (const [file, digest] of Object.entries(crate.unchanged)) {
+            assert.equal(sha256(readFileSync(join(directory, file))), `sha256:${digest}`, `${key} ${file}`);
+        }
+        // The README's links to ../LICENSE-APACHE and ../LICENSE-MIT resolve to the kept texts.
+        for (const [, target] of readFileSync(join(directory, 'README.md'), 'utf8').matchAll(
+            /\]\((\.\.\/LICENSE-[A-Z]+)\)/gu,
+        )) {
+            assert.ok(Object.hasOwn(provenance.files, target.slice('../'.length)), `${key} links ${target}`);
+        }
+        const line = notices.split('\n').find((text) => text.startsWith(`- ${name} ${version}: `));
+        assert.ok(line !== undefined, `${key} in the gate notices`);
+        assert.ok(line.includes(`declared \`${crate.license}\``), line);
+        assert.ok(line.endsWith(`a modified copy kept at ${policy.vendored[name].path}`), line);
+        for (const file of Object.values(provenance.files)) {
+            assert.ok(line.includes(`licenses/${file.sha256}.txt`), `${key} carries ${file.url}`);
+            assert.ok(existsSync(join(root, 'native-cli', 'qualification', 'gate', 'licenses', `${file.sha256}.txt`)));
+        }
+        const component = sbom.components.find((item) => item.name === name && item.version === version);
+        assert.ok(component !== undefined, `${key} in the gate SBOM`);
+        assert.deepEqual(component.licenses, [{ expression: crate.license }]);
+        const properties = Object.fromEntries(component.properties.map((property) => [property.name, property.value]));
+        assert.equal(properties['erden:linked'], 'true');
+        assert.equal(properties['erden:vendored-copy'], policy.vendored[name].path);
+    }
+});

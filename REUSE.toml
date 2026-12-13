@@ -61,6 +61,8 @@ SPDX-License-Identifier = "MIT"
 path = [
     "native-cli/qualification/gate/licenses/**",
     "native-cli/qualification/launcher/licenses/**",
+    "native-query/vendor/LICENSE-APACHE",
+    "native-query/vendor/LICENSE-MIT",
     "reasoner/qualification/licenses/**",
     "release/licenses/kept/*@*/**",
     "shacl/qualification/licenses/**",
