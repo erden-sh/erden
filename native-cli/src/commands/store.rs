@@ -75,14 +75,14 @@ fn native(arguments: &StoreArguments) -> Option<super::Answer> {
     use erden_store::store::fsops::Ops;
     use erden_store::store_maintenance::{
         StoreMaintenanceRuntime, encode_store_prune_report, encode_store_status_report,
-        render_store_maintenance_error, render_store_prune_report, render_store_status_report, store_prune,
-        store_status,
+        PruneMode, render_store_maintenance_error, render_store_prune_report,
+        render_store_status_report, store_prune, store_status,
     };
     use erden_store::store_path::{encode_store_path_report, render_store_path_report, store_path};
 
     use super::Answer;
     use super::install::common::{
-        causes_of, cwd, default_store_root, failure, now_ms, pinned_toolchain, store_environment, token,
+        causes_of, commit, cwd, default_store_root, failure, now_ms, pinned_toolchain, store_environment, token,
         verify_engines,
     };
     use crate::contracts::exit;
@@ -98,8 +98,8 @@ fn native(arguments: &StoreArguments) -> Option<super::Answer> {
     }
     let store_root = default_store_root()?;
     let root_fn = move || Some(store_root.clone());
-    // `CurrentToolchain.inspect` runs only when a registered project is inspected; the engines are verified then, once
-    // the command has decided to answer.
+    // `CurrentToolchain.inspect` runs only when a registered project is inspected; the engines are verified then, at the
+    // end of the decide phase (which reads only), and `commit` ends it.
     let toolchain_used = std::cell::Cell::new(false);
     let toolchain_fn = || {
         toolchain_used.set(true);
@@ -117,12 +117,14 @@ fn native(arguments: &StoreArguments) -> Option<super::Answer> {
         cwd: cwd()?,
         tools_version: Some(crate::CLI_VERSION.to_owned()),
     };
+    let decided = |used: bool| -> Option<erden_store::commit::Committed> {
+        let records = if used { Some(verify_engines()?) } else { None };
+        Some(commit(records))
+    };
     // Read-only: the status.
     let status = store_status(&states, &runtime).ok()?;
     if arguments.command == "status" {
-        if toolchain_used.get() {
-            verify_engines()?.keep();
-        }
+        decided(toolchain_used.get())?;
         let mut answer = Answer::stdout(if arguments.json {
             encode_store_status_report(&status)
         } else {
@@ -135,10 +137,8 @@ fn native(arguments: &StoreArguments) -> Option<super::Answer> {
     }
     if arguments.dry_run {
         // Read-only too: the plan, from a status of its own.
-        let report = store_prune(&states, &mut runtime, true).ok()?;
-        if toolchain_used.get() {
-            verify_engines()?.keep();
-        }
+        let report = store_prune(&states, &mut runtime, PruneMode::DryRun).ok()?;
+        decided(toolchain_used.get())?;
         return Some(Answer::stdout(if arguments.json {
             encode_store_prune_report(&report)
         } else {
@@ -154,9 +154,7 @@ fn native(arguments: &StoreArguments) -> Option<super::Answer> {
     if !takes_as_is {
         return None;
     }
-    if toolchain_used.get() {
-        verify_engines()?.keep();
-    }
+    let committed = decided(toolchain_used.get())?;
     // From here the prune writes, and finishes as the CLI would: the CLI writes the warning before it starts, then the
     // report or the failure.
     {
@@ -165,7 +163,7 @@ fn native(arguments: &StoreArguments) -> Option<super::Answer> {
         let _ = stderr.write_all(format!("{STORE_PRUNE_REACQUISITION_WARNING}\n").as_bytes());
         let _ = stderr.flush();
     }
-    Some(match store_prune(&states, &mut runtime, false) {
+    Some(match store_prune(&states, &mut runtime, PruneMode::Prune(&committed)) {
         Ok(report) => Answer::stdout(if arguments.json {
             encode_store_prune_report(&report)
         } else {

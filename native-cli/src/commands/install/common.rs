@@ -130,10 +130,21 @@ mod native {
     }
 
     /// The rest of `CurrentToolchain.inspect`: the bundled engines are where and what the CLI expects (src/engines.rs).
-    /// It writes nothing: a command calls it once every other check that could hand off has passed, hands off only if
-    /// it fails (the Node.js CLI then fails the same way), and keeps the records (`Records::keep`) once it answers.
+    /// It writes nothing, so it belongs to a command's decide phase: the command hands off if it fails (the Node.js CLI
+    /// then fails the same way), and passes the records to [`commit`] once it has decided to answer.
     pub fn verify_engines() -> Option<crate::engines::Records> {
         crate::engines::verified()
+    }
+
+    /// The end of a command's decide phase, which only reads and may still hand the run off: from here the command
+    /// answers. It writes the engine verification records, and gives the token every native-store API that writes,
+    /// chmods, renames or deletes takes. This is the only place the token is made (clippy.toml).
+    #[allow(clippy::disallowed_methods)]
+    pub fn commit(records: Option<crate::engines::Records>) -> erden_store::commit::Committed {
+        if let Some(records) = records {
+            records.keep();
+        }
+        erden_store::commit::Committed::after_decision()
     }
 
     /// The errors below a native-store failure, as `causesBelow` visits them: at most `MAXIMUM_CAUSE_DEPTH` (8) links,

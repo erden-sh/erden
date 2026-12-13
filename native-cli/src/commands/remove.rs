@@ -46,11 +46,11 @@ fn native(identifier: &str, config: Option<&str>, json: bool) -> Option<super::A
     use erden_store::project_install::{InstallRegistry, InstallRuntime, node_transaction_residue};
     use erden_store::project_lock::ProjectLockInspection;
     use erden_store::store::fsops::Ops;
-    use erden_store::store::txn::verify_lock_availability;
+    use erden_store::store::txn::inspect_lock_availability;
 
     use super::install::common::{
-        causes_of, cwd, default_store_root, failure, installed_closure_takes, now_ms, pinned_toolchain, selection,
-        token, verify_engines,
+        causes_of, commit, cwd, default_store_root, failure, installed_closure_takes, now_ms, pinned_toolchain,
+        selection, token, verify_engines,
     };
 
     if !(is_scoped_alias(identifier) || is_canonical_ontology_iri(identifier)) {
@@ -62,7 +62,8 @@ fn native(identifier: &str, config: Option<&str>, json: bool) -> Option<super::A
     let (from, manifest_path) = selection(&cwd, None, config);
     let tools_version = Some(crate::CLI_VERSION.to_owned());
 
-    // Read-only: what the removal would find.
+    // The decide phase reads only: every check that can hand the run off comes before `commit`. The CLI verifies the
+    // engines first; the project and store checks here only read, so their place relative to it changes nothing.
     let state = inspect_project_dependency_state(&InspectStateInput {
         from: from.clone(),
         explicit_path: manifest_path.clone(),
@@ -99,16 +100,17 @@ fn native(identifier: &str, config: Option<&str>, json: bool) -> Option<super::A
     {
         return None;
     }
-    let availability = verify_lock_availability(&Ops::default(), &store_root, lock, now_ms()).ok()?;
+    // The engines must be the pinned ones, as the CLI verifies them (`CurrentToolchain.inspect`).
+    let records = verify_engines()?;
+    // Without reclaiming: the removal's install reclaims a stale download stage, as the CLI does, once committed.
+    let availability = inspect_lock_availability(&Ops::default(), &store_root, lock).ok()?;
     if availability.status != "available" || !availability.busy.is_empty() {
         return None;
     }
     if !installed_closure_takes(&state.project.project_root, lock) {
         return None;
     }
-    // The CLI inspected the toolchain: the engines must be the pinned ones, as it verifies them.
-    // Nothing hands the command off from here: the verification records may be written.
-    verify_engines()?.keep();
+    let committed = commit(Some(records));
 
     // From here the removal writes, and finishes as the CLI would. The registry is never asked: every package of the
     // pruned lock is in the store.
@@ -143,7 +145,7 @@ fn native(identifier: &str, config: Option<&str>, json: bool) -> Option<super::A
         manifest_path,
         store_root: None,
     };
-    Some(match remove_project_dependency(&options, &registry, &mut runtime) {
+    Some(match remove_project_dependency(&committed, &options, &registry, &mut runtime) {
         Ok(report) => super::Answer::stdout(if json {
             encode_dependencies_report(&report)
         } else {

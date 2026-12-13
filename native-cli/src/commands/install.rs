@@ -96,11 +96,11 @@ fn native(arguments: &InstallArguments) -> Option<super::Answer> {
     };
     use erden_store::project_lock::ProjectLockInspection;
     use erden_store::store::fsops::Ops;
-    use erden_store::store::txn::verify_lock_availability;
+    use erden_store::store::txn::inspect_lock_availability;
 
     use self::common::{
-        causes_of, cwd, default_store_root, failure, installed_closure_takes, now_ms, pinned_toolchain, selection,
-        token, verify_engines,
+        causes_of, commit, cwd, default_store_root, failure, installed_closure_takes, now_ms, pinned_toolchain,
+        selection, token, verify_engines,
     };
 
     let toolchain = pinned_toolchain();
@@ -109,7 +109,8 @@ fn native(arguments: &InstallArguments) -> Option<super::Answer> {
     let (from, manifest_path) = selection(&cwd, arguments.project.as_deref(), arguments.config.as_deref());
     let tools_version = Some(crate::CLI_VERSION.to_owned());
 
-    // Read-only: what the install would find.
+    // The decide phase reads only: every check that can hand the run off comes before `commit`. The CLI verifies the
+    // engines first; the project and store checks here only read, so their place relative to it changes nothing.
     let state = inspect_project_dependency_state(&InspectStateInput {
         from: from.clone(),
         explicit_path: manifest_path.clone(),
@@ -127,16 +128,17 @@ fn native(arguments: &InstallArguments) -> Option<super::Answer> {
         _ if arguments.frozen_lockfile || !manifest.dependencies.is_empty() => return None,
         _ => make_empty_lockfile(&lock_projection(manifest), &toolchain).ok()?,
     };
-    let availability = verify_lock_availability(&Ops::default(), &store_root, &lock, now_ms()).ok()?;
+    // The engines must be the pinned ones, as the CLI verifies them (`CurrentToolchain.inspect`).
+    let records = verify_engines()?;
+    // Without reclaiming: the install itself reclaims a stale download stage, as the CLI does, once committed.
+    let availability = inspect_lock_availability(&Ops::default(), &store_root, &lock).ok()?;
     if availability.status != "available" || !availability.busy.is_empty() {
         return None;
     }
     if !installed_closure_takes(&state.project.project_root, &lock) {
         return None;
     }
-    // The CLI inspected the toolchain: the engines must be the pinned ones, as it verifies them.
-    // Nothing hands the command off from here: the verification records may be written.
-    verify_engines()?.keep();
+    let committed = commit(Some(records));
 
     // From here the install writes, and finishes as the CLI would. The registry is never asked: every package is in
     // the store.
@@ -171,7 +173,7 @@ fn native(arguments: &InstallArguments) -> Option<super::Answer> {
         offline: arguments.offline,
         frozen_lockfile: arguments.frozen_lockfile,
     };
-    Some(match install_project(&options, &registry, &mut runtime) {
+    Some(match install_project(&committed, &options, &registry, &mut runtime) {
         Ok(report) => super::Answer::stdout(if arguments.json {
             encode_install_report(&report)
         } else {
