@@ -172,6 +172,13 @@ const SCENARIOS = {
         await install();
         await writeProject({});
     },
+    /** Installed, then the dependency dropped and the project installed again: both packages are unreferenced. */
+    'dependency-dropped': async () => {
+        await writeProject({ '@example/a': '^1.0.0' });
+        await install();
+        await writeProject({});
+        await install();
+    },
     /** A project without dependencies and no lock yet, and no store. */
     'no-dependencies': async () => {
         await writeProject({});

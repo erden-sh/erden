@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // The differential of the native CLI front (native-cli/) against the Node.js CLI: every case runs both, each in its own
 // fresh scratch root at the same path (home, cache, config, tmp and the project), and compares standard output,
-// standard error, the exit code, the project files (names, modes, bytes) and the entries written to the home, cache
-// and config directories. Every case must be identical, except the deliberate divergences bench/cli/divergences.md lists.
+// standard error, the exit code, the project files and the package store under the home's data directory (names,
+// modes, link counts, bytes, link targets) and the entries written to the home, cache and config directories. Every
+// case must be identical, except the deliberate divergences bench/cli/divergences.md lists.
 //
 //   node bench/cli/diff.mjs [--front native-cli/target/release/erden]
 //                           [--only <name>]...   (repeatable, one exact case name each)
@@ -30,13 +31,16 @@ import { spawnSync } from 'node:child_process';
 import {
     appendFileSync,
     chmodSync,
+    closeSync,
     copyFileSync,
     cpSync,
     existsSync,
     lstatSync,
     mkdirSync,
+    openSync,
     readFileSync,
     readdirSync,
+    readlinkSync,
     rmSync,
     statSync,
     symlinkSync,
@@ -65,7 +69,8 @@ const { values } = parseArgs({
 /**
  * The cases, from every bench/cli/cases/*.mjs, each with its `area` (the file name without .mjs). A case of `CASES`:
  * `fixture` is copied as the project (null: an empty project directory); `prepare` edits it; `cwd` is relative to the
- * scratch root (default `project`); `repeat` runs the command that many times in the same root and compares every run;
+ * scratch root (default `project`); `merged` runs the command with standard error on standard output (`2>&1`), so
+ * that the order of the two is compared too; `repeat` runs the command that many times in the same root and compares every run;
  * `prewarm` first runs the command once with the other implementation; `engines` and `records` are for the engine
  * verification cases (`side` below); `expect` is whether the front answers it itself (`native`) or runs the Node.js CLI
  * (`node`). A case of `SESSION_CASES` runs `runs` in sequence from a release layout (the session cases below).
@@ -233,9 +238,10 @@ function tree(directory, skip = () => false) {
                 out.push(`${rel}/ ${mode}`);
                 walk(path);
             } else if (stat.isSymbolicLink()) {
-                out.push(`${rel} -> link`);
+                out.push(`${rel} -> ${readlinkSync(path)}`);
             } else {
-                out.push(`${rel} ${mode} ${sha256(readFileSync(path))}`);
+                // The link count tells a hard link into the package store from a copy.
+                out.push(`${rel} ${mode} links=${String(stat.nlink)} ${sha256(readFileSync(path))}`);
             }
         }
     }
@@ -251,6 +257,12 @@ function tree(directory, skip = () => false) {
  * hashing an unchanged engine; the engine cases check the front's.
  */
 const RECORDS = 'config/erden/engines';
+/**
+ * The CLI's data directory (`$HOME/.local/share/erden`, without XDG_DATA_HOME): the package store. Unlike the rest of
+ * the state it is compared in full, like the project: every entry's kind, mode, link count, bytes and link target.
+ */
+const DATA = 'home/.local/share/erden';
+
 function stateNames(root) {
     const names = ['home', 'cache', 'config'].flatMap((name) =>
         tree(
@@ -323,7 +335,23 @@ function pastCtime(packages, scratch) {
     throw new Error('the file clock did not advance');
 }
 
-function run(argv, args, { env, cwd }) {
+/**
+ * One run. With `merged`, standard output and standard error are one file, as `2>&1` makes them: the run's `stdout`
+ * is then what was written to either, in order, and its `stderr` is empty.
+ */
+function run(argv, args, { env, cwd, merged }) {
+    if (merged !== undefined) {
+        const fd = openSync(merged, 'w');
+        let child;
+        try {
+            child = spawnSync(argv[0], [...argv.slice(1), ...args], { env, cwd, stdio: ['ignore', fd, fd] });
+        } finally {
+            closeSync(fd);
+        }
+        const output = readFileSync(merged);
+        rmSync(merged);
+        return { status: child.status, signal: child.signal, stdout: output, stderr: Buffer.alloc(0) };
+    }
     const child = spawnSync(argv[0], [...argv.slice(1), ...args], { env, cwd, encoding: 'buffer' });
     return { status: child.status, signal: child.signal, stdout: child.stdout, stderr: child.stderr };
 }
@@ -374,7 +402,9 @@ function side(testCase, argv, other, root) {
     }
     const runs = [];
     for (let index = 0; index < (testCase.repeat ?? 1); index += 1) {
-        runs.push(run(argv, testCase.args, { env, cwd }));
+        runs.push(
+            run(argv, testCase.args, { env, cwd, merged: testCase.merged ? join(root, 'merged-output') : undefined }),
+        );
     }
     if (records !== undefined) {
         records.after = recordInodes(root);
@@ -383,6 +413,7 @@ function side(testCase, argv, other, root) {
         runs,
         files: tree(project),
         state: stateNames(root),
+        data: tree(join(root, DATA)),
         nodeRan: existsSync(env.ERDEN_DIFF_MARK),
         records,
     };
@@ -413,6 +444,11 @@ for (const testCase of selected) {
     if (node.files.join('\n') !== front.files.join('\n')) {
         caseFailures.push(
             `${testCase.name}: project files differ\n  node : ${node.files.join(', ')}\n  front: ${front.files.join(', ')}`,
+        );
+    }
+    if (node.data.join('\n') !== front.data.join('\n')) {
+        caseFailures.push(
+            `${testCase.name}: data directory differs\n  node : ${node.data.join(', ')}\n  front: ${front.data.join(', ')}`,
         );
     }
     if (node.state.join('\n') !== front.state.join('\n')) {

@@ -1,8 +1,8 @@
 // The `remove` cases (native-cli/src/commands/remove.rs). The store-backed projects are bench/cli/store-fixture.mjs's.
-import { storeFixture } from '../helpers.mjs';
+import { installReplacedByFile, readOnlyProject, storeFixture } from '../helpers.mjs';
 
-function stored(name, scenario, args, expect) {
-    return { name, fixture: null, prepare: storeFixture(scenario), args, expect };
+function stored(name, scenario, args, expect, then = undefined) {
+    return { name, fixture: null, prepare: storeFixture(scenario, then), args, expect };
 }
 
 export const CASES = [
@@ -16,4 +16,14 @@ export const CASES = [
     stored('remove, tampered object', 'tampered-object', ['remove', '@example/a'], 'node'),
     stored('remove, not locked', 'not-locked', ['remove', '@example/a'], 'node'),
     stored('remove, abandoned transaction', 'abandoned-transaction', ['remove', '@example/a'], 'node'),
+    // The commit's first write fails: the project directory is read-only.
+    stored('remove, read-only project', 'installed', ['remove', '@example/a'], 'native', readOnlyProject),
+    stored(
+        'remove --json, read-only project',
+        'installed',
+        ['remove', '@example/a', '--json'],
+        'native',
+        readOnlyProject,
+    ),
+    stored('remove, .erden is a file', 'installed', ['remove', '@example/a'], 'node', installReplacedByFile),
 ];

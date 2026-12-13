@@ -1,8 +1,8 @@
 // The `store` cases (native-cli/src/commands/store.rs). The store-backed projects are bench/cli/store-fixture.mjs's.
-import { storeFixture } from '../helpers.mjs';
+import { readOnlyObjects, readOnlyRegistrations, storeFixture } from '../helpers.mjs';
 
-function stored(name, scenario, args, expect) {
-    return { name, fixture: null, prepare: storeFixture(scenario), args, expect };
+function stored(name, scenario, args, expect, extra = {}, then = undefined) {
+    return { name, fixture: null, prepare: storeFixture(scenario, then), args, expect, ...extra };
 }
 
 export const CASES = [
@@ -29,4 +29,30 @@ export const CASES = [
     stored('store prune --json, install removed', 'install-removed', ['store', 'prune', '--json'], 'native'),
     stored('store prune, tampered object', 'tampered-object', ['store', 'prune'], 'node'),
     stored('store prune, abandoned download', 'abandoned-download', ['store', 'prune', '--json'], 'node'),
+    stored('store prune, dependency dropped', 'dependency-dropped', ['store', 'prune'], 'native'),
+    stored('store prune --json, dependency dropped', 'dependency-dropped', ['store', 'prune', '--json'], 'native'),
+    // With standard error on standard output: the warning comes before the report, as the CLI writes it first.
+    stored('store prune 2>&1, dependency dropped', 'dependency-dropped', ['store', 'prune'], 'native', {
+        merged: true,
+    }),
+    stored('store prune 2>&1, installed', 'installed', ['store', 'prune'], 'native', { merged: true }),
+    // The prune's own failure, past the status the front reads first: registrations/ is read-only.
+    stored(
+        'store prune, read-only registrations',
+        'dependency-dropped',
+        ['store', 'prune'],
+        'native',
+        {},
+        readOnlyRegistrations,
+    ),
+    stored(
+        'store prune 2>&1 --json, read-only registrations',
+        'dependency-dropped',
+        ['store', 'prune', '--json'],
+        'native',
+        { merged: true },
+        readOnlyRegistrations,
+    ),
+    // The status already fails (before anything is written): the CLI's.
+    stored('store prune, read-only objects', 'dependency-dropped', ['store', 'prune'], 'node', {}, readOnlyObjects),
 ];

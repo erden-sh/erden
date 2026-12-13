@@ -8,6 +8,7 @@ import {
     openSync,
     readFileSync,
     readSync,
+    renameSync,
     statSync,
     utimesSync,
     writeFileSync,
@@ -85,19 +86,41 @@ export function futureFlags(flags, requires = '0.4.0') {
 
 /**
  * A `prepare` that builds a store-backed project (bench/cli/store-fixture.mjs) in the case's root: the project, and the
- * store under the root's home. Use it with `fixture: null`.
+ * store under the root's home. `then`, if given, changes the result further (it gets the project directory). Use it
+ * with `fixture: null`.
  */
-export function storeFixture(scenario) {
+export function storeFixture(scenario, then) {
     return (project) => {
         const result = spawnSync(
             process.execPath,
             [join(REPO, 'bench/cli/store-fixture.mjs'), dirname(project), scenario],
-            {
-                encoding: 'utf8',
-            },
+            { encoding: 'utf8' },
         );
         if (result.status !== 0) {
             throw new Error(`store fixture ${scenario} failed: ${result.stderr}`);
         }
+        then?.(project);
     };
+}
+
+/** A `storeFixture` follow-up: the project directory made read-only, so that a command fails at its first write there. */
+export function readOnlyProject(project) {
+    chmodSync(project, 0o555);
+}
+
+/** A `storeFixture` follow-up: the store's objects directory made read-only, which the store's authentication refuses. */
+export function readOnlyObjects(project) {
+    chmodSync(join(dirname(project), 'home/.local/share/erden/store/v1/objects'), 0o500);
+}
+
+/** A `storeFixture` follow-up: the store's registrations directory made read-only, which only the prune itself refuses. */
+export function readOnlyRegistrations(project) {
+    chmodSync(join(dirname(project), 'home/.local/share/erden/store/v1/registrations'), 0o500);
+}
+
+/** A `storeFixture` follow-up: the project install moved aside and a regular file put at `.erden`. */
+export function installReplacedByFile(project) {
+    renameSync(join(project, '.erden'), join(dirname(project), 'moved-install'));
+    writeFileSync(join(project, '.erden'), 'x\n');
+    chmodSync(join(project, '.erden'), 0o644);
 }

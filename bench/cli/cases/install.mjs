@@ -1,9 +1,9 @@
 // The `install` cases (native-cli/src/commands/install.rs). The store-backed projects are
 // bench/cli/store-fixture.mjs's. An install that needs a registry is the Node.js CLI's.
-import { storeFixture } from '../helpers.mjs';
+import { installReplacedByFile, readOnlyProject, storeFixture } from '../helpers.mjs';
 
-function stored(name, scenario, args, expect, extra = {}) {
-    return { name, fixture: null, prepare: storeFixture(scenario), args, expect, ...extra };
+function stored(name, scenario, args, expect, extra = {}, then = undefined) {
+    return { name, fixture: null, prepare: storeFixture(scenario, then), args, expect, ...extra };
 }
 
 export const CASES = [
@@ -39,6 +39,8 @@ export const CASES = [
     stored('install --offline, stale lock', 'stale-lock', ['install', '--offline'], 'native'),
     stored('install, no dependencies', 'no-dependencies-no-registry', ['install', '--json'], 'native'),
     stored('install --offline, no dependencies', 'no-dependencies', ['install', '--offline'], 'native'),
+    // A networked install of a project that declares a registry is the CLI's: the front hands off before it verifies,
+    // and records, the bundled engines (nothing is fetched: every package is in the store).
     stored('install, installed with a registry', 'installed', ['install'], 'node'),
     stored('install, no dependencies with a registry', 'no-dependencies', ['install'], 'node'),
     stored(
@@ -51,4 +53,30 @@ export const CASES = [
     stored('install --offline, tampered object', 'tampered-object', ['install', '--offline'], 'node'),
     stored('install --offline, abandoned download', 'abandoned-download', ['install', '--offline'], 'native'),
     stored('install --offline, abandoned transaction', 'abandoned-transaction', ['install', '--offline'], 'node'),
+    // Past the first write (the store registration), the materialization fails: the project directory is read-only.
+    stored(
+        'install --offline, read-only project',
+        'install-removed',
+        ['install', '--offline'],
+        'native',
+        {},
+        readOnlyProject,
+    ),
+    stored(
+        'install --offline --json, read-only project',
+        'install-removed',
+        ['install', '--offline', '--json'],
+        'native',
+        {},
+        readOnlyProject,
+    ),
+    // The materialization would refuse the file at .erden: the front leaves that to the CLI before it writes.
+    stored(
+        'install --offline, .erden is a file',
+        'installed',
+        ['install', '--offline'],
+        'node',
+        {},
+        installReplacedByFile,
+    ),
 ];
