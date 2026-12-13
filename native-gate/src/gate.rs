@@ -443,7 +443,8 @@ pub fn check_in(dir: &Path, prov_dir: &Path) -> Result<Output, Refusal> {
     discard(loaded);
     ph("build_report_total");
     let failed = report["outcome"] == "failed";
-    let stdout = format!("{}\n", canonical(&report)).into_bytes();
+    // The report as report.ts writes it: JavaScript objects rebuilt from sorted keys.
+    let stdout = format!("{}\n", crate::canonical::canonical_js(&report)).into_bytes();
     let stderr = if failed {
         crate::recovery::check_failed("check", &report).unwrap_or_default()
     } else {

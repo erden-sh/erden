@@ -16,6 +16,9 @@ const PATH = `${PREFIX}SELECT ?caller ?callee WHERE { ?caller gate:calls+ ?calle
 const GROUPS = 'SELECT ?type (COUNT(?s) AS ?n) WHERE { ?s a ?type } GROUP BY ?type\n';
 const PREDICATES = 'SELECT ?p (COUNT(*) AS ?n) (SAMPLE(?o) AS ?any) WHERE { ?s ?p ?o } GROUP BY ?p\n';
 const CLOSURE = 'SELECT * WHERE { ?s (!<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>)* ?o }\n';
+// Variables named like array indices: JSON.parse puts them first, in numeric order, wherever they were bound; the
+// engine's own SPARQL JSON keeps the projection's order.
+const INDEX_NAMES = 'SELECT (1 AS ?2) (2 AS ?1) (3 AS ?b) (4 AS ?a) (5 AS ?01) (6 AS ?10) WHERE {}\n';
 const SYNTAX = 'SELEC ?x WHERE { ?x ?p ?o }\n';
 // Nine copies of the dataset joined: no answer within a second on either side.
 const SLOW = `SELECT (COUNT(*) AS ?n) WHERE { ${Array.from({ length: 9 }, (_, index) => `?s${String(index)} ?p${String(index)} ?o${String(index)} .`).join(' ')} }\n`;
@@ -91,6 +94,13 @@ export const CASES = [
     },
     { name: 'query group by unordered table', prepare: query(PREDICATES), args: ASSERTED, expect: 'native' },
     { name: 'query closure unordered tsv', prepare: query(CLOSURE), args: [...ASSERTED, '--tsv'], expect: 'native' },
+    { name: 'query index names json', prepare: query(INDEX_NAMES), args: [...ASSERTED, '--json'], expect: 'native' },
+    {
+        name: 'query index names sparql-json',
+        prepare: query(INDEX_NAMES),
+        args: [...ASSERTED, '--sparql-json'],
+        expect: 'native',
+    },
     { name: 'query asserted construct', prepare: query(CONSTRUCT), args: ASSERTED, expect: 'native' },
     {
         name: 'query asserted construct json',

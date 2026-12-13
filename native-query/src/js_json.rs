@@ -1,4 +1,10 @@
-//! JSON as JavaScript writes it: objects keep insertion order, and `JSON.stringify(value, null, 2)` indents.
+//! JSON as JavaScript writes it: an object's keys in JavaScript property order, and `JSON.stringify(value, null, 2)`
+//! indents.
+//!
+//! JavaScript property order: the keys that are array indices (canonical decimal integers 0 to 2^32 - 2) first, in
+//! ascending numeric order, then the other keys in insertion order. `JSON.parse` builds objects that way and
+//! `JSON.stringify` writes them that way, so `{"b":1,"1":2,"a":3,"0":4}` reads back as `{"0":4,"1":2,"b":1,"a":3}`.
+//! Every [`Json::Object`] this module builds is in that order, and the writers order one built elsewhere.
 
 use std::fmt::Write as _;
 
@@ -15,12 +21,12 @@ pub enum Json {
 
 impl Json {
     pub fn object<const N: usize>(entries: [(&str, Json); N]) -> Self {
-        Self::Object(
+        Self::Object(js_property_order(
             entries
                 .into_iter()
                 .map(|(key, value)| (key.to_owned(), value))
                 .collect(),
-        )
+        ))
     }
 
     pub fn string(text: impl Into<String>) -> Self {
@@ -42,11 +48,11 @@ impl Json {
             serde_json::Value::Array(items) => {
                 Self::Array(items.iter().map(Self::from_value).collect())
             }
-            serde_json::Value::Object(map) => Self::Object(
+            serde_json::Value::Object(map) => Self::Object(js_property_order(
                 map.iter()
                     .map(|(key, value)| (key.clone(), Self::from_value(value)))
                     .collect(),
-            ),
+            )),
         }
     }
 
@@ -81,8 +87,8 @@ impl Json {
             ),
             Self::Object(entries) => format!(
                 "{{{}}}",
-                entries
-                    .iter()
+                in_property_order(entries)
+                    .into_iter()
                     .map(|(key, value)| format!("{}:{}", quote(key), value.compact()))
                     .collect::<Vec<_>>()
                     .join(",")
@@ -120,7 +126,7 @@ impl Json {
             }
             Self::Object(entries) => {
                 out.push('{');
-                for (index, (key, value)) in entries.iter().enumerate() {
+                for (index, (key, value)) in in_property_order(entries).into_iter().enumerate() {
                     out.push_str(if index == 0 { "\n" } else { ",\n" });
                     indent(out, depth + 1);
                     out.push_str(&quote(key));
@@ -133,6 +139,33 @@ impl Json {
             }
         }
     }
+}
+
+/// Whether `key` is an array index, which JavaScript orders before an object's other keys: the canonical decimal
+/// text (no sign, no leading zero, no fraction) of an integer from 0 to 2^32 - 2.
+pub fn is_array_index(key: &str) -> bool {
+    let canonical = !key.is_empty()
+        && key.bytes().all(|byte| byte.is_ascii_digit())
+        && (key == "0" || !key.starts_with('0'));
+    canonical && key.parse::<u64>().is_ok_and(|index| index < u64::from(u32::MAX))
+}
+
+/// `entries` in JavaScript property order: array indices ascending, then the other keys as they came.
+pub fn js_property_order<K: AsRef<str>, T>(entries: Vec<(K, T)>) -> Vec<(K, T)> {
+    if !entries.iter().any(|(key, _)| is_array_index(key.as_ref())) {
+        return entries;
+    }
+    let (mut indices, others): (Vec<_>, Vec<_>) = entries
+        .into_iter()
+        .partition(|(key, _)| is_array_index(key.as_ref()));
+    indices.sort_by_key(|(key, _)| key.as_ref().parse::<u32>().unwrap_or_default());
+    indices.extend(others);
+    indices
+}
+
+/// The entries of an object, which may have been built outside this module, in JavaScript property order.
+fn in_property_order(entries: &[(String, Json)]) -> Vec<(&String, &Json)> {
+    js_property_order(entries.iter().map(|(key, value)| (key, value)).collect())
 }
 
 /// The nesting [`Json::parse`] reads: SPARQL results nest a few levels (deeper for nested triple terms).
@@ -199,7 +232,7 @@ impl JsonParser<'_> {
                 self.blank();
                 if self.bytes.get(self.index) == Some(&b'}') {
                     self.index += 1;
-                    return Some(Json::Object(entries));
+                    return Some(Json::Object(js_property_order(entries)));
                 }
                 loop {
                     self.blank();
@@ -222,7 +255,7 @@ impl JsonParser<'_> {
                         b',' => self.index += 1,
                         b'}' => {
                             self.index += 1;
-                            return Some(Json::Object(entries));
+                            return Some(Json::Object(js_property_order(entries)));
                         }
                         _ => return None,
                     }
@@ -367,5 +400,48 @@ mod tests {
             "{\n  \"a\": [],\n  \"b\": {},\n  \"c\": [\n    1,\n    null,\n    \"x\\u0001\"\n  ]\n}"
         );
         assert_eq!(terminal_text("a\\b\n\u{202e}"), "a\\\\b\\n\\u202e");
+    }
+
+    #[test]
+    fn array_indices_at_their_boundaries() {
+        for key in ["0", "1", "10", "4294967294"] {
+            assert!(is_array_index(key), "{key}");
+        }
+        for key in ["", "01", "00", "4294967295", "4294967296", "-1", "1.0", "+1", " 1", "1e3", "\u{661}"] {
+            assert!(!is_array_index(key), "{key}");
+        }
+    }
+
+    /// `JSON.stringify(JSON.parse(text))` in Node.js, for each object here.
+    #[test]
+    fn objects_follow_javascript_property_order() {
+        for (text, expected) in [
+            (
+                r#"{"b":1,"1":2,"a":3,"0":4}"#,
+                r#"{"0":4,"1":2,"b":1,"a":3}"#,
+            ),
+            (
+                r#"{"4294967295":1,"4294967294":2,"01":3,"-1":4,"1.0":5,"0":6}"#,
+                r#"{"0":6,"4294967294":2,"4294967295":1,"01":3,"-1":4,"1.0":5}"#,
+            ),
+            (r#"{"10":1,"9":2,"x":{"2":3,"1":4}}"#, r#"{"9":2,"10":1,"x":{"1":4,"2":3}}"#),
+            (r#"{"1":1,"a":2,"1":3}"#, r#"{"1":3,"a":2}"#),
+        ] {
+            let parsed = Json::parse(text).unwrap();
+            assert_eq!(parsed.compact(), expected, "{text}");
+            assert_eq!(Json::parse(&parsed.pretty()).unwrap(), parsed, "{text}");
+        }
+        // An object built in code is written in that order too.
+        let built = Json::Object(vec![
+            ("2".into(), Json::Integer(1)),
+            ("a".into(), Json::Integer(2)),
+            ("1".into(), Json::Integer(3)),
+        ]);
+        assert_eq!(built.compact(), r#"{"1":3,"2":1,"a":2}"#);
+        assert_eq!(built.pretty(), "{\n  \"1\": 3,\n  \"2\": 1,\n  \"a\": 2\n}");
+        assert_eq!(
+            Json::object([("2", Json::Null), ("1", Json::Null)]),
+            Json::Object(vec![("1".into(), Json::Null), ("2".into(), Json::Null)])
+        );
     }
 }
