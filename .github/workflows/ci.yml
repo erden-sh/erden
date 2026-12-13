@@ -55,9 +55,13 @@ jobs:
                   path: ${{ runner.temp }}/erden-fronts
                   key: erden-front-x86_64-unknown-linux-gnu-${{ hashFiles('native-cli/**', 'native-gate/**', 'reasoner/erden-reasoner/**', 'reasoner/Cargo.toml', 'shacl/erden-shacl/**', 'shacl/Cargo.toml', 'apps/cli/package.json', 'release/build-front.mjs', 'reasoner/qualification/verify-binary-reproducible.mjs', 'shacl/qualification/verify-binary-reproducible.mjs') }}
             - run: pnpm run check:distribution:closure
+            # The released CLIs the store compatibility test runs against a store this tree wrote (0.3.x, which pin
+            # the engines built above). ERDEN_REQUIRE_RELEASED_CLIS makes that test fail, not skip, without them.
+            - run: node scripts/build-released-cli.mjs
             - run: pnpm run check:workspace
               env:
                   ERDEN_FRONT_CACHE: ${{ runner.temp }}/erden-fronts
+                  ERDEN_REQUIRE_RELEASED_CLIS: '1'
             # Last, so an unpinned commit still reports every other result before it is refused.
             - run: node scripts/engine-pins-present.mjs
 
