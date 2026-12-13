@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
 import { describe, expect, it } from 'vitest';
@@ -173,4 +173,27 @@ describe('manifest license golden cases', () => {
             }
         });
     }
+});
+
+describe('manifest license and the license policy of what Erden ships', () => {
+    // The release's license policy (release/license-policy.json, selectLicenses) governs only the dependencies Erden
+    // itself ships. It never limits the license a project publishes under: any valid SPDX expression is accepted.
+    it('accepts licenses that Erden would not ship as a dependency', () => {
+        for (const license of ['GPL-3.0-only', 'AGPL-3.0-or-later', 'CC-BY-NC-4.0', 'LicenseRef-Proprietary']) {
+            expect(isSpdxLicenseExpression(license), license).toBe(true);
+            expect(normalizeManifestV1({ ...BASE, license }).license, license).toBe(license);
+        }
+    });
+
+    it('does not read the license policy', () => {
+        const sources = new URL('../src/', import.meta.url);
+        const files = readdirSync(sources, { recursive: true, encoding: 'utf8' }).filter((file) =>
+            file.endsWith('.ts'),
+        );
+        expect(files.length).toBeGreaterThan(0);
+        for (const file of files) {
+            const text = readFileSync(new URL(file, sources), 'utf8');
+            expect(text, file).not.toMatch(/license-policy|selectLicenses/u);
+        }
+    });
 });
