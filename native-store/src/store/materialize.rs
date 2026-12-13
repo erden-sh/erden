@@ -663,8 +663,9 @@ fn run(
             .insert(INSTALL_MARKER.to_owned(), identity(&handle.metadata()?)?);
         io::Write::write_all(&mut handle, &encode_install_marker(&marker)?)?;
         handle.sync_all()?;
+        // Through the handle: a path-based chmod would follow a symlink swapped in for the marker.
+        handle.set_permissions(fs::Permissions::from_mode(0o444))?;
         drop(handle);
-        chmod(&marker_path, 0o444)?;
         chmod(&stage_root, INSTALL_DIRECTORY_MODE)?;
         recheck_directory_root(project_root, &project_snapshot)?;
         if let Some(snapshot) = &store_snapshot {

@@ -405,8 +405,11 @@ fn fill_stage(
         .insert(STORE_MARKER.to_owned(), identity(&handle.metadata()?)?);
     handle.write_all(&encode_store_object_marker(&marker)?)?;
     handle.sync_all()?;
+    // Through the handle: a path-based chmod would follow a symlink swapped in for the marker.
+    handle.set_permissions(
+        <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o444),
+    )?;
     drop(handle);
-    chmod(&marker_path, 0o444)?;
     chmod(stage_root, 0o555)?;
     Ok(marker)
 }
