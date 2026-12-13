@@ -1,0 +1,5 @@
+# @ask Which cars?
+# @expect rows == 2
+# @from requirements.md#one
+# @regime asserted
+SELECT ?car WHERE { ?car a <https://example.invalid/erden/query-corpus/questions-asserted#Car> }

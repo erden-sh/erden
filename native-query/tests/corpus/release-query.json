@@ -1,0 +1,3019 @@
+{
+    "schema": "erden.release-query-parser-corpus/v1",
+    "cases": [
+        {
+            "file": "packages/contracts/test/fixtures/release-query/accepted/a01-select-all.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/accepted/a02-classes.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/accepted/a03-optional-label.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/accepted/a04-union-inferred.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/accepted/a05-graph-variable.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/accepted/a06-filter-regex.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/accepted/a07-bind-concat.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/accepted/a08-values.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/accepted/a09-values-multi.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/accepted/a10-minus.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/accepted/a11-exists.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/accepted/a12-paths.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/accepted/a13-optional-path.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/accepted/a14-aggregates.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/accepted/a15-ask.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/accepted/a16-ask-deprecated.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/accepted/a17-distinct-limit-offset.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/accepted/a18-functions.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/accepted/a19-casts-in.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/accepted/a20-numeric.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/accepted/a21-strings.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/accepted/a22-dollar-variables.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/accepted/a23-long-string.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/accepted/a24-declared-graph.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/accepted/a25-comments-and-case.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/accepted/p35-bidi-homoglyph.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/accepted/x01-empty-prefix.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/accepted/x02-semicolon-list.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/accepted/x03-coalesce.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/accepted/x04-nested-groups.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p06-bom.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p07-control.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p09-escape-in-comment.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p09-escape-in-iri.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p09-escape-in-string.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p09-escaped-service.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p10-service-mixed-case.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p10-service-silent.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p10-service-variable.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p10-service.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p11-add.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p11-chained.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p11-clear.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p11-copy.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p11-create.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p11-delete.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p11-drop.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p11-insert-in-group.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p11-insert.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p11-load.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p11-move.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p11-with.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p12-ask-from.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p12-from-file.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p12-from-named.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p13-base.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p13-empty-iri.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p13-relative-iri.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p13-relative-prefix.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p14-construct.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p14-describe.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p14-reduced.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p15-bind-call.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p15-iri-call.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p15-prefixed-call.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p16-bnode.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p16-now.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p16-rand.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p16-struuid.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p16-uuid.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p17-iri.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p17-md5.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p17-replace.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p17-sha256.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p17-strdt.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p17-year.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p18-deep.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p18-group-star.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p18-negated.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p18-nine-iris.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p18-plus.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p18-range.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p18-star.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p19-subquery-top.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p19-subquery.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p20-anon.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p20-collection-subject.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p20-collection.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p20-label.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p20-property-list.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p21-triple-term-bind.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p21-triple-term.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p22-file-graph.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p22-foreign-graph.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p23-regex-flags.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p23-regex-oversized.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p23-regex-typed.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p23-regex-variable.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p24-ask-limit.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p24-huge-limit.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p24-limit.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p24-offset.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p25-values-arity.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p25-values-columns.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p25-values-rows.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p26-iri.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p26-language.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p26-literal.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p26-variable.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p27-prefix-count.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p27-prefix-redeclared.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p27-unknown-prefix.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p28-iri-angle.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p28-iri-space.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p28-unterminated-long-string.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p28-unterminated-string.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p29-split-keyword.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p29-split-service.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p31-second-query.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/p32-version.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/q01-aggregate-in-filter.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/q02-ungrouped-projection.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/q03-bind-rebinds.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/q04-duplicate-projection.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/q05-literal-subject.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/q06-uppercase-a.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/q07-backslash-local.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/q08-percent-local.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/q09-star-in-group.broken.rq"
+        },
+        {
+            "file": "packages/contracts/test/fixtures/release-query/rejected/q10-backspace-escape.broken.rq"
+        },
+        {
+            "file": "native-query/tests/corpus/queries/all-ordered.rq"
+        },
+        {
+            "file": "native-query/tests/corpus/queries/all-unordered.rq"
+        },
+        {
+            "file": "native-query/tests/corpus/queries/ask-false.rq"
+        },
+        {
+            "file": "native-query/tests/corpus/queries/ask.rq"
+        },
+        {
+            "file": "native-query/tests/corpus/queries/blank-labels.rq"
+        },
+        {
+            "file": "native-query/tests/corpus/queries/code-unit-order.rq"
+        },
+        {
+            "file": "native-query/tests/corpus/queries/construct-anonymous.rq"
+        },
+        {
+            "file": "native-query/tests/corpus/queries/construct-bnodes.rq"
+        },
+        {
+            "file": "native-query/tests/corpus/queries/construct.rq"
+        },
+        {
+            "file": "native-query/tests/corpus/queries/count-blanks.rq"
+        },
+        {
+            "file": "native-query/tests/corpus/queries/datetime-arithmetic.rq"
+        },
+        {
+            "file": "native-query/tests/corpus/queries/describe.rq"
+        },
+        {
+            "file": "native-query/tests/corpus/queries/distinct-limit.rq"
+        },
+        {
+            "file": "native-query/tests/corpus/queries/entropy.rq"
+        },
+        {
+            "file": "native-query/tests/corpus/queries/from-graph.rq"
+        },
+        {
+            "file": "native-query/tests/corpus/queries/functions.rq"
+        },
+        {
+            "file": "native-query/tests/corpus/queries/geosparql.rq"
+        },
+        {
+            "file": "native-query/tests/corpus/queries/graph-quads.rq"
+        },
+        {
+            "file": "native-query/tests/corpus/queries/graphs.rq"
+        },
+        {
+            "file": "native-query/tests/corpus/queries/group-concat.rq"
+        },
+        {
+            "file": "native-query/tests/corpus/queries/group-ordered.rq"
+        },
+        {
+            "file": "native-query/tests/corpus/queries/group-unordered.rq"
+        },
+        {
+            "file": "native-query/tests/corpus/queries/heavy.rq"
+        },
+        {
+            "file": "native-query/tests/corpus/queries/literals.rq"
+        },
+        {
+            "file": "native-query/tests/corpus/queries/many-blanks.rq"
+        },
+        {
+            "file": "native-query/tests/corpus/queries/minus-values-exists.rq"
+        },
+        {
+            "file": "native-query/tests/corpus/queries/now.rq"
+        },
+        {
+            "file": "native-query/tests/corpus/queries/optional.rq"
+        },
+        {
+            "file": "native-query/tests/corpus/queries/pass-question.rq"
+        },
+        {
+            "file": "native-query/tests/corpus/queries/paths.rq"
+        },
+        {
+            "file": "native-query/tests/corpus/queries/rebind.rq"
+        },
+        {
+            "file": "native-query/tests/corpus/queries/service.rq"
+        },
+        {
+            "file": "native-query/tests/corpus/queries/source-graph.rq"
+        },
+        {
+            "file": "native-query/tests/corpus/queries/triple-term.rq"
+        },
+        {
+            "file": "native-query/tests/corpus/queries/union-join-ties.rq"
+        },
+        {
+            "file": "native-query/tests/corpus/queries/union-join.rq"
+        },
+        {
+            "file": "examples/erden-demo/artifact.rq"
+        },
+        {
+            "concat": [
+                "SELECT * { ?s ?p ?o }",
+                {
+                    "repeat": [" "],
+                    "times": 8171
+                }
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { ?s ?p ?o }",
+                {
+                    "repeat": [" "],
+                    "times": 8172
+                }
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { ?s ?p ?o ",
+                {
+                    "repeat": ["; "],
+                    "times": 2040
+                },
+                " }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { ?s ?p ?o ",
+                {
+                    "repeat": ["; "],
+                    "times": 2045
+                },
+                " }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * ",
+                {
+                    "repeat": ["{ "],
+                    "times": 8
+                },
+                "?s ?p ?o",
+                {
+                    "repeat": [" }"],
+                    "times": 8
+                }
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * ",
+                {
+                    "repeat": ["{ "],
+                    "times": 9
+                },
+                "?s ?p ?o",
+                {
+                    "repeat": [" }"],
+                    "times": 9
+                }
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { FILTER (",
+                {
+                    "repeat": ["STR("],
+                    "times": 15
+                },
+                "?o",
+                {
+                    "repeat": [")"],
+                    "times": 15
+                },
+                ") }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { FILTER (",
+                {
+                    "repeat": ["STR("],
+                    "times": 16
+                },
+                "?o",
+                {
+                    "repeat": [")"],
+                    "times": 16
+                },
+                ") }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { ",
+                {
+                    "repeat": [
+                        "?s <urn:p",
+                        {
+                            "index": 0
+                        },
+                        "> ?o ."
+                    ],
+                    "times": 64,
+                    "separator": " "
+                },
+                " }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { ",
+                {
+                    "repeat": [
+                        "?s <urn:p",
+                        {
+                            "index": 0
+                        },
+                        "> ?o ."
+                    ],
+                    "times": 65,
+                    "separator": " "
+                },
+                " }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { ",
+                {
+                    "repeat": ["OPTIONAL { ?s ?p ?o } "],
+                    "times": 17
+                },
+                " }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { ",
+                {
+                    "repeat": ["FILTER (true) "],
+                    "times": 33
+                },
+                " }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { ",
+                {
+                    "repeat": ["{ ?s ?p ?o }"],
+                    "times": 17,
+                    "separator": " UNION "
+                },
+                " }"
+            ]
+        },
+        "﻿ASK {}",
+        "SELECT * { ?s ?p \"a\u0000b\" }",
+        "ASK { ?s ?p ?o }",
+        {
+            "bytes": [239, 187, 191, "ASK {}"]
+        },
+        {
+            "bytes": ["ASK { ?s ?p \"", 195, 40, "\" }"]
+        },
+        {
+            "bytes": ["ASK { ?s ?p \"", 237, 160, 128, "\" }"]
+        },
+        {
+            "bytes": [
+                {
+                    "repeat": [" "],
+                    "times": 8193
+                }
+            ]
+        },
+        {
+            "bytes": ["ASK { ?s ?p ?o }"]
+        },
+        {
+            "bytes": ["SELECT * { ?s ?p \"a\u0000b\" }"]
+        },
+        {
+            "bytes": [
+                239,
+                187,
+                191,
+                {
+                    "repeat": [" "],
+                    "times": 8190
+                }
+            ]
+        },
+        {
+            "bytes": [
+                239,
+                187,
+                191,
+                {
+                    "repeat": [" "],
+                    "times": 8189
+                }
+            ]
+        },
+        {
+            "bytes": [
+                {
+                    "concat": [
+                        "SELECT * { ?s ?p ?o }",
+                        {
+                            "repeat": [" "],
+                            "times": 8171
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "bytes": [" ", 239, 187, 191, "ASK {}"]
+        },
+        {
+            "bytes": ["ASK { ?s ?p \"", 239, 187, 191, "\" }"]
+        },
+        {
+            "bytes": ["ASK { ?s ?p \"", 192, 175, "\" }"]
+        },
+        {
+            "bytes": ["ASK { ?s ?p \"", 224, 128, 175, "\" }"]
+        },
+        {
+            "bytes": ["ASK { ?s ?p \"", 244, 144, 128, 128, "\" }"]
+        },
+        {
+            "bytes": ["ASK { ?s ?p \"", 240, 159, 152, 128, "\" }"]
+        },
+        {
+            "bytes": ["ASK { ?s ?p \"", 255, "\" }"]
+        },
+        {
+            "bytes": ["ASK { ?s ?p \"x\" } #", 226, 130]
+        },
+        {
+            "bytes": ["ASK { ?s ?p \"\\u0041\" }"]
+        },
+        {
+            "bytes": []
+        },
+        {
+            "concat": [
+                "SELECT * { FILTER (",
+                {
+                    "repeat": ["("],
+                    "times": 8000
+                }
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * ",
+                {
+                    "repeat": ["{"],
+                    "times": 8000
+                }
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { ?s ?p \"\"\"",
+                {
+                    "repeat": ["a"],
+                    "times": 8000
+                }
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { ?s ?p \"",
+                {
+                    "repeat": ["a"],
+                    "times": 8000
+                }
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { ?s ?p ?o ",
+                {
+                    "repeat": [";"],
+                    "times": 4000
+                },
+                " }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { ?s ?p <",
+                {
+                    "repeat": ["a"],
+                    "times": 8000
+                }
+            ]
+        },
+        {
+            "repeat": ["#"],
+            "times": 8000
+        },
+        {
+            "concat": [
+                "SELECT * { ?s ",
+                {
+                    "repeat": ["^"],
+                    "times": 4000
+                },
+                "<urn:p> ?o }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { ?s ",
+                {
+                    "repeat": ["("],
+                    "times": 4000
+                },
+                "<urn:p> ?o }"
+            ]
+        },
+        "PREFIX ex: <https://example.test/o#>\nSELECT ?s WHERE { ?s a ex:C . }",
+        "prefix e: <https://example.test/o#> select $s where{?s a e:C}",
+        "# comment\nSELECT ?s # trailing\nWHERE {\n\t?s <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://example.test/o#C> .\n}",
+        "SeLeCt ?s { $s a <https://example.test/o#C> }",
+        "SELECT * { ?s ?p ?o }",
+        "SELECT * { ?s ?p ?o } OFFSET 5",
+        "SELECT * { ?s ?p ?o } LIMIT 3",
+        "SELECT * { SERVICE <http://x.test/> { ?s ?p ?o } }",
+        "SELECT * WHERE { ?s ?p ?o }\n; DROP ALL",
+        "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }",
+        "SELECT * { ?s ?p ?o } LIMIT 1001",
+        {
+            "concat": [
+                "PREFIX p: <",
+                "urn:",
+                {
+                    "repeat": ["a"],
+                    "times": 4088
+                },
+                ">\nSELECT * WHERE { p:s (p:a/p:b/p:c/p:d/p:e/p:f/p:g/p:h) ",
+                {
+                    "repeat": [
+                        "p:o",
+                        {
+                            "index": 0
+                        }
+                    ],
+                    "times": 64,
+                    "separator": ", "
+                },
+                " . VALUES (?v ?w ?x ?y) { ",
+                {
+                    "repeat": ["(p:a p:b p:c p:d)"],
+                    "times": 120,
+                    "separator": " "
+                },
+                " } }"
+            ]
+        },
+        {
+            "concat": [
+                "PREFIX p: <",
+                "urn:",
+                {
+                    "repeat": ["a"],
+                    "times": 4088
+                },
+                ">\nASK { ",
+                {
+                    "repeat": [
+                        "?s ?p p:o",
+                        {
+                            "index": 0
+                        },
+                        " ."
+                    ],
+                    "times": 17,
+                    "separator": " "
+                },
+                " }"
+            ]
+        },
+        {
+            "concat": [
+                "PREFIX p: <",
+                "urn:",
+                {
+                    "repeat": ["a"],
+                    "times": 4088
+                },
+                ">\nSELECT * WHERE { ",
+                {
+                    "repeat": [
+                        "?s ?p p:o",
+                        {
+                            "index": 0
+                        },
+                        " ."
+                    ],
+                    "times": 4,
+                    "separator": " "
+                },
+                " }"
+            ]
+        },
+        "SELECT ?s WHERE { ?s ?p ?o . FILTER ((((((((((((((((((?o + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1)) }",
+        "SELECT ?s WHERE { ?s ?p ?o . } ORDER BY ASC(EXISTS { ?s ?p ?o . FILTER ((((((((((((((((((?o + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1)) })",
+        "SELECT ?s (EXISTS { ?s ?p ?o . FILTER ((((((((((((((((((?o + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1)) } AS ?e) WHERE { ?s ?p ?o . }",
+        "SELECT ?s WHERE { ?s ?p ?o . } GROUP BY ?s HAVING (EXISTS { ?s ?p ?o . FILTER ((((((((((((((((((?o + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1)) })",
+        "SELECT ?k WHERE { ?s ?p ?o . } GROUP BY (EXISTS { ?s ?p ?o . FILTER ((((((((((((((((((?o + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1)) } AS ?k)",
+        "SELECT (COUNT(EXISTS { ?s ?p ?o . FILTER ((((((((((((((((((?o + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1)) }) AS ?n) WHERE { ?s ?p ?o . }",
+        "SELECT ?s WHERE { ?s ?p ?o . FILTER (EXISTS { ?s ?p ?o . BIND (1 AS ?o) }) }",
+        "SELECT ?s WHERE { ?s ?p ?o . } ORDER BY ASC(EXISTS { ?s ?p ?o . BIND (1 AS ?o) })",
+        "SELECT ?s WHERE { ?s ?p ?o . FILTER ((((((((((((((((?o + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1) + 1)) }",
+        {
+            "concat": [
+                "ASK { ?s ?p \"",
+                {
+                    "unit": 55296
+                },
+                "\" }"
+            ]
+        },
+        {
+            "concat": [
+                "ASK { ?s ?p \"",
+                {
+                    "unit": 56320
+                },
+                "\" }"
+            ]
+        },
+        {
+            "concat": [
+                "ASK { ?s ?p \"",
+                {
+                    "unit": 55357
+                },
+                {
+                    "unit": 56832
+                },
+                "\" }"
+            ]
+        },
+        {
+            "concat": [
+                "ASK { ?s ?p \"x\" } #",
+                {
+                    "unit": 56319
+                }
+            ]
+        },
+        {
+            "concat": [
+                {
+                    "unit": 55296
+                },
+                {
+                    "repeat": [" "],
+                    "times": 9000
+                }
+            ]
+        },
+        {
+            "concat": [
+                "﻿",
+                {
+                    "repeat": [" "],
+                    "times": 9000
+                }
+            ]
+        },
+        {
+            "concat": [
+                "ASK { ?s ?p \"\u0001\" }",
+                {
+                    "repeat": [" "],
+                    "times": 9000
+                }
+            ]
+        },
+        "ASK { ?s ?p \"\u0001\" }",
+        "ASK { ?s ?p \"\u001f\" }",
+        "ASK { ?s ?p \"\" }",
+        "ASK {\r\n\t?s ?p ?o\r\n}",
+        " ﻿ASK {}",
+        "ASK { ?s ?p \"﻿\" }",
+        "ASK { ?s ?p \"\\u0041\" }",
+        "ASK { ?s ?p ?o } # \\U00000041",
+        "ASK { ?s ?p ?o } # \\x and \\n are fine in comments",
+        "ASK { ?s ?p \"a\\bc\" }",
+        "ASK { ?s ?p \"a\\fc\" }",
+        "ASK { ?s ?p \"a\\xc\" }",
+        "ASK { ?s ?p \"a\\",
+        "ASK { ?s ?p \"\\t\\n\\r\\\"\\'\\\\\" }",
+        "ASK { ?s ?p 'it\\'s' }",
+        "PREFIX ex: <urn:x:> ASK { ?s ?p ex:a\\-b }",
+        "ASK { ?s ?p \"line\nbreak\" }",
+        "ASK { ?s ?p \"line\rbreak\" }",
+        "ASK { ?s ?p \"\"\"line\nbreak\"\"\" }",
+        "ASK { ?s ?p '''line\r\nbreak''' }",
+        "SELECT * { ?s ?p \"\"\"a\"\"\"\"\" }",
+        "SELECT * { ?s ?p \"\"\"a\"\"\"\" }",
+        "SELECT * { ?s ?p \"\"\"\"\"a\"\"\" }",
+        "SELECT * { ?s ?p \"\"\"a\"b\"\"c\"\"\" }",
+        "SELECT * { ?s ?p '''x''''' }",
+        "SELECT * { ?s ?p \"\"\"unterminated \"\" }",
+        "SELECT * { ?s ?p \"\" . ?s ?p '' . ?s ?p \"\"\"\"\"\" }",
+        {
+            "concat": [
+                "ASK { ?s ?p \"",
+                {
+                    "repeat": ["é"],
+                    "times": 340
+                },
+                "\" }",
+                {
+                    "repeat": [" "],
+                    "times": 7496
+                }
+            ]
+        },
+        {
+            "concat": [
+                "ASK { ?s ?p \"",
+                {
+                    "repeat": ["é"],
+                    "times": 340
+                },
+                "\" }",
+                {
+                    "repeat": [" "],
+                    "times": 7497
+                }
+            ]
+        },
+        {
+            "concat": [
+                "ASK { ?s ?p \"",
+                {
+                    "repeat": ["😀"],
+                    "times": 256
+                },
+                "\" }"
+            ]
+        },
+        {
+            "concat": [
+                "ASK { ?s ?p \"",
+                {
+                    "repeat": ["😀"],
+                    "times": 257
+                },
+                "\" }"
+            ]
+        },
+        {
+            "concat": [
+                "ASK { ?s ?p \"",
+                {
+                    "repeat": ["€"],
+                    "times": 341
+                },
+                "\" }"
+            ]
+        },
+        {
+            "concat": [
+                "ASK { ?s ?p \"",
+                {
+                    "repeat": ["€"],
+                    "times": 342
+                },
+                "\" }"
+            ]
+        },
+        {
+            "concat": [
+                "ASK { ?s ?p \"",
+                {
+                    "repeat": ["a"],
+                    "times": 1024
+                },
+                "\" }"
+            ]
+        },
+        {
+            "concat": [
+                "ASK { ?s ?p \"",
+                {
+                    "repeat": ["a"],
+                    "times": 1025
+                },
+                "\" }"
+            ]
+        },
+        {
+            "concat": [
+                "ASK { ?s ?p \"",
+                {
+                    "repeat": ["\\n"],
+                    "times": 1024
+                },
+                "\" }"
+            ]
+        },
+        {
+            "concat": [
+                "ASK { ?s ?p \"",
+                {
+                    "repeat": ["\\n"],
+                    "times": 1025
+                },
+                "\" }"
+            ]
+        },
+        "SELECT * { ?s ?p \"😀 Wörld ‮evil‬ 中文\"@en }",
+        "SELECT * { ?s ?p <https://example.test/😀/中文> }",
+        "SELECT * { ?s ?p ?o } 😀",
+        "SELECT * { ?s ?p ?ö }",
+        "PREFIX ex: <urn:x:> SELECT * { ?s ?p ex:aé }",
+        "SELECT * { ?s ?p \"x\" }  ",
+        "SELECT * { ?s ?p ?o }",
+        "SELECT\u000b* { ?s ?p ?o }",
+        "SELECT\f* { ?s ?p ?o }",
+        "ASK { <s> ?p ?o }",
+        "ASK { <1x:y> ?p ?o }",
+        "ASK { <x:> ?p ?o }",
+        "ASK { <a+b.c-d:rest> ?p ?o }",
+        "ASK { <> ?p ?o }",
+        "ASK { <a b> ?p ?o }",
+        "ASK { <urn:a{b}> ?p ?o }",
+        "ASK { <urn:a\"b> ?p ?o }",
+        "ASK { <urn:x ?p ?o }",
+        "ASK { <<urn:s> <urn:p> <urn:o>>> ?p ?o }",
+        "ASK { ?s ?p <<( <urn:s> <urn:p> <urn:o> )>> }",
+        {
+            "concat": [
+                "ASK { <",
+                {
+                    "repeat": ["a"],
+                    "times": 255
+                },
+                ":x> ?p ?o }"
+            ]
+        },
+        {
+            "concat": [
+                "ASK { <",
+                {
+                    "repeat": ["a"],
+                    "times": 256
+                },
+                ":x> ?p ?o }"
+            ]
+        },
+        {
+            "concat": [
+                "ASK { <urn:",
+                {
+                    "repeat": ["a"],
+                    "times": 4092
+                },
+                "> ?p ?o }"
+            ]
+        },
+        {
+            "concat": [
+                "ASK { <urn:",
+                {
+                    "repeat": ["a"],
+                    "times": 4093
+                },
+                "> ?p ?o }"
+            ]
+        },
+        {
+            "concat": [
+                "ASK { <urn:",
+                {
+                    "repeat": ["é"],
+                    "times": 2046
+                },
+                "> ?p ?o }"
+            ]
+        },
+        {
+            "concat": [
+                "ASK { <urn:",
+                {
+                    "repeat": ["é"],
+                    "times": 2047
+                },
+                "> ?p ?o }"
+            ]
+        },
+        "ASK { ex:a ?p ?o }",
+        "PREFIX ex: <urn:x:> PREFIX ex: <urn:y:> ASK { ?s ?p ?o }",
+        "PREFIX ex: <urn:x:> PREFIX EX: <urn:y:> ASK { ex:a EX:b ?o }",
+        "PREFIX : <urn:x:> ASK { : :p :o }",
+        "PREFIX : <urn:x:> ASK { :a.b. :p :o }",
+        "PREFIX : <urn:x:> ASK { :a.b.c :p :o. }",
+        "PREFIX ex.y: <urn:x:> ASK { ex.y:a ?p ?o }",
+        "PREFIX ex-y: <urn:x:> ASK { ex-y:a ?p ?o }",
+        "PREFIX ex.: <urn:x:> ASK { ?s ?p ?o }",
+        "PREFIX _ex: <urn:x:> ASK { ?s ?p ?o }",
+        "PREFIX 1ex: <urn:x:> ASK { ?s ?p ?o }",
+        "PREFIX ex: <urn:x:> ASK { ex:1a ex:_b ex:c-d }",
+        "PREFIX ex: <urn:x:> ASK { ex:a%20 ?p ?o }",
+        "PREFIX ex: <urn:x:> ASK { ex:a:b ?p ?o }",
+        "PREFIX ex: <urn:x:> ASK { ex:-a ?p ?o }",
+        "PREFIX ex:a <urn:x:> ASK { ?s ?p ?o }",
+        "PREFIX ex: urn ASK { ?s ?p ?o }",
+        "PREFIX ex <urn:x:> ASK { ?s ?p ?o }",
+        "PREFIX ex: <urn:x:> PREFIX ex: <urn:x:>",
+        "PREFIX ex: <rel> ASK { ?s ?p ?o }",
+        "BASE <urn:x:> ASK { ?s ?p ?o }",
+        "PREFIX ex: <urn:x:> base <urn:y:> ASK { ?s ?p ?o }",
+        {
+            "concat": [
+                "PREFIX ",
+                {
+                    "repeat": [
+                        "p",
+                        {
+                            "index": 0
+                        },
+                        ": <urn:",
+                        {
+                            "index": 0
+                        },
+                        ":> "
+                    ],
+                    "times": 32
+                },
+                "ASK { ?s ?p ?o }"
+            ]
+        },
+        {
+            "concat": [
+                "PREFIX ",
+                {
+                    "repeat": [
+                        "p",
+                        {
+                            "index": 0
+                        },
+                        ": <urn:",
+                        {
+                            "index": 0
+                        },
+                        ":> "
+                    ],
+                    "times": 33,
+                    "separator": "PREFIX "
+                },
+                "ASK { ?s ?p ?o }"
+            ]
+        },
+        {
+            "concat": [
+                {
+                    "repeat": [
+                        "PREFIX p",
+                        {
+                            "index": 0
+                        },
+                        ": <urn:",
+                        {
+                            "index": 0
+                        },
+                        ":> "
+                    ],
+                    "times": 32
+                },
+                "ASK { ?s ?p ?o }"
+            ]
+        },
+        {
+            "concat": [
+                {
+                    "repeat": [
+                        "PREFIX p",
+                        {
+                            "index": 0
+                        },
+                        ": <urn:",
+                        {
+                            "index": 0
+                        },
+                        ":> "
+                    ],
+                    "times": 33
+                },
+                "ASK { ?s ?p ?o }"
+            ]
+        },
+        {
+            "concat": [
+                "PREFIX ",
+                {
+                    "repeat": ["a"],
+                    "times": 128
+                },
+                ": <urn:x:> ASK { ?s ?p ?o }"
+            ]
+        },
+        {
+            "concat": [
+                "PREFIX ",
+                {
+                    "repeat": ["a"],
+                    "times": 129
+                },
+                ": <urn:x:> ASK { ?s ?p ?o }"
+            ]
+        },
+        {
+            "concat": [
+                "PREFIX ex: <urn:x:> ASK { ?s ?p ex:",
+                {
+                    "repeat": ["a"],
+                    "times": 4096
+                },
+                " }"
+            ]
+        },
+        {
+            "concat": [
+                "PREFIX ex: <urn:x:> ASK { ?s ?p ex:",
+                {
+                    "repeat": ["a"],
+                    "times": 4097
+                },
+                " }"
+            ]
+        },
+        {
+            "concat": [
+                "PREFIX ex: <urn:",
+                {
+                    "repeat": ["a"],
+                    "times": 4000
+                },
+                ":> ASK { ?s ?p ex:",
+                {
+                    "repeat": ["b"],
+                    "times": 91
+                },
+                " }"
+            ]
+        },
+        {
+            "concat": [
+                "PREFIX ex: <urn:",
+                {
+                    "repeat": ["a"],
+                    "times": 4000
+                },
+                ":> ASK { ?s ?p ex:",
+                {
+                    "repeat": ["b"],
+                    "times": 92
+                },
+                " }"
+            ]
+        },
+        {
+            "concat": [
+                "PREFIX : <urn:x:> ASK { ?s ?p :",
+                {
+                    "repeat": ["a"],
+                    "times": 4097
+                },
+                " }"
+            ]
+        },
+        "PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> SELECT * { ?s ?p \"1\"^^xsd:integer, \"x\"^^xsd:string, \"y\"^^<http://www.w3.org/2001/XMLSchema#string> }",
+        "SELECT * { ?s ?p \"1\"^^ex:t }",
+        "SELECT * { ?s ?p \"1\"^^\"t\" }",
+        "SELECT * { ?s ?p \"1\"^^?t }",
+        "SELECT * { ?s ?p \"1\"@en^^<urn:t> }",
+        {
+            "concat": [
+                "SELECT ?",
+                {
+                    "repeat": ["v"],
+                    "times": 64
+                },
+                " { ?s ?p ?o }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT ?",
+                {
+                    "repeat": ["v"],
+                    "times": 65
+                },
+                " { ?s ?p ?o }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { ?s ?p ?o } ",
+                {
+                    "repeat": ["A"],
+                    "times": 64
+                }
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { ?s ?p ?o } ",
+                {
+                    "repeat": ["A"],
+                    "times": 65
+                }
+            ]
+        },
+        "SELECT ?1a { ?s ?p ?o }",
+        "SELECT $ { ?s ?p ?o }",
+        "SELECT ? { ?s ?p ?o }",
+        "SELECT ?_ ?a_b ?A1 { ?_ ?a_b ?A1 }",
+        "SELECT * { ?s ?p 1, 1.5, .5, 1e3, 1.5E-3, .5e+2, 00042, -1, +2.0, - 3 }",
+        "SELECT * { ?s ?p 1. }",
+        "SELECT * { ?s ?p 1.e3 }",
+        "SELECT * { ?s ?p 1e }",
+        "SELECT * { ?s ?p 1e+ }",
+        "SELECT * { ?s ?p 1x }",
+        "SELECT * { ?s ?p 1_ }",
+        "SELECT * { ?s ?p 1.5.5 }",
+        {
+            "concat": [
+                "SELECT * { ?s ?p ",
+                {
+                    "repeat": ["1"],
+                    "times": 1024
+                },
+                " }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { ?s ?p ",
+                {
+                    "repeat": ["1"],
+                    "times": 1025
+                },
+                " }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { ?s ?p ",
+                {
+                    "repeat": ["1"],
+                    "times": 1024
+                },
+                "x }"
+            ]
+        },
+        "SELECT * { ?s ?p \"x\"@en, \"y\"@en-US, \"z\"@zh-Hant-TW, \"w\"@de-1996, \"v\"@EN }",
+        "SELECT * { ?s ?p \"x\"@abcdefgh-12345678 }",
+        "SELECT * { ?s ?p \"x\"@abcdefghi }",
+        "SELECT * { ?s ?p \"x\"@en-123456789 }",
+        "SELECT * { ?s ?p \"x\"@1en }",
+        "SELECT * { ?s ?p \"x\"@en_US }",
+        "SELECT * { ?s ?p \"x\"@en- }",
+        "SELECT * { ?s ?p \"x\"@ }",
+        "SELECT * { ?s ?p \"x\"@en.fr }",
+        {
+            "concat": [
+                "SELECT * { ?s ?p \"x\"@a",
+                {
+                    "repeat": ["-abcdefgh"],
+                    "times": 3
+                },
+                "-ab }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { ?s ?p \"x\"@a",
+                {
+                    "repeat": ["-abcdefgh"],
+                    "times": 3
+                },
+                "-abc }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { ?s ?p \"x\"@a",
+                {
+                    "repeat": ["-abcdefgh"],
+                    "times": 4
+                },
+                " }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { ?s ?p \"x\"@a",
+                {
+                    "repeat": ["_abcdefgh"],
+                    "times": 4
+                },
+                " }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { ?s ?p \"x\"@a",
+                {
+                    "repeat": ["_abcdefgh"],
+                    "times": 8
+                },
+                " }"
+            ]
+        },
+        "SELECT * { ?s ?p true, false, TRUE }",
+        "SELECT * { ?s ?p tRue }",
+        "SELECT * { _:b ?p ?o }",
+        "SELECT * { ?s ?p [] }",
+        "SELECT * { [ ?p ?o ] }",
+        "SELECT * { ( ?a ?b ) ?p ?o }",
+        "SELECT * { ?s ?p ( 1 2 ) }",
+        "SELECT * { _x ?p ?o }",
+        "SELECT * { _x:y ?p ?o }",
+        "DESCRIBE <urn:x>",
+        "SELECT REDUCED ?s { ?s ?p ?o }",
+        "SELECT DISTINCT ?s { ?s ?p ?o }",
+        "select distinct * where { ?s ?p ?o } limit 5 offset 2",
+        "SELECT * FROM <urn:g> { ?s ?p ?o }",
+        "SELECT * FROM NAMED <urn:g> { ?s ?p ?o }",
+        "ASK FROM <urn:g> { ?s ?p ?o }",
+        "ASK WHERE { }",
+        "ASK {}",
+        "ASK",
+        "SELECT",
+        "SELECT *",
+        "SELECT { ?s ?p ?o }",
+        "",
+        "   # only a comment",
+        "INSERT DATA { <urn:s> <urn:p> <urn:o> }",
+        "delete where { ?s ?p ?o }",
+        "LOAD <urn:x>",
+        "CLEAR ALL",
+        "CREATE GRAPH <urn:g>",
+        "DROP ALL",
+        "COPY DEFAULT TO <urn:g>",
+        "MOVE DEFAULT TO <urn:g>",
+        "ADD DEFAULT TO <urn:g>",
+        "WITH <urn:g> DELETE { ?s ?p ?o } WHERE { ?s ?p ?o }",
+        "USING <urn:g>",
+        "ASK { ?s ?p ?o } ;",
+        "ASK { ?s ?p ?o } ; INSERT DATA { }",
+        "ASK { ?s ?p ?o } ASK { }",
+        "ASK { ?s ?p ?o } }",
+        "ASK { INSERT DATA { } }",
+        "ASK { ?s ?p ?o . DELETE { } }",
+        "SELECT * { SELECT * { ?s ?p ?o } }",
+        "SELECT * { { SELECT * { ?s ?p ?o } } }",
+        "SELECT * { ?s ?p ?o . SELECT ?s { } }",
+        "ASK { SERVICE SILENT <urn:x> { } }",
+        "ASK { GRAPH <urn:erden:release-query:v1:graph:declared> { ?s ?p ?o } }",
+        "ASK { GRAPH <urn:erden:release-query:v1:graph:inferred> { ?s ?p ?o } }",
+        "ASK { GRAPH ?g { ?s ?p ?o } }",
+        "ASK { GRAPH <urn:erden:release-query:v1:graph:other> { ?s ?p ?o } }",
+        "PREFIX g: <urn:erden:release-query:v1:graph:> ASK { GRAPH g:declared { ?s ?p ?o } GRAPH g:x { } }",
+        "ASK { GRAPH \"x\" { } }",
+        "ASK { GRAPH ex:x { } }",
+        "ASK { ?s ?p ?o . . }",
+        "ASK { . ?s ?p ?o }",
+        "ASK { ?s ?p ?o ?s ?p ?o }",
+        "ASK { ?s ?p ?o . ?a ?b ?c }",
+        "ASK { ?s ?p ?o FILTER (true) ?a ?b ?c }",
+        "ASK { FILTER (true) . ?a ?b ?c . FILTER (false) . }",
+        "ASK { FILTER (true) . . }",
+        "ASK { { } . { } }",
+        "ASK { { } { } }",
+        "ASK { ?s ?p ?o ; ?q ?r , ?t ; ; . }",
+        "ASK { ?s ?p ?o ; }",
+        "ASK { ?s ?p ?o ;; ?q ?r }",
+        "ASK { ?s ?p ?o , }",
+        "ASK { ?s ?p }",
+        "ASK { ?s }",
+        "ASK { \"x\" ?p ?o }",
+        "ASK { 1 ?p ?o }",
+        "ASK { ?s \"p\" ?o }",
+        "ASK { ?s ?p ?o",
+        "ASK { ?s ?p ?o } LIMIT 1",
+        "ASK { OPTIONAL { ?s ?p ?o } MINUS { ?s ?p ?o } { ?s ?p ?o } UNION { ?a ?b ?c } UNION { } }",
+        "ASK { optional { ?s ?p ?o } . minus { } . }",
+        {
+            "concat": [
+                "ASK { ",
+                {
+                    "repeat": ["OPTIONAL { } "],
+                    "times": 16
+                },
+                "}"
+            ]
+        },
+        {
+            "concat": [
+                "ASK { ",
+                {
+                    "repeat": ["MINUS { } "],
+                    "times": 16
+                },
+                "}"
+            ]
+        },
+        {
+            "concat": [
+                "ASK { ",
+                {
+                    "repeat": ["MINUS { } "],
+                    "times": 17
+                },
+                "}"
+            ]
+        },
+        {
+            "concat": [
+                "ASK { ",
+                {
+                    "repeat": ["{ }"],
+                    "times": 16,
+                    "separator": " UNION "
+                },
+                " }"
+            ]
+        },
+        {
+            "concat": [
+                "ASK { ",
+                {
+                    "repeat": ["{ } UNION { } "],
+                    "times": 9
+                },
+                "}"
+            ]
+        },
+        {
+            "concat": [
+                "ASK { ",
+                {
+                    "repeat": ["FILTER (true) "],
+                    "times": 32
+                },
+                "}"
+            ]
+        },
+        {
+            "concat": [
+                "ASK { ",
+                {
+                    "repeat": [
+                        "BIND (1 AS ?b",
+                        {
+                            "index": 0
+                        },
+                        ")"
+                    ],
+                    "times": 33,
+                    "separator": " "
+                },
+                " }"
+            ]
+        },
+        {
+            "concat": [
+                "ASK { ",
+                {
+                    "repeat": [
+                        "BIND (1 AS ?b",
+                        {
+                            "index": 0
+                        },
+                        ")"
+                    ],
+                    "times": 32,
+                    "separator": " "
+                },
+                " }"
+            ]
+        },
+        {
+            "concat": [
+                "ASK ",
+                {
+                    "repeat": ["{ "],
+                    "times": 8
+                },
+                {
+                    "repeat": ["}"],
+                    "times": 8
+                }
+            ]
+        },
+        {
+            "concat": [
+                "ASK { ",
+                {
+                    "repeat": ["OPTIONAL { "],
+                    "times": 7
+                },
+                {
+                    "repeat": ["}"],
+                    "times": 7
+                },
+                " }"
+            ]
+        },
+        {
+            "concat": [
+                "ASK { ",
+                {
+                    "repeat": ["OPTIONAL { "],
+                    "times": 8
+                },
+                {
+                    "repeat": ["}"],
+                    "times": 8
+                },
+                " }"
+            ]
+        },
+        {
+            "concat": [
+                "ASK { FILTER EXISTS ",
+                {
+                    "repeat": ["{ "],
+                    "times": 7
+                },
+                {
+                    "repeat": ["} "],
+                    "times": 7
+                },
+                "}"
+            ]
+        },
+        {
+            "concat": [
+                "ASK { FILTER EXISTS ",
+                {
+                    "repeat": ["{ "],
+                    "times": 8
+                },
+                {
+                    "repeat": ["} "],
+                    "times": 8
+                },
+                "}"
+            ]
+        },
+        {
+            "concat": [
+                "ASK { ",
+                {
+                    "repeat": [
+                        "?s <urn:p",
+                        {
+                            "index": 0
+                        },
+                        "> ?o ."
+                    ],
+                    "times": 33,
+                    "separator": " "
+                },
+                " { ",
+                {
+                    "repeat": [
+                        "?s <urn:q",
+                        {
+                            "index": 0
+                        },
+                        "> ?o ."
+                    ],
+                    "times": 32,
+                    "separator": " "
+                },
+                " } }"
+            ]
+        },
+        {
+            "concat": [
+                "ASK { ?s ?p ",
+                {
+                    "repeat": [
+                        "?o",
+                        {
+                            "index": 0
+                        }
+                    ],
+                    "times": 64,
+                    "separator": ", "
+                },
+                " }"
+            ]
+        },
+        {
+            "concat": [
+                "ASK { ?s ?p ",
+                {
+                    "repeat": [
+                        "?o",
+                        {
+                            "index": 0
+                        }
+                    ],
+                    "times": 65,
+                    "separator": ", "
+                },
+                " }"
+            ]
+        },
+        "ASK { ?s a ?o }",
+        "ASK { ?s A ?o }",
+        "ASK { ?s ^<urn:p> ?o }",
+        "ASK { ?s <urn:p>/<urn:q> ?o }",
+        "ASK { ?s <urn:p>|<urn:q> ?o }",
+        "ASK { ?s <urn:p>? ?o }",
+        "ASK { ?s ^<urn:p>? ?o }",
+        "ASK { ?s (<urn:p>) ?o }",
+        "ASK { ?s ((<urn:p>/<urn:q>)|^a)? ?o }",
+        "ASK { ?s a/a|a ?o }",
+        "ASK { ?s <urn:p>* ?o }",
+        "ASK { ?s <urn:p>+ ?o }",
+        "ASK { ?s <urn:p>{1,2} ?o }",
+        "ASK { ?s (<urn:p>/<urn:q>)* ?o }",
+        "ASK { ?s !<urn:p> ?o }",
+        "ASK { ?s !(<urn:p>|<urn:q>) ?o }",
+        "ASK { ?s ^?p ?o }",
+        "ASK { ?s ?p/<urn:q> ?o }",
+        "ASK { ?s <urn:p>/?q ?o }",
+        "ASK { ?s () ?o }",
+        "ASK { ?s (<urn:p> ?o }",
+        "ASK { ?s \"p\"/<urn:q> ?o }",
+        "ASK { ?s <urn:a>/<urn:b>/<urn:c>/<urn:d>/<urn:e>/<urn:f>/<urn:g>/<urn:h> ?o }",
+        "ASK { ?s <urn:a>/<urn:b>/<urn:c>/<urn:d>/<urn:e>/<urn:f>/<urn:g>/<urn:h>/<urn:i> ?o }",
+        "ASK { ?s <urn:a>|<urn:b>|<urn:c>|<urn:d>|<urn:e>|<urn:f>|<urn:g>|<urn:h>|<urn:i> ?o }",
+        "ASK { ?s ^(^(^(^<urn:p>))) ?o }",
+        "ASK { ?s ^(^(^(^(^<urn:p>)))) ?o }",
+        "ASK { ?s ((((<urn:p>?)?)?)?) ?o }",
+        "ASK { ?s (((((<urn:p>?)?)?)?)?) ?o }",
+        "ASK { ?s ^(<urn:a>/(<urn:b>|(<urn:c>/^<urn:d>?))) ?o }",
+        "ASK { ?s ^(<urn:a>/(<urn:b>|(<urn:c>/(^<urn:d>)?))) ?o }",
+        {
+            "concat": [
+                "ASK { ?s ",
+                {
+                    "repeat": ["("],
+                    "times": 15
+                },
+                "<urn:p>",
+                {
+                    "repeat": [")"],
+                    "times": 15
+                },
+                " ?o }"
+            ]
+        },
+        {
+            "concat": [
+                "ASK { ?s ",
+                {
+                    "repeat": ["("],
+                    "times": 16
+                },
+                "<urn:p>",
+                {
+                    "repeat": [")"],
+                    "times": 16
+                },
+                " ?o }"
+            ]
+        },
+        "ASK { ?s <urn:p>, <urn:q> ?o }",
+        "ASK { ?s <urn:p> ?o ; ^<urn:q> ?x , ?y ; a <urn:C> }",
+        "PREFIX ex: <urn:x:> ASK { ?s ex:p/ex:q|^ex:r ?o }",
+        "SELECT * { VALUES ?x { 1 2 \"a\" <urn:x> UNDEF undef } }",
+        "SELECT * { VALUES (?x ?y) { (1 2) (UNDEF \"a\"@en) () } }",
+        "SELECT * { VALUES (?x ?y) { (1 2) (3) } }",
+        "SELECT * { VALUES (?x ?y) { (1 2 3) } }",
+        "SELECT * { VALUES () { () () } }",
+        "SELECT * { VALUES () { (1) } }",
+        "SELECT * { VALUES (?x ?x) { } }",
+        "SELECT * { VALUES ?x { ?y } }",
+        "SELECT * { VALUES ?x { -1 +2.5 -.5e1 } }",
+        "SELECT * { VALUES ?x { - \"a\" } }",
+        "SELECT * { VALUES ?x { (1) } }",
+        "SELECT * { VALUES ?x { true false } } VALUES ?y { 1 }",
+        "SELECT * { VALUES ?x 1 }",
+        {
+            "concat": [
+                "SELECT * { VALUES (",
+                {
+                    "repeat": [
+                        "?v",
+                        {
+                            "index": 0
+                        }
+                    ],
+                    "times": 8,
+                    "separator": " "
+                },
+                ") { } }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { VALUES (",
+                {
+                    "repeat": [
+                        "?v",
+                        {
+                            "index": 0
+                        }
+                    ],
+                    "times": 9,
+                    "separator": " "
+                },
+                ") { } }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { VALUES ?x { ",
+                {
+                    "repeat": [
+                        "",
+                        {
+                            "index": 0
+                        }
+                    ],
+                    "times": 128,
+                    "separator": " "
+                },
+                " } }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { VALUES ?x { ",
+                {
+                    "repeat": [
+                        "",
+                        {
+                            "index": 0
+                        }
+                    ],
+                    "times": 129,
+                    "separator": " "
+                },
+                " } }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { VALUES (?x ?y) { ",
+                {
+                    "repeat": ["(1 UNDEF)"],
+                    "times": 129,
+                    "separator": " "
+                },
+                " } }"
+            ]
+        },
+        "SELECT * { ?s ?p ?o FILTER (?o) }",
+        "SELECT * { ?s ?p ?o FILTER ?o }",
+        "SELECT * { ?s ?p ?o FILTER \"x\" }",
+        "SELECT * { ?s ?p ?o FILTER STR(?o) }",
+        "SELECT * { ?s ?p ?o FILTER str(?o) }",
+        "SELECT * { ?s ?p ?o FILTER <http://www.w3.org/2001/XMLSchema#boolean>(?o) }",
+        "SELECT * { ?s ?p ?o FILTER <urn:f>(?o) }",
+        "SELECT * { ?s ?p ?o FILTER <urn:f> }",
+        "SELECT * { ?s ?p ?o FILTER EXISTS { ?o ?q ?r } FILTER NOT EXISTS { ?o a ?c } }",
+        "SELECT * { ?s ?p ?o FILTER not exists { } }",
+        "SELECT * { ?s ?p ?o FILTER NOT { } }",
+        "SELECT * { ?s ?p ?o FILTER COUNT(?o) }",
+        "SELECT * { ?s ?p ?o FILTER (COUNT(?o) > 1) }",
+        "SELECT * { ?s ?p ?o BIND (COUNT(?o) AS ?n) }",
+        "SELECT * { ?s ?p ?o FILTER (!?o && +?o || -?o) }",
+        "SELECT * { ?s ?p ?o FILTER (!!?o) }",
+        "SELECT * { ?s ?p ?o FILTER (?o = 1 = 2) }",
+        "SELECT * { ?s ?p ?o FILTER (?o != 1 && ?o < 2 && ?o > 0 && ?o <= 3 && ?o >= -1) }",
+        "SELECT * { ?s ?p ?o FILTER (?o<?p) }",
+        "SELECT * { ?s ?p ?o FILTER (?o<=?p) }",
+        "SELECT * { ?s ?p ?o FILTER (1 + 2 * 3 - 4 / 5 = ?o) }",
+        "SELECT * { ?s ?p ?o FILTER ((1 + 2) * (3 - 4)) }",
+        "SELECT * { ?s ?p ?o FILTER (?o IN (1, 2, 3)) }",
+        "SELECT * { ?s ?p ?o FILTER (?o NOT IN ()) }",
+        "SELECT * { ?s ?p ?o FILTER (?o not in (1)) }",
+        "SELECT * { ?s ?p ?o FILTER (?o NOT 1) }",
+        "SELECT * { ?s ?p ?o FILTER (?o IN (1, 2, 3, 4, 5, 6, 7, 8)) }",
+        "SELECT * { ?s ?p ?o FILTER (?o IN (1, 2, 3, 4, 5, 6, 7, 8, 9)) }",
+        "SELECT * { ?s ?p ?o FILTER (?o IN 1) }",
+        "SELECT * { ?s ?p ?o FILTER (?o IN (1 2)) }",
+        "SELECT * { ?s ?p ?o FILTER (?o IN (1,)) }",
+        "SELECT * { ?s ?p ?o FILTER (?o = \"a\"@en || ?o = \"b\"^^<urn:t> || ?o = true || ?o = 1.5e0) }",
+        "SELECT * { ?s ?p ?o FILTER (?o = -\"a\") }",
+        "SELECT * { ?s ?p ?o FILTER (?o = - 1) }",
+        "SELECT * { ?s ?p ?o FILTER (?o = <urn:x>) }",
+        "SELECT * { ?s ?p ?o FILTER (?o = ex:x) }",
+        "SELECT * { ?s ?p ?o FILTER () }",
+        "SELECT * { ?s ?p ?o FILTER (?o }",
+        "SELECT * { ?s ?p ?o FILTER (?o)) }",
+        "SELECT * { ?s ?p ?o FILTER (a) }",
+        "SELECT * { ?s ?p ?o FILTER (FOO(?o)) }",
+        "SELECT * { ?s ?p ?o BIND (?o AS ?x) BIND (?x + 1 AS ?y) }",
+        "SELECT * { ?s ?p ?o BIND (?o AS ?o) }",
+        "SELECT * { ?s ?p ?o BIND (1 AS ?x) BIND (2 AS ?x) }",
+        "SELECT * { BIND (1 AS ?x) ?x ?p ?o }",
+        "SELECT * { ?x ?p ?o { BIND (1 AS ?x) } }",
+        "SELECT * { OPTIONAL { ?x ?p ?o } BIND (1 AS ?x) }",
+        "SELECT * { FILTER (?x) BIND (1 AS ?x) }",
+        "SELECT * { FILTER EXISTS { ?s ?p ?o BIND (1 AS ?s) } }",
+        "SELECT * { FILTER EXISTS { BIND (1 AS ?s) ?s ?p ?o } }",
+        "SELECT * { BIND (EXISTS { ?s ?p ?o BIND (2 AS ?o) } AS ?e) }",
+        "SELECT * { VALUES ?x { 1 } BIND (2 AS ?x) }",
+        "SELECT * { GRAPH ?x { } BIND (2 AS ?x) }",
+        "SELECT * { { } UNION { ?x ?p ?o } BIND (2 AS ?x) }",
+        "SELECT * { MINUS { ?x ?p ?o } BIND (2 AS ?x) }",
+        "SELECT * { ?s ?x ?o BIND (2 AS ?x) }",
+        "SELECT * { BIND (1 AS ?x }",
+        "SELECT * { BIND (1 ?x) }",
+        "SELECT * { BIND (1 AS x) }",
+        "SELECT * { BIND 1 AS ?x }",
+        {
+            "concat": [
+                "SELECT * { FILTER (",
+                {
+                    "repeat": ["("],
+                    "times": 63
+                },
+                "1",
+                {
+                    "repeat": [")"],
+                    "times": 63
+                },
+                ") }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { FILTER (",
+                {
+                    "repeat": ["("],
+                    "times": 64
+                },
+                "1",
+                {
+                    "repeat": [")"],
+                    "times": 64
+                },
+                ") }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { FILTER (",
+                {
+                    "repeat": ["-("],
+                    "times": 15
+                },
+                "1",
+                {
+                    "repeat": [")"],
+                    "times": 15
+                },
+                ") }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { FILTER (",
+                {
+                    "repeat": ["-("],
+                    "times": 16
+                },
+                "1",
+                {
+                    "repeat": [")"],
+                    "times": 16
+                },
+                ") }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { FILTER (",
+                {
+                    "repeat": ["?o + "],
+                    "times": 200
+                },
+                "1) }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { FILTER (",
+                {
+                    "repeat": ["?o + "],
+                    "times": 600
+                },
+                "1) }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { FILTER (?o IN (",
+                {
+                    "repeat": ["STR("],
+                    "times": 15
+                },
+                "1",
+                {
+                    "repeat": [")"],
+                    "times": 15
+                },
+                ")) }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { FILTER (?o IN (",
+                {
+                    "repeat": ["STR("],
+                    "times": 16
+                },
+                "1",
+                {
+                    "repeat": [")"],
+                    "times": 16
+                },
+                ")) }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { FILTER (",
+                {
+                    "repeat": ["<http://www.w3.org/2001/XMLSchema#string>("],
+                    "times": 16
+                },
+                "1",
+                {
+                    "repeat": [")"],
+                    "times": 16
+                },
+                ") }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { FILTER (",
+                {
+                    "repeat": ["<http://www.w3.org/2001/XMLSchema#string>("],
+                    "times": 15
+                },
+                "1",
+                {
+                    "repeat": [")"],
+                    "times": 15
+                },
+                ") }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { BIND (",
+                {
+                    "repeat": ["STR("],
+                    "times": 16
+                },
+                "1",
+                {
+                    "repeat": [")"],
+                    "times": 16
+                },
+                " AS ?x) }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { FILTER EXISTS { FILTER (",
+                {
+                    "repeat": ["STR("],
+                    "times": 16
+                },
+                "1",
+                {
+                    "repeat": [")"],
+                    "times": 16
+                },
+                ") } }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { OPTIONAL { MINUS { GRAPH ?g { FILTER (",
+                {
+                    "repeat": ["STR("],
+                    "times": 16
+                },
+                "1",
+                {
+                    "repeat": [")"],
+                    "times": 16
+                },
+                ") } } } }"
+            ]
+        },
+        "PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> SELECT * { ?s ?p ?o FILTER (STR(?o) && LANG(?o) && LANGMATCHES(?o, \"en\") && DATATYPE(?o) && BOUND(?o) && SAMETERM(?s, ?o) && ISIRI(?o) && ISURI(?o) && ISBLANK(?o) && ISLITERAL(?o) && ISNUMERIC(?o) && STRLEN(?o) && SUBSTR(?o, 1) && SUBSTR(?o, 1, 2) && UCASE(?o) && LCASE(?o) && STRSTARTS(?o, \"a\") && STRENDS(?o, \"a\") && CONTAINS(?o, \"a\") && STRBEFORE(?o, \"a\") && STRAFTER(?o, \"a\") && CONCAT() && COALESCE(?o, 1) && IF(?o, 1, 2) && ABS(?o) && ROUND(?o) && CEIL(?o) && FLOOR(?o) && xsd:string(?o) && xsd:boolean(?o) && xsd:integer(?o) && xsd:decimal(?o) && xsd:double(?o)) }",
+        "SELECT * { ?s ?p ?o FILTER (sameterm(?s, ?o) && isiri(?o) && isIRI(?o) && sameTerm(?o, ?o)) }",
+        "SELECT * { ?s ?p ?o FILTER (BOUND(1)) }",
+        "SELECT * { ?s ?p ?o FILTER (BOUND(?o, ?s)) }",
+        "SELECT * { ?s ?p ?o FILTER (STR()) }",
+        "SELECT * { ?s ?p ?o FILTER (SUBSTR(?o)) }",
+        "SELECT * { ?s ?p ?o FILTER (SUBSTR(?o, 1, 2, 3)) }",
+        "SELECT * { ?s ?p ?o FILTER (IF(?o, 1)) }",
+        "SELECT * { ?s ?p ?o FILTER (CONCAT(1, 2, 3, 4, 5, 6, 7, 8)) }",
+        "SELECT * { ?s ?p ?o FILTER (CONCAT(1, 2, 3, 4, 5, 6, 7, 8, 9)) }",
+        "SELECT * { ?s ?p ?o FILTER (STR(1, 2, 3, 4, 5, 6, 7, 8, 9)) }",
+        "SELECT * { ?s ?p ?o FILTER (STR ?o) }",
+        "SELECT * { ?s ?p ?o FILTER (STR(?o ?s)) }",
+        "SELECT * { ?s ?p ?o FILTER (<http://www.w3.org/2001/XMLSchema#integer>()) }",
+        "SELECT * { ?s ?p ?o FILTER (<http://www.w3.org/2001/XMLSchema#integer>(1, 2)) }",
+        "SELECT * { ?s ?p ?o FILTER (<http://www.w3.org/2001/XMLSchema#float>(1)) }",
+        "SELECT * { ?s ?p ?o FILTER (<http://www.w3.org/2001/XMLSchema#dateTime>(1)) }",
+        "PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> SELECT * { ?s ?p ?o FILTER (xsd:float(?o)) }",
+        "SELECT * { ?s ?p ?o FILTER (REGEX(?o, \"a\")) }",
+        "SELECT * { ?s ?p ?o FILTER (REGEX(?o, \"a\", \"imsx\")) }",
+        "SELECT * { ?s ?p ?o FILTER (REGEX(?o, \"a\", \"\")) }",
+        "SELECT * { ?s ?p ?o FILTER (REGEX(?o, \"a\", \"ii\")) }",
+        "SELECT * { ?s ?p ?o FILTER (REGEX(?o, \"a\", \"q\")) }",
+        "SELECT * { ?s ?p ?o FILTER (REGEX(?o, \"a\", \"imsxi\")) }",
+        "SELECT * { ?s ?p ?o FILTER (REGEX(?o, \"a\", \"I\")) }",
+        "SELECT * { ?s ?p ?o FILTER (REGEX(?o, ?p)) }",
+        "SELECT * { ?s ?p ?o FILTER (REGEX(?o, \"a\"@en)) }",
+        "SELECT * { ?s ?p ?o FILTER (REGEX(?o, \"a\"^^<urn:t>)) }",
+        "SELECT * { ?s ?p ?o FILTER (REGEX(?o, \"a\"^^<http://www.w3.org/2001/XMLSchema#string>)) }",
+        "SELECT * { ?s ?p ?o FILTER (REGEX(?o, 1)) }",
+        "SELECT * { ?s ?p ?o FILTER (REGEX(?o, \"a\", ?f)) }",
+        "SELECT * { ?s ?p ?o FILTER (REGEX(?o)) }",
+        {
+            "concat": [
+                "SELECT * { ?s ?p ?o FILTER (REGEX(?o, \"",
+                {
+                    "repeat": ["a"],
+                    "times": 256
+                },
+                "\")) }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { ?s ?p ?o FILTER (REGEX(?o, \"",
+                {
+                    "repeat": ["a"],
+                    "times": 257
+                },
+                "\")) }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { ?s ?p ?o FILTER (REGEX(?o, \"",
+                {
+                    "repeat": ["é"],
+                    "times": 128
+                },
+                "\")) }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { ?s ?p ?o FILTER (REGEX(?o, \"",
+                {
+                    "repeat": ["é"],
+                    "times": 129
+                },
+                "\")) }"
+            ]
+        },
+        "SELECT * { ?s ?p ?o FILTER (NOW()) }",
+        "SELECT * { ?s ?p ?o FILTER (RAND()) }",
+        "SELECT * { ?s ?p ?o FILTER (UUID()) }",
+        "SELECT * { ?s ?p ?o FILTER (STRUUID()) }",
+        "SELECT * { ?s ?p ?o FILTER (BNODE()) }",
+        "SELECT * { ?s ?p ?o FILTER (now()) }",
+        "SELECT * { ?s ?p ?o FILTER (REPLACE(?o)) }",
+        "SELECT * { ?s ?p ?o FILTER (MD5(?o)) }",
+        "SELECT * { ?s ?p ?o FILTER (SHA1(?o)) }",
+        "SELECT * { ?s ?p ?o FILTER (SHA256(?o)) }",
+        "SELECT * { ?s ?p ?o FILTER (SHA384(?o)) }",
+        "SELECT * { ?s ?p ?o FILTER (SHA512(?o)) }",
+        "SELECT * { ?s ?p ?o FILTER (YEAR(?o)) }",
+        "SELECT * { ?s ?p ?o FILTER (MONTH(?o)) }",
+        "SELECT * { ?s ?p ?o FILTER (DAY(?o)) }",
+        "SELECT * { ?s ?p ?o FILTER (HOURS(?o)) }",
+        "SELECT * { ?s ?p ?o FILTER (MINUTES(?o)) }",
+        "SELECT * { ?s ?p ?o FILTER (SECONDS(?o)) }",
+        "SELECT * { ?s ?p ?o FILTER (TIMEZONE(?o)) }",
+        "SELECT * { ?s ?p ?o FILTER (TZ(?o)) }",
+        "SELECT * { ?s ?p ?o FILTER (IRI(?o)) }",
+        "SELECT * { ?s ?p ?o FILTER (URI(?o)) }",
+        "SELECT * { ?s ?p ?o FILTER (STRDT(?o)) }",
+        "SELECT * { ?s ?p ?o FILTER (STRLANG(?o)) }",
+        "SELECT * { ?s ?p ?o FILTER (ENCODE_FOR_URI(?o)) }",
+        "SELECT * { ?s ?p ?o FILTER (LANGDIR(?o)) }",
+        "SELECT * { ?s ?p ?o FILTER (HASLANG(?o)) }",
+        "SELECT * { ?s ?p ?o FILTER (HASLANGDIR(?o)) }",
+        "SELECT * { ?s ?p ?o FILTER (STRLANGDIR(?o)) }",
+        "SELECT * { ?s ?p ?o FILTER (ISTRIPLE(?o)) }",
+        "SELECT * { ?s ?p ?o FILTER (TRIPLE(?o)) }",
+        "SELECT * { ?s ?p ?o FILTER (SUBJECT(?o)) }",
+        "SELECT * { ?s ?p ?o FILTER (PREDICATE(?o)) }",
+        "SELECT * { ?s ?p ?o FILTER (OBJECT(?o)) }",
+        "SELECT * { ?s ?p ?o FILTER (replace(?o)) }",
+        "SELECT * { ?s ?p ?o FILTER (NOW) }",
+        "SELECT * { ?s ?p ?o FILTER (REPLACE) }",
+        "SELECT ?s (COUNT(*) AS ?n) (COUNT(DISTINCT ?o) AS ?d) (SUM(?o) AS ?sum) (MIN(?o) AS ?min) (MAX(?o) AS ?max) (AVG(?o) AS ?avg) (SAMPLE(?o) AS ?sample) (GROUP_CONCAT(?o) AS ?all) (GROUP_CONCAT(DISTINCT ?o ; SEPARATOR = \", \") AS ?list) { ?s ?p ?o } GROUP BY ?s",
+        "SELECT (count(*) AS ?n) { ?s ?p ?o }",
+        "SELECT (COUNT(*) AS ?n) { ?s ?p ?o } GROUP BY ?s",
+        "SELECT (SUM(*) AS ?n) { ?s ?p ?o }",
+        "SELECT (COUNT() AS ?n) { ?s ?p ?o }",
+        "SELECT (COUNT(COUNT(?o)) AS ?n) { ?s ?p ?o }",
+        "SELECT (COUNT(?o) + COUNT(?s) AS ?n) { ?s ?p ?o }",
+        "SELECT (COUNT(?o) AS ?n) ?s { ?s ?p ?o }",
+        "SELECT ?s (COUNT(?o) AS ?n) { ?s ?p ?o }",
+        "SELECT * { ?s ?p ?o } GROUP BY ?s",
+        "SELECT (?s AS ?t) { ?s ?p ?o } GROUP BY ?s",
+        "SELECT (?o AS ?t) { ?s ?p ?o } GROUP BY ?s",
+        "SELECT ?s (COUNT(?o) AS ?n) (?n * 2 AS ?m) { ?s ?p ?o } GROUP BY ?s",
+        "SELECT ?s (?n * 2 AS ?m) (COUNT(?o) AS ?n) { ?s ?p ?o } GROUP BY ?s",
+        "SELECT ?s (COUNT(?o) AS ?s) { ?s ?p ?o } GROUP BY ?s",
+        "SELECT ?s ?s { ?s ?p ?o }",
+        "SELECT (1 AS ?x) (2 AS ?x) { }",
+        "SELECT (1 AS ?s) { ?s ?p ?o }",
+        "SELECT (1 AS ?x) ?x { }",
+        "SELECT ?x (1 AS ?x) { }",
+        "SELECT (1 AS ?k) { ?s ?p ?o } GROUP BY (?s AS ?k)",
+        "SELECT ?k (COUNT(*) AS ?n) { ?s ?p ?o } GROUP BY (STR(?s) AS ?k)",
+        "SELECT ?k { ?s ?p ?o } GROUP BY (?s AS ?k) (?o AS ?k)",
+        "SELECT ?k { ?s ?p ?o } GROUP BY (?s AS ?o)",
+        "SELECT ?k { ?s ?p ?o } GROUP BY (?s AS ?s)",
+        "SELECT (STR(?s) AS ?x) { ?s ?p ?o } GROUP BY STR(?s)",
+        "SELECT ?s { ?s ?p ?o } GROUP BY STR(?s) ?s (?o) (LCASE(?o) AS ?l)",
+        "SELECT ?s { ?s ?p ?o } GROUP BY COUNT(?s)",
+        "SELECT ?s { ?s ?p ?o } GROUP BY (COUNT(?s))",
+        "SELECT ?s { ?s ?p ?o } GROUP BY",
+        "SELECT ?s { ?s ?p ?o } GROUP ?s",
+        "SELECT ?s { ?s ?p ?o } GROUP BY <urn:x>",
+        "SELECT ?s { ?s ?p ?o } GROUP BY REGEX(?s, \"a\")",
+        "SELECT ?s { ?s ?p ?o } GROUP BY EXISTS { }",
+        {
+            "concat": [
+                "SELECT ?v0 { ?v0 ?p ?o } GROUP BY ",
+                {
+                    "repeat": [
+                        "?v",
+                        {
+                            "index": 0
+                        }
+                    ],
+                    "times": 8,
+                    "separator": " "
+                }
+            ]
+        },
+        {
+            "concat": [
+                "SELECT ?v0 { ?v0 ?p ?o } GROUP BY ",
+                {
+                    "repeat": [
+                        "?v",
+                        {
+                            "index": 0
+                        }
+                    ],
+                    "times": 9,
+                    "separator": " "
+                }
+            ]
+        },
+        "SELECT ?s (GROUP_CONCAT(?o ; separator = \"|\") AS ?g) { ?s ?p ?o } GROUP BY ?s",
+        "SELECT ?s (GROUP_CONCAT(?o ; SEPARATOR = \"\") AS ?g) { ?s ?p ?o } GROUP BY ?s",
+        "SELECT ?s (GROUP_CONCAT(?o ; SEPARATOR = \"0123456789abcdef\") AS ?g) { ?s ?p ?o } GROUP BY ?s",
+        "SELECT ?s (GROUP_CONCAT(?o ; SEPARATOR = \"0123456789abcdefg\") AS ?g) { ?s ?p ?o } GROUP BY ?s",
+        "SELECT ?s (GROUP_CONCAT(?o ; SEPARATOR = \"ééééééééé\") AS ?g) { ?s ?p ?o } GROUP BY ?s",
+        "SELECT ?s (GROUP_CONCAT(?o ; SEPARATOR = \"\\n\\t\\\"\") AS ?g) { ?s ?p ?o } GROUP BY ?s",
+        "SELECT ?s (GROUP_CONCAT(?o ; SEPARATOR = \"a\"@en) AS ?g) { ?s ?p ?o } GROUP BY ?s",
+        "SELECT ?s (GROUP_CONCAT(?o ; SEPARATOR = \"a\"^^<urn:t>) AS ?g) { ?s ?p ?o } GROUP BY ?s",
+        "SELECT ?s (GROUP_CONCAT(?o ; SEPARATOR = 1) AS ?g) { ?s ?p ?o } GROUP BY ?s",
+        "SELECT ?s (GROUP_CONCAT(?o ; SEP = \",\") AS ?g) { ?s ?p ?o } GROUP BY ?s",
+        "SELECT ?s (GROUP_CONCAT(?o ; SEPARATOR \",\") AS ?g) { ?s ?p ?o } GROUP BY ?s",
+        "SELECT ?s (COUNT(?o ; SEPARATOR = \",\") AS ?g) { ?s ?p ?o } GROUP BY ?s",
+        "SELECT ?s (COUNT(DISTINCT *) AS ?n) { ?s ?p ?o } GROUP BY ?s",
+        "SELECT (COUNT(EXISTS { ?s ?p ?o }) AS ?n) { ?s ?p ?o }",
+        "SELECT (COUNT(EXISTS { FILTER (COUNT(?o)) }) AS ?n) { ?s ?p ?o }",
+        "SELECT ?s { ?s ?p ?o } GROUP BY ?s HAVING (COUNT(?o) > 1) (SUM(?o) < 10) COUNT(?o) EXISTS { } NOT EXISTS { }",
+        "SELECT ?s { ?s ?p ?o } GROUP BY ?s HAVING ?s",
+        "SELECT ?s { ?s ?p ?o } GROUP BY ?s HAVING",
+        "SELECT ?s { ?s ?p ?o } HAVING (true)",
+        "SELECT ?s { ?s ?p ?o } HAVING (?s)",
+        "SELECT ?s { ?s ?p ?o } ORDER BY ?s DESC(?o) ASC(STR(?s)) (?o + 1) STR(?o) COUNT(?o)",
+        "SELECT ?s { ?s ?p ?o } ORDER BY desc(?s) asc (?o)",
+        "SELECT ?s { ?s ?p ?o } ORDER BY DESC ?s",
+        "SELECT ?s { ?s ?p ?o } ORDER BY",
+        "SELECT ?s { ?s ?p ?o } ORDER ?s",
+        "SELECT ?s { ?s ?p ?o } ORDER BY <urn:x>",
+        "SELECT ?s { ?s ?p ?o } ORDER BY EXISTS { }",
+        "SELECT ?s { ?s ?p ?o } ORDER BY NOW()",
+        "SELECT ?s { ?s ?p ?o } ORDER BY (COUNT(?o))",
+        "SELECT ?s { ?s ?p ?o } ORDER BY ASC(COUNT(?o))",
+        {
+            "concat": [
+                "SELECT ?s { ?s ?p ?o } ORDER BY ",
+                {
+                    "repeat": [
+                        "?v",
+                        {
+                            "index": 0
+                        }
+                    ],
+                    "times": 8,
+                    "separator": " "
+                }
+            ]
+        },
+        {
+            "concat": [
+                "SELECT ?s { ?s ?p ?o } ORDER BY ",
+                {
+                    "repeat": [
+                        "?v",
+                        {
+                            "index": 0
+                        }
+                    ],
+                    "times": 9,
+                    "separator": " "
+                }
+            ]
+        },
+        {
+            "concat": [
+                "SELECT ",
+                {
+                    "repeat": [
+                        "?v",
+                        {
+                            "index": 0
+                        }
+                    ],
+                    "times": 32,
+                    "separator": " "
+                },
+                " { }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT ",
+                {
+                    "repeat": [
+                        "?v",
+                        {
+                            "index": 0
+                        }
+                    ],
+                    "times": 33,
+                    "separator": " "
+                },
+                " { }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT ",
+                {
+                    "repeat": [
+                        "(",
+                        {
+                            "index": 0
+                        },
+                        " AS ?v",
+                        {
+                            "index": 0
+                        },
+                        ")"
+                    ],
+                    "times": 32,
+                    "separator": " "
+                },
+                " { }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { ",
+                {
+                    "repeat": [
+                        "?v",
+                        {
+                            "index": 0
+                        },
+                        " ?p ?o ."
+                    ],
+                    "times": 62,
+                    "separator": " "
+                },
+                " }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { ",
+                {
+                    "repeat": [
+                        "?v",
+                        {
+                            "index": 0
+                        },
+                        " ?p ?o ."
+                    ],
+                    "times": 63,
+                    "separator": " "
+                },
+                " }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { VALUES (",
+                {
+                    "repeat": [
+                        "?v",
+                        {
+                            "index": 0
+                        }
+                    ],
+                    "times": 8,
+                    "separator": " "
+                },
+                ") { } VALUES (",
+                {
+                    "repeat": [
+                        "?w",
+                        {
+                            "index": 0
+                        }
+                    ],
+                    "times": 8,
+                    "separator": " "
+                },
+                ") { } VALUES (",
+                {
+                    "repeat": [
+                        "?x",
+                        {
+                            "index": 0
+                        }
+                    ],
+                    "times": 8,
+                    "separator": " "
+                },
+                ") { } VALUES (",
+                {
+                    "repeat": [
+                        "?y",
+                        {
+                            "index": 0
+                        }
+                    ],
+                    "times": 8,
+                    "separator": " "
+                },
+                ") { } VALUES (",
+                {
+                    "repeat": [
+                        "?z",
+                        {
+                            "index": 0
+                        }
+                    ],
+                    "times": 8,
+                    "separator": " "
+                },
+                ") { } VALUES (",
+                {
+                    "repeat": [
+                        "?u",
+                        {
+                            "index": 0
+                        }
+                    ],
+                    "times": 8,
+                    "separator": " "
+                },
+                ") { } VALUES (",
+                {
+                    "repeat": [
+                        "?t",
+                        {
+                            "index": 0
+                        }
+                    ],
+                    "times": 8,
+                    "separator": " "
+                },
+                ") { } VALUES (",
+                {
+                    "repeat": [
+                        "?r",
+                        {
+                            "index": 0
+                        }
+                    ],
+                    "times": 8,
+                    "separator": " "
+                },
+                ") { } VALUES ?q { } }"
+            ]
+        },
+        "SELECT ?s (1 AS) { }",
+        "SELECT ?s (1 ?x) { }",
+        "SELECT (1) { }",
+        "SELECT ?s, ?o { ?s ?p ?o }",
+        "SELECT DISTINCT REDUCED ?s { }",
+        "SELECT * { } LIMIT 1000",
+        "SELECT * { } LIMIT 0",
+        "SELECT * { } LIMIT 0000000000001000",
+        "SELECT * { } LIMIT 0000000000001001",
+        "SELECT * { } LIMIT 1000000",
+        "SELECT * { } LIMIT 999999",
+        "SELECT * { } LIMIT 1.0",
+        "SELECT * { } LIMIT -1",
+        "SELECT * { } LIMIT ?x",
+        "SELECT * { } LIMIT",
+        "SELECT * { } OFFSET 10000",
+        "SELECT * { } OFFSET 10001",
+        "SELECT * { } OFFSET 0000000",
+        "SELECT * { } OFFSET 5 LIMIT 5",
+        "SELECT * { } LIMIT 5 OFFSET 5",
+        "SELECT * { } LIMIT 5 LIMIT 5",
+        "SELECT * { } OFFSET 5 OFFSET 5",
+        "SELECT * { } limit 5 offset 1e3",
+        "SELECT * { } ORDER BY ?s LIMIT 5 GROUP BY ?s",
+        "ASK { } OFFSET 1",
+        {
+            "concat": [
+                "SELECT * { FILTER (",
+                {
+                    "repeat": ["1 + "],
+                    "times": 1100
+                },
+                "1) }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { FILTER (",
+                {
+                    "repeat": ["1 + "],
+                    "times": 489
+                },
+                "1) }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { FILTER (",
+                {
+                    "repeat": ["1 + "],
+                    "times": 490
+                },
+                "1) }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { ",
+                {
+                    "repeat": [
+                        "?v",
+                        {
+                            "index": 0
+                        },
+                        " ?p ?o . "
+                    ],
+                    "times": 64
+                },
+                " }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { ?s <urn:p> ",
+                {
+                    "repeat": [
+                        "<urn:o",
+                        {
+                            "index": 0
+                        },
+                        ">"
+                    ],
+                    "times": 64,
+                    "separator": ", "
+                },
+                " }"
+            ]
+        },
+        {
+            "concat": [
+                "PREFIX p: <urn:",
+                {
+                    "repeat": ["é"],
+                    "times": 2040
+                },
+                "> SELECT * { ?s ?p ",
+                {
+                    "repeat": [
+                        "p:o",
+                        {
+                            "index": 0
+                        }
+                    ],
+                    "times": 7,
+                    "separator": ", "
+                },
+                " }"
+            ]
+        },
+        {
+            "concat": [
+                "PREFIX p: <urn:",
+                {
+                    "repeat": ["é"],
+                    "times": 2040
+                },
+                "> SELECT * { ?s ?p ",
+                {
+                    "repeat": [
+                        "p:o",
+                        {
+                            "index": 0
+                        }
+                    ],
+                    "times": 6,
+                    "separator": ", "
+                },
+                " }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { <urn:",
+                {
+                    "repeat": ["é"],
+                    "times": 2046
+                },
+                "> ?p ",
+                {
+                    "repeat": [
+                        "?o",
+                        {
+                            "index": 0
+                        }
+                    ],
+                    "times": 5,
+                    "separator": ", "
+                },
+                " }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { <urn:",
+                {
+                    "repeat": ["é"],
+                    "times": 2046
+                },
+                "> ?p ",
+                {
+                    "repeat": [
+                        "?o",
+                        {
+                            "index": 0
+                        }
+                    ],
+                    "times": 6,
+                    "separator": ", "
+                },
+                " }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { <urn:",
+                {
+                    "repeat": ["😀"],
+                    "times": 1020
+                },
+                "> ?p ",
+                {
+                    "repeat": [
+                        "?o",
+                        {
+                            "index": 0
+                        }
+                    ],
+                    "times": 6,
+                    "separator": ", "
+                },
+                " }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { <urn:",
+                {
+                    "repeat": ["😀"],
+                    "times": 1020
+                },
+                "> ?p ",
+                {
+                    "repeat": [
+                        "?o",
+                        {
+                            "index": 0
+                        }
+                    ],
+                    "times": 5,
+                    "separator": ", "
+                },
+                " }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { <urn:",
+                {
+                    "repeat": ["a"],
+                    "times": 4000
+                },
+                "> ",
+                {
+                    "repeat": [
+                        "<urn:p",
+                        {
+                            "index": 0
+                        },
+                        ">"
+                    ],
+                    "times": 6,
+                    "separator": "/"
+                },
+                " ?o }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { <urn:",
+                {
+                    "repeat": ["a"],
+                    "times": 4000
+                },
+                "> ?p ?o ; ",
+                {
+                    "repeat": [
+                        "<urn:q",
+                        {
+                            "index": 0
+                        },
+                        "> ?o"
+                    ],
+                    "times": 6,
+                    "separator": " ; "
+                },
+                " }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { <urn:",
+                {
+                    "repeat": ["a"],
+                    "times": 4075
+                },
+                "> ?p ?o0, ?o1, ?o2, ?o3, ?o4, ?o5xx }"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { <urn:",
+                {
+                    "repeat": ["a"],
+                    "times": 4075
+                },
+                "> ?p ?o0, ?o1, ?o2, ?o3, ?o4, ?o5xx } LIMIT 5"
+            ]
+        },
+        {
+            "concat": [
+                "SELECT * { <urn:",
+                {
+                    "repeat": ["a"],
+                    "times": 4075
+                },
+                "> ?p ?o0, ?o1, ?o2, ?o3, ?o4, ?o5xx } LIMIT 1000"
+            ]
+        },
+        {
+            "concat": [
+                "ASK { <urn:",
+                {
+                    "repeat": ["a"],
+                    "times": 4075
+                },
+                "> ?p ?o0, ?o1, ?o2, ?o3, ?o4, ?o5xx }"
+            ]
+        },
+        {
+            "mutants": {
+                "seed": 1592598564,
+                "count": 5000,
+                "manifest": "packages/contracts/test/fixtures/release-query/manifest.json",
+                "fragments": [
+                    " ",
+                    "{",
+                    "}",
+                    "(",
+                    ")",
+                    ".",
+                    ";",
+                    ",",
+                    "*",
+                    "+",
+                    "?",
+                    "!",
+                    "^",
+                    "|",
+                    "/",
+                    "\"",
+                    "'",
+                    "<",
+                    ">",
+                    "<<",
+                    "#",
+                    "\n",
+                    "\\u0041",
+                    "\\",
+                    "_:b",
+                    "[]",
+                    "$",
+                    "@en",
+                    "^^",
+                    "1001",
+                    "SERVICE ",
+                    "SERVICE SILENT <http://x.test/> ",
+                    "LOAD <file:///etc/passwd> ",
+                    "FROM <file:///etc/passwd> ",
+                    "INSERT ",
+                    "DELETE ",
+                    "SELECT ",
+                    "ASK ",
+                    "OPTIONAL ",
+                    "UNION ",
+                    "MINUS ",
+                    "FILTER ",
+                    "BIND ",
+                    "VALUES ",
+                    "GRAPH ",
+                    "EXISTS ",
+                    "NOT ",
+                    "BASE <http://x.test/> ",
+                    "PREFIX x: <urn:x:> ",
+                    "NOW()",
+                    "RAND()",
+                    "REPLACE",
+                    "REGEX",
+                    "COUNT(*)",
+                    "<urn:erden:release-query:v1:graph:inferred>",
+                    "<http://x.test/fn>(",
+                    "?s ?p ?o . ",
+                    " LIMIT 5",
+                    " OFFSET 3",
+                    " GROUP BY ?s",
+                    " ORDER BY ?s",
+                    "\u0000",
+                    "﻿",
+                    "‮",
+                    "😀"
+                ]
+            }
+        }
+    ]
+}

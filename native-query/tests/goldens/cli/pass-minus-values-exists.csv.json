@@ -1,0 +1,4 @@
+{
+    "exit": 0,
+    "stdout": "s,kind,calls\r\nhttps://example.invalid/erden/latency-gate/pass#auth,https://example.invalid/erden/latency-gate/pass#Module,false\r\nhttps://example.invalid/erden/latency-gate/pass#checkToken,https://example.invalid/erden/latency-gate/pass#Function,false\r\nhttps://example.invalid/erden/latency-gate/pass#login,https://example.invalid/erden/latency-gate/pass#ExportedFunction,true\r\n"
+}

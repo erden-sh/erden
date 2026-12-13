@@ -1,0 +1,4 @@
+{
+    "exit": 0,
+    "stdout": "{\"head\":{\"vars\":[\"c\",\"super\"]},\"results\":{\"bindings\":[{\"c\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/latency-gate/pass#ExportedFunction\"},\"super\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/latency-gate/pass#ExportedFunction\"}},{\"c\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/latency-gate/pass#ExportedFunction\"},\"super\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/latency-gate/pass#Function\"}},{\"c\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/latency-gate/pass#Function\"},\"super\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/latency-gate/pass#Function\"}},{\"c\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/latency-gate/pass#Module\"},\"super\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/latency-gate/pass#Module\"}}]}}\n"
+}

@@ -1,0 +1,1 @@
+SELECT ?s ?o WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#order> ?o } ORDER BY ?s

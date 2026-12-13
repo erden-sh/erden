@@ -175,7 +175,7 @@ function entail(
             return { kind: 'unavailable' as const, cause: 'no-sources' };
         }
         const key = entailmentCacheKey(toolchain.reasoner, graph);
-        const hit = cache.readEntailed(key);
+        const hit = cache.readEntailed(key, toolchain.reasoner);
         if (hit !== null) {
             return { kind: 'entailed' as const, entry: hit, cached: true };
         }

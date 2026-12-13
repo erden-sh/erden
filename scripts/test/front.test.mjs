@@ -2,7 +2,7 @@
 // build takes it, its notices, and what the pins and npm packages say about it.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -30,6 +30,8 @@ import {
     FRONT_RECORD_SCHEMA,
     FRONT_SOURCE_DATE_EPOCH,
     builtAsDefined,
+    exportSource,
+    frontCargoConfiguration,
     FRONT_TARGETS,
     frontRustflagsRecord,
     frontSourceKey,
@@ -561,9 +563,25 @@ test('every Rust file with third-party code is in PORTED.json, with its license 
         'rdf-canonize@5.0.0: ported/rdf-canonize@5.0.0/COPYING is not listed',
     ]);
 
-    // Licenses the native front's policy refuses for code (denied, unknown, content-only, alternative-only alone),
-    // and an entry not pinned to a commit. The policy is the crates' own (license-policy.json), not a second list.
-    for (const license of ['GPL-3.0-only', 'SSPL-1.0', 'CC-BY-4.0', 'LGPL-2.1-or-later', 'LicenseRef-Mine']) {
+    // Licenses ported code may not take, and an entry not pinned to a commit. Ported code is incorporated, so only a
+    // permissive license may be selected; a banned license is refused in any position, an unselected alternative
+    // included; an unknown identifier, a LicenseRef and a WITH exception are refused; weak copyleft is allowed only as
+    // an alternative that is not selected.
+    for (const license of [
+        'GPL-3.0-only',
+        'SSPL-1.0',
+        'CC-BY-4.0',
+        'LGPL-2.1-or-later',
+        'LicenseRef-Mine',
+        'MIT OR GPL-3.0-only',
+        'MIT OR EPL-2.0',
+        'MIT OR BUSL-1.1',
+        'MIT OR CC-BY-NC-4.0',
+        'MIT OR LicenseRef-Mine',
+        'MulanPSL-2.0 OR MIT',
+        'Apache-2.0 WITH LLVM-exception',
+        'MIT AND MPL-2.0',
+    ]) {
         edit((ported) => {
             ported.entries['n3@2.1.1'].license = license;
         });
@@ -571,11 +589,45 @@ test('every Rust file with third-party code is in PORTED.json, with its license 
         assert.equal(problems.length, 1, `${license}: ${problems.join('; ')}`);
         assert.ok(problems[0].startsWith(`n3@2.1.1: the license policy refuses ${license} (`), problems[0]);
     }
-    for (const license of ['MIT', 'BSD-3-Clause', 'ISC', 'MIT OR GPL-3.0-only', 'Unlicense', 'BSL-1.0']) {
+    for (const license of [
+        'MIT',
+        'BSD-3-Clause',
+        'ISC',
+        'MIT OR LGPL-2.1-or-later',
+        'MIT OR MPL-2.0',
+        'Unlicense',
+        'BSL-1.0',
+    ]) {
         edit((ported) => {
             ported.entries['n3@2.1.1'].license = license;
         });
         assert.deepEqual(portedProblems(copy, { sourceRoot: root }), [], license);
+    }
+    // Ported code is incorporated, so only a permissive license may be selected for it, even where the crates' policy
+    // admits more: a copyleft license the policy allowed for crates (as a copyleft exception would) stays refused.
+    const policyPath = join(copy, 'native-cli', 'qualification', 'license-policy.json');
+    const policy = JSON.parse(readFileSync(policyPath, 'utf8'));
+    for (const license of ['MPL-2.0', 'LGPL-2.1-or-later', 'CC-BY-4.0']) {
+        edit((ported) => {
+            ported.entries['n3@2.1.1'].license = license;
+        });
+        writeFileSync(
+            policyPath,
+            `${JSON.stringify(
+                {
+                    ...policy,
+                    allowedIdentifiers: [...policy.allowedIdentifiers, license],
+                    alternativeOnlyIdentifiers: policy.alternativeOnlyIdentifiers.filter((id) => id !== license),
+                    selections: { ...policy.selections, [license]: [license] },
+                },
+                null,
+                4,
+            )}\n`,
+        );
+        const problems = portedProblems(copy, { sourceRoot: root });
+        assert.equal(problems.length, 1, `${license}: ${problems.join('; ')}`);
+        assert.ok(problems[0].startsWith(`n3@2.1.1: the license policy refuses ${license} (`), problems[0]);
+        assert.match(problems[0], /ported code takes only a permissive license|not a classified license/u);
     }
     edit((ported) => {
         ported.entries['semver@7.8.5'].commit = 'v7.8.5';
@@ -647,6 +699,19 @@ test('each front notice set carries every ported entry of the crates it links, a
         .filter((platform) => shipsFront(platform))
         .filter((platform) => Object.hasOwn(index.linkedCrates[noticeSetOf(frontTargetOf(platform))], 'erden-gate'));
     assert.deepEqual(shipsGate, ['linux-x64']);
+    // The gate set links erden-query (native query) beside erden-gate, so n3's entry reaches it through both crates'
+    // ports.
+    const gateSet = noticeSetOf(frontTargetOf('linux-x64'));
+    assert.ok(Object.hasOwn(index.linkedCrates[gateSet], 'erden-query'), gateSet);
+    const n3 = portedEntriesFor(Object.keys(index.linkedCrates[gateSet]), root).find(({ key }) => key === 'n3@2.1.1');
+    assert.ok(
+        n3.files.some((file) => file.startsWith('native-gate/')),
+        JSON.stringify(n3.files),
+    );
+    assert.ok(
+        n3.files.some((file) => file.startsWith('native-query/')),
+        JSON.stringify(n3.files),
+    );
     for (const platform of Object.keys(RELEASE_PLATFORMS).filter((name) => shipsFront(name))) {
         const set = noticeSetOf(frontTargetOf(platform));
         const keys = portedEntriesFor(Object.keys(index.linkedCrates[set]), root).map(({ key }) => key);
@@ -817,4 +882,88 @@ test('a platform package keeps lib/erden-node executable where the pins name a f
     ]);
     assert.deepEqual(executables('linux-x64', {}), ['bin/den', 'bin/erden']);
     assert.deepEqual(executables('win32-x64', { fronts: { 'linux-x64': {} } }), []);
+});
+
+// A front build refuses Cargo configuration that would reach it (release/build-front.mjs). A configuration file in
+// the exported tree would fail only there, on the release runners, so the export is made here from HEAD, without
+// compiling, and build-front's own discovery is run for every release platform's target.
+test('no Cargo configuration reaches a front build for any release target', () => {
+    const scratch = mkdtempSync(join(tmpdir(), 'erden-front-export-'));
+    try {
+        const exported = exportSource('HEAD', scratch, 'export');
+        assert.ok(existsSync(join(exported, 'native-query', 'Cargo.toml')), 'the export holds native-query');
+        const cargoHome = join(scratch, 'cargo-home');
+        const targets = Object.keys(RELEASE_PLATFORMS).map((platform) => RELEASE_PLATFORMS[platform].target);
+        for (const target of FRONT_TARGETS) {
+            assert.ok(targets.includes(target), `${target} is a release platform's target`);
+        }
+        // Linux gnu and musl, macOS, and Windows (which ships no front, and is checked all the same).
+        assert.deepEqual(
+            ['linux', 'apple-darwin', 'windows'].filter((name) => !targets.some((target) => target.includes(name))),
+            [],
+        );
+        for (const target of targets.sort()) {
+            assert.deepEqual(frontCargoConfiguration(target, exported, cargoHome), [], target);
+        }
+        // The guard finds a file there: the check above cannot pass by finding nothing anywhere.
+        mkdirSync(join(exported, 'native-cli', '.cargo'));
+        writeFileSync(join(exported, 'native-cli', '.cargo', 'config.toml'), '[build]\n');
+        for (const target of targets) {
+            assert.deepEqual(
+                frontCargoConfiguration(target, exported, cargoHome),
+                [join(exported, 'native-cli', '.cargo', 'config.toml')],
+                target,
+            );
+        }
+    } finally {
+        rmSync(scratch, { recursive: true, force: true });
+    }
+});
+
+// The crates native-query vendors (license-policy.json `vendored`): the Oxigraph license texts their READMEs link to
+// ship beside them with the source, as native-query/vendor/PROVENANCE.json records them, and the gate front's notices
+// and SBOM carry each as the published crate it was copied from, marked as a modified copy.
+test('vendored crates keep their license texts and reach the gate front notices', () => {
+    const vendor = join(root, 'native-query', 'vendor');
+    const provenance = JSON.parse(readFileSync(join(vendor, 'PROVENANCE.json'), 'utf8'));
+    for (const [name, file] of Object.entries(provenance.files)) {
+        assert.equal(sha256(readFileSync(join(vendor, name))), `sha256:${file.sha256}`, name);
+        assert.ok(file.url.includes(`/${provenance.commit}/${name}`), file.url);
+    }
+    const policy = JSON.parse(readFileSync(join(root, 'native-cli', 'qualification', 'license-policy.json'), 'utf8'));
+    assert.deepEqual(
+        Object.keys(provenance.crates).sort(),
+        Object.entries(policy.vendored)
+            .map(([name, entry]) => `${name}@${entry.version}`)
+            .sort(),
+    );
+    const notices = readFileSync(join(root, 'native-cli', 'qualification', 'gate', 'THIRD-PARTY-NOTICES.md'), 'utf8');
+    const sbom = JSON.parse(readFileSync(join(root, 'native-cli', 'qualification', 'gate', 'sbom.json'), 'utf8'));
+    for (const [key, crate] of Object.entries(provenance.crates)) {
+        const [name, version] = key.split('@');
+        const directory = join(vendor, crate.path);
+        for (const [file, digest] of Object.entries(crate.unchanged)) {
+            assert.equal(sha256(readFileSync(join(directory, file))), `sha256:${digest}`, `${key} ${file}`);
+        }
+        // The README's links to ../LICENSE-APACHE and ../LICENSE-MIT resolve to the kept texts.
+        for (const [, target] of readFileSync(join(directory, 'README.md'), 'utf8').matchAll(
+            /\]\((\.\.\/LICENSE-[A-Z]+)\)/gu,
+        )) {
+            assert.ok(Object.hasOwn(provenance.files, target.slice('../'.length)), `${key} links ${target}`);
+        }
+        const line = notices.split('\n').find((text) => text.startsWith(`- ${name} ${version}: `));
+        assert.ok(line !== undefined, `${key} in the gate notices`);
+        assert.ok(line.includes(`declared \`${crate.license}\``), line);
+        assert.ok(line.endsWith(`a modified copy kept at ${policy.vendored[name].path}`), line);
+        for (const file of Object.values(provenance.files)) {
+            assert.ok(line.includes(`licenses/${file.sha256}.txt`), `${key} carries ${file.url}`);
+            assert.ok(existsSync(join(root, 'native-cli', 'qualification', 'gate', 'licenses', `${file.sha256}.txt`)));
+        }
+        const component = sbom.components.find((item) => item.name === name && item.version === version);
+        assert.ok(component !== undefined, `${key} in the gate SBOM`);
+        assert.deepEqual(component.licenses, [{ expression: crate.license }]);
+        const properties = Object.fromEntries(component.properties.map((property) => [property.name, property.value]));
+        assert.equal(properties['erden:linked'], 'true');
+        assert.equal(properties['erden:vendored-copy'], policy.vendored[name].path);
+    }
 });

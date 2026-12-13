@@ -39,7 +39,7 @@ const crate = resolve(qualification, '..');
 const repository = resolve(crate, '..');
 const policy = JSON.parse(readFileSync(join(qualification, 'license-policy.json'), 'utf8'));
 /** Erden's own crates: the archive's LICENSE and NOTICE cover them. */
-const OWN_CRATES = Object.freeze(['erden-front', 'erden-gate', 'erden-reasoner', 'erden-shacl']);
+const OWN_CRATES = Object.freeze(['erden-front', 'erden-gate', 'erden-query', 'erden-reasoner', 'erden-shacl']);
 /** The inventory each target must have. */
 export const NOTICE_SETS = Object.freeze({ 'x86_64-unknown-linux-gnu': 'gate' });
 export const DEFAULT_NOTICE_SET = 'launcher';
@@ -221,7 +221,17 @@ function inventory(target, offline) {
         .filter((item) => !(item.source === null && OWN_CRATES.includes(item.name)))
         .map((item) => {
             if (item.source === null) {
-                throw new Error(`${item.name} is a path dependency that is not one of Erden's own crates`);
+                // A third-party crate kept in the repository with a change (license-policy.json `vendored`): recorded
+                // as the published crate it was taken from.
+                const vendored = policy.vendored?.[item.name];
+                const expected = vendored === undefined ? null : resolve(crate, '..', vendored.path, 'Cargo.toml');
+                if (expected !== item.manifest_path || vendored.version !== item.version) {
+                    throw new Error(`${item.name} is a path dependency that is not one of Erden's own crates`);
+                }
+                return {
+                    item: { ...item, source: vendored.source, vendoredPath: vendored.path },
+                    linked: linked.has(item.id),
+                };
             }
             return { item, linked: linked.has(item.id) };
         })
@@ -298,6 +308,7 @@ function record({ item, linked }) {
         source: item.source,
         checksum: item.checksum ?? null,
         repository: item.repository ?? null,
+        vendoredPath: item.vendoredPath ?? null,
         linked,
         files: files.map(({ originalName, path, bytes, sha256 }) => ({ originalName, path, bytes, sha256 })),
     };
@@ -312,7 +323,8 @@ function noticeLine(entry) {
     const files = entry.files
         .map((file) => `licenses/${file.sha256}.txt (${file.originalName}, sha256:${file.sha256})`)
         .join(', ');
-    return `- ${entry.name} ${entry.version}: declared \`${entry.license}\`; selected ${entry.selected.map((license) => `\`${license}\``).join(' and ')}; ${files}`;
+    const vendored = entry.vendoredPath === null ? '' : `; a modified copy kept at ${entry.vendoredPath}`;
+    return `- ${entry.name} ${entry.version}: declared \`${entry.license}\`; selected ${entry.selected.map((license) => `\`${license}\``).join(' and ')}; ${files}${vendored}`;
 }
 
 /** Writes one notice set: THIRD-PARTY-NOTICES.md, licenses/ and sbom.json under `<qualification>/<set>/`. */
@@ -383,6 +395,7 @@ function writeSet(set, entries, ported, targets, lock) {
                 { name: 'erden:linked', value: String(entry.linked) },
                 { name: 'erden:locked-source', value: entry.source },
                 { name: 'erden:selected-licenses', value: entry.selected.join(' AND ') },
+                ...(entry.vendoredPath === null ? [] : [{ name: 'erden:vendored-copy', value: entry.vendoredPath }]),
             ],
         })),
     };

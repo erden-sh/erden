@@ -1,0 +1,4 @@
+@prefix ex: <https://example.invalid/erden/query-corpus/questions-timeout#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+
+ex:Car a owl:Class .

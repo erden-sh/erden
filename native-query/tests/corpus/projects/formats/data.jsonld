@@ -1,0 +1,43 @@
+{
+    "@context": {
+        "@version": 1.1,
+        "ex": "https://example.invalid/erden/query-corpus/formats#",
+        "xsd": "http://www.w3.org/2001/XMLSchema#",
+        "name": "ex:name",
+        "knows": { "@id": "ex:knows", "@type": "@id" },
+        "steps": { "@id": "ex:steps", "@container": "@list" },
+        "born": { "@id": "ex:born", "@type": "xsd:date" },
+        "settings": { "@id": "ex:settings", "@type": "@json" },
+        "@language": "EN-GB"
+    },
+    "@graph": [
+        {
+            "name": "Dana",
+            "knows": "ex:alice",
+            "born": "1990-01-02",
+            "steps": ["first", { "@value": 2 }, { "name": "third" }],
+            "ex:count": 3,
+            "ex:ratio": 1.5,
+            "ex:big": 1e21,
+            "ex:active": true,
+            "ex:plain": { "@value": "no language" },
+            "ex:quote": { "@value": "مرحبا", "@language": "AR", "@direction": "rtl" },
+            "settings": { "b": [1, 2.50], "a": "x" },
+            "ex:friend": {
+                "name": "Erin",
+                "ex:friend": { "name": "Frank", "ex:friend": { "@id": "_:shared" } }
+            },
+            "@type": "ex:Person",
+            "@id": "ex:dana"
+        },
+        {
+            "@id": "_:shared",
+            "name": "shared blank node",
+            "ex:relative": { "@id": "relative-id" }
+        },
+        {
+            "@id": "ex:carol-reverse",
+            "@reverse": { "ex:knows": { "@id": "ex:dana" } }
+        }
+    ]
+}

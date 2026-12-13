@@ -1,0 +1,4 @@
+{
+    "exit": 0,
+    "stdout": "{\"head\":{\"vars\":[\"n\",\"blanks\"]},\"results\":{\"bindings\":[{\"n\":{\"type\":\"literal\",\"value\":\"10000\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"},\"blanks\":{\"type\":\"literal\",\"value\":\"10000\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}}]}}\n"
+}

@@ -1,0 +1,40 @@
+@prefix ex: <https://example.invalid/erden/query-corpus/features#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+PREFIX owl: <http://www.w3.org/2002/07/owl#>
+@prefix : <https://example.invalid/erden/query-corpus/features/default#> .
+
+# A comment line.
+<https://example.invalid/erden/query-corpus/features> a owl:Ontology . # A trailing comment.
+
+ex:thing a ex:Kind ;
+    rdfs:label "Thing"@EN-us , "Chose"@fr , "شيء"@ar--rtl , "thing"@en--ltr , "spaced" @de ;
+    ex:count 42 , +01 , -7 , 0 ;
+    ex:ratio 1.0 , .5 , -0.25 , +3.140 ;
+    ex:big 1e3 , 1.5E-2 , 2.e5 , -.5e+1 ;
+    ex:flag true , false ;
+    ex:typed "2024-01-02"^^xsd:date , "x"^^xsd:string , "07"^^xsd:integer , "5"^^<http://www.w3.org/2001/XMLSchema#byte> ;
+    ex:text "tab\there" , "quote \" and backslash \\" , 'single \'quoted\'' , "unicode \u00e9 \U0001F600 😀 ｗ" ,
+        """multi
+line "with" quotes""" , '''another
+long one''' , "escapes \- \_ \~ \." , "control\u001a\u0001\u007f\u0085\u2028" , "crlf\r\n" ;
+    ex:empty "" , '' ;
+    ex:list ( 1 "two" ex:three ( 4 ) [ ex:p ex:q ] () "five"@en ) ;
+    ex:nested [ ex:a [ ex:b "deep" ] ; ex:c _:shared ] ;
+    ex:emptyBlank [] ;
+    ;
+.
+_:shared ex:named "labeled" ; ex:same _:shared .
+[ ex:subjectBlank true ] .
+[ ex:alsoSubject 1 ] ex:then 2 .
+[] ex:anonymousSubject "yes" .
+( ex:x ex:y ) ex:listSubject "yes" .
+() ex:nilSubject "yes" .
+<relative> ex:rel <#frag> , <?query> , <../up/one> , <//host.example/p> , </root/./x/../y> , <> , <./dot> , <a/b/..> .
+@base <https://example.invalid/other/base/> .
+<child> ex:rel <sub/./dir/../file> .
+BASE <https://example.invalid/sparql/base/x>
+<y> ex:rel <z> , <#f> .
+ex:a\-b ex:pct ex:a%20b , ex:with.dot , ex: , :local , ex:1st , ex:a:b .
+ex:astral ex:iri <https://example.invalid/😀> , <https://example.invalid/\u00e9> , <https://example.invalid/ｗ> , <https://example.invalid/~> .
+ex:thing ex:count 42 .

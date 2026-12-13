@@ -1,7 +1,7 @@
 {
     "schemaVersion": 1,
-    "cargoLockSha256": "sha256:de8878ed17b8dfcb6455c8fbbd459ea44b7698b7633f3bdab1bd49002c8a5770",
-    "portedSha256": "sha256:6f36215f2a38ab555508d8290000dbcf28288f5ea3ef289a0961f44495d52c46",
+    "cargoLockSha256": "sha256:ff7479c9ae9f9d73e6d34a0f7f98f66cb3dc71abdb5686e900e3b3d22ae6cf10",
+    "portedSha256": "sha256:9ea87925da7e1da3b44ff9c7d61c4d216cd65f41f77f644793c128f1c34dfb53",
     "linkedCrates": {
         "launcher": {
             "erden-front": "0.1.0"
@@ -9,13 +9,17 @@
         "gate": {
             "erden-front": "0.1.0",
             "erden-gate": "0.1.0",
+            "erden-query": "0.1.0",
             "erden-reasoner": "0.1.0",
             "erden-shacl": "0.1.0"
         }
     },
     "cargoManifests": {
-        "native-cli/Cargo.toml": "sha256:c9943c0e7af9b79d5084f593cd26dd3d033a6ce87a474e8200c964a912b2d7df",
+        "native-cli/Cargo.toml": "sha256:1920019086d8c8288c8d8543f396b8bf28920c24a4fdef3bfce3a871bdbf3083",
         "native-gate/Cargo.toml": "sha256:5951b7140b857a8f54f2675b7b28e5b2f69ee693d2e9ea9c2d64810e5d23f894",
+        "native-query/Cargo.toml": "sha256:bc4f84b8068a85295d2be75f003e201aa0bcfddd9019ec9fbfc337e26ecebfe7",
+        "native-query/vendor/spareval/Cargo.toml": "sha256:61f641f66f525407f1b46140b67417a2c0e6392daf93706d532caf4db0f8b8f6",
+        "native-query/vendor/sparopt/Cargo.toml": "sha256:e241e7ee480d71d314646e4c8684455ec076f6b5e7a7f917b6b9ccbfd009cc2d",
         "reasoner/erden-reasoner/Cargo.toml": "sha256:14f2ef55209c6c7719c369e700de75da8f185846c6d945c359deea4bf8669a76",
         "shacl/erden-shacl/Cargo.toml": "sha256:ce927ae62796d77d38dd0d8bd1f6066523dbafe69de032555911aa17c960a0b3"
     },

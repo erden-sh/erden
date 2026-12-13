@@ -1,0 +1,1 @@
+SELECT (BNODE() AS ?b) (BNODE("x") AS ?bx) (RAND() AS ?r) (UUID() AS ?u) (STRUUID() AS ?s) WHERE {}

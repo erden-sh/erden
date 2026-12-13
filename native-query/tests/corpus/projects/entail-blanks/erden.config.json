@@ -1,0 +1,11 @@
+{
+    "schemaVersion": 1,
+    "canonicalIri": "https://example.invalid/erden/query-corpus/entail-blanks",
+    "alias": "@example/query-corpus-entail-blanks",
+    "ownedIriPrefixes": ["https://example.invalid/erden/query-corpus/entail-blanks#"],
+    "title": "Query corpus: inferences about blank nodes",
+    "outsideProfile": "report",
+    "sources": {
+        "ontology": ["ontology.ttl"]
+    }
+}

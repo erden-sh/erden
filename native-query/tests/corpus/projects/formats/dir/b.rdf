@@ -1,0 +1,4 @@
+<?xml version="1.0"?>
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:ex="https://example.invalid/erden/query-corpus/formats#">
+    <rdf:Description rdf:about="https://example.invalid/erden/query-corpus/formats#stray" ex:name="a stray RDF/XML file a directory selector skips"/>
+</rdf:RDF>

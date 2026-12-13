@@ -3,7 +3,8 @@
 //! JSON: `JSON.stringify` keeps an object's insertion order. serde_json's `Value` sorts keys (its `preserve_order`
 //! feature must stay off: Cargo would turn it on for the linked native gate too, and change its reports), so build an
 //! output document as a `#[derive(Serialize)]` struct, whose fields serialize in declaration order, and write it with
-//! `json` or `json_pretty`. Numbers: serde writes an `f64` as `1.0` where JavaScript writes `1`; use integer types for
+//! `json` or `json_pretty`. No output here has keys that come from data; one that does is written in JavaScript
+//! property order (array-index keys first, ascending; see native-query's js_json.rs and native-gate's canonical.rs). Numbers: serde writes an `f64` as `1.0` where JavaScript writes `1`; use integer types for
 //! integral values, and hand a non-integral number off until a port needs JavaScript's number formatting.
 #![allow(dead_code)] // The ports use them.
 

@@ -17,11 +17,17 @@
                 }
             },
             "aliases": ["N3.js"],
-            "files": ["native-gate/src/turtle.rs"],
+            "files": [
+                "native-gate/src/turtle.rs",
+                "native-query/src/dataset/term.rs",
+                "native-query/src/dataset/turtle.rs"
+            ],
             "references": {
-                "native-gate/src/gate.rs": "Says when the gate parses shapes so that its blank-node labels are those of n3's process-wide counter; the counter itself is in turtle.rs."
+                "native-gate/src/gate.rs": "Says when the gate parses shapes so that its blank-node labels are those of n3's process-wide counter; the counter itself is in turtle.rs.",
+                "native-query/src/dataset/formats.rs": "Reads RDF/XML and JSON-LD with the linked Oxigraph crates and maps terms as Erden's own `convertTerm` (packages/ontology/src/source-formats/parse.ts) does, naming where n3's DataFactory lower-cases a language tag and reads a direction back; it calls no n3 code and translates none.",
+                "native-query/src/dataset/project.rs": "Names N3, the Notation3 format, among the source extensions it refuses; not the n3 package."
             },
-            "description": "The Turtle lexer and parser of src/N3Lexer.js and src/N3Parser.js: token rules, `_parseLiteral`, `_unescape`, `_unescapedIri`, the prefixed-name and blank-node patterns, statement order and blank-node counter, `_setBase`, `_resolveIRI` and `_removeDotSegments`."
+            "description": "The Turtle lexer and parser of src/N3Lexer.js and src/N3Parser.js: token rules, `_parseLiteral`, `_unescape`, `_unescapedIri`, the prefixed-name (PN_PREFIX) and blank-node patterns, statement order, list-node allocation (`_readListItem`) and blank-node counter, `_setBase`, `_resolveIRI`, `_resolveRelativeIRI` and `_removeDotSegments` (in native-gate, and again in native-query's dataset reader, where `_removeDotSegments` is a literal port); and, in native-query's term.rs, the term rendering and string escaping of src/N3Writer.js."
         },
         "rdf-canonize@5.0.0": {
             "project": "rdf-canonize",
@@ -66,7 +72,10 @@
     },
     "mentions": {
         "oxigraph": {
-            "native-gate/src/gate.rs": "Says the competency question is parsed with spargebra as the check's oxigraph npm package builds it; spargebra is a linked crate with its own notice."
+            "native-gate/src/gate.rs": "Says the competency question is parsed with spargebra as the check's oxigraph npm package builds it; spargebra is a linked crate with its own notice.",
+            "native-query/src/dataset/formats.rs": "Says sources are parsed with Oxigraph's parser as the npm oxigraph@0.5.9 build runs it; the oxigraph crate and its parsers are linked, with their own crate notices.",
+            "native-query/src/engine.rs": "Says which calls of the npm oxigraph@0.5.9 build (js/src/store.rs) the engine matches by calling the linked oxigraph crate's API the same way; no code is taken from the binding.",
+            "native-query/src/lib.rs": "Says the query engine is the Oxigraph 0.5.9 the Node.js CLI pins; the oxigraph crate is linked, with its own crate notice."
         }
     }
 }

@@ -1,0 +1,5 @@
+# @ask Is the mini a vehicle?
+# @expect results expected/yes.srj
+# @from requirements.md#ask
+PREFIX q: <https://example.invalid/erden/query-corpus/questions#>
+ASK { q:mini a q:Vehicle }

@@ -1,0 +1,15 @@
+@prefix e: <https://example.invalid/erden/query-corpus/entail-blanks#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+<https://example.invalid/erden/query-corpus/entail-blanks> a owl:Ontology .
+
+e:Animal a owl:Class .
+e:Dog a owl:Class ; rdfs:subClassOf e:Animal .
+e:Puppy a owl:Class ; rdfs:subClassOf e:Dog .
+e:owns a owl:ObjectProperty ; rdfs:range e:Animal .
+
+e:rex a e:Puppy .
+[] a e:Puppy ; rdfs:label "an anonymous puppy" .
+e:alice e:owns [ rdfs:label "something owned" ] .
+_:named a e:Dog .

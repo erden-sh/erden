@@ -1,0 +1,4 @@
+# @ask Which blank nodes are there?
+# @expect results expected/blank.csv
+# @from requirements.md#blank
+SELECT ?b WHERE { BIND(BNODE() AS ?b) }

@@ -1,0 +1,7 @@
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+SELECT ?zoned ?offset ?local ?cast WHERE {
+  BIND("2023-03-10T12:30:00Z"^^xsd:dateTime + "PT1S"^^xsd:dayTimeDuration AS ?zoned)
+  BIND("2024-02-29T12:30:00+05:30"^^xsd:dateTime + "P1DT2H"^^xsd:dayTimeDuration AS ?offset)
+  BIND("2023-03-10T12:30:00"^^xsd:dateTime + "PT1S"^^xsd:dayTimeDuration AS ?local)
+  BIND(xsd:dateTime("2024-02-29T12:30:00Z") + xsd:dayTimeDuration("PT1S") AS ?cast)
+}

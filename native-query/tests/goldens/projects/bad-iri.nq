@@ -1,0 +1,2 @@
+<https://example.invalid/erden/query-corpus/bad-iri#> <https://example.invalid/erden/query-corpus/bad-iri#p> "private use (U+E000)" <urn:erden:release-query:v1:graph:declared> .
+<https://example.invalid/erden/query-corpus/bad-iri#> <https://example.invalid/erden/query-corpus/bad-iri#p> "private use (U+E000)" <urn:erden:source:root:ontology:0000> .
