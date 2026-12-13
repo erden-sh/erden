@@ -141,7 +141,7 @@ fn first_code_units(message: &str, maximum: usize) -> Option<String> {
 }
 
 /// `causesBelow`, from the coded errors below the failure.
-fn causes_below(causes: &[Cause]) -> Option<Vec<Cause>> {
+pub(crate) fn causes_below(causes: &[Cause]) -> Option<Vec<Cause>> {
     let mut kept: Vec<Cause> = Vec::new();
     for cause in causes {
         if kept.len() == MAXIMUM_CAUSES {

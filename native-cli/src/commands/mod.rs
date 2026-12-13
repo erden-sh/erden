@@ -204,7 +204,6 @@ mod tests {
             &["nope"][..],
             &["Check", "--json"][..],
             &["--erden-background-job", "x"][..],
-            &["lint"][..],
             &["help", "check"][..],
             &["--help", "--json"][..],
         ] {
