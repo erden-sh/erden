@@ -6,7 +6,7 @@
 // CC-BY-4.0) passes only if it is data-only (`dataOnlyProblems`).
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import nodePath, { extname, join, relative } from 'node:path';
+import nodePath, { extname, isAbsolute, join, relative } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
 import { selectLicenses } from '../../reasoner/qualification/license-policy.mjs';
@@ -82,7 +82,9 @@ function entryProblem(directory, target) {
         return 'which is not a .json file';
     }
     const path = join(directory, target);
-    if (relative(directory, path).startsWith('..') || !existsSync(path) || !lstatSync(path).isFile()) {
+    const inside = relative(directory, path);
+    // On Windows, a path on another drive comes back absolute rather than starting with '..'.
+    if (inside.startsWith('..') || isAbsolute(inside) || !existsSync(path) || !lstatSync(path).isFile()) {
         return 'which is not a file in the package';
     }
     try {

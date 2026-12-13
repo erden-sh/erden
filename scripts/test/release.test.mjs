@@ -673,7 +673,12 @@ test('content-only licenses pass only for data-only packages, and kept texts sta
         }
         manifest('CC-BY-4.0');
         chmodSync(join(data, 'index.json'), 0o755);
-        assert.throws(notices, /it ships index\.json as an executable/u);
+        if (process.platform === 'win32') {
+            // Windows has no executable bit: chmod sets no mode bits that lstat reports, so the mode check passes.
+            assert.match(notices(), /- data 1\.0\.0: declared `CC-BY-4\.0`/u);
+        } else {
+            assert.throws(notices, /it ships index\.json as an executable/u);
+        }
         chmodSync(join(data, 'index.json'), 0o644);
         for (const name of ['addon.node', 'module.wasm', 'tool', 'index.mjs']) {
             writeFileSync(join(data, name), 'x');
