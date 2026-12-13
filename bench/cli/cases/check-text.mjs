@@ -5,7 +5,7 @@
 import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { editManifest, FLAG, FLAG_OFF } from '../helpers.mjs';
+import { CLI_VERSION, editManifest, FLAG, FLAG_OFF } from '../helpers.mjs';
 
 /** Replaces `from` with `to` in a project file. */
 function edit(project, name, from, to) {
@@ -155,7 +155,17 @@ export const CASES = [
     },
 ];
 
-/** Session cases with a text check: the first run without --json shows the telemetry notice before the report. */
+/** update-check.json as updates.ts writes it. */
+function updateCheck(checkedAt, latest, channel = 'stable') {
+    return `{\n    "schema": "erden.update-check/v1",\n    "checkedAt": ${String(checkedAt)},\n    "channel": "${channel}",\n    "latest": ${latest === null ? 'null' : `"${latest}"`}\n}\n`;
+}
+
+/**
+ * Session cases with a text check: the first run without --json shows the telemetry notice before the report. On a
+ * terminal, a release install also shows the stored update notice after the output, with --json too, but not in the
+ * run that shows the telemetry notice (`notices`: in which runs the Node.js CLI shows it, checked by diff.mjs), for each
+ * state of the stored update check.
+ */
 export const SESSION_CASES = [
     { name: 'session text check first run (notice)', runs: [['check-native']] },
     { name: 'session text check after a --json run', runs: [['check-native', '--json'], ['check-native']] },
@@ -164,6 +174,70 @@ export const SESSION_CASES = [
         name: 'session text check, update notice on a terminal',
         runs: [['--version'], ['check-native']],
         tty: true,
-        update: '{\n    "schema": "erden.update-check/v1",\n    "checkedAt": 1,\n    "channel": "stable",\n    "latest": "0.9.0"\n}\n',
+        update: updateCheck(1, '0.9.0'),
+        notices: [false, true],
+    },
+    {
+        name: 'session text check, update notice, check',
+        runs: [['--version'], ['check']],
+        tty: true,
+        update: updateCheck(1, '0.9.0'),
+        notices: [false, true],
+    },
+    {
+        name: 'session text check, update notice, --json',
+        runs: [['--version'], ['check', '--json']],
+        tty: true,
+        update: updateCheck(1, '0.9.0'),
+        notices: [false, true],
+    },
+    {
+        name: 'session text check, update checked today',
+        runs: [['--version'], ['check']],
+        tty: true,
+        update: updateCheck(Date.now(), '0.9.0'),
+        notices: [false, true],
+    },
+    {
+        name: 'session text check, update to the same version',
+        runs: [['--version'], ['check']],
+        tty: true,
+        update: updateCheck(1, CLI_VERSION),
+        notices: [false, false],
+    },
+    {
+        name: 'session text check, update check stale without a version',
+        runs: [['--version'], ['check']],
+        tty: true,
+        update: updateCheck(1, null),
+        notices: [false, false],
+    },
+    {
+        name: 'session text check, update check of another channel',
+        runs: [['--version'], ['check']],
+        tty: true,
+        update: updateCheck(1, '0.9.0', 'canary'),
+        notices: [false, false],
+    },
+    {
+        name: 'session text check, update check corrupt',
+        runs: [['--version'], ['check']],
+        tty: true,
+        update: '{"schema": "erden.update-check/v1", "checkedAt": "yesterday"',
+        notices: [false, false],
+    },
+    {
+        name: 'session text check, update notice off',
+        runs: [['--version'], ['check']],
+        tty: true,
+        env: { ERDEN_NO_UPDATE_NOTIFIER: '1' },
+        update: updateCheck(1, '0.9.0'),
+        notices: [false, false],
+    },
+    {
+        name: 'session text check, update notice off the terminal',
+        runs: [['--version'], ['check']],
+        update: updateCheck(1, '0.9.0'),
+        notices: [false, false],
     },
 ];

@@ -28,6 +28,9 @@
 // records how it was started, and the engine packages under `lib/node_modules`) against bench/cli/session-reference.mjs,
 // the Node.js CLI with the session of a release install. Their telemetry.json, queue, update check and background job
 // arguments are compared with the install ID, durations and times masked. No case sends anything over the network.
+// They run with telemetry and the update notice on (the opt-outs the other cases get are removed); a case's `env` turns
+// them off. A case with `notices`, one boolean per run, also requires the Node.js side to show the update notice in
+// exactly those runs, so that a case cannot pass because neither side showed it.
 import { spawnSync } from 'node:child_process';
 import {
     appendFileSync,
@@ -533,6 +536,8 @@ function waitFor(path, milliseconds) {
 }
 
 const RECORD_WAIT_MS = 3000;
+/** Text of the update notice (`updateNotice` in apps/cli/src/updates.ts). */
+const UPDATE_NOTICE = ' is available (you have ';
 for (const testCase of selectedSessions) {
     const outcomes = {};
     for (const [label, makeArgv] of [
@@ -553,6 +558,7 @@ for (const testCase of selectedSessions) {
         };
         delete env.DO_NOT_TRACK;
         delete env.ERDEN_TELEMETRY_DISABLED;
+        delete env.ERDEN_NO_UPDATE_NOTIFIER;
         delete env.ERDEN_NODE_CLI;
         Object.assign(env, testCase.env ?? {});
         const state = join(scratchRoot, 'config/erden');
@@ -613,6 +619,16 @@ for (const testCase of selectedSessions) {
         const right = JSON.stringify(outcomes.front[key], null, 1);
         if (left !== right) {
             caseFailures.push(`${testCase.name}: ${key} differ\n  node : ${left}\n  front: ${right}`);
+        }
+    }
+    if (testCase.notices !== undefined) {
+        const shown = outcomes.node.results.map((result) =>
+            `${result.stdout.toString('utf8')}${result.stderr.toString('utf8')}`.includes(UPDATE_NOTICE),
+        );
+        if (JSON.stringify(shown) !== JSON.stringify(testCase.notices)) {
+            caseFailures.push(
+                `${testCase.name}: the Node.js CLI showed the update notice in runs ${JSON.stringify(shown)}, expected ${JSON.stringify(testCase.notices)}`,
+            );
         }
     }
     const jobCount = outcomes.front.jobs.split('\n').filter((line) => line.startsWith('{')).length;
