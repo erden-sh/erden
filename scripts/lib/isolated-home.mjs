@@ -340,6 +340,26 @@ export function testEnvironment(
     result.pnpm_config_cache_dir = paths.join(cacheRoot, 'pnpm');
     result.COREPACK_HOME = paths.join(cacheRoot, 'corepack');
     result.COREPACK_ENABLE_DOWNLOAD_PROMPT = '0';
+    // Every location the run makes for itself, checked as a shared location is: none may lead into the Erden
+    // directories through a link left in the tool cache.
+    for (const own of [
+        cacheRoot,
+        ownTemporary,
+        result.npm_config_cache,
+        result.npm_config_logs_dir,
+        result.pnpm_config_cache_dir,
+        result.COREPACK_HOME,
+    ]) {
+        const real = realLocation(own, paths);
+        if (
+            protectedDirectories.some(
+                (directory) =>
+                    isInside(real, directory, paths) || isInside(real, realLocation(directory, paths), paths),
+            )
+        ) {
+            throw new Error(`${own} leads into the user's Erden directories; remove that link`);
+        }
+    }
     return result;
 }
 
@@ -398,8 +418,14 @@ function linkInto(directory, paths, protectedDirectories, realLocation) {
         let entries;
         try {
             entries = readdirSync(current, { withFileTypes: true });
-        } catch {
-            continue;
+        } catch (error) {
+            if (error?.code === 'ENOENT') {
+                continue;
+            }
+            // A directory that cannot be listed may still be written through by name: fail closed.
+            throw new Error(
+                `${current} cannot be listed (${error?.code ?? error}) to check it for links into the Erden directories`,
+            );
         }
         for (const entry of entries) {
             visited += 1;

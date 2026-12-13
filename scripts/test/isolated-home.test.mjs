@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
+    chmodSync,
     existsSync,
     mkdirSync,
     mkdtempSync,
@@ -682,6 +683,39 @@ test(
             mkdirSync(join(base, 'tools'));
             symlinkSync(config, join(base, 'tools', 'tmp'));
             assert.throws(() => testEnvironment({ TMPDIR: home }, options), /leads into the user's Erden directories/u);
+        } finally {
+            rmSync(base, { recursive: true, force: true });
+        }
+    },
+);
+
+test(
+    'the isolation refuses an output directory it cannot list and a tool cache linked into the Erden directories',
+    { skip: process.platform === 'win32' || process.getuid?.() === 0 },
+    () => {
+        const base = mkdtempSync(join(tmpdir(), 'erden-isolation-round4-'));
+        try {
+            const home = join(base, 'home');
+            const config = join(home, '.config', 'erden');
+            mkdirSync(config, { recursive: true });
+            const options = { home, platform: 'linux', cacheRoot: join(base, 'tools'), create: false };
+            // Writable and traversable by name, but not listable.
+            const dump = join(base, 'reports');
+            mkdirSync(dump);
+            symlinkSync(join(config, 'state.json'), join(dump, 'synthetic-chain.txt'));
+            chmodSync(dump, 0o300);
+            try {
+                assert.throws(
+                    () => testEnvironment({ ERDEN_CHECK_MAIN_REPORTS_DUMP: dump }, options),
+                    /cannot be listed .* to check it for links into the Erden directories/u,
+                );
+            } finally {
+                chmodSync(dump, 0o700);
+            }
+            // npm's cache in the run's tool cache linked into an Erden directory, with an ordinary temporary directory.
+            mkdirSync(join(base, 'tools', 'tmp'), { recursive: true });
+            symlinkSync(config, join(base, 'tools', 'npm'));
+            assert.throws(() => testEnvironment({}, options), /npm leads into the user's Erden directories/u);
         } finally {
             rmSync(base, { recursive: true, force: true });
         }
