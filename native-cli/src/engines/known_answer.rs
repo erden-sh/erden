@@ -211,6 +211,7 @@ mod tests {
     use std::path::Path;
 
     use std::process::Command;
+    use std::sync::mpsc;
     use std::time::{Duration, Instant};
 
     use super::{Resolved, resolved_from_release, resolved_from_script, run_bounded};
@@ -220,20 +221,48 @@ mod tests {
     #[test]
     fn enforces_the_deadline() {
         let limit = Duration::from_millis(300);
+        let base =
+            std::env::temp_dir().join(format!("erden-front-deadline-{}", std::process::id()));
+        fs::create_dir_all(&base).unwrap();
+        let pid_file = base.join("pid");
+        // Each child blocks until it is killed: one ignoring its input, one with its output closed, one after reading
+        // all its input. It writes its process id first, so the test can see it was killed and reaped.
         for script in [
-            "sleep 3",
-            "exec >&- 2>&-; sleep 3",
-            "cat >/dev/null; sleep 3 & wait",
+            "echo $$ > \"$0\"; exec sleep 2147483647",
+            "echo $$ > \"$0\"; exec >&- 2>&-; exec sleep 2147483647",
+            "echo $$ > \"$0\"; cat >/dev/null; exec sleep 2147483647",
         ] {
+            let _ = fs::remove_file(&pid_file);
             let mut command = Command::new("/bin/sh");
-            command.args(["-c", script]);
+            command.args(["-c", script]).arg(&pid_file);
+            let (sender, receiver) = mpsc::channel();
             let started = Instant::now();
+            std::thread::spawn(move || {
+                let _ = sender.send(run_bounded(command, b"request", limit).is_none());
+            });
+            // A deadline checked only after the child exits would never return: give up well before that.
+            let timed_out = receiver
+                .recv_timeout(limit + Duration::from_secs(5))
+                .unwrap_or_else(|_| panic!("{script}: not stopped at the deadline"));
+            let elapsed = started.elapsed();
+            assert!(timed_out, "{script}");
             assert!(
-                run_bounded(command, b"request", limit).is_none(),
-                "{script}"
+                elapsed >= limit && elapsed < limit + Duration::from_secs(2),
+                "{script}: stopped after {elapsed:?}"
             );
-            assert!(started.elapsed() < Duration::from_secs(5), "{script}");
+            let pid: libc::pid_t = fs::read_to_string(&pid_file)
+                .unwrap()
+                .trim()
+                .parse()
+                .unwrap();
+            // SAFETY: signal 0 only checks whether the process exists; a reaped child does not.
+            assert_eq!(
+                unsafe { libc::kill(pid, 0) },
+                -1,
+                "{script}: still running or not reaped"
+            );
         }
+        fs::remove_dir_all(base).unwrap();
         let mut command = Command::new("/bin/sh");
         command.args(["-c", "cat; printf err >&2"]);
         let ran = run_bounded(command, b"request", Duration::from_secs(10)).unwrap();
