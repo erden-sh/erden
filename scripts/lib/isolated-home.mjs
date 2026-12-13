@@ -4,6 +4,15 @@
 // on Windows. A test that runs the real CLI or its services with this process's environment would read and write the
 // user's own, and share them with every other run on the host. A test run therefore gets an environment built from
 // scratch (testEnvironment): the few variables it needs, copied by name, and every user directory in a temporary root.
+//
+// What this guarantees, and what it does not. Nothing a test run inherits points it at the user's Erden directories:
+// not its environment (an XDG or LOCALAPPDATA override, a linked home, a temporary directory, an output or report
+// path, a shared location, including the links in and below the output paths and the run's own tool cache), whether
+// the run starts fresh or inherits an isolated environment from a run that started it. It does not defend against
+// links someone deliberately placed inside the shared toolchain and cache directories (CARGO_HOME, RUSTUP_HOME,
+// SCCACHE_DIR, the engine and front caches, a pnpm store) or inside directories those links lead to: whoever can plant
+// them already controls the build. Concurrent link swaps during a run are out of scope too. The gate's snapshot of the
+// Erden directories (scripts/gate.mjs) warns when they change during a run, whatever the cause.
 import {
     lstatSync,
     mkdirSync,
@@ -15,7 +24,7 @@ import {
     rmSync,
     statSync,
 } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { homedir, tmpdir, userInfo } from 'node:os';
 import { join, posix, resolve, win32 } from 'node:path';
 
 /** Each variable that names a user directory, and the directory under the temporary root it gets. */
@@ -588,9 +597,66 @@ export function isolatedEnvironment(environment) {
  * vitest's own variables.
  */
 export function workerEnvironment(environment) {
-    return isolatedEnvironment(environment)
-        ? { ...environment }
-        : testEnvironment(environment, { keep: VITEST_VARIABLES });
+    if (isolatedEnvironment(environment)) {
+        checkInheritedLocations(environment);
+        return { ...environment };
+    }
+    return testEnvironment(environment, { keep: VITEST_VARIABLES });
+}
+
+/**
+ * The Erden directories of the user's real home (from the account database, since an isolated environment's HOME is
+ * the temporary one), and those `environment` names.
+ */
+function realErdenDirectories(environment, platform = process.platform) {
+    const realHome = userInfo().homedir;
+    return [
+        ...new Set([
+            ...userErdenDirectories({}, realHome, platform),
+            ...userErdenDirectories(environment, realHome, platform),
+        ]),
+    ];
+}
+
+/**
+ * Checks an inherited, already isolated environment as testEnvironment checks a fresh one: every shared or output
+ * location it names must lead outside the user's real Erden directories. A matching isolation marker alone is not
+ * trusted. Throws, naming the variable, when one does not.
+ */
+export function checkInheritedLocations(environment, { platform = process.platform, kind = pathKind } = {}) {
+    const paths = platform === 'win32' ? win32 : posix;
+    const protectedDirectories = realErdenDirectories(environment, platform);
+    const read = variableReader(environment, platform);
+    for (const location of SHARED_LOCATIONS) {
+        const value = read(location.name);
+        if (value !== undefined) {
+            sharedLocation(location, value, {
+                paths,
+                kind,
+                protectedDirectories,
+                realLocation: existingRealLocation,
+            });
+        }
+    }
+}
+
+/**
+ * Throws unless `path` (a directory a run is about to create files in) leads outside the user's real Erden
+ * directories, with links resolved on both sides.
+ */
+export function assertOutsideErdenDirectories(path, name, environment = process.env, platform = process.platform) {
+    const paths = platform === 'win32' ? win32 : posix;
+    const resolved = paths.resolve(path);
+    const real = existingRealLocation(resolved, paths);
+    for (const directory of realErdenDirectories(environment, platform)) {
+        if (
+            isInside(resolved, directory, paths) ||
+            isInside(real, directory, paths) ||
+            isInside(real, existingRealLocation(directory, paths), paths)
+        ) {
+            throw new Error(`${name} ${path} leads into the user's Erden directories (${directory})`);
+        }
+    }
 }
 
 /**
@@ -601,6 +667,8 @@ export function workerEnvironment(environment) {
  */
 export function isolateProcessHome({ prefix = 'erden-isolated-home-', keep = [] } = {}) {
     if (isolatedEnvironment(process.env)) {
+        // Inherited, so not built here: check what it names all the same.
+        checkInheritedLocations(process.env);
         return process.env[ISOLATED_HOME_VARIABLE];
     }
     replaceEnvironment(process.env, testEnvironment(process.env, { pnpmStore: true, keep }));

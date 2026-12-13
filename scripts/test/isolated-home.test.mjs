@@ -12,7 +12,7 @@ import {
     utimesSync,
     writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tmpdir, userInfo } from 'node:os';
 import { dirname, join, posix, win32 } from 'node:path';
 import { test } from 'node:test';
 
@@ -24,7 +24,11 @@ import {
     replaceEnvironment,
     snapshotDirectories,
     testEnvironment,
+    userDirectoriesUnder,
     userErdenDirectories,
+    isolatedEnvironment,
+    workerEnvironment,
+    assertOutsideErdenDirectories,
 } from '../lib/isolated-home.mjs';
 
 const helper = new URL('../lib/isolated-home.mjs', import.meta.url).href;
@@ -744,6 +748,39 @@ test(
                 () => testEnvironment({}, { ...options, pnpmStore: true, root: join(base, 'no-install') }),
                 /pnpm-store leads into the user's Erden directories/u,
             );
+        } finally {
+            rmSync(base, { recursive: true, force: true });
+        }
+    },
+);
+
+test(
+    'an inherited isolated environment is checked too, and so is a directory the gate creates files in',
+    { skip: process.platform === 'win32' },
+    () => {
+        const realConfig = join(userInfo().homedir, '.config', 'erden');
+        const base = mkdtempSync(join(tmpdir(), 'erden-isolation-inherited-'));
+        try {
+            const environment = { ...userDirectoriesUnder(base), ERDEN_ISOLATED_HOME: base };
+            assert.ok(isolatedEnvironment(environment));
+            // A matching marker does not carry an output path into the real Erden directories through.
+            assert.throws(
+                () =>
+                    workerEnvironment({
+                        ...environment,
+                        ERDEN_CHECK_MAIN_REPORTS_RECORD: join(realConfig, 'record.json'),
+                    }),
+                /ERDEN_CHECK_MAIN_REPORTS_RECORD=.* is in the user's Erden directories/u,
+            );
+            assert.equal(workerEnvironment(environment).ERDEN_ISOLATED_HOME, base);
+            // The gate's temporary parent, as written and through a link.
+            assert.throws(() => assertOutsideErdenDirectories(realConfig, 'probe', {}), /probe .* leads into/u);
+            symlinkSync(realConfig, join(base, 'alias'));
+            assert.throws(
+                () => assertOutsideErdenDirectories(join(base, 'alias'), 'probe', {}),
+                /probe .* leads into/u,
+            );
+            assertOutsideErdenDirectories(base, 'probe', {});
         } finally {
             rmSync(base, { recursive: true, force: true });
         }

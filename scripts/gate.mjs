@@ -15,6 +15,7 @@ import { join, resolve } from 'node:path';
 import { cacheRoot, hostTarget } from './engine-cache.mjs';
 import {
     applyEnvironment,
+    assertOutsideErdenDirectories,
     changedEntries,
     installedPnpmStore,
     otherTestRuns,
@@ -360,6 +361,8 @@ function main() {
         }
     }
     sampleOtherRuns();
+    // The gate's own temporary parent holds its home and scratch: checked before anything is created in it.
+    assertOutsideErdenDirectories(TEMPORARY, 'the gate temporary directory');
     const home = mkdtempSync(join(TEMPORARY, 'erden-gate-home-'));
     const shared = { ...process.env, PATH: path, TMPDIR: TEMPORARY };
     // Every other step runs with an environment built from scratch (testEnvironment) and the temporary home.
