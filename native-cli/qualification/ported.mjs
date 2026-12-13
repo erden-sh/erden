@@ -7,8 +7,8 @@
 // - name an entry's upstream (one of its `names`, as a whole word) and the entry neither lists it in `files` nor
 //   explains it in `references`;
 // - say code was ported, translated, adapted, derived, copied or taken from, or is a port of, a source that is neither
-//   Erden's own (a path in this repository, a TypeScript or JavaScript module, Erden's packages or its Node.js CLI) nor
-//   named by an entry ("not ported from" is a denial, not a source);
+//   Erden's own (an `@erden/` package, or a path that exists in this repository, as `ownSource` decides) nor named by
+//   an entry ("not ported from" is a denial, not a source);
 // - give a third-party npm package of the lockfile with an exact version (`<name> 1.2.3` or `<name>@1.2.3`) that no
 //   entry names, unless PORTED.json's `mentions` lists the file for that package with why no code came from it.
 // An entry is a problem when a listed file is missing, a license file is missing, unlisted or not of its recorded
@@ -36,9 +36,28 @@ export function portedLicenseSelection(key, entry, root = repository) {
 /** Port wording, and the words after it that say where the code came from. */
 const PORT_WORDING =
     /\b(?:ported|translated|transliterated|adapted|derived|copied|taken|lifted|port)\s+(?:of|from)\s+((?:\S+\s*){1,6})/giu;
-/** Words that make a source Erden's own. */
-const OWN_SOURCE =
-    /(?:^|[\s`(])(?:packages|apps|reasoner|shacl|native-[a-z-]+|scripts|release|src)\/|\.(?:ts|mjs|js)\b|@erden\/|\bTypeScript\b|\bErden\b|\bNode\.js CLI\b|\bthe CLI\b|\bthe check\b/u;
+
+/**
+ * Whether the words after port wording name Erden's own source: a package of the `@erden/` scope, or a path that
+ * exists in the repository at `sourceRoot` (`packages/project/src/check.ts`, `packages/package-format`). Anything else,
+ * `js-yaml/lib/loader.js` included, is a third-party source.
+ */
+export function ownSource(source, sourceRoot = repository) {
+    for (const word of source.split(/\s+/u)) {
+        const token = word.replace(/^[`'"(\[]+/u, '').replace(/[`'")\],;:.!?]+$/u, '');
+        if (token.startsWith('@erden/')) {
+            return true;
+        }
+        if (!token.includes('/') || token.startsWith('/') || token.split('/').includes('..')) {
+            continue;
+        }
+        const path = resolve(sourceRoot, token);
+        if (path.startsWith(`${sourceRoot}/`) && existsSync(path)) {
+            return true;
+        }
+    }
+    return false;
+}
 
 function sha256(bytes) {
     return createHash('sha256').update(bytes).digest('hex');
@@ -176,7 +195,7 @@ function lockedNpmPackages(root) {
 }
 
 /** Every problem of PORTED.json and the Rust comments under `root`, as messages. */
-export function portedProblems(root = repository) {
+export function portedProblems(root = repository, { sourceRoot = root } = {}) {
     const problems = [];
     const directory = join(root, 'native-cli', 'qualification', 'ported');
     const ported = readPorted(root);
@@ -285,7 +304,7 @@ export function portedProblems(root = repository) {
                     continue;
                 }
                 const lower = source.toLowerCase();
-                if (!OWN_SOURCE.test(source) && ![...known].some((name) => wholeWord(name).test(lower))) {
+                if (!ownSource(source, sourceRoot) && ![...known].some((name) => wholeWord(name).test(lower))) {
                     problems.push(
                         `${file}:${String(comment.line)} says code came from "${source.trim()}", which no ported/PORTED.json entry names`,
                     );

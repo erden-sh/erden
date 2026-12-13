@@ -215,56 +215,69 @@ test('every Rust file with third-party code is in PORTED.json, with its license 
         writeFileSync(portedJson, `${JSON.stringify(ported, null, 4)}\n`);
     }
     fresh();
-    assert.deepEqual(portedProblems(copy), []);
+    assert.deepEqual(portedProblems(copy, { sourceRoot: root }), []);
 
     // An unlisted file that names a listed upstream in a comment, but not in a string.
     writeFileSync(
         join(copy, 'native-gate', 'src', 'extra.rs'),
         '// Follows n3\'s lexer.\nconst A: &str = "rdf-canonize";\n',
     );
-    assert.deepEqual(portedProblems(copy), [
+    assert.deepEqual(portedProblems(copy, { sourceRoot: root }), [
         'native-gate/src/extra.rs:1 names n3, but n3@2.1.1 does not list native-gate/src/extra.rs',
     ]);
 
-    // Port wording for a source no entry names; Erden's own sources and denials pass.
+    // Port wording for a source no entry names. Only an `@erden/` package or a path that exists in this repository is
+    // Erden's own: a third-party module path (js-yaml/lib/loader.js) or a missing Erden-looking path is not. Denials
+    // pass.
     fresh();
     writeFileSync(
         join(copy, 'native-gate', 'src', 'extra.rs'),
         [
             "//! Ported from js-yaml's loader.",
-            '//! Ported from packages/project/src/check.ts, not ported from V8.',
-            '//! A port of `@erden/package-format`.',
+            '//! Ported from js-yaml/lib/loader.js.',
+            '//! Translated from `lib/loader.js` of the yaml package.',
+            '//! Ported from packages/project/src/no-such-file.ts.',
+            '//! Ported from packages/project/src/project-dependency-state/operation.ts, not ported from V8.',
+            '//! A port of `@erden/package-format` (packages/package-format).',
+            '//! Ported from `packages/package-format/src/ignore.ts`: the rules.',
         ].join('\n'),
     );
-    assert.deepEqual(portedProblems(copy), [
+    assert.deepEqual(portedProblems(copy, { sourceRoot: root }), [
         `native-gate/src/extra.rs:1 says code came from "js-yaml's loader.", which no ported/PORTED.json entry names`,
+        'native-gate/src/extra.rs:2 says code came from "js-yaml/lib/loader.js.", which no ported/PORTED.json entry names',
+        'native-gate/src/extra.rs:3 says code came from "`lib/loader.js` of the yaml package.", which no ported/PORTED.json entry names',
+        'native-gate/src/extra.rs:4 says code came from "packages/project/src/no-such-file.ts.", which no ported/PORTED.json entry names',
     ]);
 
     // A third-party npm package at an exact version, unless `mentions` explains the file.
     fresh();
     writeFileSync(join(copy, 'native-gate', 'src', 'extra.rs'), '// As yaml 2.9.1 reads it.\n');
-    assert.deepEqual(portedProblems(copy), [
+    assert.deepEqual(portedProblems(copy, { sourceRoot: root }), [
         'native-gate/src/extra.rs:1 names yaml at an exact version, which no ported/PORTED.json entry names',
     ]);
     edit((ported) => {
         ported.mentions.yaml = { 'native-gate/src/extra.rs': 'a test' };
     });
     writeFileSync(join(copy, 'native-gate', 'src', 'extra.rs'), '// As yaml 2.9.1 reads it.\n');
-    assert.deepEqual(portedProblems(copy), []);
+    assert.deepEqual(portedProblems(copy, { sourceRoot: root }), []);
 
     // A listed file that is gone.
     fresh();
     rmSync(join(copy, 'native-package-format', 'src', 'semver.rs'));
-    assert.deepEqual(portedProblems(copy), ['semver@7.8.5: native-package-format/src/semver.rs is missing']);
+    assert.deepEqual(portedProblems(copy, { sourceRoot: root }), [
+        'semver@7.8.5: native-package-format/src/semver.rs is missing',
+    ]);
 
     // A license text that is altered, missing or not listed.
     fresh();
     writeFileSync(join(copy, 'native-cli', 'qualification', 'ported', 'n3@2.1.1', 'LICENSE.md'), 'changed\n');
-    assert.deepEqual(portedProblems(copy), ['n3@2.1.1: ported/n3@2.1.1/LICENSE.md does not have its recorded SHA-256']);
+    assert.deepEqual(portedProblems(copy, { sourceRoot: root }), [
+        'n3@2.1.1: ported/n3@2.1.1/LICENSE.md does not have its recorded SHA-256',
+    ]);
     fresh();
     rmSync(join(copy, 'native-cli', 'qualification', 'ported', 'rdf-canonize@5.0.0', 'LICENSE'));
     writeFileSync(join(copy, 'native-cli', 'qualification', 'ported', 'rdf-canonize@5.0.0', 'COPYING'), 'x\n');
-    assert.deepEqual(portedProblems(copy), [
+    assert.deepEqual(portedProblems(copy, { sourceRoot: root }), [
         'rdf-canonize@5.0.0: ported/rdf-canonize@5.0.0/LICENSE is missing',
         'rdf-canonize@5.0.0: ported/rdf-canonize@5.0.0/COPYING is not listed',
     ]);
@@ -275,7 +288,7 @@ test('every Rust file with third-party code is in PORTED.json, with its license 
         edit((ported) => {
             ported.entries['n3@2.1.1'].license = license;
         });
-        const problems = portedProblems(copy);
+        const problems = portedProblems(copy, { sourceRoot: root });
         assert.equal(problems.length, 1, `${license}: ${problems.join('; ')}`);
         assert.ok(problems[0].startsWith(`n3@2.1.1: the license policy refuses ${license} (`), problems[0]);
     }
@@ -283,12 +296,12 @@ test('every Rust file with third-party code is in PORTED.json, with its license 
         edit((ported) => {
             ported.entries['n3@2.1.1'].license = license;
         });
-        assert.deepEqual(portedProblems(copy), [], license);
+        assert.deepEqual(portedProblems(copy, { sourceRoot: root }), [], license);
     }
     edit((ported) => {
         ported.entries['semver@7.8.5'].commit = 'v7.8.5';
     });
-    assert.deepEqual(portedProblems(copy), [
+    assert.deepEqual(portedProblems(copy, { sourceRoot: root }), [
         'semver@7.8.5: no full upstream commit',
         "semver@7.8.5: the URL of LICENSE is not at the entry's commit",
     ]);
@@ -298,7 +311,7 @@ test('every Rust file with third-party code is in PORTED.json, with its license 
         ported.entries['rdf-canonize@5.0.0'].files.push('turtle.rs');
     });
     cpSync(join(root, 'native-gate', 'src', 'turtle.rs'), join(copy, 'turtle.rs'));
-    assert.deepEqual(portedProblems(copy), [
+    assert.deepEqual(portedProblems(copy, { sourceRoot: root }), [
         'rdf-canonize@5.0.0: turtle.rs is outside the native-* crates, whose notices the fronts carry',
     ]);
 
@@ -306,7 +319,7 @@ test('every Rust file with third-party code is in PORTED.json, with its license 
     edit((ported) => {
         ported.entries['rdf-canonize@5.0.0'].files = [];
     });
-    assert.deepEqual(portedProblems(copy), [
+    assert.deepEqual(portedProblems(copy, { sourceRoot: root }), [
         'rdf-canonize@5.0.0: no files',
         'native-gate/src/turtle.rs:4 names rdf-canonize, but rdf-canonize@5.0.0 does not list native-gate/src/turtle.rs',
     ]);
