@@ -141,10 +141,18 @@ pub fn run(arguments: &CheckArguments) -> Option<Answer> {
         return None;
     }
     let root = project.root;
-    engines?;
+    let records = engines?;
+    let answer = gate(arguments, &root)?;
+    // The front answers: only now may the engine verification records be written (src/engines.rs).
+    records.keep();
+    Some(answer)
+}
+
+/// The gate's answer for the project at `root`, or None to hand off.
+fn gate(arguments: &CheckArguments, root: &str) -> Option<Answer> {
     erden_gate::gate::one_shot();
     erden_gate::heap::prefer_huge_pages();
-    let output = erden_gate::gate::check(Path::new(&root)).ok()?;
+    let output = erden_gate::gate::check(Path::new(root)).ok()?;
     match output.code {
         0 => Some(Answer {
             stdout: output.stdout,

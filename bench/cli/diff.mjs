@@ -250,11 +250,14 @@ function tree(directory, skip = () => false) {
 }
 
 /**
- * Names only below the state directories: the gate's state differs in content by design (stamps hold timings). The
- * two engine verification records are left out: the erden-gate executable's pin cache (`pins/` in the cache
- * directory), which the Node.js CLI's gate subprocess writes, and the front's records (`engines/` in the state
- * directory, src/engines.rs), with the state directory itself when they are all it holds. Each lets a later run skip
- * hashing an unchanged engine; the engine cases check the front's.
+ * Names only below the state directories: the gate's state differs in content by design (stamps hold timings). Two
+ * engine verification caches are left out. The erden-gate executable's pin cache (`pins/` in the cache directory) is
+ * written by the gate subprocess the Node.js CLI starts, a cache of its own the front never reads. The front's
+ * records (`engines/` in the state directory, src/engines.rs), with the state directory itself when they are all it
+ * holds, are left out only when the front answered (`answered`), or in a case where an earlier run of the front
+ * answered (an engine case, whose `records` checks them, or a prewarmed one): they are the front's own cache, which
+ * the Node.js CLI has no counterpart for. When the front hands off, they are compared like everything else,
+ * so a record written before a hand-off is a difference.
  */
 const RECORDS = 'config/erden/engines';
 /**
@@ -263,15 +266,17 @@ const RECORDS = 'config/erden/engines';
  */
 const DATA = 'home/.local/share/erden';
 
-function stateNames(root) {
+function stateNames(root, answered) {
     const names = ['home', 'cache', 'config'].flatMap((name) =>
         tree(
             join(root, name),
-            (rel) => /(^|\/)erden-native-gate\/v1\/pins$/u.test(rel) || `${name}/${rel}` === RECORDS,
+            (rel) => /(^|\/)erden-native-gate\/v1\/pins$/u.test(rel) || (answered && `${name}/${rel}` === RECORDS),
         ).map((line) => `${name}/${line.split(' ')[0]}`),
     );
     const state = 'config/erden/';
-    return existsSync(join(root, RECORDS)) && !names.some((name) => name.startsWith(state) && name !== state)
+    return answered &&
+        existsSync(join(root, RECORDS)) &&
+        !names.some((name) => name.startsWith(state) && name !== state)
         ? names.filter((name) => name !== state)
         : names;
 }
@@ -409,12 +414,18 @@ function side(testCase, argv, other, root) {
     if (records !== undefined) {
         records.after = recordInodes(root);
     }
+    const nodeRan = existsSync(env.ERDEN_DIFF_MARK);
     return {
         runs,
         files: tree(project),
-        state: stateNames(root),
+        // An engine case's records come from its first, answered run and are checked by its `records`; a prewarmed
+        // case's may come from the front's run before the CLI's.
+        state: stateNames(
+            root,
+            (argv !== NODE && !nodeRan) || testCase.engines !== undefined || testCase.prewarm === true,
+        ),
         data: tree(join(root, DATA)),
-        nodeRan: existsSync(env.ERDEN_DIFF_MARK),
+        nodeRan,
         records,
     };
 }
