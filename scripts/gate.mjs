@@ -50,7 +50,10 @@ function engine(name, ...args) {
  */
 const QUERY_ENGINE_RUSTFLAGS = '--cfg getrandom_backend="custom"';
 
-/** `cargo test` of an engine, the native gate or the native CLI front. Cargo's own lock serializes concurrent gates; dependency builds are shared by worktrees. */
+/** The builds that link native-query, and so need its getrandom cfg in RUSTFLAGS and RUSTDOCFLAGS. */
+const QUERY_ENGINE_CRATES = new Set(['native-cli', 'native-query']);
+
+/** `cargo test` of an engine, the native gate, the query engine or the native CLI front. Cargo's own lock serializes concurrent gates; dependency builds are shared by worktrees. */
 function cargo(name) {
     return {
         name: `cargo test ${name}`,
@@ -59,7 +62,8 @@ function cargo(name) {
         cwd: name, // rustup reads rust-toolchain.toml from the working directory
         env: {
             CARGO_TARGET_DIR: join(cacheRoot(), 'cargo-target', name),
-            ...(name === 'native-cli'
+            // native-query's own .cargo/config.toml sets the same cfg; RUSTFLAGS from the environment would replace it.
+            ...(QUERY_ENGINE_CRATES.has(name)
                 ? { RUSTFLAGS: QUERY_ENGINE_RUSTFLAGS, RUSTDOCFLAGS: QUERY_ENGINE_RUSTFLAGS }
                 : {}),
         },
@@ -133,6 +137,9 @@ export function testSteps({ scratch }) {
         cargo('reasoner'),
         cargo('shacl'),
         cargo('native-gate'),
+        // native-query's corpus (goldens captured from the Node.js CLI), formats, questions, entailment and release
+        // query tests. CI's native job runs them too.
+        cargo('native-query'),
         cargo('native-cli'),
         cargo('native-package-format'),
         // reasoner-build.yml: the determinism request set, answered by each built binary (glibc and musl). The comparison is not run: it requires the answers of all six platforms.

@@ -28,8 +28,10 @@ emails and message).
   `ERDEN_REASONER_BIN` set to the cached reasoner).
 - `ci.yml` `distribution-linux-arm64` job, on this host's architecture: `test:distribution:clean`,
   `test:distribution:clean:pnpm`.
-- `cargo test --release --locked` for `reasoner` and `shacl`, in the pinned toolchains, optimized, because the engines' process tests have wall-clock limits that an unoptimized build overruns on this host, with a shared `CARGO_TARGET_DIR` below the
-  cache root. CI does not run these.
+- `cargo test --release --locked` for `reasoner`, `shacl`, `native-gate`, `native-query`, `native-cli` and
+  `native-package-format`, in the pinned toolchains, optimized, because the engines' process tests have wall-clock
+  limits that an unoptimized build overruns on this host, with a shared `CARGO_TARGET_DIR` below the cache root. CI's
+  `native` job runs the four native crates; it does not run the engines'.
 - `reasoner-build.yml` and `shacl-build.yml` (they run on pull requests that touch the engines): the determinism request
   sets answered by the glibc and the musl binaries of this host's architecture and compared, the W3C SHACL suite and the
   Core cross-check.
