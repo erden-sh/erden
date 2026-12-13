@@ -12,6 +12,7 @@ pub mod flags;
 pub mod help;
 pub mod init;
 pub mod known_answers;
+pub mod lint;
 pub mod lock;
 pub mod recovery;
 pub mod telemetry;
