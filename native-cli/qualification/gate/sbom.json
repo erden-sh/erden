@@ -19,7 +19,7 @@
         "properties": [
             {
                 "name": "erden:cargo-lock-sha256",
-                "value": "sha256:ff7479c9ae9f9d73e6d34a0f7f98f66cb3dc71abdb5686e900e3b3d22ae6cf10"
+                "value": "sha256:a9e7e7865bf843a99cd28765f9e386913566ab03d88927f2b881383cd13adc16"
             },
             {
                 "name": "erden:ported-sha256",
@@ -5339,7 +5339,7 @@
                 },
                 {
                     "name": "erden:vendored-copy",
-                    "value": "native-query/vendor/spareval"
+                    "value": "native-query/patches/spareval"
                 }
             ]
         },
@@ -5439,10 +5439,6 @@
                 {
                     "name": "erden:selected-licenses",
                     "value": "MIT"
-                },
-                {
-                    "name": "erden:vendored-copy",
-                    "value": "native-query/vendor/sparopt"
                 }
             ]
         },

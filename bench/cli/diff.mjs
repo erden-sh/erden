@@ -10,6 +10,7 @@
 //                           [--list]             (print the selected cases, one JSON line each, and run nothing)
 //                           [--scratch <dir>]    (the scratch directory; default a fresh one under TMPDIR per run)
 //                           [--keep-scratch]     (leave the scratch directory in place at exit)
+//                           [--no-hand-off]      (the front may not start the Node.js CLI in a case marked native)
 //
 // The cases are in bench/cli/cases/<area>.mjs, one file per command or area, each exporting `CASES` (run as below)
 // and/or `SESSION_CASES` (run from a release layout, below). Every .mjs file there is read, in name order; a case name
@@ -23,6 +24,20 @@
 // front leaves every check to the Node.js CLI when it is set. A preload (NODE_OPTIONS) marks every run
 // in which Node.js started, so each case also states whether the front answered it itself (`native`) or ran the
 // Node.js CLI (`node`), and the expectation is checked.
+//
+// With --no-hand-off, the front side of every case marked `native` runs with a `node` first on PATH that fails, and, in
+// the engine cases, a lib/erden-node that fails: the case proves the front never starts Node.js, not only that the
+// preload did not fire. A hand-off fails the case. ERDEN_NODE_CLI still names the Node.js CLI's bin.js, because the
+// front reads files of that installation (the engine resolvers' known-answer fixtures, native-cli/src/engines/
+// known_answer.rs) without running it. The cases marked `node` and the session cases run as without it.
+//
+// A case with `unordered: '<format>'` (csv, tsv, sparql-json or table) is a query whose answer has no order (no ORDER
+// BY): its standard output is parsed in that format and must hold the same records, in any order, with everything else
+// byte-identical (bench/cli/unordered.mjs; an output that does not parse is compared byte for byte).
+//
+// A case listed in bench/cli/divergences.md may differ only in its standard output, and only by printing the exact
+// outputs the entry approves on each side (bench/cli/verdict.mjs): a hand-off, the exit code, standard error, files,
+// any other standard output and every other check still fail it.
 //
 // The session cases run the front from a release layout (`<root>/bin/erden`, with a stub `<root>/lib/erden-node` that
 // records how it was started, and the engine packages under `lib/node_modules`) against bench/cli/session-reference.mjs,
@@ -53,6 +68,8 @@ import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
 import { FIXTURES, GATE, REPO, sha256 } from './helpers.mjs';
+import { sameUnordered, UNORDERED_FORMATS } from './unordered.mjs';
+import { parseDivergences, settle, StdoutDifference } from './verdict.mjs';
 
 const BIN = join(REPO, 'apps/cli/dist/bin.js');
 
@@ -67,8 +84,11 @@ const { values } = parseArgs({
         // Default: a fresh directory per run, so that parallel runs do not share one.
         scratch: { type: 'string' },
         'keep-scratch': { type: 'boolean', default: false },
+        'no-hand-off': { type: 'boolean', default: false },
     },
 });
+/** The message of the failing `node` and lib/erden-node of a --no-hand-off case. */
+const NO_HAND_OFF = 'Node.js started in a --no-hand-off case';
 
 /**
  * The cases, from every bench/cli/cases/*.mjs, each with its `area` (the file name without .mjs). A case of `CASES`:
@@ -97,6 +117,11 @@ for (const file of readdirSync(CASE_DIRECTORY)
             throw new Error(`two cases are named ${JSON.stringify(name)}`);
         }
         names.add(name);
+    }
+    for (const { name, unordered } of CASES) {
+        if (unordered !== undefined && !UNORDERED_FORMATS.includes(unordered)) {
+            throw new Error(`${JSON.stringify(name)}: unordered must be one of ${UNORDERED_FORMATS.join(', ')}`);
+        }
     }
     const areas = new Set([...CASES, ...SESSION_CASES].map(({ area }) => area));
     for (const name of values.only ?? []) {
@@ -131,19 +156,13 @@ if (values.list) {
 }
 
 /**
- * The deliberate divergences: each `## <exact case name>` heading of bench/cli/divergences.md, outside comments. Such a case may differ
- * (it is reported as DIVERGES, not as a failure); a listed case that no longer differs, or that names no case, fails.
+ * The deliberate divergences of bench/cli/divergences.md (bench/cli/verdict.mjs): each case it lists, with the two
+ * standard outputs it approves. A listed case that names no case, or a session case, fails.
  */
-const DIVERGENCES = new Set(
-    readFileSync(join(REPO, 'bench/cli/divergences.md'), 'utf8')
-        .replace(/<!--[\s\S]*?-->/gu, '')
-        .split('\n')
-        .filter((line) => line.startsWith('## '))
-        .map((line) => line.slice(3).trim()),
-);
-for (const name of DIVERGENCES) {
-    if (![...CASES, ...SESSION_CASES].some((testCase) => testCase.name === name)) {
-        throw new Error(`bench/cli/divergences.md lists ${JSON.stringify(name)}, which names no case`);
+const DIVERGENCES = parseDivergences(readFileSync(join(REPO, 'bench/cli/divergences.md'), 'utf8'));
+for (const name of DIVERGENCES.keys()) {
+    if (!CASES.some((testCase) => testCase.name === name)) {
+        throw new Error(`bench/cli/divergences.md lists ${JSON.stringify(name)}, which names no single-run case`);
     }
 }
 
@@ -168,6 +187,10 @@ process.on('exit', () => {
         rmSync(SCRATCH, { recursive: true, force: true });
     }
 });
+// The failing `node` of --no-hand-off cases, first on their PATH.
+const NO_NODE = join(SCRATCH, 'no-node');
+mkdirSync(NO_NODE);
+writeFileSync(join(NO_NODE, 'node'), `#!/bin/sh\necho '${NO_HAND_OFF}' >&2\nexit 97\n`, { mode: 0o755 });
 const MARKER = join(SCRATCH, 'node-ran.cjs');
 writeFileSync(
     MARKER,
@@ -273,7 +296,7 @@ function stateNames(root, answered) {
  * as every other case (ERDEN_NODE_CLI, which the front also tries first), so a hand-off still compares. The Node.js CLI
  * keeps the checkout's engines.
  */
-function engineTree(root) {
+function engineTree(root, noHandOff) {
     const tree = join(root, 'engine-tree');
     mkdirSync(join(tree, 'bin'), { recursive: true });
     mkdirSync(join(tree, 'lib'), { recursive: true });
@@ -281,7 +304,9 @@ function engineTree(root) {
     chmodSync(join(tree, 'bin/erden'), 0o755);
     writeFileSync(
         join(tree, 'lib/erden-node'),
-        `#!/bin/sh\nexec ${shellQuote(process.execPath)} ${shellQuote(BIN)} "$@"\n`,
+        noHandOff
+            ? `#!/bin/sh\necho '${NO_HAND_OFF}' >&2\nexit 97\n`
+            : `#!/bin/sh\nexec ${shellQuote(process.execPath)} ${shellQuote(BIN)} "$@"\n`,
     );
     chmodSync(join(tree, 'lib/erden-node'), 0o755);
     const packages = {};
@@ -337,17 +362,20 @@ function run(argv, args, { env, cwd, tty = false }) {
 const NODE = [process.execPath, BIN];
 const FRONT = [resolve(values.front)];
 
-function compare(label, left, right, failures) {
+function compare(label, left, right, failures, unordered = undefined) {
     for (const key of ['status', 'signal']) {
         if (left[key] !== right[key]) {
             failures.push(`${label}: ${key} ${String(left[key])} != ${String(right[key])}`);
         }
     }
     for (const key of ['stdout', 'stderr']) {
-        if (!left[key].equals(right[key])) {
-            failures.push(
-                `${label}: ${key} differs\n  node : ${left[key].toString('utf8').slice(0, 400)}\n  front: ${right[key].toString('utf8').slice(0, 400)}`,
-            );
+        const same =
+            unordered !== undefined && key === 'stdout'
+                ? sameUnordered(left[key], right[key], unordered)
+                : left[key].equals(right[key]);
+        if (!same) {
+            const text = `${label}: ${key} differs\n  node : ${left[key].toString('utf8').slice(0, 400)}\n  front: ${right[key].toString('utf8').slice(0, 400)}`;
+            failures.push(key === 'stdout' ? new StdoutDifference(text) : text);
         }
     }
 }
@@ -399,7 +427,11 @@ function restamp(cache, edit) {
 function side(testCase, argv, other, root) {
     const project = makeRoot(root, testCase.fixture === undefined ? 'pass' : testCase.fixture);
     testCase.prepare?.(project);
+    const noHandOff = values['no-hand-off'] && testCase.expect === 'native' && argv === FRONT;
     const env = environment(root, testCase.env ?? {});
+    if (noHandOff) {
+        env.PATH = `${NO_NODE}:${env.PATH}`;
+    }
     const cwd = join(root, testCase.cwd ?? 'project');
     // Whether a run of the front in the case answered (setup runs included), and the front's runs that handed off after
     // changing its engine records.
@@ -430,7 +462,7 @@ function side(testCase, argv, other, root) {
     let records;
     if (testCase.engines !== undefined) {
         if (argv === FRONT) {
-            const engines = engineTree(root);
+            const engines = engineTree(root, noHandOff);
             argv = engines.argv;
             pastCtime(engines.packages, env.TMPDIR);
             once(argv, 'first run');
@@ -458,22 +490,21 @@ function side(testCase, argv, other, root) {
         nodeRan,
         records,
         recordsBeforeHandOff,
+        noHandOff,
     };
+}
+
+/** Whether a --no-hand-off run of the front started the failing `node` or lib/erden-node. */
+function triedHandOff(result) {
+    // A run on a terminal has both streams merged on standard output.
+    return `${result.stdout.toString('utf8')}${result.stderr.toString('utf8')}`.includes(NO_HAND_OFF);
 }
 
 const failures = [];
 const lines = [];
-/** A case's verdict: `same`, `DIFF` (its failures count), or `DIVERGES` for a listed divergence that still differs. */
-function settle(testCase, caseFailures) {
-    if (!DIVERGENCES.has(testCase.name)) {
-        failures.push(...caseFailures);
-        return caseFailures.length === 0 ? 'same' : 'DIFF';
-    }
-    if (caseFailures.length === 0) {
-        failures.push(`${testCase.name}: listed in bench/cli/divergences.md but identical; remove it from the list`);
-        return 'DIFF';
-    }
-    return 'DIVERGES';
+/** A case's verdict (bench/cli/verdict.mjs): `same`, `DIFF`, or `DIVERGES` for a listed divergence. */
+function verdict(testCase, caseFailures, stdouts = undefined) {
+    return settle(testCase.name, caseFailures, DIVERGENCES.get(testCase.name), failures, stdouts);
 }
 for (const testCase of selected) {
     const root = join(SCRATCH, 'case');
@@ -481,8 +512,11 @@ for (const testCase of selected) {
     const front = side(testCase, FRONT, NODE, root);
     const caseFailures = [];
     node.runs.forEach((run, index) =>
-        compare(`${testCase.name} #${String(index + 1)}`, run, front.runs[index], caseFailures),
+        compare(`${testCase.name} #${String(index + 1)}`, run, front.runs[index], caseFailures, testCase.unordered),
     );
+    if (front.noHandOff && front.runs.some(triedHandOff)) {
+        caseFailures.push(`${testCase.name}: the front tried to start the Node.js CLI in a --no-hand-off case`);
+    }
     if (node.files.join('\n') !== front.files.join('\n')) {
         caseFailures.push(
             `${testCase.name}: project files differ\n  node : ${node.files.join(', ')}\n  front: ${front.files.join(', ')}`,
@@ -516,7 +550,9 @@ for (const testCase of selected) {
     if (answered !== testCase.expect) {
         caseFailures.push(`${testCase.name}: the front answered as ${answered}, expected ${testCase.expect}`);
     }
-    lines.push(`${settle(testCase, caseFailures)}\t${answered}\texit ${String(node.runs[0].status)}\t${testCase.name}`);
+    lines.push(
+        `${verdict(testCase, caseFailures, { node: node.runs.map((run) => run.stdout), native: front.runs.map((run) => run.stdout) })}\t${answered}\texit ${String(node.runs[0].status)}\t${testCase.name}`,
+    );
 }
 
 // Session cases: a release layout for the front, the reference session for Node.js.
@@ -666,7 +702,7 @@ for (const testCase of selectedSessions) {
     }
     const jobCount = outcomes.front.jobs.split('\n').filter((line) => line.startsWith('{')).length;
     lines.push(
-        `${settle(testCase, caseFailures)}\tsession, ${String(jobCount)} job(s)\texit ${String(outcomes.node.results.at(-1).status)}\t${testCase.name}`,
+        `${verdict(testCase, caseFailures)}\tsession, ${String(jobCount)} job(s)\texit ${String(outcomes.node.results.at(-1).status)}\t${testCase.name}`,
     );
 }
 

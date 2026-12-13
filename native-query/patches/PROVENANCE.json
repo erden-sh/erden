@@ -1,16 +1,8 @@
 {
-    "comment": "Where native-query/vendor came from. Each crate is the published crates.io release, taken from the Oxigraph repository at the commit its .cargo_vcs_info.json names, with Erden's changes marked \"Erden\" (native-query/Cargo.toml says why). LICENSE-APACHE and LICENSE-MIT here are the repository's own texts at that commit, which the crates' README.md files link to as ../LICENSE-*; both crates are MIT OR Apache-2.0. scripts/test/front.test.mjs checks every sha256 here.",
+    "comment": "Where native-query/patches came from. spareval is the published crates.io release 0.2.6, as in the Oxigraph repository at the commit its .cargo_vcs_info.json names, with one correctness fix marked \"Erden\" in src/expression.rs (README.md here says why) and the authors field of Cargo.toml reduced to the name. LICENSE-APACHE and LICENSE-MIT here are the repository's own texts at that commit, which the crate's README.md links to as ../LICENSE-*; the crate is MIT OR Apache-2.0. scripts/test/front.test.mjs checks every sha256 here.",
     "repository": "https://github.com/oxigraph/oxigraph",
     "commit": "45e892308368d8b2c271d06dc04de17dfb6de80f",
     "crates": {
-        "sparopt@0.3.6": {
-            "pathInVcs": "lib/sparopt",
-            "path": "sparopt",
-            "license": "MIT OR Apache-2.0",
-            "unchanged": {
-                "README.md": "ea37b781ce55d44e50867ee10740f34e6bec745f4624bc846efb8bb4947a3d0b"
-            }
-        },
         "spareval@0.2.6": {
             "pathInVcs": "lib/spareval",
             "path": "spareval",

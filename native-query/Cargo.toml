@@ -38,13 +38,10 @@ strip = "symbols"
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(getrandom_backend, values("custom"))'] }
 
-
-# sparopt 0.3.6 (MIT OR Apache-2.0, by Tpt) with one change, marked "Erden" in vendor/sparopt/src/algebra.rs: its
-# operand-order hashes treat usize and isize as wasm32 does. The patch applies only where this is the workspace root:
-# a binary that builds this crate (native-cli) needs the same [patch.crates-io] entry.
-# spareval 0.2.6 (MIT OR Apache-2.0, by Tpt) with the changes marked "Erden" (vendor/spareval/src/wasm_order.rs and
-# eval.rs): the groups of GROUP BY, the nodes of a transitive closure and the graphs of a zero-length path are
-# answered in the order the WebAssembly build's hash tables iterate them, not the native tables' order.
+# spareval 0.2.6 (MIT OR Apache-2.0, by Tpt) with one correctness fix, marked "Erden" in
+# patches/spareval/src/expression.rs: `+` with a duration first and a dateTime, date or time second is the same sum as
+# the written-order one (sparopt may swap the operands of `+`). patches/README.md says why and where it stands upstream.
+# The patch applies only where this is the workspace root: a binary that builds this crate (native-cli) needs the same
+# [patch.crates-io] entry.
 [patch.crates-io]
-sparopt = { path = "vendor/sparopt" }
-spareval = { path = "vendor/spareval" }
+spareval = { path = "patches/spareval" }

@@ -1,7 +1,16 @@
+# The golden of this query is derived from the specification, not captured from the Node.js CLI (DIVERGENCES.md 3).
+# Per XPath Functions 3.1 op:add-dayTimeDuration-to-dateTime (SPARQL through SEP-0002), every sum is bound:
+#   ?zoned    "2023-03-10T12:30:01Z"
+#   ?offset   "2024-03-01T14:30:00+05:30"
+#   ?local    "2023-03-10T12:30:01"
+#   ?cast     "2024-02-29T12:30:01Z"
+#   ?commuted "2023-03-10T12:30:01Z" (the duration written first: the same sum)
+# all typed xsd:dateTime.
 PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
-SELECT ?zoned ?offset ?local ?cast WHERE {
+SELECT ?zoned ?offset ?local ?cast ?commuted WHERE {
   BIND("2023-03-10T12:30:00Z"^^xsd:dateTime + "PT1S"^^xsd:dayTimeDuration AS ?zoned)
   BIND("2024-02-29T12:30:00+05:30"^^xsd:dateTime + "P1DT2H"^^xsd:dayTimeDuration AS ?offset)
   BIND("2023-03-10T12:30:00"^^xsd:dateTime + "PT1S"^^xsd:dayTimeDuration AS ?local)
   BIND(xsd:dateTime("2024-02-29T12:30:00Z") + xsd:dayTimeDuration("PT1S") AS ?cast)
+  BIND("PT1S"^^xsd:dayTimeDuration + "2023-03-10T12:30:00Z"^^xsd:dateTime AS ?commuted)
 }
