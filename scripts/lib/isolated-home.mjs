@@ -4,7 +4,6 @@
 // on Windows. A test that runs the real CLI or its services with this process's environment would read and write the
 // user's own, and share them with every other run on the host. Pointing these variables at a temporary root keeps each
 // run apart. See toolchainEnvironment for the tools that keep a location outside it.
-import { spawnSync } from 'node:child_process';
 import {
     existsSync,
     lstatSync,
@@ -41,31 +40,33 @@ const worktree = resolve(import.meta.dirname, '..', '..');
 export const TOOL_CACHE_ROOT = join(worktree, 'node_modules', '.cache', 'erden-test-tools');
 
 /**
- * The tool locations a run with a temporary home needs, for each variable this environment does not set already:
+ * The variables a run with a temporary home sets or removes, besides the user directories themselves. It decides by
+ * exact name, never by where a path lies:
  *
- * - RUSTUP_HOME, CARGO_HOME, NVM_DIR: the real ones. They hold the toolchains themselves (rustup's toolchains,
- *   cargo's binaries and crate registry, the pinned Node.js). Only rustup and cargo write there (a toolchain that a
- *   rust-toolchain.toml names, a crate download), as every build on this host does; no test state goes there, and
- *   moving them would download every toolchain and crate again for each worktree.
- * - SCCACHE_DIR: the real one ($XDG_CACHE_HOME/sccache or ~/.cache/sccache), so that a server started during the run
- *   uses the cache the host's gates and lanes share on purpose. It is a content-addressed build cache, not Erden user
- *   data; a cache per worktree would compile every crate cold on each worktree's first gate.
- * - DOCKER_CONFIG: the real one, read only. `docker run` reads its registry credentials there and writes nothing;
- *   no test runs `docker login`, `buildx` or anything else that writes it.
- * - pnpm_config_store_dir, with `pnpmStore`: the real store (`pnpm store path`), which pnpm otherwise derives from the
- *   home, so `pnpm install` uses the store it always does. pnpm only adds content-addressed files to it.
- * - npm_config_cache, pnpm_config_cache_dir: TOOL_CACHE_ROOT, kept between runs of this worktree, for the npm and
- *   pnpm commands the test scripts run (npm also writes its logs into its cache), even when the environment names
- *   others. A step that installs the workspace itself sets pnpm's real cache back (scripts/gate.mjs).
- * - Any other package-manager or XDG variable (npm_config_*, NPM_CONFIG_*, pnpm_config_*, PNPM_*, YARN_*,
- *   COREPACK_HOME, XDG_*) whose value names a path in the home, outside the locations kept above: removed (its value
- *   is undefined in the result; apply it with applyEnvironment).
+ * - Shared on purpose (SHARED_VARIABLES), each kept as the environment has it or set to its real default:
+ *   - RUSTUP_HOME, CARGO_HOME, NVM_DIR (and nvm's NVM_BIN, NVM_INC), PATH, RUSTC_WRAPPER: the toolchains themselves.
+ *     Only rustup and cargo write there (a toolchain that a rust-toolchain.toml names, a crate download), as every
+ *     build on this host does; moving them would download every toolchain and crate again for each worktree.
+ *   - SCCACHE_DIR: the host's content-addressed build cache, which the gates and lanes share on purpose; a cache per
+ *     worktree would compile every crate cold on each worktree's first gate. It is not Erden user data.
+ *   - DOCKER_CONFIG: read only. `docker run` reads its registry credentials there; no test writes it.
+ *   - pnpm_config_store_dir, with `pnpmStore`: the store this worktree was installed from, read from pnpm's own record
+ *     of the install (node_modules/.modules.yaml) without running a package manager. pnpm only adds
+ *     content-addressed files to it.
+ *   - npm_execpath, npm_node_execpath, NODE, NODE_EXTRA_CA_CERTS, SSL_CERT_FILE, SSL_CERT_DIR: executables and
+ *     certificates, read only. TMPDIR, TMP, TEMP: the temporary directory the run makes its own roots in.
+ * - Redirected to TOOL_CACHE_ROOT, whatever the environment says: npm_config_cache (npm also writes its logs there),
+ *   pnpm_config_cache_dir and COREPACK_HOME, for the package-manager commands the test scripts run; and
+ *   COREPACK_ENABLE_DOWNLOAD_PROMPT=0, so a Corepack shim never waits for an answer.
+ * - Removed: every other variable whose value names a path in the real home outside this worktree (its value is undefined in the result; apply it with applyEnvironment). npm_config_logs_dir, PNPM_HOME,
+ *   YARN_CACHE_FOLDER, XDG_DATA_DIRS and the like then fall back to locations in the temporary home.
  *
- * Git keeps no location: it runs without the user's global configuration.
+ * Git keeps no location: it runs without the user's global configuration. The gate's own workspace install runs
+ * outside this environment, as an install outside the gate does (scripts/gate.mjs).
  */
 export function toolchainEnvironment(
     environment = process.env,
-    { home = homedir(), pnpmStore = false, cacheRoot = TOOL_CACHE_ROOT } = {},
+    { home = homedir(), pnpmStore = false, cacheRoot = TOOL_CACHE_ROOT, root = worktree } = {},
 ) {
     const tools = {};
     const realCache = environment.XDG_CACHE_HOME ?? join(home, '.cache');
@@ -81,25 +82,21 @@ export function toolchainEnvironment(
         }
     }
     if (pnpmStore && environment.pnpm_config_store_dir === undefined) {
-        const store = spawnSync('pnpm', ['store', 'path'], { encoding: 'utf8', env: environment, shell: false });
-        const path = store.status === 0 ? store.stdout.trim().replace(/[\\/]v\d+$/u, '') : '';
-        // Without an answer from pnpm, a store of the run's own rather than one under the temporary home.
-        tools.pnpm_config_store_dir = path.length > 0 ? path : join(cacheRoot, 'pnpm-store');
+        // Without a record of the install, a store of the run's own rather than one under the temporary home.
+        tools.pnpm_config_store_dir = installedPnpmStore(root) ?? join(cacheRoot, 'pnpm-store');
     }
-    const kept = [...KEPT_VARIABLES]
-        .map((name) => tools[name] ?? environment[name])
-        .filter((path) => typeof path === 'string' && path.length > 0);
+    const own = [root];
     for (const [name, value] of Object.entries(environment)) {
         if (
-            TOOL_VARIABLE.test(name) &&
-            !KEPT_VARIABLES.has(name) &&
+            !SHARED_VARIABLES.has(name) &&
             !(name in USER_DIRECTORIES) &&
+            name !== ISOLATED_HOME_VARIABLE &&
             typeof value === 'string' &&
             value
                 .split(delimiter)
                 .some(
                     (path) =>
-                        isAbsolute(path) && isInside(path, home) && !kept.some((location) => isInside(path, location)),
+                        isAbsolute(path) && isInside(path, home) && !own.some((location) => isInside(path, location)),
                 )
         ) {
             tools[name] = undefined;
@@ -107,21 +104,46 @@ export function toolchainEnvironment(
     }
     tools.npm_config_cache = join(cacheRoot, 'npm');
     tools.pnpm_config_cache_dir = join(cacheRoot, 'pnpm');
+    tools.COREPACK_HOME = join(cacheRoot, 'corepack');
+    tools.COREPACK_ENABLE_DOWNLOAD_PROMPT = '0';
     return tools;
 }
 
-/** Package-manager and XDG variables, which may name a location in the home. */
-const TOOL_VARIABLE = /^(?:npm_config_|pnpm_config_|pnpm_|yarn_|corepack_home$|xdg_)/iu;
-
-/** The variables whose real locations a run keeps on purpose (see toolchainEnvironment). */
-const KEPT_VARIABLES = new Set([
+/** The variables that keep naming a shared location in the real home (see toolchainEnvironment). */
+const SHARED_VARIABLES = new Set([
+    'PATH',
+    'TMPDIR',
+    'TMP',
+    'TEMP',
     'RUSTUP_HOME',
     'CARGO_HOME',
+    'RUSTC_WRAPPER',
     'NVM_DIR',
+    'NVM_BIN',
+    'NVM_INC',
     'SCCACHE_DIR',
     'DOCKER_CONFIG',
     'pnpm_config_store_dir',
+    'npm_execpath',
+    'npm_node_execpath',
+    'NODE',
+    'NODE_EXTRA_CA_CERTS',
+    'SSL_CERT_FILE',
+    'SSL_CERT_DIR',
 ]);
+
+/** The store pnpm installed `root` from, as its install record names it, without the store's layout version. */
+export function installedPnpmStore(root = worktree) {
+    let record;
+    try {
+        record = readFileSync(join(root, 'node_modules', '.modules.yaml'), 'utf8');
+    } catch {
+        return undefined;
+    }
+    const match = /^\s*"?storeDir"?\s*:\s*"?([^"\n]+?)"?\s*,?\s*$/mu.exec(record);
+    const store = match?.[1].replace(/[\\/]v\d+$/u, '');
+    return store !== undefined && isAbsolute(store) ? store : undefined;
+}
 
 /** Sets each variable of `changes` in `target`, and removes each whose value is undefined. */
 export function applyEnvironment(target, changes) {

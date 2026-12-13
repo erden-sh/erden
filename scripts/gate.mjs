@@ -17,6 +17,7 @@ import {
     ISOLATED_HOME_VARIABLE,
     applyEnvironment,
     changedEntries,
+    installedPnpmStore,
     otherTestRuns,
     snapshotDirectories,
     toolchainEnvironment,
@@ -64,16 +65,9 @@ function cargo(name) {
     };
 }
 
-// The workspace install uses pnpm's real cache and store, as an install outside the gate does; only the npm and pnpm
-// commands of the test steps use the worktree's tool cache (scripts/lib/isolated-home.mjs).
-const bootstrap = {
-    ...pnpm('bootstrap:workspace'),
-    fatal: true,
-    env: {
-        pnpm_config_cache_dir:
-            process.env.pnpm_config_cache_dir ?? join(process.env.XDG_CACHE_HOME ?? join(homedir(), '.cache'), 'pnpm'),
-    },
-};
+// The workspace install runs with the gate's own environment, not the tests' temporary home, as an install outside the
+// gate does: pnpm's real store and cache, and its Corepack.
+const bootstrap = { ...pnpm('bootstrap:workspace'), fatal: true, isolated: false };
 
 export function checkSteps() {
     return [
@@ -319,7 +313,8 @@ function main() {
     }
     sampleOtherRuns();
     const home = mkdtempSync(join(TEMPORARY, 'erden-gate-home-'));
-    const environment = { ...process.env, PATH: path, TMPDIR: TEMPORARY };
+    const shared = { ...process.env, PATH: path, TMPDIR: TEMPORARY };
+    const environment = { ...shared };
     applyEnvironment(environment, toolchainEnvironment(environment, { pnpmStore: true }));
     applyEnvironment(environment, { ...userDirectoriesUnder(home), [ISOLATED_HOME_VARIABLE]: home });
     const scratch = mkdtempSync(join(TEMPORARY, 'erden-gate-'));
@@ -330,7 +325,9 @@ function main() {
     try {
         for (const step of steps) {
             sampleOtherRuns();
-            if (!runStep(step, environment)) {
+            // The store the workspace install used, once it has run in a fresh worktree.
+            environment.pnpm_config_store_dir = installedPnpmStore() ?? environment.pnpm_config_store_dir;
+            if (!runStep(step, step.isolated === false ? shared : environment)) {
                 failures.push(step.name);
                 if (step.fatal) {
                     break;

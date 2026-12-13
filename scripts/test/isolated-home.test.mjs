@@ -18,6 +18,7 @@ import {
     USER_DIRECTORIES,
     applyEnvironment,
     changedEntries,
+    installedPnpmStore,
     otherTestRuns,
     snapshotDirectories,
     toolchainEnvironment,
@@ -80,25 +81,33 @@ test('the toolchains and the shared build cache keep their locations, and the pa
             mkdirSync(join(home, directory), { recursive: true });
         }
         writeFileSync(join(home, '.gitconfig'), '');
-        assert.deepEqual(toolchainEnvironment({}, { home, cacheRoot }), {
+        assert.deepEqual(toolchainEnvironment({}, { home, cacheRoot, root: join(root, 'worktree') }), {
             CARGO_HOME: join(home, '.cargo'),
             NVM_DIR: join(home, '.nvm'),
             SCCACHE_DIR: join(home, '.cache', 'sccache'),
             DOCKER_CONFIG: join(home, '.docker'),
             npm_config_cache: join(cacheRoot, 'npm'),
             pnpm_config_cache_dir: join(cacheRoot, 'pnpm'),
+            COREPACK_HOME: join(cacheRoot, 'corepack'),
+            COREPACK_ENABLE_DOWNLOAD_PROMPT: '0',
         });
     });
 });
 
-test('inherited package-manager settings that point into the home are replaced or removed, the kept ones are not', () => {
+test('only the shared variables keep a path in the home, whatever directory it is under', () => {
     withScratch((root) => {
         const home = join(root, 'home');
-        const cacheRoot = join(root, 'tools');
+        const worktree = join(root, 'worktree');
+        const cacheRoot = join(worktree, 'tools');
         const elsewhere = join(root, 'elsewhere');
-        mkdirSync(join(home, '.nvm'), { recursive: true });
+        const nvm = join(home, '.nvm');
+        mkdirSync(nvm, { recursive: true });
         const environment = {
+            PATH: [join(nvm, 'bin'), elsewhere].join(delimiter),
+            NVM_DIR: nvm,
             npm_config_cache: join(home, '.npm'),
+            npm_config_logs_dir: join(nvm, 'npm-logs'),
+            npm_config_node_gyp: join(nvm, 'node-gyp-bin'),
             pnpm_config_cache_dir: join(home, '.cache', 'pnpm'),
             NPM_CONFIG_USERCONFIG: join(home, '.npmrc'),
             PNPM_HOME: join(home, '.local', 'share', 'pnpm'),
@@ -107,28 +116,107 @@ test('inherited package-manager settings that point into the home are replaced o
             XDG_DATA_DIRS: [elsewhere, join(home, '.local', 'share')].join(delimiter),
             XDG_RUNTIME_DIR: join(elsewhere, 'run'),
             XDG_CACHE_HOME: join(home, '.cache'),
-            npm_config_node_gyp: join(home, '.nvm', 'node-gyp-bin'),
+            SOME_TOOL_STATE: join(home, '.some-tool'),
+            ERDEN_REASONER_BIN: join(worktree, 'reasoner', 'erden-reasoner'),
             npm_config_user_agent: 'pnpm/12',
             pnpm_config_store_dir: join(home, '.local', 'share', 'pnpm', 'store'),
             SCCACHE_DIR: join(home, '.cache', 'sccache'),
-            npm_config_registry: 'https://registry.example.test/',
         };
-        const changes = toolchainEnvironment(environment, { home, cacheRoot });
+        const changes = toolchainEnvironment(environment, { home, cacheRoot, root: worktree });
         assert.deepEqual(changes, {
-            NVM_DIR: join(home, '.nvm'),
+            npm_config_cache: join(cacheRoot, 'npm'),
+            npm_config_logs_dir: undefined,
+            npm_config_node_gyp: undefined,
+            pnpm_config_cache_dir: join(cacheRoot, 'pnpm'),
             NPM_CONFIG_USERCONFIG: undefined,
             PNPM_HOME: undefined,
             YARN_CACHE_FOLDER: undefined,
-            COREPACK_HOME: undefined,
+            COREPACK_HOME: join(cacheRoot, 'corepack'),
             XDG_DATA_DIRS: undefined,
-            npm_config_cache: join(cacheRoot, 'npm'),
-            pnpm_config_cache_dir: join(cacheRoot, 'pnpm'),
+            SOME_TOOL_STATE: undefined,
+            COREPACK_ENABLE_DOWNLOAD_PROMPT: '0',
         });
         const applied = applyEnvironment({ ...environment }, changes);
-        assert.equal('PNPM_HOME' in applied, false);
-        assert.equal(applied.npm_config_cache, join(cacheRoot, 'npm'));
+        assert.equal('npm_config_logs_dir' in applied, false);
+        assert.equal(applied.PATH, environment.PATH);
         assert.equal(applied.pnpm_config_store_dir, environment.pnpm_config_store_dir);
         assert.equal(applied.XDG_CACHE_HOME, environment.XDG_CACHE_HOME);
+        assert.equal(applied.ERDEN_REASONER_BIN, environment.ERDEN_REASONER_BIN);
+    });
+});
+
+test("the pnpm store is read from pnpm's record of the install, without running pnpm", () => {
+    withScratch((root) => {
+        assert.equal(installedPnpmStore(root), undefined);
+        const store = join(root, 'pnpm-store');
+        mkdirSync(join(root, 'node_modules'));
+        writeFileSync(
+            join(root, 'node_modules', '.modules.yaml'),
+            `{\n  "layoutVersion": 5,\n  "storeDir": ${JSON.stringify(join(store, 'v11'))},\n  "virtualStoreDir": ".pnpm"\n}\n`,
+        );
+        assert.equal(installedPnpmStore(root), store);
+    });
+});
+
+test('a real npm install in an isolated script leaves a hostile home untouched', () => {
+    withScratch((root) => {
+        // The "real home", with every writable package-manager and XDG setting pointing into it.
+        const home = join(root, 'home');
+        const nvm = join(home, '.nvm');
+        for (const directory of ['.npm', '.cache', '.config', join('.local', 'share'), nvm]) {
+            mkdirSync(join(home, directory), { recursive: true });
+        }
+        writeFileSync(join(home, '.npmrc'), '');
+        const hostile = {
+            HOME: home,
+            USERPROFILE: home,
+            NVM_DIR: nvm,
+            npm_config_cache: join(home, '.npm'),
+            npm_config_logs_dir: join(nvm, 'npm-logs'),
+            npm_config_userconfig: join(home, '.npmrc'),
+            NPM_CONFIG_TMP: join(home, 'npm-tmp'),
+            npm_config_prefix: join(home, '.npm-global'),
+            pnpm_config_cache_dir: join(home, '.cache', 'pnpm'),
+            PNPM_HOME: join(home, '.local', 'share', 'pnpm'),
+            COREPACK_HOME: join(home, '.cache', 'node', 'corepack'),
+            YARN_CACHE_FOLDER: join(home, '.cache', 'yarn'),
+            XDG_CONFIG_HOME: join(home, '.config'),
+            XDG_CACHE_HOME: join(home, '.cache'),
+            XDG_DATA_HOME: join(home, '.local', 'share'),
+            XDG_STATE_HOME: join(home, '.local', 'state'),
+            XDG_DATA_DIRS: join(home, '.local', 'share'),
+            ERDEN_ISOLATED_HOME: '',
+        };
+        const work = join(root, 'work');
+        const script = `
+            import { spawnSync } from 'node:child_process';
+            import { mkdirSync, writeFileSync } from 'node:fs';
+            import { join } from 'node:path';
+            import { isolateProcessHome } from ${JSON.stringify(helper)};
+            isolateProcessHome();
+            const work = ${JSON.stringify(work)};
+            const tiny = join(work, 'tiny');
+            const project = join(work, 'project');
+            mkdirSync(tiny, { recursive: true });
+            mkdirSync(project, { recursive: true });
+            writeFileSync(join(tiny, 'package.json'), JSON.stringify({ name: 'erden-tiny', version: '1.0.0' }));
+            writeFileSync(join(tiny, 'index.js'), 'export {};\\n');
+            writeFileSync(join(project, 'package.json'), JSON.stringify({ name: 'erden-tiny-user', version: '1.0.0', private: true }));
+            const shell = process.platform === 'win32';
+            const pack = spawnSync('npm', ['pack', '--pack-destination', work], { cwd: tiny, encoding: 'utf8', shell });
+            if (pack.status !== 0) { console.error(pack.stderr); process.exit(1); }
+            const tarball = join(work, pack.stdout.trim().split('\\n').at(-1));
+            const install = spawnSync('npm', ['install', '--no-audit', '--no-fund', tarball], { cwd: project, encoding: 'utf8', shell });
+            if (install.status !== 0) { console.error(install.stderr); process.exit(1); }
+        `;
+        const before = snapshotDirectories([home]);
+        const child = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+            encoding: 'utf8',
+            env: { ...process.env, ...hostile },
+        });
+        assert.equal(child.status, 0, child.stderr);
+        assert.equal(existsSync(join(work, 'project', 'node_modules', 'erden-tiny', 'package.json')), true);
+        assert.deepEqual(changedEntries(before, snapshotDirectories([home])), []);
     });
 });
 
