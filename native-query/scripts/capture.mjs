@@ -157,7 +157,10 @@ function resultJson(result) {
     }
 }
 
-rmSync(GOLDENS, { recursive: true, force: true });
+// Every golden this script writes; release-query.json is capture-release-query.mjs's.
+for (const name of ['cli', 'engine', 'entailment', 'projects', 'questions', 'now.json']) {
+    rmSync(join(GOLDENS, name), { recursive: true, force: true });
+}
 const prepared = new Map();
 const problems = [];
 try {
