@@ -57,7 +57,7 @@ pub fn stamp_path(dir: &Path, prov_dir: &Path) -> PathBuf {
 
 pub fn save_prov(dir: &Path, iri: &str, value: &Value) {
     let payload = pack_value(value);
-    write_document(&prov_path(dir, iri), KIND_PROV, &payload);
+    let _ = write_document(&prov_path(dir, iri), KIND_PROV, &payload);
 }
 
 pub fn load_prov(dir: &Path, iri: &str) -> Option<Value> {
@@ -72,7 +72,7 @@ pub fn save_stamp(
     stdout: &[u8],
     stderr: &[u8],
     code: i32,
-) {
+) -> bool {
     let packed_meta = pack_value(meta);
     let mut payload = Vec::new();
     payload.extend_from_slice(&code.to_le_bytes());
@@ -82,7 +82,7 @@ pub fn save_stamp(
     payload.extend_from_slice(stdout);
     payload.extend_from_slice(stderr);
     payload.extend_from_slice(&packed_meta);
-    write_document(&stamp_path(dir, prov_dir), KIND_STAMP, &payload);
+    write_document(&stamp_path(dir, prov_dir), KIND_STAMP, &payload)
 }
 
 pub fn load_stamp(dir: &Path, prov_dir: &Path) -> Option<Value> {
@@ -115,12 +115,13 @@ pub fn load_stamp(dir: &Path, prov_dir: &Path) -> Option<Value> {
     Some(meta)
 }
 
-fn write_document(path: &Path, kind: u8, payload: &[u8]) {
+/// Write a document by rename; false when it was not written.
+fn write_document(path: &Path, kind: u8, payload: &[u8]) -> bool {
     let Some(dir) = path.parent() else {
-        return;
+        return false;
     };
     if fs::create_dir_all(dir).is_err() {
-        return;
+        return false;
     }
     let mut bytes = Vec::with_capacity(40 + payload.len());
     bytes.extend_from_slice(MAGIC);
@@ -133,11 +134,13 @@ fn write_document(path: &Path, kind: u8, payload: &[u8]) {
     bytes.extend_from_slice(payload);
     let tmp = path.with_extension("tmp");
     if fs::write(&tmp, &bytes).is_err() {
-        return;
+        return false;
     }
     if fs::rename(&tmp, path).is_err() {
         let _ = fs::remove_file(&tmp);
+        return false;
     }
+    true
 }
 
 fn read_document(path: &Path, kind: u8) -> Option<Vec<u8>> {

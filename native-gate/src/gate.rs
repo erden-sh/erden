@@ -304,7 +304,7 @@ fn try_slice_reuse(
     let rewritten = request.replace(&index.source_digest, &new_source);
     let new_input = sha256_prefixed(rewritten.as_bytes());
     let new_request = format!("request:{}", new_input.trim_start_matches("sha256:"));
-    let cached = crate::tier::stored_output(dir, prov_dir, REASONER_PIN, SHACL_PIN)?;
+    let cached = crate::tier::stored_output(dir, prov_dir, REASONER_PIN, SHACL_PIN, None)?;
     let mut stdout = String::from_utf8(cached.stdout).ok()?;
     // The first use of an undeclared annotation property is a line and column, which an edit
     // that leaves the statements alone can still move.
@@ -423,7 +423,18 @@ pub fn check(dir: &Path) -> Result<Output, Refusal> {
 /// not parse. Tier 2 parses a file only after its bytes change, and reuses every entailment when
 /// the normalized graph is unchanged. Tier 3 runs the dependency cone only for a non-empty
 /// graph delta. Missing or unusable dependency info recomputes from scratch.
+/// Check the project in `dir`. Afterwards the stored report is this check's or there is none:
+/// a report that is not stored, or a refusal, removes the earlier one, so no later check can
+/// replay a report that was not made from the files it sees.
 pub fn check_in(dir: &Path, prov_dir: &Path) -> Result<Output, Refusal> {
+    let checked = check_unguarded(dir, prov_dir);
+    if checked.is_err() {
+        crate::tier::forget_stamp(dir, prov_dir);
+    }
+    checked
+}
+
+fn check_unguarded(dir: &Path, prov_dir: &Path) -> Result<Output, Refusal> {
     ph("start");
     if let Some(cached) = crate::tier::tier1_meta(dir, prov_dir, REASONER_PIN, SHACL_PIN) {
         prov::write_trace(prov_dir, &cached.iri, "tier=1 signal=meta");
@@ -467,7 +478,10 @@ pub fn check_in(dir: &Path, prov_dir: &Path) -> Result<Output, Refusal> {
     };
     ph("canonical_out");
     // A citation's state depends on files and git, not only on the project's bytes.
-    if !has_citations {
+    if has_citations {
+        // Not stored, and no earlier report may stand in for this one.
+        crate::tier::forget_stamp(dir, prov_dir);
+    } else {
         remember(dir, prov_dir, &project, &output);
     }
     ph("remember");
@@ -493,12 +507,36 @@ fn tier1_bytes(
     if !same {
         return None;
     }
-    let cached = crate::tier::stored_output(dir, prov_dir, REASONER_PIN, SHACL_PIN)?;
+    // The stored report must be the one made from these bytes: the dependency state can be
+    // newer than the stored report, which a report that is not stored leaves behind.
+    let cached = crate::tier::stored_output(
+        dir,
+        prov_dir,
+        REASONER_PIN,
+        SHACL_PIN,
+        Some(&content_digest(project)),
+    )?;
     Some(Output {
         stdout: cached.stdout,
         stderr: cached.stderr,
         code: cached.code,
     })
+}
+
+/// A digest of every input byte a stored report depends on.
+fn content_digest(project: &Project) -> String {
+    sha256_hex(
+        format!(
+            "{}\n{}\n{}\n{}\n{}\n{}",
+            project.canonical_iri,
+            bundle_sha(&project.ontology_files),
+            bundle_sha(&project.shapes_files),
+            bundle_sha(&project.question_files),
+            sha256_hex(&project.manifest),
+            sha256_hex(&project.lock),
+        )
+        .as_bytes(),
+    )
 }
 
 fn remember(dir: &Path, prov_dir: &Path, project: &Project, output: &Output) {
@@ -516,6 +554,7 @@ fn remember(dir: &Path, prov_dir: &Path, project: &Project, output: &Output) {
         dir,
         prov_dir,
         iri: &project.canonical_iri,
+        content: &content_digest(project),
         names: &names,
         reasoner_pin: REASONER_PIN,
         shacl_pin: SHACL_PIN,
@@ -5994,6 +6033,72 @@ mod tests {
 
     fn cold_check(project: &Path, scratch: &Path, label: &str) -> Output {
         check_in(project, &scratch.join(format!("cold-{label}"))).expect(label)
+    }
+
+    /// Every warm check gives the report a cold check gives, through edits of the citations, of
+    /// the cited file alone, and into and out of an inconsistency: a report that is not stored
+    /// leaves no earlier report to replay.
+    #[test]
+    fn unstored_reports_leave_no_stale_replay() {
+        let root = repo_root().expect("qualified engines");
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let scratch = std::env::temp_dir().join(format!("erden-gate-stale-{stamp}"));
+        let project = scratch.join("project");
+        let prov = scratch.join("prov");
+        let fixture = root.join("native-gate/fixtures/projects/annotations");
+        fs::create_dir_all(&project).unwrap();
+        for name in ["erden.config.json", "erden.lock", "ontology.ttl", "shapes.ttl", "question.rq"] {
+            fs::copy(fixture.join(name), project.join(name)).unwrap();
+        }
+        let ontology = fs::read_to_string(project.join("ontology.ttl")).unwrap();
+        let manifest = fs::read_to_string(project.join("erden.config.json")).unwrap();
+        let mut cold_count = 0;
+        let mut step = |label: &str, code: i32| {
+            let warm = check_in(&project, &prov).expect(label);
+            cold_count += 1;
+            let cold = check_in(&project, &scratch.join(format!("cold-{cold_count}")))
+                .expect(label);
+            assert_output_eq(&warm, &cold);
+            assert_eq!(warm.code, code, "{label}");
+        };
+        step("passing, no citations", 0);
+        step("passing, unchanged", 0);
+        let cited = format!(
+            "{ontology}\n@prefix ev: <https://erden.sh/o/erden/evidence#> .\n\
+             ev:sourcePath a owl:AnnotationProperty .\n\
+             gate:readme ev:sourcePath \"docs/a.md\" .\n"
+        );
+        fs::write(project.join("ontology.ttl"), &cited).unwrap();
+        fs::write(
+            project.join("erden.config.json"),
+            manifest.replacen("{", "{\"citationRoots\": {\"default\": \".\"},", 1),
+        )
+        .unwrap();
+        step("a citation of a missing file", 1);
+        step("the same, checked again", 1);
+        fs::create_dir_all(project.join("docs")).unwrap();
+        fs::write(project.join("docs/a.md"), "alpha\n").unwrap();
+        step("the cited file created", 0);
+        fs::write(project.join("docs/a.md"), "beta\n").unwrap();
+        step("the cited file edited", 0);
+        fs::remove_file(project.join("docs/a.md")).unwrap();
+        step("the cited file removed", 1);
+        fs::write(project.join("ontology.ttl"), &ontology).unwrap();
+        fs::write(project.join("erden.config.json"), &manifest).unwrap();
+        step("the citation removed", 0);
+        step("the citation removed, checked again", 0);
+        fs::write(
+            project.join("ontology.ttl"),
+            format!("{ontology}\ngate:Module owl:disjointWith gate:Function .\ngate:auth a gate:Function .\n"),
+        )
+        .unwrap();
+        step("inconsistent", 1);
+        fs::write(project.join("ontology.ttl"), &ontology).unwrap();
+        step("consistent again", 0);
+        fs::remove_dir_all(&scratch).unwrap();
     }
 
     fn copy_fixture(from: &Path, to: &Path) {
