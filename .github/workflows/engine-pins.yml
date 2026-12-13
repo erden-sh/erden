@@ -39,14 +39,15 @@ jobs:
             - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
               with:
                   path: engines
-            # Each finalize script writes its packages' pins from the built binaries.
+            # Each finalize script writes its packages' pins from the built binaries. A mint record counts as changed
+            # unless the committed one already matched this source (scripts/engine-mint-finalize.mjs), so a source
+            # change that rebuilds byte-identical binaries still gets a record naming its tree.
             - name: Compare the built engines with the committed pins
               id: check
               shell: bash
               run: |
-                  node reasoner/qualification/finalize-artifacts.mjs --artifacts engines --determinism engines/determinism-comparison --run-id "$GITHUB_RUN_ID"
-                  node shacl/qualification/finalize-artifacts.mjs --artifacts engines --determinism engines/shacl-determinism-comparison --run-id "$GITHUB_RUN_ID"
-                  changed=$(git status --porcelain -- reasoner shacl ':!reasoner/*/bin' ':!shacl/*/bin' ':!reasoner/qualification/mint.json' ':!shacl/qualification/binary-reproducibility.json')
+                  node scripts/engine-mint-finalize.mjs --artifacts engines --run-id "$GITHUB_RUN_ID"
+                  changed=$(git status --porcelain -- reasoner shacl ':!reasoner/*/bin' ':!shacl/*/bin')
                   if [ -z "$changed" ]; then
                       echo "pinned=true" >> "$GITHUB_OUTPUT"
                       echo "The committed engine pins are the engines this run built; nothing to apply." >> "$GITHUB_STEP_SUMMARY"

@@ -134,3 +134,21 @@ test('a mint keeps a new record when the source changed, even with byte-identica
         reasonerRecord,
     ]);
 });
+
+test('engine-pins.yml decides from the finalized pins with the mint records counted', () => {
+    const workflow = readFileSync(
+        join(import.meta.dirname, '..', '..', '.github', 'workflows', 'engine-pins.yml'),
+        'utf8',
+    );
+    assert.match(workflow, /node scripts\/engine-mint-finalize\.mjs --artifacts engines --run-id "\$GITHUB_RUN_ID"/u);
+    const changed = /changed=\$\(git status --porcelain -- reasoner shacl([^)]*)\)/u.exec(workflow);
+    assert.ok(changed, 'the changed-pins check');
+    for (const record of Object.values(MINT_RECORDS)) {
+        assert.ok(!changed[1].includes(record), `${record} is excluded from the changed-pins check`);
+    }
+    const mint = readFileSync(join(import.meta.dirname, '..', '..', '.github', 'workflows', 'engine-mint.yml'), 'utf8');
+    assert.ok(
+        mint.includes("- 'scripts/engine-mint-finalize.mjs'"),
+        'engine-mint.yml runs when the finalize step changes',
+    );
+});
