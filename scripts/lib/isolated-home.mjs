@@ -17,7 +17,7 @@ import {
     rmSync,
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { isAbsolute, join, posix, relative, resolve, win32 } from 'node:path';
+import { delimiter, isAbsolute, join, posix, relative, resolve, win32 } from 'node:path';
 
 /** Each variable that names a user directory, and the directory under the temporary root it gets. */
 export const USER_DIRECTORIES = Object.freeze({
@@ -55,8 +55,11 @@ export const TOOL_CACHE_ROOT = join(worktree, 'node_modules', '.cache', 'erden-t
  * - pnpm_config_store_dir, with `pnpmStore`: the real store (`pnpm store path`), which pnpm otherwise derives from the
  *   home, so `pnpm install` uses the store it always does. pnpm only adds content-addressed files to it.
  * - npm_config_cache, pnpm_config_cache_dir: TOOL_CACHE_ROOT, kept between runs of this worktree, for the npm and
- *   pnpm commands the test scripts run (npm also writes its logs into its cache). A step that installs the workspace
- *   itself sets pnpm's real cache back (scripts/gate.mjs).
+ *   pnpm commands the test scripts run (npm also writes its logs into its cache), even when the environment names
+ *   others. A step that installs the workspace itself sets pnpm's real cache back (scripts/gate.mjs).
+ * - Any other package-manager or XDG variable (npm_config_*, NPM_CONFIG_*, pnpm_config_*, PNPM_*, YARN_*,
+ *   COREPACK_HOME, XDG_*) whose value names a path in the home, outside the locations kept above: removed (its value
+ *   is undefined in the result; apply it with applyEnvironment).
  *
  * Git keeps no location: it runs without the user's global configuration.
  */
@@ -77,18 +80,59 @@ export function toolchainEnvironment(
             tools[name] = path;
         }
     }
-    for (const [name, directory] of Object.entries({ npm_config_cache: 'npm', pnpm_config_cache_dir: 'pnpm' })) {
-        if (environment[name] === undefined) {
-            tools[name] = join(cacheRoot, directory);
-        }
-    }
     if (pnpmStore && environment.pnpm_config_store_dir === undefined) {
         const store = spawnSync('pnpm', ['store', 'path'], { encoding: 'utf8', env: environment, shell: false });
         const path = store.status === 0 ? store.stdout.trim().replace(/[\\/]v\d+$/u, '') : '';
         // Without an answer from pnpm, a store of the run's own rather than one under the temporary home.
         tools.pnpm_config_store_dir = path.length > 0 ? path : join(cacheRoot, 'pnpm-store');
     }
+    const kept = [...KEPT_VARIABLES]
+        .map((name) => tools[name] ?? environment[name])
+        .filter((path) => typeof path === 'string' && path.length > 0);
+    for (const [name, value] of Object.entries(environment)) {
+        if (
+            TOOL_VARIABLE.test(name) &&
+            !KEPT_VARIABLES.has(name) &&
+            !(name in USER_DIRECTORIES) &&
+            typeof value === 'string' &&
+            value
+                .split(delimiter)
+                .some(
+                    (path) =>
+                        isAbsolute(path) && isInside(path, home) && !kept.some((location) => isInside(path, location)),
+                )
+        ) {
+            tools[name] = undefined;
+        }
+    }
+    tools.npm_config_cache = join(cacheRoot, 'npm');
+    tools.pnpm_config_cache_dir = join(cacheRoot, 'pnpm');
     return tools;
+}
+
+/** Package-manager and XDG variables, which may name a location in the home. */
+const TOOL_VARIABLE = /^(?:npm_config_|pnpm_config_|pnpm_|yarn_|corepack_home$|xdg_)/iu;
+
+/** The variables whose real locations a run keeps on purpose (see toolchainEnvironment). */
+const KEPT_VARIABLES = new Set([
+    'RUSTUP_HOME',
+    'CARGO_HOME',
+    'NVM_DIR',
+    'SCCACHE_DIR',
+    'DOCKER_CONFIG',
+    'pnpm_config_store_dir',
+]);
+
+/** Sets each variable of `changes` in `target`, and removes each whose value is undefined. */
+export function applyEnvironment(target, changes) {
+    for (const [name, value] of Object.entries(changes)) {
+        if (value === undefined) {
+            delete target[name];
+        } else {
+            target[name] = value;
+        }
+    }
+    return target;
 }
 
 /** Makes the user directories under `root` and returns the variables that point at them. */
@@ -112,9 +156,8 @@ export function isolateProcessHome(prefix = 'erden-isolated-home-') {
         return inherited;
     }
     const root = mkdtempSync(join(tmpdir(), prefix));
-    Object.assign(process.env, toolchainEnvironment(process.env, { pnpmStore: true }), userDirectoriesUnder(root), {
-        [ISOLATED_HOME_VARIABLE]: root,
-    });
+    applyEnvironment(process.env, toolchainEnvironment(process.env, { pnpmStore: true }));
+    applyEnvironment(process.env, { ...userDirectoriesUnder(root), [ISOLATED_HOME_VARIABLE]: root });
     process.on('exit', () => {
         rmSync(root, { recursive: true, force: true, maxRetries: 3 });
     });

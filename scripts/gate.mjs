@@ -15,6 +15,7 @@ import { join, resolve } from 'node:path';
 import { cacheRoot, hostTarget } from './engine-cache.mjs';
 import {
     ISOLATED_HOME_VARIABLE,
+    applyEnvironment,
     changedEntries,
     otherTestRuns,
     snapshotDirectories,
@@ -319,9 +320,8 @@ function main() {
     sampleOtherRuns();
     const home = mkdtempSync(join(TEMPORARY, 'erden-gate-home-'));
     const environment = { ...process.env, PATH: path, TMPDIR: TEMPORARY };
-    Object.assign(environment, toolchainEnvironment(environment, { pnpmStore: true }), userDirectoriesUnder(home), {
-        [ISOLATED_HOME_VARIABLE]: home,
-    });
+    applyEnvironment(environment, toolchainEnvironment(environment, { pnpmStore: true }));
+    applyEnvironment(environment, { ...userDirectoriesUnder(home), [ISOLATED_HOME_VARIABLE]: home });
     const scratch = mkdtempSync(join(TEMPORARY, 'erden-gate-'));
     const steps = mode === 'check' ? checkSteps() : testSteps({ scratch });
     environment.ERDEN_REASONER_BIN = join(repository, 'reasoner', 'source-build', hostTarget(), 'erden-reasoner');

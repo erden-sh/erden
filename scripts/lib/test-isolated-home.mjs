@@ -9,11 +9,11 @@
 // the whole file; each test gets a fresh one on top of it.
 import { afterAll, afterEach, beforeEach } from 'vitest';
 
-import { toolchainEnvironment, userDirectoriesUnder } from './isolated-home.mjs';
+import { applyEnvironment, toolchainEnvironment, userDirectoriesUnder } from './isolated-home.mjs';
 import { cleanupTestTempRoot, makeTestTempRoot } from './test-temp-root.mjs';
 
 // The toolchains keep their installations and the tool caches stay out of the home (see toolchainEnvironment).
-Object.assign(process.env, toolchainEnvironment(process.env));
+applyEnvironment(process.env, toolchainEnvironment(process.env));
 
 /** Points every user directory at a fresh temporary root and returns the root and the values it replaced. */
 function isolate() {

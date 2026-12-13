@@ -233,15 +233,25 @@ describe('QueryProject', () => {
         }
     });
 
-    it('names the cache directory from LOCALAPPDATA on Windows and XDG_CACHE_HOME elsewhere', () => {
-        const root = tempRoot();
-        const environment = { XDG_CACHE_HOME: posix.join(root, 'xdg'), LOCALAPPDATA: win32.join('D:\\', 'local') };
+    it('names the cache directory from LOCALAPPDATA on Windows and XDG_CACHE_HOME on Linux and macOS', () => {
+        // Each platform's paths are built with that platform's path module, from a fake root of its form.
+        const unixRoot = posix.join(posix.sep, 'erden-test-root');
+        const windowsRoot = win32.join('D:\\', 'erden-test-root');
+        const environment = {
+            XDG_CACHE_HOME: posix.join(unixRoot, 'xdg'),
+            LOCALAPPDATA: win32.join(windowsRoot, 'local'),
+        };
         expect(defaultEntailmentCacheDirectory(environment, 'win32', undefined)).toBe(
-            win32.join('D:\\', 'local', 'Erden', 'cache', 'entailments', 'v1'),
+            win32.join(windowsRoot, 'local', 'Erden', 'cache', 'entailments', 'v1'),
         );
-        expect(defaultEntailmentCacheDirectory(environment, 'linux', undefined)).toBe(
-            posix.join(root, 'xdg', 'erden', 'entailments', 'v1'),
-        );
+        for (const platform of ['linux', 'darwin'] as const) {
+            expect(defaultEntailmentCacheDirectory(environment, platform, undefined)).toBe(
+                posix.join(unixRoot, 'xdg', 'erden', 'entailments', 'v1'),
+            );
+            expect(defaultEntailmentCacheDirectory({}, platform, posix.join(unixRoot, 'home'))).toBe(
+                posix.join(unixRoot, 'home', '.cache', 'erden', 'entailments', 'v1'),
+            );
+        }
     });
 
     it('answers from the sources that parse and names each one that does not', async () => {

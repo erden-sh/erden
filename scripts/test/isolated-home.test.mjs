@@ -1,12 +1,22 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    realpathSync,
+    rmSync,
+    symlinkSync,
+    utimesSync,
+    writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, posix, win32 } from 'node:path';
+import { delimiter, join, posix, win32 } from 'node:path';
 import { test } from 'node:test';
 
 import {
     USER_DIRECTORIES,
+    applyEnvironment,
     changedEntries,
     otherTestRuns,
     snapshotDirectories,
@@ -18,7 +28,8 @@ const helper = new URL('../lib/isolated-home.mjs', import.meta.url).href;
 
 /** A fresh directory for one test, removed when `use` returns. */
 function withScratch(use) {
-    const root = mkdtempSync(join(tmpdir(), 'erden-isolated-home-test-'));
+    // Canonical, as snapshotDirectories reports it: on macOS the temporary directory is under /var, a link to /private/var.
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'erden-isolated-home-test-')));
     try {
         return use(root);
     } finally {
@@ -65,33 +76,71 @@ test('the toolchains and the shared build cache keep their locations, and the pa
     withScratch((root) => {
         const home = join(root, 'home');
         const cacheRoot = join(root, 'tools');
-        for (const directory of ['.cargo', '.docker', '.npm', join('.cache', 'sccache')]) {
+        for (const directory of ['.cargo', '.docker', '.npm', '.nvm', join('.cache', 'sccache')]) {
             mkdirSync(join(home, directory), { recursive: true });
         }
         writeFileSync(join(home, '.gitconfig'), '');
         assert.deepEqual(toolchainEnvironment({}, { home, cacheRoot }), {
             CARGO_HOME: join(home, '.cargo'),
+            NVM_DIR: join(home, '.nvm'),
             SCCACHE_DIR: join(home, '.cache', 'sccache'),
             DOCKER_CONFIG: join(home, '.docker'),
             npm_config_cache: join(cacheRoot, 'npm'),
             pnpm_config_cache_dir: join(cacheRoot, 'pnpm'),
         });
-        // A location the environment already names is left as it is.
-        const named = join(root, 'named-npm-cache');
-        assert.equal(
-            toolchainEnvironment({ npm_config_cache: named }, { home, cacheRoot }).npm_config_cache,
-            undefined,
-        );
     });
 });
 
-test('the Erden directories are the XDG ones on Unix and the LOCALAPPDATA one on Windows', () => {
-    const home = posix.join(tmpdir(), 'erden-isolated-home-test-user');
-    assert.deepEqual(userErdenDirectories({}, home, 'linux'), [
-        posix.join(home, '.config', 'erden'),
-        posix.join(home, '.cache', 'erden'),
-        posix.join(home, '.local', 'share', 'erden'),
-    ]);
+test('inherited package-manager settings that point into the home are replaced or removed, the kept ones are not', () => {
+    withScratch((root) => {
+        const home = join(root, 'home');
+        const cacheRoot = join(root, 'tools');
+        const elsewhere = join(root, 'elsewhere');
+        mkdirSync(join(home, '.nvm'), { recursive: true });
+        const environment = {
+            npm_config_cache: join(home, '.npm'),
+            pnpm_config_cache_dir: join(home, '.cache', 'pnpm'),
+            NPM_CONFIG_USERCONFIG: join(home, '.npmrc'),
+            PNPM_HOME: join(home, '.local', 'share', 'pnpm'),
+            YARN_CACHE_FOLDER: join(home, '.yarn'),
+            COREPACK_HOME: join(home, '.cache', 'node', 'corepack'),
+            XDG_DATA_DIRS: [elsewhere, join(home, '.local', 'share')].join(delimiter),
+            XDG_RUNTIME_DIR: join(elsewhere, 'run'),
+            XDG_CACHE_HOME: join(home, '.cache'),
+            npm_config_node_gyp: join(home, '.nvm', 'node-gyp-bin'),
+            npm_config_user_agent: 'pnpm/12',
+            pnpm_config_store_dir: join(home, '.local', 'share', 'pnpm', 'store'),
+            SCCACHE_DIR: join(home, '.cache', 'sccache'),
+            npm_config_registry: 'https://registry.example.test/',
+        };
+        const changes = toolchainEnvironment(environment, { home, cacheRoot });
+        assert.deepEqual(changes, {
+            NVM_DIR: join(home, '.nvm'),
+            NPM_CONFIG_USERCONFIG: undefined,
+            PNPM_HOME: undefined,
+            YARN_CACHE_FOLDER: undefined,
+            COREPACK_HOME: undefined,
+            XDG_DATA_DIRS: undefined,
+            npm_config_cache: join(cacheRoot, 'npm'),
+            pnpm_config_cache_dir: join(cacheRoot, 'pnpm'),
+        });
+        const applied = applyEnvironment({ ...environment }, changes);
+        assert.equal('PNPM_HOME' in applied, false);
+        assert.equal(applied.npm_config_cache, join(cacheRoot, 'npm'));
+        assert.equal(applied.pnpm_config_store_dir, environment.pnpm_config_store_dir);
+        assert.equal(applied.XDG_CACHE_HOME, environment.XDG_CACHE_HOME);
+    });
+});
+
+test('the Erden directories are the XDG ones on Linux and macOS and the LOCALAPPDATA one on Windows', () => {
+    const home = posix.join(posix.sep, 'erden-test-root', 'home');
+    for (const platform of ['linux', 'darwin']) {
+        assert.deepEqual(userErdenDirectories({}, home, platform), [
+            posix.join(home, '.config', 'erden'),
+            posix.join(home, '.cache', 'erden'),
+            posix.join(home, '.local', 'share', 'erden'),
+        ]);
+    }
     const xdg = posix.join(home, 'xdg');
     const environment = {
         XDG_CONFIG_HOME: posix.join(xdg, 'c'),
@@ -103,7 +152,7 @@ test('the Erden directories are the XDG ones on Unix and the LOCALAPPDATA one on
         posix.join(xdg, 'k', 'erden'),
         posix.join(xdg, 'd', 'erden'),
     ]);
-    const windowsHome = win32.join('C:\\', 'Users', 'user');
+    const windowsHome = win32.join('C:\\', 'erden-test-root', 'home');
     assert.deepEqual(userErdenDirectories({}, windowsHome, 'win32'), [
         win32.join(windowsHome, 'AppData', 'Local', 'Erden'),
     ]);
@@ -148,6 +197,23 @@ test('the snapshot reads an Erden directory that is a symbolic link through it',
         const before = snapshotDirectories([link]);
         writeFileSync(join(target, 'entry.json'), '{}');
         assert.deepEqual(changedEntries(before, snapshotDirectories([link])), [target, join(target, 'entry.json')]);
+    });
+});
+
+test('the snapshot reports paths under a temporary directory reached through a link, as on macOS, canonically', () => {
+    withScratch((root) => {
+        // root/var links to root/private/var, as /var does to /private/var on macOS.
+        const canonical = join(root, 'private', 'var', 'folders', 'erden');
+        mkdirSync(canonical, { recursive: true });
+        utimesSync(canonical, 1, 1);
+        symlinkSync(join(root, 'private', 'var'), join(root, 'var'), process.platform === 'win32' ? 'junction' : 'dir');
+        const throughLink = join(root, 'var', 'folders', 'erden');
+        const before = snapshotDirectories([throughLink]);
+        writeFileSync(join(throughLink, 'entry.json'), '{}');
+        assert.deepEqual(changedEntries(before, snapshotDirectories([throughLink])), [
+            canonical,
+            join(canonical, 'entry.json'),
+        ]);
     });
 });
 
