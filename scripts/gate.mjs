@@ -60,14 +60,65 @@ function cargo(name) {
         // --release: the engines' process tests have wall-clock limits that an unoptimized build overruns on this host.
         argv: ['cargo', 'test', '--release', '--locked'],
         cwd: name, // rustup reads rust-toolchain.toml from the working directory
-        env: {
-            CARGO_TARGET_DIR: join(cacheRoot(), 'cargo-target', name),
-            // native-query's own .cargo/config.toml sets the same cfg; RUSTFLAGS from the environment would replace it.
-            ...(QUERY_ENGINE_CRATES.has(name)
-                ? { RUSTFLAGS: QUERY_ENGINE_RUSTFLAGS, RUSTDOCFLAGS: QUERY_ENGINE_RUSTFLAGS }
-                : {}),
-        },
+        env: cargoEnvironment(name),
     };
+}
+
+function cargoEnvironment(name) {
+    return {
+        CARGO_TARGET_DIR: join(cacheRoot(), 'cargo-target', name),
+        // native-query's own .cargo/config.toml sets the same cfg; RUSTFLAGS from the environment would replace it.
+        ...(QUERY_ENGINE_CRATES.has(name)
+            ? { RUSTFLAGS: QUERY_ENGINE_RUSTFLAGS, RUSTDOCFLAGS: QUERY_ENGINE_RUSTFLAGS }
+            : {}),
+    };
+}
+
+/**
+ * The release executable of `name` for the CLI differential, installed into `<root>/<name>/bin`. `cargo install` holds
+ * the shared target directory's lock over both the build and the copy, so another worktree's gate cannot replace the
+ * executable between them. The build reuses the `cargo test` step's dependencies.
+ */
+function cargoInstall(name, root) {
+    return {
+        name: `cargo install ${name}`,
+        argv: ['cargo', 'install', '--path', '.', '--locked', '--no-track', '--force', '--root', join(root, name)],
+        cwd: name,
+        env: cargoEnvironment(name),
+    };
+}
+
+/** The differential's areas (bench/cli/cases/<area>.mjs) that the gate runs. */
+export const DIFF_AREAS = ['check', 'check-report', 'check-text', 'init', 'lint', 'query'];
+
+/**
+ * bench/cli/diff.mjs over DIFF_AREAS, with --no-hand-off: the front built above against the Node.js CLI of
+ * `build:runtime`. Both executables must sit where a checkout's builds do: the Node.js CLI finds the gate at
+ * native-gate/target/release/erden-gate (no variable can point it elsewhere without also changing what the front
+ * does), and the front finds the engines from its own path (native-cli/src/engines.rs). So the steps install them
+ * there, where diff.mjs looks by default.
+ */
+function installInCheckout(executable, crate, name) {
+    return {
+        name: `install ${name} for the differential`,
+        argv: ['install', '-D', '-m', '0755', executable, join(repository, crate, 'target', 'release', name)],
+    };
+}
+
+function differentialSteps(scratch) {
+    const executables = join(scratch, 'differential-bin');
+    return [
+        cargoInstall('native-gate', executables),
+        cargoInstall('native-cli', executables),
+        installInCheckout(join(executables, 'native-gate', 'bin', 'erden-gate'), 'native-gate', 'erden-gate'),
+        installInCheckout(join(executables, 'native-cli', 'bin', 'erden'), 'native-cli', 'erden'),
+        node(
+            `cli differential (${DIFF_AREAS.join(', ')})`,
+            'bench/cli/diff.mjs',
+            '--no-hand-off',
+            ...DIFF_AREAS.flatMap((area) => ['--area', area]),
+        ),
+    ];
 }
 
 const bootstrap = { ...pnpm('bootstrap:workspace'), fatal: true };
@@ -142,6 +193,7 @@ export function testSteps({ scratch }) {
         cargo('native-query'),
         cargo('native-cli'),
         cargo('native-package-format'),
+        ...differentialSteps(scratch),
         // reasoner-build.yml: the determinism request set, answered by each built binary (glibc and musl). The comparison is not run: it requires the answers of all six platforms.
         {
             name: 'reasoner determinism requests',
@@ -277,7 +329,7 @@ function runStep(step, environment) {
     const seconds = Math.round((Date.now() - started) / 1000);
     const ok = result.status === 0;
     process.stdout.write(`gate: ${ok ? 'ok' : 'FAILED'} ${step.name} (${String(seconds)} s)\n`);
-    return ok;
+    return { ok, seconds };
 }
 
 function main() {
@@ -303,10 +355,13 @@ function main() {
     const steps = mode === 'check' ? checkSteps() : testSteps({ scratch });
     environment.ERDEN_REASONER_BIN = join(repository, 'reasoner', 'source-build', hostTarget(), 'erden-reasoner');
     const failures = [];
+    const times = [];
     const started = Date.now();
     try {
         for (const step of steps) {
-            if (!runStep(step, environment)) {
+            const { ok, seconds } = runStep(step, environment);
+            times.push(`${step.name} ${String(seconds)} s`);
+            if (!ok) {
                 failures.push(step.name);
                 if (step.fatal) {
                     break;
@@ -316,6 +371,8 @@ function main() {
     } finally {
         rmSync(scratch, { recursive: true, force: true });
     }
+    // Every step's time, so that what a new step adds to the gate stays measured.
+    process.stdout.write(`\ngate: step times: ${times.join('; ')}\n`);
     const seconds = Math.round((Date.now() - started) / 1000);
     if (failures.length > 0) {
         process.stdout.write(`\ngate: ${mode}:cached FAILED after ${String(seconds)} s: ${failures.join(', ')}\n`);

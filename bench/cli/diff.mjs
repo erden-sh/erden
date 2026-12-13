@@ -10,6 +10,7 @@
 //                           [--list]             (print the selected cases, one JSON line each, and run nothing)
 //                           [--scratch <dir>]    (the scratch directory; default a fresh one under TMPDIR per run)
 //                           [--keep-scratch]     (leave the scratch directory in place at exit)
+//                           [--no-hand-off]      (the front may not start the Node.js CLI in a case marked native)
 //
 // The cases are in bench/cli/cases/<area>.mjs, one file per command or area, each exporting `CASES` (run as below)
 // and/or `SESSION_CASES` (run from a release layout, below). Every .mjs file there is read, in name order; a case name
@@ -23,6 +24,16 @@
 // front leaves every check to the Node.js CLI when it is set. A preload (NODE_OPTIONS) marks every run
 // in which Node.js started, so each case also states whether the front answered it itself (`native`) or ran the
 // Node.js CLI (`node`), and the expectation is checked.
+//
+// With --no-hand-off, the front side of every case marked `native` runs with a `node` first on PATH that fails, and, in
+// the engine cases, a lib/erden-node that fails: the case proves the front never starts Node.js, not only that the
+// preload did not fire. A hand-off fails the case. ERDEN_NODE_CLI still names the Node.js CLI's bin.js, because the
+// front reads files of that installation (the engine resolvers' known-answer fixtures, native-cli/src/engines/
+// known_answer.rs) without running it. The cases marked `node` and the session cases run as without it.
+//
+// A case with `unordered: true` is a query whose answer has no order (no ORDER BY): its standard output must hold the
+// same rows, in any order. SPARQL JSON results compare their head exactly and their bindings as a multiset; any other
+// output compares its first line (the header) exactly and its other lines as a multiset.
 //
 // The session cases run the front from a release layout (`<root>/bin/erden`, with a stub `<root>/lib/erden-node` that
 // records how it was started, and the engine packages under `lib/node_modules`) against bench/cli/session-reference.mjs,
@@ -67,8 +78,11 @@ const { values } = parseArgs({
         // Default: a fresh directory per run, so that parallel runs do not share one.
         scratch: { type: 'string' },
         'keep-scratch': { type: 'boolean', default: false },
+        'no-hand-off': { type: 'boolean', default: false },
     },
 });
+/** The message of the failing `node` and lib/erden-node of a --no-hand-off case. */
+const NO_HAND_OFF = 'Node.js started in a --no-hand-off case';
 
 /**
  * The cases, from every bench/cli/cases/*.mjs, each with its `area` (the file name without .mjs). A case of `CASES`:
@@ -168,6 +182,10 @@ process.on('exit', () => {
         rmSync(SCRATCH, { recursive: true, force: true });
     }
 });
+// The failing `node` of --no-hand-off cases, first on their PATH.
+const NO_NODE = join(SCRATCH, 'no-node');
+mkdirSync(NO_NODE);
+writeFileSync(join(NO_NODE, 'node'), `#!/bin/sh\necho '${NO_HAND_OFF}' >&2\nexit 97\n`, { mode: 0o755 });
 const MARKER = join(SCRATCH, 'node-ran.cjs');
 writeFileSync(
     MARKER,
@@ -273,7 +291,7 @@ function stateNames(root, answered) {
  * as every other case (ERDEN_NODE_CLI, which the front also tries first), so a hand-off still compares. The Node.js CLI
  * keeps the checkout's engines.
  */
-function engineTree(root) {
+function engineTree(root, noHandOff) {
     const tree = join(root, 'engine-tree');
     mkdirSync(join(tree, 'bin'), { recursive: true });
     mkdirSync(join(tree, 'lib'), { recursive: true });
@@ -281,7 +299,9 @@ function engineTree(root) {
     chmodSync(join(tree, 'bin/erden'), 0o755);
     writeFileSync(
         join(tree, 'lib/erden-node'),
-        `#!/bin/sh\nexec ${shellQuote(process.execPath)} ${shellQuote(BIN)} "$@"\n`,
+        noHandOff
+            ? `#!/bin/sh\necho '${NO_HAND_OFF}' >&2\nexit 97\n`
+            : `#!/bin/sh\nexec ${shellQuote(process.execPath)} ${shellQuote(BIN)} "$@"\n`,
     );
     chmodSync(join(tree, 'lib/erden-node'), 0o755);
     const packages = {};
@@ -337,14 +357,44 @@ function run(argv, args, { env, cwd, tty = false }) {
 const NODE = [process.execPath, BIN];
 const FRONT = [resolve(values.front)];
 
-function compare(label, left, right, failures) {
+/** Byte order of two strings' UTF-8 encodings. */
+function byteOrder(left, right) {
+    return Buffer.compare(Buffer.from(left, 'utf8'), Buffer.from(right, 'utf8'));
+}
+
+/**
+ * The canonical form of an unordered query answer (`unordered: true`): SPARQL JSON results as their head and their
+ * sorted bindings; any other text as its first line and its other lines sorted.
+ */
+function unorderedForm(buffer) {
+    const text = buffer.toString('utf8');
+    let results;
+    try {
+        results = JSON.parse(text);
+    } catch {
+        results = undefined;
+    }
+    if (results !== null && typeof results === 'object' && Array.isArray(results.results?.bindings)) {
+        return JSON.stringify([
+            sortedJson(results.head),
+            results.results.bindings.map((binding) => sortedJson(binding)).sort(byteOrder),
+        ]);
+    }
+    const [header, ...rows] = text.split('\n');
+    return JSON.stringify([header, rows.sort(byteOrder)]);
+}
+
+function compare(label, left, right, failures, unordered = false) {
     for (const key of ['status', 'signal']) {
         if (left[key] !== right[key]) {
             failures.push(`${label}: ${key} ${String(left[key])} != ${String(right[key])}`);
         }
     }
     for (const key of ['stdout', 'stderr']) {
-        if (!left[key].equals(right[key])) {
+        const same =
+            left[key].equals(right[key]) ||
+            (unordered && key === 'stdout' && unorderedForm(left[key]) === unorderedForm(right[key]));
+        if (!same) {
             failures.push(
                 `${label}: ${key} differs\n  node : ${left[key].toString('utf8').slice(0, 400)}\n  front: ${right[key].toString('utf8').slice(0, 400)}`,
             );
@@ -399,7 +449,11 @@ function restamp(cache, edit) {
 function side(testCase, argv, other, root) {
     const project = makeRoot(root, testCase.fixture === undefined ? 'pass' : testCase.fixture);
     testCase.prepare?.(project);
+    const noHandOff = values['no-hand-off'] && testCase.expect === 'native' && argv === FRONT;
     const env = environment(root, testCase.env ?? {});
+    if (noHandOff) {
+        env.PATH = `${NO_NODE}:${env.PATH}`;
+    }
     const cwd = join(root, testCase.cwd ?? 'project');
     // Whether a run of the front in the case answered (setup runs included), and the front's runs that handed off after
     // changing its engine records.
@@ -430,7 +484,7 @@ function side(testCase, argv, other, root) {
     let records;
     if (testCase.engines !== undefined) {
         if (argv === FRONT) {
-            const engines = engineTree(root);
+            const engines = engineTree(root, noHandOff);
             argv = engines.argv;
             pastCtime(engines.packages, env.TMPDIR);
             once(argv, 'first run');
@@ -458,7 +512,14 @@ function side(testCase, argv, other, root) {
         nodeRan,
         records,
         recordsBeforeHandOff,
+        noHandOff,
     };
+}
+
+/** Whether a --no-hand-off run of the front started the failing `node` or lib/erden-node. */
+function triedHandOff(result) {
+    // A run on a terminal has both streams merged on standard output.
+    return `${result.stdout.toString('utf8')}${result.stderr.toString('utf8')}`.includes(NO_HAND_OFF);
 }
 
 const failures = [];
@@ -481,8 +542,17 @@ for (const testCase of selected) {
     const front = side(testCase, FRONT, NODE, root);
     const caseFailures = [];
     node.runs.forEach((run, index) =>
-        compare(`${testCase.name} #${String(index + 1)}`, run, front.runs[index], caseFailures),
+        compare(
+            `${testCase.name} #${String(index + 1)}`,
+            run,
+            front.runs[index],
+            caseFailures,
+            testCase.unordered === true,
+        ),
     );
+    if (front.noHandOff && front.runs.some(triedHandOff)) {
+        caseFailures.push(`${testCase.name}: the front tried to start the Node.js CLI in a --no-hand-off case`);
+    }
     if (node.files.join('\n') !== front.files.join('\n')) {
         caseFailures.push(
             `${testCase.name}: project files differ\n  node : ${node.files.join(', ')}\n  front: ${front.files.join(', ')}`,
