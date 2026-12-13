@@ -715,8 +715,17 @@ test('content-only licenses pass only for data-only packages, and kept texts sta
         mkdirSync(copy, { recursive: true });
         manifest('MIT');
         cpSync(join(data, 'package.json'), join(copy, 'package.json'));
-        writeFileSync(join(copy, 'LICENSE'), 'MIT text\n');
+        cpSync(join(data, 'LICENSE'), join(copy, 'LICENSE'));
         assert.equal((notices().match(/- data 1\.0\.0/gu) ?? []).length, 1);
+        // Copies must agree on their declared license and on the bytes of their license files.
+        writeFileSync(join(copy, 'LICENSE'), 'other MIT text\n');
+        assert.throws(notices, /Copies of data 1\.0\.0 differ in their declared license or license files/u);
+        cpSync(join(data, 'LICENSE'), join(copy, 'LICENSE'));
+        writeFileSync(
+            join(copy, 'package.json'),
+            JSON.stringify({ name: 'data', version: '1.0.0', license: 'BSD-3-Clause', main: 'index.json' }),
+        );
+        assert.throws(notices, /Copies of data 1\.0\.0 differ in their declared license or license files/u);
         manifest('CC-BY-4.0');
         cpSync(join(data, 'package.json'), join(copy, 'package.json'));
         cpSync(join(data, 'index.json'), join(copy, 'index.json'));
@@ -756,6 +765,31 @@ test('content-only licenses pass only for data-only packages, and kept texts sta
             assert.throws(notices, problem, name);
             rmSync(join(data, name));
         }
+
+        // A nested package.json is refused in a data-only package, whatever entry point it names.
+        for (const nested of [{ main: 'more.json' }, { main: 'index.txt' }]) {
+            writeFileSync(join(data, 'lists', 'package.json'), JSON.stringify(nested));
+            assert.throws(notices, /it ships lists\/package\.json, a nested package\.json/u, JSON.stringify(nested));
+        }
+        rmSync(join(data, 'lists', 'package.json'));
+
+        // An Unlicense package whose text is in UNLICENSE goes through end to end.
+        const free = join(modules, 'free');
+        mkdirSync(free);
+        writeFileSync(
+            join(free, 'package.json'),
+            JSON.stringify({ name: 'free', version: '1.0.0', license: 'Unlicense' }),
+        );
+        writeFileSync(join(free, 'index.js'), 'module.exports = 1;\n');
+        writeFileSync(
+            join(free, 'UNLICENSE'),
+            'This is free and unencumbered software released into the public domain.\n',
+        );
+        assert.match(
+            notices(),
+            /- free 1\.0\.0: declared `Unlicense`; selected `Unlicense`; licenses\/[0-9a-f]{64}\.txt \(UNLICENSE, /u,
+        );
+        rmSync(free, { recursive: true });
 
         // A node_modules directory anywhere in a data-only package is refused.
         mkdirSync(join(data, 'assets', 'node_modules', 'helper'), { recursive: true });

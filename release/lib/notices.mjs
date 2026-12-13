@@ -11,14 +11,14 @@ import { isDeepStrictEqual } from 'node:util';
 
 import { selectLicenses } from '../../reasoner/qualification/license-policy.mjs';
 
-const LICENSE_FILE = /^(?:licen[cs]e|copying)(?:[-._].*)?$/iu;
+const LICENSE_FILE = /^(?:licen[cs]e|copying|unlicense)(?:[-._].*)?$/iu;
 const LICENSES = join(import.meta.dirname, '..', 'licenses');
 const KEPT = join(LICENSES, 'kept');
 
 /** The extensions of the files a data-only package may ship: data and text, never code. */
 export const DATA_FILE_EXTENSIONS = Object.freeze(['.csv', '.json', '.markdown', '.md', '.tsv', '.txt']);
 /** Files with no extension a data-only package may ship: its license, notice and documentation. */
-const DATA_FILE_NAMES = /^(?:licen[cs]e|copying|notice|readme|authors|changelog|history)$/iu;
+const DATA_FILE_NAMES = /^(?:licen[cs]e|copying|unlicense|notice|readme|authors|changelog|history)$/iu;
 /**
  * The package.json fields a data-only package may have: descriptive fields npm and Node.js do not act on as code, and
  * `main` and `exports` when they name only data files. Any other field (`scripts`, `bin`, `directories`, `imports`,
@@ -150,6 +150,9 @@ export function dataOnlyProblems(directory, manifest, policy = {}) {
                 const problem = dataContentProblem(name, readFileSync(child));
                 if (problem !== undefined) {
                     problems.push(problem);
+                } else if (entry.name === 'package.json' && path !== directory) {
+                    // Node.js reads a nested package.json for the entry points of its directory.
+                    problems.push(`it ships ${name}, a nested package.json`);
                 }
             }
         }
@@ -333,27 +336,36 @@ export function writeNpmNotices(nodeModules, out, policy, ownScope = '@erden/') 
         const selected = selectLicenses(declared, policy, component, {
             codeIn: () => dataOnlyProblems(directory, manifest, policy),
         });
-        const files = licenseFiles(directory, manifest, nodeModules, policy, component);
-        if (seen.has(component)) {
+        const files = licenseFiles(directory, manifest, nodeModules, policy, component).map(({ name, path }) => {
+            const bytes = readFileSync(path);
+            return { name, bytes, digest: sha256(bytes) };
+        });
+        const terms = JSON.stringify({ declared, files: files.map(({ name, digest }) => [name, digest]) });
+        const first = seen.get(component);
+        if (first !== undefined) {
+            if (first.terms !== terms) {
+                throw new Error(
+                    `Copies of ${component} differ in their declared license or license files: ${first.directory} and ${directory}`,
+                );
+            }
             continue;
         }
-        const references = files.map(({ name, path }) => {
-            const bytes = readFileSync(path);
-            const digest = sha256(bytes);
+        const references = files.map(({ name, bytes, digest }) => {
             writeFileSync(join(licenses, `${digest}.txt`), bytes);
             return `licenses/${digest}.txt (${name}, sha256:${digest})`;
         });
-        seen.set(
-            component,
-            `- ${component}: declared \`${declared}\`; selected \`${selected.join(', ')}\`; ${references.join(', ')}`,
-        );
+        seen.set(component, {
+            directory,
+            terms,
+            line: `- ${component}: declared \`${declared}\`; selected \`${selected.join(', ')}\`; ${references.join(', ')}`,
+        });
     }
     const lines = [
         '# Third-party notices: npm packages',
         '',
         "Generated from the CLI's deployed dependency tree. The policy rejects unknown, denied or unlicensed packages and packages with no license file. Each license file is copied byte for byte and named by its SHA-256 digest.",
         '',
-        ...[...seen.keys()].sort().map((key) => `${seen.get(key)}\n`),
+        ...[...seen.keys()].sort().map((key) => `${seen.get(key).line}\n`),
     ];
     writeFileSync(join(out, 'npm', 'THIRD-PARTY-NOTICES.md'), `${lines.join('\n').trimEnd()}\n`);
     return seen.size;
