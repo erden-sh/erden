@@ -136,6 +136,7 @@ pub fn prepare_asserted(root: &Path) -> Result<PreparedProject, Refusal> {
             .map_err(|error| Refusal(format!("{MANIFEST}: {error}")))?,
         &manifest_path,
     )?;
+    // serde_json: the manifest is read field by field and never written, so its key order cannot show.
     let manifest: Value = serde_json::from_str(&manifest_text)
         .map_err(|error| Refusal(format!("{MANIFEST}: {error}")))?;
     if manifest.get("schemaVersion") != Some(&Value::from(1)) {

@@ -89,7 +89,8 @@ pub enum Verification {
     Recorded,
 }
 
-/// The record of `binary`, opened as `file` and described by `meta` (its fstat), as verified against `pin`.
+/// The record of `binary`, opened as `file` and described by `meta` (its fstat), as verified against `pin`. Only the
+/// front writes and reads these records (compared as bytes), so serde_json's sorted keys are their format.
 fn record_text(binary: &Path, meta: &fs::Metadata, pin: &str) -> Option<String> {
     Some(
         json!({

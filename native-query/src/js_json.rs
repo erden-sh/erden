@@ -12,8 +12,10 @@ use std::fmt::Write as _;
 pub enum Json {
     Null,
     Bool(bool),
-    /// Integers only: every number Erden's answers print is a count.
+    /// A count this crate wrote.
     Integer(i64),
+    /// A number [`Json::parse_js`] read, as JavaScript holds it.
+    Number(f64),
     String(String),
     Array(Vec<Json>),
     Object(Vec<(String, Json)>),
@@ -43,7 +45,10 @@ impl Json {
         match value {
             serde_json::Value::Null => Self::Null,
             serde_json::Value::Bool(value) => Self::Bool(*value),
-            serde_json::Value::Number(number) => Self::Integer(number.as_i64().unwrap_or_default()),
+            serde_json::Value::Number(number) => number.as_i64().map_or_else(
+                || Self::Number(number.as_f64().unwrap_or_default()),
+                Self::Integer,
+            ),
             serde_json::Value::String(text) => Self::String(text.clone()),
             serde_json::Value::Array(items) => {
                 Self::Array(items.iter().map(Self::from_value).collect())
@@ -64,10 +69,47 @@ impl Json {
             bytes: text.as_bytes(),
             text,
             index: 0,
+            numbers: false,
+            unsupported: false,
         };
         let value = parser.value(0)?;
         parser.blank();
         (parser.index == parser.bytes.len()).then_some(value)
+    }
+
+    /// `JSON.parse(text)`, numbers included: [`JsParseError::Invalid`] where `JSON.parse` throws, and
+    /// [`JsParseError::Unsupported`] for JSON it reads that this reader does not hold (a lone surrogate, which a Rust
+    /// string cannot carry, or nesting deeper than [`MAX_PARSE_DEPTH`]); a caller hands those to the Node.js CLI.
+    pub fn parse_js(text: &str) -> Result<Self, JsParseError> {
+        let mut parser = JsonParser {
+            bytes: text.as_bytes(),
+            text,
+            index: 0,
+            numbers: true,
+            unsupported: false,
+        };
+        let value = parser.value(0);
+        if parser.unsupported {
+            return Err(JsParseError::Unsupported);
+        }
+        let value = value.ok_or(JsParseError::Invalid)?;
+        parser.blank();
+        if parser.index == parser.bytes.len() {
+            Ok(value)
+        } else {
+            Err(JsParseError::Invalid)
+        }
+    }
+
+    /// The value of an object's own property `key`.
+    pub fn get(&self, key: &str) -> Option<&Json> {
+        match self {
+            Self::Object(entries) => entries
+                .iter()
+                .find(|(name, _)| name == key)
+                .map(|(_, value)| value),
+            _ => None,
+        }
     }
 
     /// `JSON.stringify(value)`.
@@ -76,6 +118,7 @@ impl Json {
             Self::Null => "null".into(),
             Self::Bool(value) => value.to_string(),
             Self::Integer(value) => value.to_string(),
+            Self::Number(value) => json_number(*value),
             Self::String(text) => quote(text),
             Self::Array(items) => format!(
                 "[{}]",
@@ -110,6 +153,7 @@ impl Json {
             Self::Integer(value) => {
                 let _ = write!(out, "{value}");
             }
+            Self::Number(value) => out.push_str(&json_number(*value)),
             Self::String(text) => out.push_str(&quote(text)),
             Self::Array(items) if items.is_empty() => out.push_str("[]"),
             Self::Object(entries) if entries.is_empty() => out.push_str("{}"),
@@ -174,10 +218,23 @@ fn in_property_order(entries: &[(String, Json)]) -> Vec<(&String, &Json)> {
 /// The nesting [`Json::parse`] reads: SPARQL results nest a few levels (deeper for nested triple terms).
 const MAX_PARSE_DEPTH: usize = 512;
 
+/// Why [`Json::parse_js`] gave no value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JsParseError {
+    /// `JSON.parse` throws.
+    Invalid,
+    /// `JSON.parse` reads it; this reader does not.
+    Unsupported,
+}
+
 struct JsonParser<'a> {
     bytes: &'a [u8],
     text: &'a str,
     index: usize,
+    /// Read numbers ([`Json::parse_js`]); [`Json::parse`] gives `None` for one.
+    numbers: bool,
+    /// Set where the text is JSON this reader does not hold.
+    unsupported: bool,
 }
 
 impl JsonParser<'_> {
@@ -200,6 +257,7 @@ impl JsonParser<'_> {
 
     fn value(&mut self, depth: usize) -> Option<Json> {
         if depth > MAX_PARSE_DEPTH {
+            self.unsupported = true;
             return None;
         }
         self.blank();
@@ -264,9 +322,55 @@ impl JsonParser<'_> {
                     }
                 }
             }
-            // Numbers are left to the Node.js CLI: JavaScript's number formatting is not ported.
+            b'-' | b'0'..=b'9' if self.numbers => self.number(),
+            // Json::parse leaves numbers to the Node.js CLI.
             _ => None,
         }
+    }
+
+    /// The JSON number grammar; the value is the nearest double, as `JSON.parse` reads it.
+    fn number(&mut self) -> Option<Json> {
+        let start = self.index;
+        let digits = |parser: &mut Self| {
+            let from = parser.index;
+            while parser
+                .bytes
+                .get(parser.index)
+                .is_some_and(u8::is_ascii_digit)
+            {
+                parser.index += 1;
+            }
+            parser.index > from
+        };
+        if self.bytes.get(self.index) == Some(&b'-') {
+            self.index += 1;
+        }
+        match self.bytes.get(self.index) {
+            Some(b'0') => self.index += 1,
+            Some(b'1'..=b'9') => {
+                digits(self);
+            }
+            _ => return None,
+        }
+        if self.bytes.get(self.index) == Some(&b'.') {
+            self.index += 1;
+            if !digits(self) {
+                return None;
+            }
+        }
+        if matches!(self.bytes.get(self.index), Some(b'e' | b'E')) {
+            self.index += 1;
+            if matches!(self.bytes.get(self.index), Some(b'+' | b'-')) {
+                self.index += 1;
+            }
+            if !digits(self) {
+                return None;
+            }
+        }
+        self.text[start..self.index]
+            .parse::<f64>()
+            .ok()
+            .map(Json::Number)
     }
 
     fn hex4(&mut self) -> Option<u32> {
@@ -311,19 +415,30 @@ impl JsonParser<'_> {
                         b'u' => {
                             let unit = self.hex4()?;
                             let code = if (0xD800..0xDC00).contains(&unit) {
-                                if self.text.get(self.index..self.index + 2) != Some("\\u") {
+                                // A high surrogate not followed by a low one: JSON.parse keeps it alone.
+                                let low = if self.text.get(self.index..self.index + 2)
+                                    == Some("\\u")
+                                {
+                                    self.index += 2;
+                                    // A malformed escape: JSON.parse throws.
+                                    Some(self.hex4()?).filter(|low| (0xDC00..0xE000).contains(low))
+                                } else {
+                                    None
+                                };
+                                let Some(low) = low else {
+                                    self.unsupported = true;
                                     return None;
-                                }
-                                self.index += 2;
-                                let low = self.hex4()?;
-                                if !(0xDC00..0xE000).contains(&low) {
-                                    return None;
-                                }
+                                };
                                 0x10000 + ((unit - 0xD800) << 10) + (low - 0xDC00)
                             } else {
                                 unit
                             };
-                            out.push(char::from_u32(code)?);
+                            let Some(character) = char::from_u32(code) else {
+                                // A lone low surrogate.
+                                self.unsupported = true;
+                                return None;
+                            };
+                            out.push(character);
                         }
                         _ => return None,
                     }
@@ -340,7 +455,63 @@ fn indent(out: &mut String, depth: usize) {
     }
 }
 
-/// `JSON.stringify` of a string.
+/// `Number.prototype.toString()`: the shortest digits that read back as `value`, in positional notation for decimal
+/// exponents from -6 to 20 and in exponential notation (`1e+21`, `1.5e-7`) outside them.
+pub fn js_number(value: f64) -> String {
+    if value.is_nan() {
+        return "NaN".into();
+    }
+    if value == 0.0 {
+        return "0".into();
+    }
+    if value.is_infinite() {
+        return if value > 0.0 { "Infinity" } else { "-Infinity" }.into();
+    }
+    if value < 0.0 {
+        return format!("-{}", js_number(-value));
+    }
+    // Rust's LowerExp writes the shortest round-trip digits, as ECMAScript's Number::toString chooses them.
+    let exponential = format!("{value:e}");
+    let (mantissa, exponent) = exponential.split_once('e').unwrap_or((&exponential, "0"));
+    let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
+    let k = i64::try_from(digits.len()).unwrap_or(i64::MAX);
+    let n = exponent.parse::<i64>().unwrap_or_default() + 1;
+    if k <= n && n <= 21 {
+        format!(
+            "{digits}{}",
+            "0".repeat(usize::try_from(n - k).unwrap_or_default())
+        )
+    } else if 0 < n && n <= 21 {
+        let (whole, fraction) = digits.split_at(usize::try_from(n).unwrap_or_default());
+        format!("{whole}.{fraction}")
+    } else if -6 < n && n <= 0 {
+        format!(
+            "0.{}{digits}",
+            "0".repeat(usize::try_from(-n).unwrap_or_default())
+        )
+    } else {
+        let sign = if n - 1 < 0 { '-' } else { '+' };
+        let (first, rest) = digits.split_at(1);
+        let rest = if rest.is_empty() {
+            String::new()
+        } else {
+            format!(".{rest}")
+        };
+        format!("{first}{rest}e{sign}{}", (n - 1).abs())
+    }
+}
+
+/// `JSON.stringify` of a number: `null` for one that is not finite.
+fn json_number(value: f64) -> String {
+    if value.is_finite() {
+        js_number(value)
+    } else {
+        "null".into()
+    }
+}
+
+/// `JSON.stringify` of a string: serde_json escapes what JavaScript escapes (quote, backslash, the C0 controls with
+/// the same short forms and lowercase `\u00xx`), and a Rust string holds no lone surrogate.
 pub fn quote(text: &str) -> String {
     serde_json::to_string(text).unwrap_or_default()
 }
@@ -462,5 +633,60 @@ mod tests {
             Json::object([("2", Json::Null), ("1", Json::Null)]),
             Json::Object(vec![("1".into(), Json::Null), ("2".into(), Json::Null)])
         );
+    }
+
+    /// `String(n)` and `JSON.parse` in Node.js.
+    #[test]
+    fn numbers_read_and_write_as_javascript_does() {
+        for (value, text) in [
+            (0.1, "0.1"),
+            (1e-7, "1e-7"),
+            (1.5e-7, "1.5e-7"),
+            (0.000001, "0.000001"),
+            (1e21, "1e+21"),
+            (1e20, "100000000000000000000"),
+            (123.456, "123.456"),
+            (-0.0, "0"),
+            (-2.5, "-2.5"),
+            (5e-324, "5e-324"),
+            (1.7976931348623157e308, "1.7976931348623157e+308"),
+        ] {
+            assert_eq!(js_number(value), text, "{value:e}");
+        }
+        assert_eq!(
+            Json::parse_js(r#"{"a":[1.0,-0,1E2,1e400,0.1]}"#)
+                .unwrap()
+                .compact(),
+            r#"{"a":[1,0,100,null,0.1]}"#
+        );
+        for invalid in [
+            "01",
+            "1.",
+            ".5",
+            "-",
+            "+1",
+            "1e",
+            "[1,]",
+            "\"\\u12\"",
+            "\"\\ud800\\u12\"",
+        ] {
+            assert_eq!(
+                Json::parse_js(invalid),
+                Err(JsParseError::Invalid),
+                "{invalid}"
+            );
+        }
+        for unsupported in ["\"\\ud800\"", "\"\\udc00\"", "\"\\ud800\\u0041\""] {
+            assert_eq!(
+                Json::parse_js(unsupported),
+                Err(JsParseError::Unsupported),
+                "{unsupported}"
+            );
+        }
+        assert_eq!(
+            Json::parse_js(&"[".repeat(600)),
+            Err(JsParseError::Unsupported)
+        );
+        assert_eq!(Json::parse("1"), None);
     }
 }

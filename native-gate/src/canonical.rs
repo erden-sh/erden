@@ -5,6 +5,10 @@
 //! `JSON.stringify` of objects built from the sorted keys writes (the check report: `canonicalize` in
 //! packages/contracts/src/check/report.ts), where JavaScript property order puts the keys that are array indices
 //! first, in ascending numeric order. The two differ only for an object with such a key.
+//!
+//! So the gate holds its documents as serde_json `Value`s, whose maps forget insertion order: every document it
+//! writes for the Node.js CLI's readers sorts its keys first, as the TypeScript does, and the other JSON it writes
+//! (recovery.rs `error_document`, closure.rs ids) is spelled out key by key in the TypeScript's order.
 
 use serde_json::{Map, Number, Value};
 

@@ -102,6 +102,8 @@ impl PreparedQuery {
     }
 
     /// The fields of `PreparedProjectQuery` the dataset and the labels come from, with the Node.js CLI's key names.
+    /// For the differential harness, which compares it field by field: never written where the Node.js CLI's key
+    /// order would show.
     pub fn summary(&self) -> Value {
         let dataset = &self.project.dataset;
         json!({
@@ -226,8 +228,9 @@ pub fn cache_key(
     format!("sha256:{}", seed_hex_bytes(js_json(&preimage).as_bytes()))
 }
 
-/// `JSON.stringify` of a value made of strings, arrays, objects and integers: serde_json escapes the same characters
-/// (quote, backslash, the C0 controls with the same short forms and lowercase `\u00xx`).
+/// `JSON.stringify` of a value made of strings, arrays and integers: serde_json escapes the same characters (quote,
+/// backslash, the C0 controls with the same short forms and lowercase `\u00xx`). Only arrays reach it (the cache
+/// key's preimage and the limits key), so serde_json's sorted object keys never show.
 fn js_json(value: &Value) -> String {
     serde_json::to_string(value).unwrap_or_default()
 }
@@ -250,6 +253,8 @@ pub const MAX_CACHE_ENTRY_BYTES: u64 = 256 * 1_048_576;
 /// file, no permission, not JSON). A file the guarded reader will not read (a symbolic link, a FIFO, a directory, a
 /// file replaced while it was opened, one over [`MAX_CACHE_ENTRY_BYTES`]) is a refusal, never a miss: the Node.js
 /// CLI would read it (or wait on it) and decide, perhaps to serve it.
+///
+/// serde_json: an entry's fields are read by name and none is written back in the entry's own key order.
 fn read_json(path: &Path) -> Result<Option<Value>, Refusal> {
     match read_regular_file(path, Some(MAX_CACHE_ENTRY_BYTES)) {
         Ok(bytes) if bytes.len() as u64 > MAX_CACHE_ENTRY_BYTES => Err(Refusal(format!(

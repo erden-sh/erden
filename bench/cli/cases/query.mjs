@@ -19,6 +19,17 @@ const CLOSURE = 'SELECT * WHERE { ?s (!<http://www.w3.org/1999/02/22-rdf-syntax-
 // Variables named like array indices: JSON.parse puts them first, in numeric order, wherever they were bound; the
 // engine's own SPARQL JSON keeps the projection's order.
 const INDEX_NAMES = 'SELECT (1 AS ?2) (2 AS ?1) (3 AS ?b) (4 AS ?a) (5 AS ?01) (6 AS ?10) WHERE {}\n';
+// A triple term: an expected .srj compares its value as JSON.stringify writes it, keys in the order the file has.
+const TRIPLE =
+    'SELECT (<<( <https://example.invalid/a> <https://example.invalid/b> "c"@en--ltr )>> AS ?t) ("x"@ar--rtl AS ?d) WHERE {}\n';
+const SUBJECT = { type: 'uri', value: 'https://example.invalid/a' };
+const PREDICATE = { type: 'uri', value: 'https://example.invalid/b' };
+const OBJECT = { type: 'literal', value: 'c', 'xml:lang': 'en', 'its:dir': 'ltr' };
+const DIRECTED = { type: 'literal', value: 'x', 'xml:lang': 'ar', 'its:dir': 'rtl' };
+/** The triple-term answer with the triple's value and the binding as given. */
+function tripleResults(value, binding = (t) => ({ t, d: DIRECTED }), vars = ['t', 'd']) {
+    return JSON.stringify({ head: { vars }, results: { bindings: [binding({ type: 'triple', value })] } });
+}
 const SYNTAX = 'SELEC ?x WHERE { ?x ?p ?o }\n';
 // Nine copies of the dataset joined: no answer within a second on either side.
 const SLOW = `SELECT (COUNT(*) AS ?n) WHERE { ${Array.from({ length: 9 }, (_, index) => `?s${String(index)} ?p${String(index)} ?o${String(index)} .`).join(' ')} }\n`;
@@ -26,6 +37,17 @@ const SLOW = `SELECT (COUNT(*) AS ?n) WHERE { ${Array.from({ length: 9 }, (_, in
 /** A `prepare` that writes `text` as the project's `name`. */
 function query(text, name = 'q.rq') {
     return (project) => writeFileSync(join(project, name), text);
+}
+
+/** A `prepare` that makes the project's question `text`, judged against `expected` as expected.srj. */
+function judged(text, expected) {
+    return (project) => {
+        writeFileSync(
+            join(project, 'question.rq'),
+            `# @ask     Does the answer match its expected file?\n# @expect  results expected.srj\n# @from    the case's own expected file.\n# @regime  asserted\n${text}`,
+        );
+        writeFileSync(join(project, 'expected.srj'), expected);
+    };
 }
 
 /** The question without its `# @regime asserted` line: it asks for the entailed regime. */
@@ -74,6 +96,53 @@ export const CASES = [
         expect: 'native',
     },
 
+    // Expected .srj files: the Node.js CLI's judge compares JSON.stringify of each term's value, so key order counts
+    // inside a nested value and nowhere else (bindings and terms are read by name).
+    ...[
+        ['as answered', tripleResults({ subject: SUBJECT, predicate: PREDICATE, object: OBJECT })],
+        ['triple keys reordered', tripleResults({ object: OBJECT, predicate: PREDICATE, subject: SUBJECT })],
+        [
+            'nested term keys reordered',
+            tripleResults({ subject: { value: SUBJECT.value, type: 'uri' }, predicate: PREDICATE, object: OBJECT }),
+        ],
+        [
+            'binding and term keys reordered',
+            tripleResults(
+                { subject: SUBJECT, predicate: PREDICATE, object: OBJECT },
+                (t) => ({ d: { 'its:dir': 'rtl', 'xml:lang': 'ar', value: 'x', type: 'literal' }, t }),
+                ['d', 't'],
+            ),
+        ],
+        [
+            'a number in the value',
+            tripleResults({ subject: SUBJECT, predicate: PREDICATE, object: { ...OBJECT, value: 1e21 } }),
+        ],
+    ].map(([label, expected]) => ({
+        name: `query question triple term, ${label}`,
+        prepare: judged(TRIPLE, expected),
+        args: ['query', '--questions'],
+        expect: 'native',
+    })),
+    ...[
+        ['boolean first', '{"boolean":true,"head":{}}'],
+        ['boolean last', '{"head":{},"boolean":true}'],
+        ['boolean as a number', '{"head":{},"boolean":1}'],
+        ['boolean as an object', '{"boolean":{"a":true}}'],
+    ].map(([label, expected]) => ({
+        name: `query question ask, ${label}`,
+        prepare: judged('ASK { ?module a <https://example.invalid/erden/latency-gate/pass#Module> }\n', expected),
+        args: ['query', '--questions'],
+        expect: 'native',
+    })),
+    {
+        name: 'query question index names, keys reordered',
+        prepare: judged(
+            'SELECT (1 AS ?2) (2 AS ?1) WHERE {}\n',
+            '{"results":{"bindings":[{"2":{"value":"1","datatype":"http://www.w3.org/2001/XMLSchema#integer","type":"literal"},"1":{"type":"literal","datatype":"http://www.w3.org/2001/XMLSchema#integer","value":"2"}}]},"head":{"vars":["2","1"]}}',
+        ),
+        args: ['query', '--questions', '--json'],
+        expect: 'native',
+    },
     { name: 'query asserted table', prepare: query(SELECT), args: ASSERTED, expect: 'native' },
     { name: 'query asserted json', prepare: query(SELECT), args: [...ASSERTED, '--json'], expect: 'native' },
     {

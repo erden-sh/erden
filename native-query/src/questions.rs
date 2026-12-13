@@ -16,7 +16,7 @@ use crate::dataset::entailment::{PreparedQuery, QueryOptions, Reason, Regime, pr
 use crate::dataset::term::compare_utf16;
 use crate::engine::{Format, Outcome, Query};
 use crate::guarded::read_regular_file;
-use crate::js_json::{Json, quote, terminal_safe_json, terminal_text};
+use crate::js_json::{JsParseError, Json, js_number, terminal_safe_json, terminal_text};
 use crate::scan::{Form, is_js_space, scan_sparql_query};
 use crate::worker::{WorkerCommand, run_batch};
 
@@ -321,90 +321,150 @@ struct Verdict {
     reason: String,
 }
 
-/// `String(n)` for an integral double.
-fn js_number(value: f64) -> String {
-    if value.is_infinite() {
-        return "Infinity".into();
-    }
-    // Rust's `Display` and `LowerExp` of an f64 write the shortest digits that round-trip, as `Number#toString` does.
-    if value.abs() < 1e21 {
-        return format!("{value}");
-    }
-    let text = format!("{value:e}");
-    match text.split_once('e') {
-        Some((mantissa, exponent)) => format!("{mantissa}e+{exponent}"),
-        None => text,
+/// Where `jsonRows` would not give rows as the Node.js CLI does.
+enum RowsError {
+    /// JavaScript throws (a `TypeError` on a malformed result): the judge reports the file as not valid results.
+    Invalid,
+    /// A shape whose JavaScript coercions this port does not follow: the Node.js CLI judges it.
+    Unsupported(&'static str),
+}
+
+/// `String(value)` for a URI term's value (`undefined` where it has none).
+fn js_string(value: Option<&Json>) -> Result<String, RowsError> {
+    Ok(match value {
+        None => "undefined".into(),
+        Some(Json::Null) => "null".into(),
+        Some(Json::Bool(value)) => value.to_string(),
+        Some(Json::Integer(value)) => value.to_string(),
+        Some(Json::Number(value)) => js_number(*value),
+        Some(Json::String(text)) => text.clone(),
+        Some(Json::Array(_) | Json::Object(_)) => {
+            return Err(RowsError::Unsupported(
+                "a URI term whose value is not a scalar",
+            ));
+        }
+    })
+}
+
+/// A term's string member (`xml:lang`, `datatype`) as `term[name] ?? fallback` gives it.
+fn member_or<'a>(term: &'a Json, name: &str, fallback: &'a str) -> Result<&'a str, RowsError> {
+    match term.get(name) {
+        None | Some(Json::Null) => Ok(fallback),
+        Some(Json::String(text)) => Ok(text),
+        Some(_) => Err(RowsError::Unsupported(
+            "a literal whose language or datatype is not a string",
+        )),
     }
 }
 
-/// `JSON.stringify` of a JSON value as JavaScript parsed it (strings, numbers as the source wrote them, …).
-fn js_stringify(value: &Value) -> String {
-    match value {
-        Value::String(text) => quote(text),
-        other => serde_json::to_string(other).unwrap_or_default(),
-    }
-}
-
-fn term_key(term: Option<&Value>) -> String {
-    let Some(term) = term else {
-        return String::new();
+/// `termKey`: `None` where JavaScript's is `undefined` (`JSON.stringify` of a missing value). Values are written by
+/// the crate's one `JSON.stringify` ([`Json::compact`]), so a nested term keeps its keys' order.
+fn term_key(term: Option<&Json>) -> Result<Option<String>, RowsError> {
+    let term = match term {
+        None => return Ok(Some(String::new())),
+        // `null.type` throws.
+        Some(Json::Null) => return Err(RowsError::Invalid),
+        Some(term) => term,
     };
-    let value = term.get("value").unwrap_or(&Value::Null);
-    match term.get("type").and_then(Value::as_str) {
-        Some("bnode") => "_:".into(),
-        Some("uri") => format!("<{}>", js_string_of(value)),
-        Some("literal") => {
-            let language = term.get("xml:lang").and_then(Value::as_str).unwrap_or("");
+    // A string, number, boolean or array has no own `type` or `value`: `JSON.stringify(undefined)`.
+    let type_name = match term.get("type") {
+        Some(Json::String(text)) => text.as_str(),
+        _ => "",
+    };
+    let value = term.get("value");
+    Ok(Some(match type_name {
+        "bnode" => "_:".into(),
+        "uri" => format!("<{}>", js_string(value)?),
+        "literal" => {
+            let language = member_or(term, "xml:lang", "")?;
             let datatype = if language.is_empty() {
-                term.get("datatype")
-                    .and_then(Value::as_str)
-                    .unwrap_or(XSD_STRING)
+                member_or(term, "datatype", XSD_STRING)?
             } else {
                 RDF_LANG_STRING
             };
-            format!("{}@{language}^^{datatype}", js_stringify(value))
+            let value = value.map_or_else(|| "undefined".to_owned(), Json::compact);
+            format!("{value}@{language}^^{datatype}")
         }
-        _ => js_stringify(value),
-    }
+        _ => return Ok(value.map(Json::compact)),
+    }))
 }
 
-/// `String(value)` for the values SPARQL JSON terms carry.
-fn js_string_of(value: &Value) -> String {
-    match value {
-        Value::String(text) => text.clone(),
-        Value::Null => "null".into(),
-        other => other.to_string(),
-    }
-}
-
-/// `jsonRows`: `None` for a boolean answer, `Err` where the JavaScript would throw.
-fn json_rows(results: &Value) -> Result<Option<(Vec<String>, Vec<String>)>, ()> {
+/// `jsonRows`: `None` for a boolean answer; the sorted variables (written as `JSON.stringify` writes them) and a row
+/// key per binding.
+fn json_rows(results: &Json) -> Result<Option<(String, Vec<String>)>, RowsError> {
     if results.get("boolean").is_some() {
         return Ok(None);
     }
-    let mut vars: Vec<String> = results
-        .pointer("/head/vars")
-        .and_then(Value::as_array)
-        .ok_or(())?
-        .iter()
-        .map(|name| name.as_str().map(str::to_owned).ok_or(()))
-        .collect::<Result<_, _>>()?;
+    // `[...results.head.vars]`: a string spreads into its code points.
+    let mut vars: Vec<String> = match results.get("head").and_then(|head| head.get("vars")) {
+        Some(Json::Array(items)) => items
+            .iter()
+            .map(|name| match name {
+                Json::String(text) => Ok(text.clone()),
+                _ => Err(RowsError::Unsupported(
+                    "a variable name that is not a string",
+                )),
+            })
+            .collect::<Result<_, _>>()?,
+        Some(Json::String(_)) => return Err(RowsError::Unsupported("variables given as a string")),
+        _ => return Err(RowsError::Invalid),
+    };
     vars.sort_by(|left, right| compare_utf16(left, right));
-    let bindings = results
-        .pointer("/results/bindings")
-        .and_then(Value::as_array)
-        .ok_or(())?;
+    let Some(Json::Array(bindings)) = results
+        .get("results")
+        .and_then(|inner| inner.get("bindings"))
+    else {
+        return Err(RowsError::Invalid);
+    };
     let rows = bindings
         .iter()
         .map(|binding| {
-            let keys: Vec<String> = vars
+            if !vars.is_empty() {
+                match binding {
+                    Json::Object(_) => {}
+                    // `Object.hasOwn(null, name)` throws.
+                    Json::Null => return Err(RowsError::Invalid),
+                    _ => return Err(RowsError::Unsupported("a binding that is not an object")),
+                }
+            }
+            let keys = vars
                 .iter()
-                .map(|name| term_key(binding.get(name)))
-                .collect();
-            serde_json::to_string(&keys).unwrap_or_default()
+                .map(|name| {
+                    term_key(binding.get(name)).map(|key| key.map_or(Json::Null, Json::String))
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(Json::Array(keys).compact())
         })
-        .collect();
-    Ok(Some((vars, rows)))
+        .collect::<Result<Vec<_>, _>>()?;
+    let header = Json::Array(vars.into_iter().map(Json::String).collect()).compact();
+    Ok(Some((header, rows)))
+}
+
+/// JavaScript truthiness.
+fn truthy(value: &Json) -> bool {
+    match value {
+        Json::Null => false,
+        Json::Bool(value) => *value,
+        Json::Integer(value) => *value != 0,
+        Json::Number(value) => *value != 0.0 && !value.is_nan(),
+        Json::String(text) => !text.is_empty(),
+        Json::Array(_) | Json::Object(_) => true,
+    }
+}
+
+/// `left === right` for values of two `JSON.parse` calls: an array or object is never the other's.
+fn strictly_equal(left: &Json, right: &Json) -> bool {
+    let number = |value: &Json| match value {
+        Json::Integer(value) => Some(*value as f64),
+        Json::Number(value) => Some(*value),
+        _ => None,
+    };
+    match (left, right) {
+        (Json::Null, Json::Null) => true,
+        (Json::Bool(left), Json::Bool(right)) => left == right,
+        (Json::String(left), Json::String(right)) => left == right,
+        _ => matches!((number(left), number(right)), (Some(left), Some(right)) if left == right),
+    }
 }
 
 fn delimited_rows(text: &str, csv: bool) -> Vec<String> {
@@ -517,11 +577,20 @@ fn compare_rows(actual: &[String], expected: &[String], mode: Mode) -> (bool, us
 }
 
 /// `judgeQuestionAnswer`.
-fn judge(expect: Option<&str>, answer: &Answer, expected: Option<&[u8]>, ordered: bool) -> Verdict {
-    let results: Option<Value> = answer
-        .json
-        .as_deref()
-        .and_then(|json| serde_json::from_str(json).ok());
+///
+/// Results are read with [`Json::parse_js`] and keys written with [`Json::compact`], so objects keep JavaScript
+/// property order; a refusal hands the judgment to the Node.js CLI where this port does not follow JavaScript.
+fn judge(
+    expect: Option<&str>,
+    answer: &Answer,
+    expected: Option<&[u8]>,
+    ordered: bool,
+) -> Result<Verdict, Refusal> {
+    let results: Option<Json> = match answer.json.as_deref().map(Json::parse_js) {
+        None => None,
+        Some(Ok(results)) => Some(results),
+        Some(Err(_)) => return Err(Refusal("an answer this reader does not hold".into())),
+    };
     let rows = match &results {
         None => answer
             .ntriples
@@ -531,17 +600,22 @@ fn judge(expect: Option<&str>, answer: &Answer, expected: Option<&[u8]>, ordered
             .filter(|line| !line.is_empty())
             .count() as u64,
         Some(results) => match results.get("boolean") {
-            Some(value) => u64::from(value.as_bool().unwrap_or(false)),
-            None => results
-                .pointer("/results/bindings")
-                .and_then(Value::as_array)
-                .map_or(0, Vec::len) as u64,
+            Some(value) => u64::from(truthy(value)),
+            None => match results
+                .get("results")
+                .and_then(|inner| inner.get("bindings"))
+            {
+                Some(Json::Array(bindings)) => bindings.len() as u64,
+                _ => 0,
+            },
         },
     };
-    let verdict = |ok: bool, reason: String| Verdict {
-        rows: Some(rows),
-        ok,
-        reason,
+    let verdict = |ok: bool, reason: String| {
+        Ok(Verdict {
+            rows: Some(rows),
+            ok,
+            reason,
+        })
     };
     let Some(expectation) = parse_expectation(expect) else {
         return verdict(
@@ -595,24 +669,29 @@ fn judge(expect: Option<&str>, answer: &Answer, expected: Option<&[u8]>, ordered
         )
     };
     let (actual_rows, expected_rows) = if format == Some(ResultsFormat::Json) {
-        let Ok(parsed) = serde_json::from_str::<Value>(expected_text) else {
-            return invalid();
+        let parsed = match Json::parse_js(expected_text) {
+            Ok(parsed) => parsed,
+            Err(JsParseError::Invalid) => return invalid(),
+            Err(JsParseError::Unsupported) => {
+                return Err(Refusal(format!(
+                    "expected results file {file} holds JSON this reader does not"
+                )));
+            }
         };
-        if results.is_some() && !parsed.is_object() {
-            // `'boolean' in parsed` throws for anything but an object.
-            return invalid();
-        }
         let Some(results) = &results else {
             return verdict(
                 false,
                 "a CONSTRUCT or DESCRIBE answer has no SPARQL results to compare".into(),
             );
         };
-        let parsed_boolean = parsed.as_object().and_then(|object| object.get("boolean"));
-        if parsed_boolean.is_some() || results.get("boolean").is_some() {
-            let ok = parsed_boolean.is_some()
-                && results.get("boolean").is_some()
-                && parsed_boolean == results.get("boolean");
+        // `'boolean' in parsed` throws for a primitive; an array has no `boolean`.
+        if !matches!(parsed, Json::Object(_) | Json::Array(_)) {
+            return invalid();
+        }
+        let parsed_boolean = parsed.get("boolean");
+        let results_boolean = results.get("boolean");
+        if parsed_boolean.is_some() || results_boolean.is_some() {
+            let ok = matches!((parsed_boolean, results_boolean), (Some(left), Some(right)) if strictly_equal(left, right));
             return verdict(
                 ok,
                 if ok {
@@ -622,12 +701,20 @@ fn judge(expect: Option<&str>, answer: &Answer, expected: Option<&[u8]>, ordered
                 },
             );
         }
-        let (Ok(Some(actual)), Ok(Some(wanted))) = (json_rows(results), json_rows(&parsed)) else {
-            return invalid();
+        // `jsonRows(results)` runs first: where it throws, the expected file is not read.
+        let actual = match json_rows(results) {
+            Ok(Some(actual)) => actual,
+            Ok(None) | Err(RowsError::Invalid) => return invalid(),
+            Err(RowsError::Unsupported(what)) => return Err(Refusal(what.into())),
         };
-        let mut actual_rows = vec![serde_json::to_string(&actual.0).unwrap_or_default()];
+        let wanted = match json_rows(&parsed) {
+            Ok(Some(wanted)) => wanted,
+            Ok(None) | Err(RowsError::Invalid) => return invalid(),
+            Err(RowsError::Unsupported(what)) => return Err(Refusal(what.into())),
+        };
+        let mut actual_rows = vec![actual.0];
         actual_rows.extend(actual.1);
-        let mut expected_rows = vec![serde_json::to_string(&wanted.0).unwrap_or_default()];
+        let mut expected_rows = vec![wanted.0];
         expected_rows.extend(wanted.1);
         (actual_rows, expected_rows)
     } else {
@@ -685,6 +772,8 @@ fn utf8(bytes: Vec<u8>, path: &str) -> Result<String, Refusal> {
 
 /// `discoverCompetencyQuestions` over the manifest's `sources.competencyQuestions`.
 fn discover_questions(root: &Path) -> Result<Vec<Question>, Refusal> {
+    // serde_json, not Json: only the source list is read, by name, and nothing of the manifest is written back, so
+    // its key order cannot show; JSON it does not read (a lone surrogate) is a refusal for the Node.js CLI.
     let manifest: Value = serde_json::from_str(
         &String::from_utf8(
             read_regular_file(&root.join("erden.config.json"), None)
@@ -870,6 +959,7 @@ pub fn regime_label(prepared: &PreparedQuery) -> Json {
     match &prepared.entailment {
         None => Json::object([("entailmentRegime", Json::string(SIMPLE_ENTAILMENT))]),
         Some(entailment) => {
+            // The cache entry's fields are read by name and written into this crate's own fixed key order.
             let field =
                 |value: &Value, name: &str| Json::string(value[name].as_str().unwrap_or(""));
             Json::object([
@@ -1171,7 +1261,7 @@ pub fn run_questions(
                         &answer,
                         expected.as_deref(),
                         scan_sparql_query(&plan.rendered).ordered,
-                    )
+                    )?
                 }
             }
         };
@@ -1356,6 +1446,73 @@ pub fn run_questions(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `judgeQuestionAnswer` in Node.js on the same answer and files.
+    #[test]
+    fn json_results_keep_their_key_order() {
+        let answer = Answer {
+            json: Some(
+                r#"{"head":{"vars":["t"]},"results":{"bindings":[{"t":{"type":"triple","value":{"subject":{"type":"uri","value":"a:s"},"predicate":{"type":"uri","value":"a:p"},"object":{"type":"uri","value":"a:o"}}}}]}}"#
+                    .into(),
+            ),
+            ..Answer::default()
+        };
+        let judge_with = |expected: &str| {
+            judge(
+                Some("results e.srj"),
+                &answer,
+                Some(expected.as_bytes()),
+                false,
+            )
+            .ok()
+            .map(|verdict| (verdict.ok, verdict.reason))
+        };
+        let same = r#"{"head":{"vars":["t"]},"results":{"bindings":[{"t":{"value":{"subject":{"type":"uri","value":"a:s"},"predicate":{"type":"uri","value":"a:p"},"object":{"type":"uri","value":"a:o"}},"type":"triple"}}]}}"#;
+        assert_eq!(
+            judge_with(same),
+            Some((true, "results match: 1 rows, e.srj".into()))
+        );
+        let reordered = same.replace(
+            r#"{"subject":{"type":"uri","value":"a:s"},"predicate":{"type":"uri","value":"a:p"},"object":{"type":"uri","value":"a:o"}}"#,
+            r#"{"object":{"type":"uri","value":"a:o"},"predicate":{"type":"uri","value":"a:p"},"subject":{"type":"uri","value":"a:s"}}"#,
+        );
+        assert_eq!(
+            judge_with(&reordered),
+            Some((
+                false,
+                "results differ from e.srj: 1 expected rows missing, 1 unexpected".into()
+            ))
+        );
+        // Only `===`: an object is never another parse's, and `1` is not `true`.
+        let boolean = Answer {
+            json: Some(r#"{"head":{},"boolean":true}"#.into()),
+            ..Answer::default()
+        };
+        for (expected, ok) in [
+            (r#"{"boolean":true}"#, true),
+            (r#"{"boolean":1}"#, false),
+            (r#"[]"#, false),
+        ] {
+            let verdict = judge(
+                Some("results e.srj"),
+                &boolean,
+                Some(expected.as_bytes()),
+                false,
+            )
+            .ok()
+            .unwrap();
+            assert_eq!(verdict.ok, ok, "{expected}");
+        }
+        assert!(
+            judge(
+                Some("results e.srj"),
+                &boolean,
+                Some(br#"{"boolean":"\ud800"}"#),
+                false
+            )
+            .is_err()
+        );
+    }
 
     #[test]
     fn expectations_parse_like_the_node_cli() {
