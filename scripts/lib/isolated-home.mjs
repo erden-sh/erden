@@ -275,12 +275,28 @@ export function testEnvironment(
         }
         const fallback = location.fallback?.({ source: read, home, paths });
         if (fallback !== undefined && kind(fallback) === 'directory') {
-            result[location.name] = fallback;
+            // Checked as an explicit value would be: a default location that links into the Erden directories is
+            // refused, not kept.
+            result[location.name] = sharedLocation(location, fallback, {
+                paths,
+                kind,
+                protectedDirectories,
+                realLocation,
+            });
         }
     }
     if (pnpmStore && result.pnpm_config_store_dir === undefined) {
         // Without a record of the install, a store of the run's own rather than one in the temporary home.
-        result.pnpm_config_store_dir = installedPnpmStore(root, paths) ?? paths.join(cacheRoot, 'pnpm-store');
+        const installed = installedPnpmStore(root, paths);
+        result.pnpm_config_store_dir =
+            installed === undefined
+                ? paths.join(cacheRoot, 'pnpm-store')
+                : sharedLocation({ name: 'pnpm_config_store_dir' }, installed, {
+                      paths,
+                      kind,
+                      protectedDirectories,
+                      realLocation,
+                  });
     }
     const ownTemporary = paths.join(cacheRoot, 'tmp');
     for (const name of TEMPORARY_VARIABLES) {
@@ -289,7 +305,18 @@ export function testEnvironment(
             continue;
         }
         const resolved = paths.isAbsolute(value) ? paths.resolve(value) : undefined;
-        const kept = resolved !== undefined && !isInside(resolved, home, paths) && kind(resolved) === 'directory';
+        // Outside the home both as written and with links resolved on both sides, as for a shared location.
+        const kept =
+            resolved !== undefined &&
+            kind(resolved) === 'directory' &&
+            ![home, ...protectedDirectories].some((directory) => {
+                const real = realLocation(resolved, paths);
+                return (
+                    isInside(resolved, directory, paths) ||
+                    isInside(real, directory, paths) ||
+                    isInside(real, realLocation(directory, paths), paths)
+                );
+            });
         result[name] = kept ? resolved : ownTemporary;
         if (!kept && create) {
             mkdirSync(ownTemporary, { recursive: true });
@@ -342,7 +369,7 @@ function sharedLocation({ name, kind: expected, command }, value, { paths, kind,
  * that do not exist yet (a report a run is about to write). A link created after this check is not seen; the check
  * guards against a location that already leads into the user's Erden directories.
  */
-export function existingRealLocation(path, paths = process.platform === 'win32' ? win32 : posix) {
+export function existingRealLocation(path, paths = process.platform === 'win32' ? win32 : posix, depth = 0) {
     const missing = [];
     let current = path;
     for (;;) {
@@ -352,6 +379,15 @@ export function existingRealLocation(path, paths = process.platform === 'win32' 
             if (error?.code !== 'ENOENT' && error?.code !== 'ENOTDIR') {
                 throw error;
             }
+        }
+        // A link whose target does not exist yet (realpath fails on it): writing through it creates the target, so
+        // follow it as the writer would.
+        if (lstatSync(current, { throwIfNoEntry: false })?.isSymbolicLink()) {
+            if (depth >= 40) {
+                throw new Error(`${path} has too many levels of symbolic links`);
+            }
+            const target = paths.resolve(paths.dirname(current), readlinkSync(current));
+            return paths.join(existingRealLocation(target, paths, depth + 1), ...missing.reverse());
         }
         const parent = paths.dirname(current);
         if (parent === current) {
@@ -547,7 +583,9 @@ const TEST_RUN =
 
 function isInside(path, root, paths = process.platform === 'win32' ? win32 : posix) {
     const rest = paths.relative(root, path);
-    return rest === '' || (!rest.startsWith('..') && !paths.isAbsolute(rest));
+    // Outside only when the first component is `..` itself: `..report.json` is a name inside `root`.
+    const outside = rest === '..' || rest.startsWith(`..${paths.sep}`);
+    return rest === '' || (!outside && !paths.isAbsolute(rest));
 }
 
 /**

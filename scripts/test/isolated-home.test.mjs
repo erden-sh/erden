@@ -605,3 +605,40 @@ test(
         }
     },
 );
+
+test(
+    'the isolation refuses dangling links, linked temporaries, linked defaults and names starting with two dots',
+    { skip: process.platform === 'win32' },
+    () => {
+        const base = mkdtempSync(join(tmpdir(), 'erden-isolation-cases-'));
+        try {
+            const home = join(base, 'home');
+            const config = join(home, '.config', 'erden');
+            mkdirSync(config, { recursive: true });
+            const options = { home, platform: 'linux', cacheRoot: join(base, 'tools'), create: false };
+            const refused = /is in the user's Erden directories/u;
+            // A report link whose target does not exist yet, under an Erden directory: writing it would create the target.
+            mkdirSync(join(base, 'reports'));
+            const dangling = join(base, 'reports', 'timing.json');
+            symlinkSync(join(config, 'timing.json'), dangling);
+            assert.throws(() => testEnvironment({ ERDEN_REASONER_TIMING_REPORT: dangling }, options), refused);
+            // A name starting with two dots directly inside an Erden directory is inside it.
+            assert.throws(
+                () => testEnvironment({ ERDEN_REASONER_TIMING_REPORT: join(config, '..timing.json') }, options),
+                refused,
+            );
+            // A temporary directory outside the home that links into it is moved to the run's own.
+            symlinkSync(config, join(base, 'tmp-alias'));
+            assert.equal(
+                testEnvironment({ TMPDIR: join(base, 'tmp-alias') }, options).TMPDIR,
+                join(base, 'tools', 'tmp'),
+            );
+            // A default location (CARGO_HOME unset, ~/.cargo) that links into an Erden directory is refused.
+            mkdirSync(join(config, 'cargo'));
+            symlinkSync(join(config, 'cargo'), join(home, '.cargo'));
+            assert.throws(() => testEnvironment({}, options), /CARGO_HOME=.* is in the user's Erden directories/u);
+        } finally {
+            rmSync(base, { recursive: true, force: true });
+        }
+    },
+);
