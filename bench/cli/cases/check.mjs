@@ -289,7 +289,8 @@ export const CASES = [
             }),
         args: ['check', '--json'],
         env: FLAG,
-        expect: 'node',
+        // The gate checks a manifest without a title since batch 2 (c0ab39b), as the CLI does.
+        expect: 'native',
     },
     {
         name: 'check --config other name',

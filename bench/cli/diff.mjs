@@ -8,6 +8,8 @@
 //                           [--only <name>]...   (repeatable, one exact case name each)
 //                           [--area <name>]...   (repeatable, one case file of bench/cli/cases each, without .mjs)
 //                           [--list]             (print the selected cases, one JSON line each, and run nothing)
+//                           [--scratch <dir>]    (the scratch directory; default a fresh one under TMPDIR per run)
+//                           [--keep-scratch]     (leave the scratch directory in place at exit)
 //
 // The cases are in bench/cli/cases/<area>.mjs, one file per command or area, each exporting `CASES` (run as below)
 // and/or `SESSION_CASES` (run from a release layout, below). Every .mjs file there is read, in name order; a case name
@@ -35,6 +37,7 @@ import {
     existsSync,
     lstatSync,
     mkdirSync,
+    mkdtempSync,
     readFileSync,
     readdirSync,
     rmSync,
@@ -58,7 +61,9 @@ const { values } = parseArgs({
         // Repeatable: one case file of bench/cli/cases each, by name without .mjs.
         area: { type: 'string', multiple: true },
         list: { type: 'boolean', default: false },
-        scratch: { type: 'string', default: join(process.env.TMPDIR ?? '/tmp', 'erden-front-diff') },
+        // Default: a fresh directory per run, so that parallel runs do not share one.
+        scratch: { type: 'string' },
+        'keep-scratch': { type: 'boolean', default: false },
     },
 });
 
@@ -144,9 +149,22 @@ for (const path of [values.front, GATE, BIN]) {
         throw new Error(`${path} does not exist; build it first`);
     }
 }
-const SCRATCH = resolve(values.scratch);
-rmSync(SCRATCH, { recursive: true, force: true });
-mkdirSync(SCRATCH, { recursive: true });
+let SCRATCH;
+if (values.scratch === undefined) {
+    SCRATCH = mkdtempSync(join(process.env.TMPDIR ?? '/tmp', 'erden-front-diff-'));
+} else {
+    SCRATCH = resolve(values.scratch);
+    rmSync(SCRATCH, { recursive: true, force: true });
+    mkdirSync(SCRATCH, { recursive: true });
+}
+// Removed at exit, a failed run's too, unless --keep-scratch.
+process.on('exit', () => {
+    if (values['keep-scratch']) {
+        console.log(`scratch kept at ${SCRATCH}`);
+    } else {
+        rmSync(SCRATCH, { recursive: true, force: true });
+    }
+});
 const MARKER = join(SCRATCH, 'node-ran.cjs');
 writeFileSync(
     MARKER,
@@ -613,4 +631,3 @@ if (failures.length > 0) {
     console.log(`\n${failures.join('\n\n')}`);
     process.exitCode = 1;
 }
-rmSync(SCRATCH, { recursive: true, force: true });
