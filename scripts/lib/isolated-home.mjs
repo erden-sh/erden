@@ -87,6 +87,12 @@ export const COPIED_VARIABLES = Object.freeze([
     'SCCACHE_CACHE_SIZE',
     'SCCACHE_SERVER_PORT',
     'SCCACHE_IDLE_TIMEOUT',
+    // A developer's opt-ins for the reasoner's optional qualification tests (reasoner/qualification): budgets, timing
+    // ceilings and a dump of the Horn answers. Their files are below, with the shared locations.
+    'ERDEN_REASONER_DIFFERENTIAL_BUDGET_MS',
+    'ERDEN_REASONER_TIMING_ASSERT',
+    'ERDEN_REASONER_TIMING_BUDGET_MS',
+    'HORN_DUMP',
     // Set by the gate in its own scope, so that an engine build does not wrap itself in another (scripts/engine-cache.mjs).
     'ERDEN_GATE_WRAPPED',
     // Windows: what the system, cmd.exe and the programs it finds need to run at all.
@@ -154,10 +160,50 @@ export const SHARED_LOCATIONS = Object.freeze([
     // (packages/project/test/check-main-reports.test.ts).
     { name: 'ERDEN_CHECK_MAIN_REPORTS_RECORD' },
     { name: 'ERDEN_CHECK_MAIN_REPORTS_DUMP' },
+    // The optional qualification tests' binaries and the files they write (reasoner/qualification).
+    { name: 'ERDEN_REASONER_BASELINE_BIN' },
+    { name: 'ERDEN_REASONER_FORCE_HORN_BIN' },
+    { name: 'ERDEN_REASONER_TIMING_REPORT' },
+    { name: 'HORN_DIFFERENTIAL_LOG' },
+    // GitHub Actions' job summary, where a CI run's warnings go (scripts/lib/ci-warning.mjs).
+    { name: 'GITHUB_STEP_SUMMARY' },
+    // Where the determinism request set is written (pnpm run determinism:requests, in the gate and
+    // .github/workflows/reasoner-build.yml).
+    { name: 'ERDEN_DETERMINISM_REQUESTS_OUT' },
 ]);
 
 /** The temporary-directory variables: kept when outside the user's home, otherwise moved into TOOL_CACHE_ROOT. */
-const TEMPORARY_VARIABLES = Object.freeze(['TMPDIR', 'TEMP', 'TMP']);
+export const TEMPORARY_VARIABLES = Object.freeze(['TMPDIR', 'TEMP', 'TMP']);
+
+/** The tool locations testEnvironment sets, whatever the environment says, and the run's own root. */
+export const ISOLATION_VARIABLES = Object.freeze([
+    'npm_config_cache',
+    'npm_config_logs_dir',
+    'pnpm_config_cache_dir',
+    'COREPACK_HOME',
+    'COREPACK_ENABLE_DOWNLOAD_PROMPT',
+    ISOLATED_HOME_VARIABLE,
+]);
+
+/** The variables vitest sets in its workers and reads back (vitest's own, and the import.meta.env ones). */
+export const VITEST_VARIABLES = Object.freeze([
+    'VITEST',
+    'VITEST_MODE',
+    'VITEST_POOL_ID',
+    'VITEST_WORKER_ID',
+    'VITEST_VM_POOL',
+    'VITEST_MAX_WORKERS',
+    'VITEST_MODULE_DIRECTORIES',
+    'VITEST_SKIP_INSTALL_CHECKS',
+    'VITE_NAME',
+    'NODE_ENV',
+    'TEST',
+    'MODE',
+    'BASE_URL',
+    'DEV',
+    'PROD',
+    'SSR',
+]);
 
 /**
  * A test run's environment, built from scratch out of `source` (by default this process's). Nothing is inherited
@@ -352,19 +398,38 @@ export function userDirectoriesUnder(root) {
 }
 
 /**
+ * Whether `environment` is already a run's isolated one (built by testEnvironment, with its home variables naming the
+ * root ERDEN_ISOLATED_HOME names), as in every process a gate step, an isolating script or a vitest worker starts.
+ */
+export function isolatedEnvironment(environment) {
+    const root = environment[ISOLATED_HOME_VARIABLE];
+    return (
+        root !== undefined &&
+        root.length > 0 &&
+        Object.entries(USER_DIRECTORIES).every(([name, directory]) => environment[name] === join(root, directory))
+    );
+}
+
+/**
+ * A vitest worker's environment: the one it has when the run is already isolated (a gate step, whose own variables,
+ * such as where the determinism requests go, must reach the tests), and otherwise one built from scratch that keeps
+ * vitest's own variables.
+ */
+export function workerEnvironment(environment) {
+    return isolatedEnvironment(environment)
+        ? { ...environment }
+        : testEnvironment(environment, { keep: VITEST_VARIABLES });
+}
+
+/**
  * Gives this process, and every process it starts, an environment built from scratch (testEnvironment) with a
  * temporary home that is removed when it exits, unless a run that started it has already given it one: the home
  * variables then name the root that ERDEN_ISOLATED_HOME does. `keep` names the script's own inputs, kept as they are.
  * Returns the root.
  */
 export function isolateProcessHome({ prefix = 'erden-isolated-home-', keep = [] } = {}) {
-    const inherited = process.env[ISOLATED_HOME_VARIABLE];
-    if (
-        inherited !== undefined &&
-        inherited.length > 0 &&
-        Object.entries(USER_DIRECTORIES).every(([name, directory]) => process.env[name] === join(inherited, directory))
-    ) {
-        return inherited;
+    if (isolatedEnvironment(process.env)) {
+        return process.env[ISOLATED_HOME_VARIABLE];
     }
     replaceEnvironment(process.env, testEnvironment(process.env, { pnpmStore: true, keep }));
     const root = mkdtempSync(join(tmpdir(), prefix));

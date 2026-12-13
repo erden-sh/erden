@@ -9,31 +9,12 @@
 // the whole file; each test gets a fresh one on top of it.
 import { afterAll, afterEach, beforeEach } from 'vitest';
 
-import { replaceEnvironment, testEnvironment, userDirectoriesUnder } from './isolated-home.mjs';
+import { replaceEnvironment, userDirectoriesUnder, workerEnvironment } from './isolated-home.mjs';
 import { cleanupTestTempRoot, makeTestTempRoot } from './test-temp-root.mjs';
 
-/** The variables vitest sets in its workers and reads back (vitest's own, and the import.meta.env ones). */
-const RUNNER_VARIABLES = [
-    'VITEST',
-    'VITEST_MODE',
-    'VITEST_POOL_ID',
-    'VITEST_WORKER_ID',
-    'VITEST_VM_POOL',
-    'VITEST_MAX_WORKERS',
-    'VITEST_MODULE_DIRECTORIES',
-    'VITEST_SKIP_INSTALL_CHECKS',
-    'VITE_NAME',
-    'NODE_ENV',
-    'TEST',
-    'MODE',
-    'BASE_URL',
-    'DEV',
-    'PROD',
-    'SSR',
-];
-
-// The worker's environment, built from scratch: only what testEnvironment lists, and vitest's own variables.
-replaceEnvironment(process.env, testEnvironment(process.env, { keep: RUNNER_VARIABLES }));
+// The worker's environment: the run's own when it is already isolated (a gate step), otherwise one built from scratch
+// with only what testEnvironment lists and vitest's own variables (workerEnvironment).
+replaceEnvironment(process.env, workerEnvironment(process.env));
 
 /** Points every user directory at a fresh temporary root and returns the root and the values it replaced. */
 function isolate() {

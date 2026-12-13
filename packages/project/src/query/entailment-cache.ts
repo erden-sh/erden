@@ -288,7 +288,7 @@ export function nodeEntailmentCache(): EntailmentCachePort {
         return makeNodeEntailmentCache(defaultEntailmentCacheDirectory(process.env, process.platform, homedir()));
     }
     return Object.freeze({
-        readEntailed: (key: string) => current().readEntailed(key),
+        readEntailed: (key: string, reasoner: EntailmentCacheReasoner) => current().readEntailed(key, reasoner),
         readUnavailable: (key: string, limits: ReasonerLimits) => current().readUnavailable(key, limits),
         write: (entry: EntailmentCacheEntry) => {
             current().write(entry);

@@ -167,6 +167,8 @@ export function testSteps({ scratch, target = hostTarget(), musl = hostTarget('m
         ),
         {
             name: 'reasoner determinism run (musl)',
+            // What the step runs, for scripts/test/gate-environment.test.mjs: its argv is made only when it runs.
+            reads: ['reasoner/qualification/determinism.mjs'],
             argv: () => {
                 const { binary, record } = muslEntry('reasoner', musl);
                 return [
@@ -199,6 +201,7 @@ export function testSteps({ scratch, target = hostTarget(), musl = hostTarget('m
         ),
         {
             name: 'shacl determinism run (musl)',
+            reads: ['shacl/qualification/determinism.mjs'],
             argv: () => [
                 'node',
                 'shacl/qualification/determinism.mjs',
@@ -273,6 +276,14 @@ export function normalizeModes(root = repository) {
 function listed(paths) {
     const shown = paths.slice(0, 20).map((path) => `  ${path}\n`);
     return `${shown.join('')}${paths.length > 20 ? `  and ${String(paths.length - 20)} more\n` : ''}`;
+}
+
+/**
+ * What the gate gives every isolated step, after the isolation: the reasoner the tests run (as CI's ERDEN_REASONER_BIN).
+ * A step's own variables (its `env`) are added on top of these, for that step only (stepEnvironment).
+ */
+export function gateVariables(target = hostTarget()) {
+    return { ERDEN_REASONER_BIN: join(repository, 'reasoner', 'source-build', target, 'erden-reasoner') };
 }
 
 /**
@@ -355,7 +366,7 @@ function main() {
     const environment = applyEnvironment(testEnvironment(shared, { pnpmStore: true }), userDirectoriesUnder(home));
     const scratch = mkdtempSync(join(TEMPORARY, 'erden-gate-'));
     const steps = mode === 'check' ? checkSteps() : testSteps({ scratch });
-    environment.ERDEN_REASONER_BIN = join(repository, 'reasoner', 'source-build', hostTarget(), 'erden-reasoner');
+    Object.assign(environment, gateVariables());
     const failures = [];
     const started = Date.now();
     try {
