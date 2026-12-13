@@ -50,6 +50,7 @@ pub fn parse(text: &str, syntax: Syntax, base_iri: &str, blank_prefix: &str) -> 
         prefixes: Vec::new(),
         blank_prefix: blank_prefix.to_owned(),
         anonymous: 0,
+        depth: 0,
         triples: Vec::new(),
     };
     parser.document()?;
@@ -885,7 +886,14 @@ struct Parser {
     blank_prefix: String,
     anonymous: u64,
     triples: Vec<Triple>,
+    /// The blank node property lists and collections open around the current token.
+    depth: usize,
 }
+
+/// How deeply blank node property lists and collections may nest. The parser recurses once per level (n3 keeps an
+/// explicit stack, and parses any depth); deeper input is refused, so the Node.js CLI reads it, before the recursion
+/// could exhaust the thread's stack. Ontologies nest a few levels.
+pub const MAX_NESTING: usize = 128;
 
 impl Parser {
     fn peek(&self) -> &Token {
@@ -1029,7 +1037,27 @@ impl Parser {
     }
 
     /// predicate objectList (`;` (predicate objectList)?)*, inside brackets when `nested`.
+    /// Enters one more level of nesting, or refuses past [`MAX_NESTING`].
+    fn enter(&mut self) -> Result<()> {
+        self.depth += 1;
+        if self.depth > MAX_NESTING {
+            return refuse(format!("blank node property lists and collections nest more than {MAX_NESTING} deep"));
+        }
+        Ok(())
+    }
+
     fn predicate_object_list(&mut self, subject: &Term, nested: bool) -> Result<()> {
+        if nested {
+            self.enter()?;
+        }
+        let result = self.predicate_object_list_inner(subject, nested);
+        if nested {
+            self.depth -= 1;
+        }
+        result
+    }
+
+    fn predicate_object_list_inner(&mut self, subject: &Term, nested: bool) -> Result<()> {
         loop {
             let predicate = match self.next() {
                 Token::A => Term::Iri(format!("{RDF}type")),
@@ -1107,6 +1135,13 @@ impl Parser {
 
     /// `( … )`: rdf:nil when empty, else the head of fresh list nodes, each allocated as n3 allocates them.
     fn collection(&mut self) -> Result<Term> {
+        self.enter()?;
+        let result = self.collection_inner();
+        self.depth -= 1;
+        result
+    }
+
+    fn collection_inner(&mut self) -> Result<Term> {
         let first = format!("{RDF}first");
         let rest = format!("{RDF}rest");
         let nil = Term::Iri(format!("{RDF}nil"));
@@ -1177,6 +1212,33 @@ impl Parser {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deep_nesting_is_refused_not_overflowed() {
+        // On a 4 MiB stack (a debug build recurses in larger frames than a release one): unbounded recursion would
+        // overflow it long before a million levels.
+        let worker = std::thread::Builder::new()
+            .stack_size(4 * 1024 * 1024)
+            .spawn(|| {
+                let depth = 1_000_000;
+                let lists = format!("<a:s> <a:p> {} .", format!("{}{}", "( ".repeat(depth), ") ".repeat(depth)));
+                let blanks = format!("<a:s> <a:p> {}<a:o>{} .", "[ <a:p> ".repeat(depth), " ]".repeat(depth));
+                let mixed = format!("<a:s> <a:p> {}<a:o>{} .", "( [ <a:p> ".repeat(depth / 2), " ] )".repeat(depth / 2));
+                let subject = format!("{}{} <a:p> <a:o> .", "[ <a:p> ".repeat(depth), "<a:o> ]".repeat(depth));
+                for text in [lists, blanks, mixed, subject] {
+                    assert!(parse(&text, Syntax::Turtle, "http://e/", "p_").is_err());
+                }
+                let allowed = MAX_NESTING;
+                let lists = format!("<a:s> <a:p> {}{} .", "( ".repeat(allowed), ") ".repeat(allowed));
+                assert!(parse(&lists, Syntax::Turtle, "http://e/", "p_").is_ok());
+                let blanks = format!("<a:s> <a:p> {}<a:o>{} .", "[ <a:p> ".repeat(allowed), " ]".repeat(allowed));
+                assert!(parse(&blanks, Syntax::Turtle, "http://e/", "p_").is_ok());
+                let deeper = format!("<a:s> <a:p> {}{} .", "( ".repeat(allowed + 1), ") ".repeat(allowed + 1));
+                assert!(parse(&deeper, Syntax::Turtle, "http://e/", "p_").is_err());
+            })
+            .unwrap();
+        worker.join().unwrap();
+    }
 
     #[test]
     fn dot_segments_follow_n3() {
