@@ -30,6 +30,7 @@ import { declaredLicense, writeNpmNotices } from '../../release/lib/notices.mjs'
 import { RELEASE_PLATFORMS, archiveName, assertPinned, hostPlatform, sha256 } from '../../release/lib/platforms.mjs';
 import { pruneDeployedTree } from '../../release/lib/prune.mjs';
 import { removeAuthenticodeSignature } from '../../release/lib/sea.mjs';
+import { UNREACHABLE_NODE_STATUS, unreachableNodeTree } from '../../release/lib/smoke.mjs';
 import { acceptedBuildResult, pinDifferences, pinsOf } from '../../release/pins.mjs';
 
 const root = resolve(import.meta.dirname, '../..');
@@ -833,3 +834,29 @@ test('the Homebrew formula and the Scoop manifest name the pinned archives', asy
     const { 'linux-arm64': _, ...partial } = pins.archives;
     assert.throws(() => homebrewFormula({ ...pins, archives: partial }), /has no linux-arm64 archive/u);
 });
+
+test(
+    "the smoke's native check runs where a hand-off to the Node.js CLI fails",
+    { skip: process.platform === 'win32' },
+    (context) => {
+        const work = mkdtempSync(join(tmpdir(), 'erden-unreachable-node-'));
+        context.after(() => rmSync(work, { recursive: true, force: true }));
+        const tree = join(work, 'tree');
+        mkdirSync(join(tree, 'bin'), { recursive: true });
+        mkdirSync(join(tree, 'lib', 'node_modules'), { recursive: true });
+        writeFileSync(join(tree, 'bin', 'erden'), 'front\n', { mode: 0o755 });
+        writeFileSync(join(tree, 'lib', 'erden-node'), 'single executable\n', { mode: 0o755 });
+        writeFileSync(join(tree, 'lib', 'node_modules', 'kept.txt'), 'kept\n');
+        symlinkSync('kept.txt', join(tree, 'lib', 'node_modules', 'link'));
+
+        const copy = unreachableNodeTree(tree, work);
+        // The tree itself is untouched, and the copy keeps everything but lib/erden-node, links as links.
+        assert.equal(readFileSync(join(tree, 'lib', 'erden-node'), 'utf8'), 'single executable\n');
+        assert.equal(readFileSync(join(copy, 'bin', 'erden'), 'utf8'), 'front\n');
+        assert.equal(readFileSync(join(copy, 'lib', 'node_modules', 'link'), 'utf8'), 'kept\n');
+        const ran = spawnSync(join(copy, 'lib', 'erden-node'), ['check', '--json'], { encoding: 'utf8' });
+        assert.equal(ran.status, UNREACHABLE_NODE_STATUS);
+        assert.equal(ran.stdout, '');
+        assert.match(ran.stderr, /the front handed the command off/u);
+    },
+);
