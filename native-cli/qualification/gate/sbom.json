@@ -22,6 +22,10 @@
                 "value": "sha256:de8878ed17b8dfcb6455c8fbbd459ea44b7698b7633f3bdab1bd49002c8a5770"
             },
             {
+                "name": "erden:ported-sha256",
+                "value": "sha256:63d0d4a756b113441ebc1f9e5249e0a836bd5b7f96ef7a68a24543b2714111b1"
+            },
+            {
                 "name": "erden:targets",
                 "value": "x86_64-unknown-linux-gnu"
             }
@@ -3754,6 +3758,68 @@
                 {
                     "name": "erden:selected-licenses",
                     "value": "MIT"
+                }
+            ]
+        },
+        {
+            "bom-ref": "erden:ported/n3@2.1.1",
+            "type": "library",
+            "name": "N3.js",
+            "version": "2.1.1",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "copyright": "Copyright ©2012–present Ruben Verborgh",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/rdfjs/N3.js"
+                }
+            ],
+            "scope": "required",
+            "properties": [
+                {
+                    "name": "erden:ported-commit",
+                    "value": "a2aefb9c207b1bc024effa7a7a18dca3b8df51c7"
+                },
+                {
+                    "name": "erden:ported-into",
+                    "value": "native-gate/src/turtle.rs"
+                }
+            ]
+        },
+        {
+            "bom-ref": "erden:ported/rdf-canonize@5.0.0",
+            "type": "library",
+            "name": "rdf-canonize",
+            "version": "5.0.0",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "BSD-3-Clause"
+                    }
+                }
+            ],
+            "copyright": "Copyright (c) 2016-2021, Digital Bazaar, Inc.",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/digitalbazaar/rdf-canonize"
+                }
+            ],
+            "scope": "required",
+            "properties": [
+                {
+                    "name": "erden:ported-commit",
+                    "value": "9502eee92d87e8685d96b9d325477d767c86fb83"
+                },
+                {
+                    "name": "erden:ported-into",
+                    "value": "native-gate/src/turtle.rs"
                 }
             ]
         }

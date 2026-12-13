@@ -1,3 +1,6 @@
+// Ported code: a port of node-semver 7.8.5 (the `semver` package, https://github.com/npm/node-semver),
+// Copyright (c) Isaac Z. Schlueter and Contributors, under the ISC License. The license text is in
+// native-cli/qualification/ported/semver@7.8.5/LICENSE (PORTED.json).
 //! The parts of node-semver 7.8.5 (ISC) that Erden calls with `loose: false` and no `includePrerelease`: `valid`,
 //! `parse`, `compare`, `validRange` and `satisfies`. The regular expressions are built from the same token sources
 //! and "safe" bounded quantifiers as `internal/re.js`, translated to Rust syntax (`\s` is JavaScript's white space,

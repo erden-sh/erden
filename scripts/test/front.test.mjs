@@ -14,6 +14,14 @@ import {
     lockedComponents,
     noticeSetOf,
 } from '../../native-cli/qualification/generate-notices.mjs';
+import {
+    ALLOWED_CODE_LICENSES,
+    portedDigest,
+    portedEntriesFor,
+    portedNoticeProblems,
+    portedProblems,
+    rustComments,
+} from '../../native-cli/qualification/ported.mjs';
 import { checkedFront } from '../../release/build-cli-archive.mjs';
 import {
     FRONT_BUILD_DEFINITION_PATHS,
@@ -157,6 +165,182 @@ test('the kept license texts are exactly those PROVENANCE.json lists, with their
     const withoutComponent = new Set([...locked].filter((name) => name !== component));
     assert.deepEqual(keptLicenseProblems(copy, withoutComponent), [
         `licenses/PROVENANCE.json names ${component}, which native-cli/Cargo.lock no longer locks`,
+    ]);
+});
+
+test('Rust comments are read without string, raw string or character literals', () => {
+    const source = [
+        'let a = "// n3 in a string"; // first',
+        'let b = r#"/* rdf-canonize "# in raw"#; let c = \'"\'; let d = \'\\\'\'; let e: &\'static str = "x";',
+        '/* outer /* nested */ still */ fn f() {}',
+        '/// doc n3',
+    ].join('\n');
+    assert.deepEqual(rustComments(source), [
+        { line: 1, text: '// first' },
+        { line: 3, text: '/* outer /* nested */ still */' },
+        { line: 4, text: '/// doc n3' },
+    ]);
+});
+
+test('every Rust file with third-party code is in PORTED.json, with its license kept, pinned and allowed', (context) => {
+    assert.deepEqual(portedProblems(root), []);
+    assert.deepEqual([...ALLOWED_CODE_LICENSES].sort(), [
+        '0BSD',
+        'Apache-2.0',
+        'BSD-2-Clause',
+        'BSD-3-Clause',
+        'BSL-1.0',
+        'CC0-1.0',
+        'CDLA-Permissive-2.0',
+        'ISC',
+        'MIT',
+        'MIT-0',
+        'Unicode-3.0',
+        'Unlicense',
+        'Zlib',
+    ]);
+
+    const copy = mkdtempSync(join(tmpdir(), 'erden-ported-'));
+    context.after(() => rmSync(copy, { recursive: true, force: true }));
+    const portedJson = join(copy, 'native-cli', 'qualification', 'ported', 'PORTED.json');
+    function fresh() {
+        rmSync(copy, { recursive: true, force: true });
+        for (const crate of readdirSync(root).filter((name) => name.startsWith('native-'))) {
+            if (existsSync(join(root, crate, 'src'))) {
+                cpSync(join(root, crate, 'src'), join(copy, crate, 'src'), { recursive: true });
+            }
+            if (existsSync(join(root, crate, 'Cargo.toml'))) {
+                cpSync(join(root, crate, 'Cargo.toml'), join(copy, crate, 'Cargo.toml'));
+            }
+        }
+        cpSync(
+            join(root, 'native-cli', 'qualification', 'ported'),
+            join(copy, 'native-cli', 'qualification', 'ported'),
+            { recursive: true },
+        );
+        cpSync(join(root, 'pnpm-lock.yaml'), join(copy, 'pnpm-lock.yaml'));
+        return JSON.parse(readFileSync(portedJson, 'utf8'));
+    }
+    function edit(change) {
+        const ported = fresh();
+        change(ported);
+        writeFileSync(portedJson, `${JSON.stringify(ported, null, 4)}\n`);
+    }
+    fresh();
+    assert.deepEqual(portedProblems(copy), []);
+
+    // An unlisted file that names a listed upstream in a comment, but not in a string.
+    writeFileSync(
+        join(copy, 'native-gate', 'src', 'extra.rs'),
+        '// Follows n3\'s lexer.\nconst A: &str = "rdf-canonize";\n',
+    );
+    assert.deepEqual(portedProblems(copy), [
+        'native-gate/src/extra.rs:1 names n3, but n3@2.1.1 does not list native-gate/src/extra.rs',
+    ]);
+
+    // Port wording for a source no entry names; Erden's own sources and denials pass.
+    fresh();
+    writeFileSync(
+        join(copy, 'native-gate', 'src', 'extra.rs'),
+        [
+            "//! Ported from js-yaml's loader.",
+            '//! Ported from packages/project/src/check.ts, not ported from V8.',
+            '//! A port of `@erden/package-format`.',
+        ].join('\n'),
+    );
+    assert.deepEqual(portedProblems(copy), [
+        `native-gate/src/extra.rs:1 says code came from "js-yaml's loader.", which no ported/PORTED.json entry names`,
+    ]);
+
+    // A third-party npm package at an exact version, unless `mentions` explains the file.
+    fresh();
+    writeFileSync(join(copy, 'native-gate', 'src', 'extra.rs'), '// As yaml 2.9.1 reads it.\n');
+    assert.deepEqual(portedProblems(copy), [
+        'native-gate/src/extra.rs:1 names yaml at an exact version, which no ported/PORTED.json entry names',
+    ]);
+    edit((ported) => {
+        ported.mentions.yaml = { 'native-gate/src/extra.rs': 'a test' };
+    });
+    writeFileSync(join(copy, 'native-gate', 'src', 'extra.rs'), '// As yaml 2.9.1 reads it.\n');
+    assert.deepEqual(portedProblems(copy), []);
+
+    // A listed file that is gone.
+    fresh();
+    rmSync(join(copy, 'native-package-format', 'src', 'semver.rs'));
+    assert.deepEqual(portedProblems(copy), ['semver@7.8.5: native-package-format/src/semver.rs is missing']);
+
+    // A license text that is altered, missing or not listed.
+    fresh();
+    writeFileSync(join(copy, 'native-cli', 'qualification', 'ported', 'n3@2.1.1', 'LICENSE.md'), 'changed\n');
+    assert.deepEqual(portedProblems(copy), ['n3@2.1.1: ported/n3@2.1.1/LICENSE.md does not have its recorded SHA-256']);
+    fresh();
+    rmSync(join(copy, 'native-cli', 'qualification', 'ported', 'rdf-canonize@5.0.0', 'LICENSE'));
+    writeFileSync(join(copy, 'native-cli', 'qualification', 'ported', 'rdf-canonize@5.0.0', 'COPYING'), 'x\n');
+    assert.deepEqual(portedProblems(copy), [
+        'rdf-canonize@5.0.0: ported/rdf-canonize@5.0.0/LICENSE is missing',
+        'rdf-canonize@5.0.0: ported/rdf-canonize@5.0.0/COPYING is not listed',
+    ]);
+
+    // A license off the allowed code list, and an entry not pinned to a commit.
+    edit((ported) => {
+        ported.entries['n3@2.1.1'].license = 'GPL-3.0-only';
+        ported.entries['semver@7.8.5'].commit = 'v7.8.5';
+    });
+    assert.deepEqual(portedProblems(copy), [
+        'n3@2.1.1: GPL-3.0-only is not on the allowed code license list',
+        'semver@7.8.5: no full upstream commit',
+        "semver@7.8.5: the URL of LICENSE is not at the entry's commit",
+    ]);
+
+    // An entry that no longer lists a file with its code.
+    edit((ported) => {
+        ported.entries['rdf-canonize@5.0.0'].files = [];
+    });
+    assert.deepEqual(portedProblems(copy), [
+        'rdf-canonize@5.0.0: no files',
+        'native-gate/src/turtle.rs:4 names rdf-canonize, but rdf-canonize@5.0.0 does not list native-gate/src/turtle.rs',
+    ]);
+});
+
+test('each front notice set carries every ported entry of the crates it links, as the archive copies it', (context) => {
+    const qualification = join(root, 'native-cli', 'qualification');
+    const index = JSON.parse(readFileSync(join(qualification, 'front-notices.json'), 'utf8'));
+    assert.equal(
+        index.portedSha256,
+        portedDigest(root),
+        'ported/PORTED.json changed: run node native-cli/qualification/generate-notices.mjs',
+    );
+    // The gate front links the native gate and the engines; the launcher links the front alone.
+    const linked = {
+        gate: ['erden-front', 'erden-gate', 'erden-reasoner', 'erden-shacl'],
+        launcher: ['erden-front'],
+    };
+    assert.deepEqual(Object.keys(index.ported).sort(), Object.keys(linked).sort());
+    for (const [set, crates] of Object.entries(linked)) {
+        const entries = portedEntriesFor(crates, root);
+        const keys = entries.map(({ key }) => key);
+        assert.deepEqual(
+            index.ported[set],
+            Object.fromEntries(entries.map(({ key, entry }) => [key, entry.license])),
+            set,
+        );
+        assert.deepEqual(portedNoticeProblems(join(qualification, set), keys, root), [], set);
+    }
+    assert.equal(index.ported.gate['n3@2.1.1'], 'MIT');
+    assert.equal(index.ported.gate['rdf-canonize@5.0.0'], 'BSD-3-Clause');
+
+    const copy = mkdtempSync(join(tmpdir(), 'erden-ported-notices-'));
+    context.after(() => rmSync(copy, { recursive: true, force: true }));
+    cpSync(join(qualification, 'gate'), copy, { recursive: true });
+    const sha = JSON.parse(readFileSync(join(qualification, 'ported', 'PORTED.json'), 'utf8')).entries[
+        'rdf-canonize@5.0.0'
+    ].licenseFiles.LICENSE.sha256;
+    rmSync(join(copy, 'licenses', `${sha}.txt`));
+    const notices = join(copy, 'THIRD-PARTY-NOTICES.md');
+    writeFileSync(notices, readFileSync(notices, 'utf8').replace('- N3.js 2.1.1 (', '- N3.js 2.1.0 ('));
+    assert.deepEqual(portedNoticeProblems(copy, Object.keys(index.ported.gate), root), [
+        'THIRD-PARTY-NOTICES.md has no notice of ported n3@2.1.1',
+        `licenses/${sha}.txt (rdf-canonize@5.0.0 LICENSE) is missing or altered`,
     ]);
 });
 

@@ -1,0 +1,347 @@
+// Third-party code ported into Erden's Rust crates (ported/PORTED.json, whose `comment` gives the format), checked
+// against the tree: generate-notices.mjs puts each entry in the notices of the fronts that link its files, and
+// scripts/test/front.test.mjs fails on every problem `portedProblems` finds.
+//
+// The comments of every Rust file under a native-* crate's src/ are read with string and character literals skipped,
+// so a generated fixture's text never counts. A file is a problem when its comments
+// - name an entry's upstream (one of its `names`, as a whole word) and the entry neither lists it in `files` nor
+//   explains it in `references`;
+// - say code was ported, translated, adapted, derived, copied or taken from, or is a port of, a source that is neither
+//   Erden's own (a path in this repository, a TypeScript or JavaScript module, Erden's packages or its Node.js CLI) nor
+//   named by an entry ("not ported from" is a denial, not a source);
+// - give a third-party npm package of the lockfile with an exact version (`<name> 1.2.3` or `<name>@1.2.3`) that no
+//   entry names, unless PORTED.json's `mentions` lists the file for that package with why no code came from it.
+// An entry is a problem when a listed file is missing, a license file is missing, unlisted or not of its recorded
+// SHA-256, its license is not on the allowed code list, or it is not pinned to a full commit.
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
+
+const qualification = import.meta.dirname;
+const repository = resolve(qualification, '..', '..');
+
+/** The licenses ported code may carry (the owner's code policy). Kept here, not in PORTED.json, which it checks. */
+export const ALLOWED_CODE_LICENSES = Object.freeze([
+    '0BSD',
+    'Apache-2.0',
+    'BSD-2-Clause',
+    'BSD-3-Clause',
+    'BSL-1.0',
+    'CC0-1.0',
+    'CDLA-Permissive-2.0',
+    'ISC',
+    'MIT',
+    'MIT-0',
+    'Unicode-3.0',
+    'Unlicense',
+    'Zlib',
+]);
+
+/** Port wording, and the words after it that say where the code came from. */
+const PORT_WORDING =
+    /\b(?:ported|translated|transliterated|adapted|derived|copied|taken|lifted|port)\s+(?:of|from)\s+((?:\S+\s*){1,6})/giu;
+/** Words that make a source Erden's own. */
+const OWN_SOURCE =
+    /(?:^|[\s`(])(?:packages|apps|reasoner|shacl|native-[a-z-]+|scripts|release|src)\/|\.(?:ts|mjs|js)\b|@erden\/|\bTypeScript\b|\bErden\b|\bNode\.js CLI\b|\bthe CLI\b|\bthe check\b/u;
+
+function sha256(bytes) {
+    return createHash('sha256').update(bytes).digest('hex');
+}
+
+function escapeRegExp(text) {
+    return text.replaceAll(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+}
+
+function wholeWord(name) {
+    return new RegExp(`(?<![A-Za-z0-9_])${escapeRegExp(name)}(?![A-Za-z0-9_])`, 'u');
+}
+
+/** The comments of Rust source `text`, each with its line, string, raw string and character literals skipped. */
+export function rustComments(text) {
+    const comments = [];
+    let line = 1;
+    let index = 0;
+    function advance(to) {
+        for (let at = index; at < to; at += 1) {
+            if (text[at] === '\n') {
+                line += 1;
+            }
+        }
+        index = to;
+    }
+    while (index < text.length) {
+        const rest = text.slice(index, index + 3);
+        const previous = index === 0 ? '' : text[index - 1];
+        if (rest.startsWith('//')) {
+            const end = text.indexOf('\n', index);
+            const stop = end === -1 ? text.length : end;
+            comments.push({ line, text: text.slice(index, stop) });
+            advance(stop);
+        } else if (rest.startsWith('/*')) {
+            const start = line;
+            let depth = 0;
+            let at = index;
+            while (at < text.length) {
+                if (text.startsWith('/*', at)) {
+                    depth += 1;
+                    at += 2;
+                } else if (text.startsWith('*/', at)) {
+                    depth -= 1;
+                    at += 2;
+                    if (depth === 0) {
+                        break;
+                    }
+                } else {
+                    at += 1;
+                }
+            }
+            comments.push({ line: start, text: text.slice(index, at) });
+            advance(at);
+        } else if (
+            /[rb]/u.test(text[index]) &&
+            !/[A-Za-z0-9_]/u.test(previous) &&
+            /^(?:br|r)#*"/u.test(text.slice(index, index + 260))
+        ) {
+            const opening = /^(?:br|r)(#*)"/u.exec(text.slice(index, index + 260));
+            const closing = `"${opening[1]}`;
+            const end = text.indexOf(closing, index + opening[0].length);
+            advance(end === -1 ? text.length : end + closing.length);
+        } else if (text[index] === '"') {
+            let at = index + 1;
+            while (at < text.length && text[at] !== '"') {
+                at += text[at] === '\\' ? 2 : 1;
+            }
+            advance(at + 1);
+        } else if (text[index] === "'") {
+            const literal = /^'(?:\\(?:u\{[0-9A-Fa-f]+\}|x[0-9A-Fa-f]{2}|.)|[^\\'\n])'/u.exec(
+                text.slice(index, index + 16),
+            );
+            advance(index + (literal === null ? 1 : literal[0].length));
+        } else {
+            advance(index + 1);
+        }
+    }
+    return comments;
+}
+
+/** Every Rust file under a native-* crate's src/, relative to `root`, with `/` separators. */
+export function nativeRustFiles(root = repository) {
+    const files = [];
+    for (const crate of readdirSync(root)
+        .filter((name) => name.startsWith('native-'))
+        .sort()) {
+        const source = join(root, crate, 'src');
+        if (!existsSync(source)) {
+            continue;
+        }
+        for (const entry of readdirSync(source, { recursive: true, withFileTypes: true })) {
+            if (entry.isFile() && entry.name.endsWith('.rs')) {
+                files.push(relative(root, join(entry.parentPath, entry.name)).split('\\').join('/'));
+            }
+        }
+    }
+    return files.sort();
+}
+
+/** The Cargo package name of the crate that holds `file` (relative to `root`): the nearest Cargo.toml above it. */
+export function crateOf(file, root = repository) {
+    let directory = dirname(join(root, file));
+    while (directory.startsWith(root)) {
+        const manifest = join(directory, 'Cargo.toml');
+        if (existsSync(manifest)) {
+            const name = /^\[package\][^[]*?^name\s*=\s*"([^"]+)"/mu.exec(readFileSync(manifest, 'utf8'))?.[1];
+            if (name !== undefined) {
+                return name;
+            }
+        }
+        directory = dirname(directory);
+    }
+    throw new Error(`${file} is in no crate`);
+}
+
+/** PORTED.json under `root`. */
+export function readPorted(root = repository) {
+    return JSON.parse(readFileSync(join(root, 'native-cli', 'qualification', 'ported', 'PORTED.json'), 'utf8'));
+}
+
+/** The third-party npm packages of the lockfile under `root` (no workspace or `@erden/` package). */
+function lockedNpmPackages(root) {
+    const path = join(root, 'pnpm-lock.yaml');
+    if (!existsSync(path)) {
+        return [];
+    }
+    const names = new Set();
+    for (const match of readFileSync(path, 'utf8').matchAll(/^ {2}'?((?:@[a-z0-9._-]+\/)?[a-z0-9._-]+)@\d/gmu)) {
+        if (!match[1].startsWith('@erden/')) {
+            names.add(match[1]);
+        }
+    }
+    return [...names].sort();
+}
+
+/** Every problem of PORTED.json and the Rust comments under `root`, as messages. */
+export function portedProblems(root = repository) {
+    const problems = [];
+    const directory = join(root, 'native-cli', 'qualification', 'ported');
+    const ported = readPorted(root);
+    const entries = Object.entries(ported.entries ?? {});
+    for (const name of readdirSync(directory)) {
+        if (name !== 'PORTED.json' && !Object.hasOwn(ported.entries ?? {}, name)) {
+            problems.push(`ported/${name} is not an entry of ported/PORTED.json`);
+        }
+    }
+    for (const [key, entry] of entries) {
+        if (!ALLOWED_CODE_LICENSES.includes(entry.license)) {
+            problems.push(`${key}: ${String(entry.license)} is not on the allowed code license list`);
+        }
+        if (typeof entry.commit !== 'string' || !/^[0-9a-f]{40}$/u.test(entry.commit)) {
+            problems.push(`${key}: no full upstream commit`);
+        }
+        if (typeof entry.repository !== 'string' || !entry.repository.startsWith('https://')) {
+            problems.push(`${key}: no upstream repository URL`);
+        }
+        for (const field of ['project', 'tag', 'copyright', 'description']) {
+            if (typeof entry[field] !== 'string' || entry[field] === '') {
+                problems.push(`${key}: no ${field}`);
+            }
+        }
+        if (!Array.isArray(entry.names) || entry.names.length === 0) {
+            problems.push(`${key}: no names`);
+        }
+        if (!Array.isArray(entry.files) || entry.files.length === 0) {
+            problems.push(`${key}: no files`);
+        }
+        for (const file of entry.files ?? []) {
+            if (!existsSync(join(root, file))) {
+                problems.push(`${key}: ${file} is missing`);
+            }
+        }
+        for (const file of Object.keys(entry.references ?? {})) {
+            if (!existsSync(join(root, file))) {
+                problems.push(`${key}: the reference ${file} is missing`);
+            }
+        }
+        const kept = join(directory, key);
+        const onDisk = existsSync(kept) && statSync(kept).isDirectory() ? readdirSync(kept).sort() : [];
+        const listed = Object.keys(entry.licenseFiles ?? {}).sort();
+        if (listed.length === 0) {
+            problems.push(`${key}: no license file`);
+        }
+        for (const name of listed) {
+            const record = entry.licenseFiles[name];
+            if (!onDisk.includes(name)) {
+                problems.push(`${key}: ported/${key}/${name} is missing`);
+            } else if (record.sha256 !== sha256(readFileSync(join(kept, name)))) {
+                problems.push(`${key}: ported/${key}/${name} does not have its recorded SHA-256`);
+            }
+            if (
+                typeof entry.commit === 'string' &&
+                (typeof record.url !== 'string' || !record.url.includes(`/${entry.commit}/`))
+            ) {
+                problems.push(`${key}: the URL of ${name} is not at the entry's commit`);
+            }
+        }
+        for (const name of onDisk.filter((file) => !listed.includes(file))) {
+            problems.push(`${key}: ported/${key}/${name} is not listed`);
+        }
+    }
+
+    const named = entries.flatMap(([key, entry]) =>
+        [...(entry.names ?? []), key.slice(0, key.lastIndexOf('@'))].map((name) => ({ key, entry, name })),
+    );
+    const known = new Set(named.map(({ name }) => name.toLowerCase()));
+    const mentions = ported.mentions ?? {};
+    for (const [name, files] of Object.entries(mentions)) {
+        for (const file of Object.keys(files)) {
+            if (!existsSync(join(root, file))) {
+                problems.push(`mentions: ${name}'s ${file} is missing`);
+            }
+        }
+    }
+    const versioned = lockedNpmPackages(root)
+        .filter((name) => !known.has(name.toLowerCase()))
+        .map((name) => ({
+            name,
+            pattern: new RegExp(`(?<![A-Za-z0-9_@/-])${escapeRegExp(name)}(?:@| v?)\\d+\\.\\d+\\.\\d+`, 'u'),
+        }));
+    for (const file of nativeRustFiles(root)) {
+        const comments = rustComments(readFileSync(join(root, file), 'utf8'));
+        const reported = new Set();
+        for (const { key, entry, name } of named) {
+            const listed = (entry.files ?? []).includes(file) || Object.hasOwn(entry.references ?? {}, file);
+            const mention = comments.find((comment) => wholeWord(name).test(comment.text));
+            if (!listed && mention !== undefined && !reported.has(key)) {
+                reported.add(key);
+                problems.push(`${file}:${String(mention.line)} names ${name}, but ${key} does not list ${file}`);
+            }
+        }
+        for (const comment of comments) {
+            for (const match of comment.text.matchAll(PORT_WORDING)) {
+                const source = match[1];
+                // "not ported from V8": a denial, not a source.
+                if (/\b(?:not|never)\s+$/u.test(comment.text.slice(0, match.index))) {
+                    continue;
+                }
+                const lower = source.toLowerCase();
+                if (!OWN_SOURCE.test(source) && ![...known].some((name) => wholeWord(name).test(lower))) {
+                    problems.push(
+                        `${file}:${String(comment.line)} says code came from "${source.trim()}", which no ported/PORTED.json entry names`,
+                    );
+                }
+            }
+            for (const { name, pattern } of versioned) {
+                if (pattern.test(comment.text) && !Object.hasOwn(mentions[name] ?? {}, file)) {
+                    problems.push(
+                        `${file}:${String(comment.line)} names ${name} at an exact version, which no ported/PORTED.json entry names`,
+                    );
+                }
+            }
+        }
+    }
+    return problems;
+}
+
+/** The PORTED.json entries whose files belong to one of `crates` (Cargo package names), each with those files. */
+export function portedEntriesFor(crates, root = repository) {
+    const linked = new Set(crates);
+    return Object.entries(readPorted(root).entries)
+        .map(([key, entry]) => ({ key, entry, files: entry.files.filter((file) => linked.has(crateOf(file, root))) }))
+        .filter(({ files }) => files.length > 0);
+}
+
+/** The SHA-256 of PORTED.json, as front-notices.json records it. */
+export function portedDigest(root = repository) {
+    return `sha256:${sha256(readFileSync(join(root, 'native-cli', 'qualification', 'ported', 'PORTED.json')))}`;
+}
+
+/**
+ * The problems of a front's notices directory (a committed notice set, or THIRD-PARTY-NOTICES/erden-front/ of a built
+ * archive) for the PORTED.json entries `keys`: each must be in its THIRD-PARTY-NOTICES.md with its project, version,
+ * repository, commit and copyright, and each of its license texts in licenses/, named by and of its SHA-256.
+ */
+export function portedNoticeProblems(directory, keys, root = repository) {
+    const problems = [];
+    const entries = readPorted(root).entries;
+    const notices = readFileSync(join(directory, 'THIRD-PARTY-NOTICES.md'), 'utf8');
+    for (const key of keys) {
+        const entry = entries[key];
+        if (entry === undefined) {
+            problems.push(`${key} is not an entry of ported/PORTED.json`);
+            continue;
+        }
+        const version = key.slice(key.lastIndexOf('@') + 1);
+        const heading = `- ${entry.project} ${version} (${entry.repository}, commit ${entry.commit}): \`${entry.license}\`, ${entry.copyright};`;
+        if (!notices.includes(heading)) {
+            problems.push(`THIRD-PARTY-NOTICES.md has no notice of ported ${key}`);
+        }
+        for (const [name, record] of Object.entries(entry.licenseFiles)) {
+            const path = join(directory, 'licenses', `${record.sha256}.txt`);
+            if (!existsSync(path) || sha256(readFileSync(path)) !== record.sha256) {
+                problems.push(`licenses/${record.sha256}.txt (${key} ${name}) is missing or altered`);
+            } else if (!notices.includes(`licenses/${record.sha256}.txt (${name}, sha256:${record.sha256})`)) {
+                problems.push(`THIRD-PARTY-NOTICES.md does not name ${key}'s ${name}`);
+            }
+        }
+    }
+    return problems;
+}
