@@ -1,0 +1,811 @@
+{
+ "normalize": [
+  {
+   "input": "a.ttl",
+   "result": {
+    "ok": "a.ttl"
+   }
+  },
+  {
+   "input": "dir/file.ttl",
+   "result": {
+    "ok": "dir/file.ttl"
+   }
+  },
+  {
+   "input": "dir\\file.ttl",
+   "result": {
+    "ok": "dir/file.ttl"
+   }
+  },
+  {
+   "input": "café.ttl",
+   "result": {
+    "ok": "café.ttl"
+   }
+  },
+  {
+   "input": "café.ttl",
+   "result": {
+    "ok": "café.ttl"
+   }
+  },
+  {
+   "input": "",
+   "result": {
+    "error": {
+     "code": "empty-path",
+     "message": "Package path must not be empty"
+    }
+   }
+  },
+  {
+   "input": "/abs",
+   "result": {
+    "error": {
+     "code": "absolute-path",
+     "message": "Package path must be relative: \"/abs\""
+    }
+   }
+  },
+  {
+   "input": "\\abs",
+   "result": {
+    "error": {
+     "code": "absolute-path",
+     "message": "Package path must be relative: \"\\\\abs\""
+    }
+   }
+  },
+  {
+   "input": "//unc/share",
+   "result": {
+    "error": {
+     "code": "absolute-path",
+     "message": "Package path must be relative: \"//unc/share\""
+    }
+   }
+  },
+  {
+   "input": "C:/x",
+   "result": {
+    "error": {
+     "code": "drive-path",
+     "message": "Package path must not use a Windows drive prefix: \"C:/x\""
+    }
+   }
+  },
+  {
+   "input": "c:x",
+   "result": {
+    "error": {
+     "code": "drive-path",
+     "message": "Package path must not use a Windows drive prefix: \"c:x\""
+    }
+   }
+  },
+  {
+   "input": "../x",
+   "result": {
+    "error": {
+     "code": "traversal-path",
+     "message": "Package path traverses its root: \"../x\""
+    }
+   }
+  },
+  {
+   "input": "a/../b",
+   "result": {
+    "error": {
+     "code": "traversal-path",
+     "message": "Package path traverses its root: \"a/../b\""
+    }
+   }
+  },
+  {
+   "input": "./a",
+   "result": {
+    "error": {
+     "code": "non-normalized-path",
+     "message": "Package path has an empty or dot segment: \"./a\""
+    }
+   }
+  },
+  {
+   "input": "a/./b",
+   "result": {
+    "error": {
+     "code": "non-normalized-path",
+     "message": "Package path has an empty or dot segment: \"a/./b\""
+    }
+   }
+  },
+  {
+   "input": "a//b",
+   "result": {
+    "error": {
+     "code": "non-normalized-path",
+     "message": "Package path has an empty or dot segment: \"a//b\""
+    }
+   }
+  },
+  {
+   "input": "a/",
+   "result": {
+    "error": {
+     "code": "non-normalized-path",
+     "message": "Package path has an empty or dot segment: \"a/\""
+    }
+   }
+  },
+  {
+   "input": "x.",
+   "result": {
+    "error": {
+     "code": "reserved-name",
+     "message": "Package path has a segment ending in a dot or space: \"x.\""
+    }
+   }
+  },
+  {
+   "input": "x ",
+   "result": {
+    "error": {
+     "code": "reserved-name",
+     "message": "Package path has a segment ending in a dot or space: \"x \""
+    }
+   }
+  },
+  {
+   "input": "a<b",
+   "result": {
+    "error": {
+     "code": "reserved-name",
+     "message": "Package path is not portable to Windows: \"a<b\""
+    }
+   }
+  },
+  {
+   "input": "a>b",
+   "result": {
+    "error": {
+     "code": "reserved-name",
+     "message": "Package path is not portable to Windows: \"a>b\""
+    }
+   }
+  },
+  {
+   "input": "a:b",
+   "result": {
+    "error": {
+     "code": "drive-path",
+     "message": "Package path must not use a Windows drive prefix: \"a:b\""
+    }
+   }
+  },
+  {
+   "input": "a\"b",
+   "result": {
+    "error": {
+     "code": "reserved-name",
+     "message": "Package path is not portable to Windows: \"a\\\"b\""
+    }
+   }
+  },
+  {
+   "input": "a|b",
+   "result": {
+    "error": {
+     "code": "reserved-name",
+     "message": "Package path is not portable to Windows: \"a|b\""
+    }
+   }
+  },
+  {
+   "input": "a?b",
+   "result": {
+    "error": {
+     "code": "reserved-name",
+     "message": "Package path is not portable to Windows: \"a?b\""
+    }
+   }
+  },
+  {
+   "input": "a*b",
+   "result": {
+    "error": {
+     "code": "reserved-name",
+     "message": "Package path is not portable to Windows: \"a*b\""
+    }
+   }
+  },
+  {
+   "input": "a\u0001b",
+   "result": {
+    "error": {
+     "code": "reserved-name",
+     "message": "Package path is not portable to Windows: \"a\\u0001b\""
+    }
+   }
+  },
+  {
+   "input": "ab",
+   "result": {
+    "error": {
+     "code": "reserved-name",
+     "message": "Package path is not portable to Windows: \"ab\""
+    }
+   }
+  },
+  {
+   "input": "con",
+   "result": {
+    "error": {
+     "code": "reserved-name",
+     "message": "Package path is not portable to Windows: \"con\""
+    }
+   }
+  },
+  {
+   "input": "CON.txt",
+   "result": {
+    "error": {
+     "code": "reserved-name",
+     "message": "Package path is not portable to Windows: \"CON.txt\""
+    }
+   }
+  },
+  {
+   "input": "con.tar.gz",
+   "result": {
+    "error": {
+     "code": "reserved-name",
+     "message": "Package path is not portable to Windows: \"con.tar.gz\""
+    }
+   }
+  },
+  {
+   "input": "aux/x",
+   "result": {
+    "error": {
+     "code": "reserved-name",
+     "message": "Package path is not portable to Windows: \"aux/x\""
+    }
+   }
+  },
+  {
+   "input": "nul",
+   "result": {
+    "error": {
+     "code": "reserved-name",
+     "message": "Package path is not portable to Windows: \"nul\""
+    }
+   }
+  },
+  {
+   "input": "prn.md",
+   "result": {
+    "error": {
+     "code": "reserved-name",
+     "message": "Package path is not portable to Windows: \"prn.md\""
+    }
+   }
+  },
+  {
+   "input": "COM1",
+   "result": {
+    "error": {
+     "code": "reserved-name",
+     "message": "Package path is not portable to Windows: \"COM1\""
+    }
+   }
+  },
+  {
+   "input": "com¹.txt",
+   "result": {
+    "error": {
+     "code": "reserved-name",
+     "message": "Package path is not portable to Windows: \"com¹.txt\""
+    }
+   }
+  },
+  {
+   "input": "LPT³",
+   "result": {
+    "error": {
+     "code": "reserved-name",
+     "message": "Package path is not portable to Windows: \"LPT³\""
+    }
+   }
+  },
+  {
+   "input": "COM0",
+   "result": {
+    "ok": "COM0"
+   }
+  },
+  {
+   "input": "LPT10",
+   "result": {
+    "ok": "LPT10"
+   }
+  },
+  {
+   "input": "CONIN$",
+   "result": {
+    "error": {
+     "code": "reserved-name",
+     "message": "Package path is not portable to Windows: \"CONIN$\""
+    }
+   }
+  },
+  {
+   "input": "conout$.log",
+   "result": {
+    "error": {
+     "code": "reserved-name",
+     "message": "Package path is not portable to Windows: \"conout$.log\""
+    }
+   }
+  },
+  {
+   "input": "console",
+   "result": {
+    "ok": "console"
+   }
+  },
+  {
+   "input": "con. x",
+   "result": {
+    "ok": "con. x"
+   }
+  },
+  {
+   "input": "con. ",
+   "result": {
+    "ok": "con. "
+   }
+  },
+  {
+   "input": "a b",
+   "result": {
+    "ok": "a b"
+   }
+  },
+  {
+   "input": "données/été.ttl",
+   "result": {
+    "ok": "données/été.ttl"
+   }
+  },
+  {
+   "input": "日本語/ファイル.ttl",
+   "result": {
+    "ok": "日本語/ファイル.ttl"
+   }
+  },
+  {
+   "input": "🦁/lion.txt",
+   "result": {
+    "ok": "🦁/lion.txt"
+   }
+  },
+  {
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "result": {
+    "ok": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   }
+  },
+  {
+   "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "result": {
+    "error": {
+     "code": "limit-path-size",
+     "message": "Package path exceeds 240 UTF-8 bytes: \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\""
+    }
+   }
+  },
+  {
+   "input": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+   "result": {
+    "ok": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"
+   }
+  },
+  {
+   "input": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+   "result": {
+    "error": {
+     "code": "limit-path-size",
+     "message": "Package path exceeds 240 UTF-8 bytes: \"ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé\""
+    }
+   }
+  },
+  {
+   "input": "d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d",
+   "result": {
+    "ok": "d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d"
+   }
+  },
+  {
+   "input": "d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d",
+   "result": {
+    "error": {
+     "code": "limit-depth",
+     "message": "Package path exceeds 32 segments: \"d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d\""
+    }
+   }
+  },
+  {
+   "input": "Ω/ﬃ.txt",
+   "result": {
+    "ok": "Ω/ﬃ.txt"
+   }
+  },
+  {
+   "input": "ß",
+   "result": {
+    "ok": "ß"
+   }
+  },
+  {
+   "input": "İ",
+   "result": {
+    "ok": "İ"
+   }
+  },
+  {
+   "input": "Å",
+   "result": {
+    "ok": "Å"
+   }
+  },
+  {
+   "input": "Å",
+   "result": {
+    "ok": "Å"
+   }
+  }
+ ],
+ "collisionKeys": [
+  {
+   "input": "Σ",
+   "key": "σ"
+  },
+  {
+   "input": "ς",
+   "key": "σ"
+  },
+  {
+   "input": "σ",
+   "key": "σ"
+  },
+  {
+   "input": "ΣΑΣ",
+   "key": "σας"
+  },
+  {
+   "input": "ß",
+   "key": "ss"
+  },
+  {
+   "input": "SS",
+   "key": "ss"
+  },
+  {
+   "input": "İ",
+   "key": "i̇"
+  },
+  {
+   "input": "i̇",
+   "key": "i̇"
+  },
+  {
+   "input": "ﬃ",
+   "key": "ffi"
+  },
+  {
+   "input": "Å",
+   "key": "å"
+  },
+  {
+   "input": "Å",
+   "key": "å"
+  },
+  {
+   "input": "Å",
+   "key": "å"
+  },
+  {
+   "input": "Ǆ",
+   "key": "ǆ"
+  },
+  {
+   "input": "ǅ",
+   "key": "ǆ"
+  },
+  {
+   "input": "ǆ",
+   "key": "ǆ"
+  },
+  {
+   "input": "ꭰ",
+   "key": "ꭰ"
+  },
+  {
+   "input": "Ꭰ",
+   "key": "ꭰ"
+  }
+ ],
+ "conflicts": [
+  {
+   "records": [
+    {
+     "path": "a",
+     "kind": "file"
+    },
+    {
+     "path": "b",
+     "kind": "file"
+    }
+   ],
+   "batch": {
+    "ok": true
+   },
+   "tracker": {
+    "ok": true
+   }
+  },
+  {
+   "records": [
+    {
+     "path": "a",
+     "kind": "file"
+    },
+    {
+     "path": "a",
+     "kind": "file"
+    }
+   ],
+   "batch": {
+    "error": {
+     "code": "duplicate-path",
+     "message": "Duplicate normalized package path: a"
+    }
+   },
+   "tracker": {
+    "error": {
+     "code": "duplicate-path",
+     "message": "Duplicate normalized package path: a"
+    }
+   }
+  },
+  {
+   "records": [
+    {
+     "path": "A",
+     "kind": "file"
+    },
+    {
+     "path": "a",
+     "kind": "file"
+    }
+   ],
+   "batch": {
+    "error": {
+     "code": "case-conflict",
+     "message": "Case-insensitive package paths conflict: A and a"
+    }
+   },
+   "tracker": {
+    "error": {
+     "code": "case-conflict",
+     "message": "Case-insensitive package paths conflict: A and a"
+    }
+   }
+  },
+  {
+   "records": [
+    {
+     "path": "café",
+     "kind": "file"
+    },
+    {
+     "path": "café",
+     "kind": "file"
+    }
+   ],
+   "batch": {
+    "error": {
+     "code": "unicode-conflict",
+     "message": "Unicode-equivalent package paths conflict: café and café"
+    }
+   },
+   "tracker": {
+    "error": {
+     "code": "unicode-conflict",
+     "message": "Unicode-equivalent package paths conflict: café and café"
+    }
+   }
+  },
+  {
+   "records": [
+    {
+     "path": "Σ.txt",
+     "kind": "file"
+    },
+    {
+     "path": "ς.txt",
+     "kind": "file"
+    }
+   ],
+   "batch": {
+    "error": {
+     "code": "case-conflict",
+     "message": "Case-insensitive package paths conflict: Σ.txt and ς.txt"
+    }
+   },
+   "tracker": {
+    "error": {
+     "code": "case-conflict",
+     "message": "Case-insensitive package paths conflict: Σ.txt and ς.txt"
+    }
+   }
+  },
+  {
+   "records": [
+    {
+     "path": "ß.txt",
+     "kind": "file"
+    },
+    {
+     "path": "SS.txt",
+     "kind": "file"
+    }
+   ],
+   "batch": {
+    "error": {
+     "code": "case-conflict",
+     "message": "Case-insensitive package paths conflict: ß.txt and SS.txt"
+    }
+   },
+   "tracker": {
+    "error": {
+     "code": "case-conflict",
+     "message": "Case-insensitive package paths conflict: ß.txt and SS.txt"
+    }
+   }
+  },
+  {
+   "records": [
+    {
+     "path": "İ.txt",
+     "kind": "file"
+    },
+    {
+     "path": "i̇.txt",
+     "kind": "file"
+    }
+   ],
+   "batch": {
+    "error": {
+     "code": "case-conflict",
+     "message": "Case-insensitive package paths conflict: İ.txt and i̇.txt"
+    }
+   },
+   "tracker": {
+    "error": {
+     "code": "case-conflict",
+     "message": "Case-insensitive package paths conflict: İ.txt and i̇.txt"
+    }
+   }
+  },
+  {
+   "records": [
+    {
+     "path": "a",
+     "kind": "file"
+    },
+    {
+     "path": "a/b",
+     "kind": "file"
+    }
+   ],
+   "batch": {
+    "error": {
+     "code": "conflicting-path",
+     "message": "File path a conflicts with descendant a/b"
+    }
+   },
+   "tracker": {
+    "error": {
+     "code": "conflicting-path",
+     "message": "File path a conflicts with descendant a/b"
+    }
+   }
+  },
+  {
+   "records": [
+    {
+     "path": "a/b",
+     "kind": "file"
+    },
+    {
+     "path": "a",
+     "kind": "file"
+    }
+   ],
+   "batch": {
+    "error": {
+     "code": "conflicting-path",
+     "message": "File path a conflicts with descendant a/b"
+    }
+   },
+   "tracker": {
+    "error": {
+     "code": "conflicting-path",
+     "message": "File path a conflicts with descendant a/b"
+    }
+   }
+  },
+  {
+   "records": [
+    {
+     "path": "a",
+     "kind": "directory"
+    },
+    {
+     "path": "a/b",
+     "kind": "file"
+    }
+   ],
+   "batch": {
+    "ok": true
+   },
+   "tracker": {
+    "ok": true
+   }
+  },
+  {
+   "records": [
+    {
+     "path": "x/Y/z",
+     "kind": "file"
+    },
+    {
+     "path": "x/y",
+     "kind": "directory"
+    }
+   ],
+   "batch": {
+    "ok": true
+   },
+   "tracker": {
+    "ok": true
+   }
+  },
+  {
+   "records": [
+    {
+     "path": "Å",
+     "kind": "file"
+    },
+    {
+     "path": "Å",
+     "kind": "file"
+    }
+   ],
+   "batch": {
+    "error": {
+     "code": "unicode-conflict",
+     "message": "Unicode-equivalent package paths conflict: Å and Å"
+    }
+   },
+   "tracker": {
+    "error": {
+     "code": "unicode-conflict",
+     "message": "Unicode-equivalent package paths conflict: Å and Å"
+    }
+   }
+  }
+ ]
+}

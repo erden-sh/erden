@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { promises as fs, type BigIntStats, type Stats } from 'node:fs';
+import { constants, promises as fs, type BigIntStats, type Stats } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, parse, relative, resolve, sep } from 'node:path';
 
@@ -47,7 +47,12 @@ export interface PackageExtractionOperations {
     readonly rename: typeof fs.rename;
     readonly rm: typeof fs.rm;
     readonly rmdir: typeof fs.rmdir;
-    readonly chmod: typeof fs.chmod;
+    /**
+     * Sets the mode through an open handle: a directory opened with `O_DIRECTORY | O_NOFOLLOW` whose identity was
+     * checked, or a staged file's exclusive handle before it closes. A path-based chmod would follow a symlink swapped
+     * in for the path. The path is for diagnostics and test injection only.
+     */
+    readonly chmod: (handle: FileHandle, path: string, mode: number) => Promise<void>;
     readonly enforcePosixModes: boolean;
     readonly token: () => string;
 }
@@ -73,7 +78,9 @@ const nodeExtractionOperations: PackageExtractionOperations = Object.freeze({
     rename: fs.rename,
     rm: fs.rm,
     rmdir: fs.rmdir,
-    chmod: fs.chmod,
+    chmod: async (handle: FileHandle, _path: string, mode: number) => {
+        await handle.chmod(mode);
+    },
     enforcePosixModes: process.platform !== 'win32',
     token: randomUUID,
 });
@@ -239,6 +246,33 @@ async function captureCreatedDirectory(
     }
 }
 
+/**
+ * How a created directory is opened to set its mode: never through a final symlink. Windows has no directory handles
+ * and no POSIX directory modes, so there the mode is left as created.
+ */
+const DIRECTORY_MODE_OPEN_FLAGS =
+    process.platform === 'win32' ? undefined : constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
+
+async function setOwnedDirectoryMode(
+    operations: PackageExtractionOperations,
+    directory: OwnedDirectory,
+    mode: 0o700 | 0o755,
+): Promise<void> {
+    if (DIRECTORY_MODE_OPEN_FLAGS === undefined) {
+        return;
+    }
+    const handle = await operations.open(directory.path, DIRECTORY_MODE_OPEN_FLAGS);
+    try {
+        if (!sameIdentity(identityFromStats(await operations.stat(handle), 'directory'), directory.identity)) {
+            throw new Error('the opened directory is not the created one');
+        }
+        await operations.chmod(handle, directory.path, mode);
+    } finally {
+        // Directly, not through operations.close: the staged-file close a caller injects faults into stays the only one.
+        await handle.close().catch(() => undefined);
+    }
+}
+
 async function finalizeOwnedDirectoryMode(
     operations: PackageExtractionOperations,
     directory: OwnedDirectory,
@@ -246,7 +280,9 @@ async function finalizeOwnedDirectoryMode(
 ): Promise<void> {
     let chmodError: unknown;
     try {
-        await operations.chmod(directory.path, mode);
+        // Only through a handle bound to the captured identity: a directory swapped for a symlink or another directory
+        // is never touched, and the identity check below rejects it.
+        await setOwnedDirectoryMode(operations, directory, mode);
     } catch (error) {
         chmodError = error;
     }
@@ -708,10 +744,11 @@ class StagingSink implements PackageArchiveSink {
         try {
             await this.#operations.sync(handle);
             const identity = identityFromStats(await this.#operations.stat(handle), 'file');
+            const mode = this.#activeMode ?? 0o600;
+            // On the handle this invocation created exclusively, not the path, which a symlink may have replaced.
+            await this.#operations.chmod(handle, physical, mode);
             await this.#operations.close(handle);
             this.#handle = undefined;
-            await this.#operations.chmod(physical, this.#activeMode ?? 0o600);
-            const mode = this.#activeMode ?? 0o600;
             const file: OwnedFile = { logicalPath: path, path: physical, identity, byteSize, sha256, mode };
             if (!(await matchesOwnedFile(this.#operations, file))) {
                 throw new PackageCodecError('extraction-io', 'A staged package file changed while it was written');
