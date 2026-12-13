@@ -22,7 +22,7 @@ import {
     portedProblems,
     readPorted,
     rustComments,
-    wholeWord,
+    mentionsName,
 } from '../../native-cli/qualification/ported.mjs';
 import { checkedFront } from '../../release/build-cli-archive.mjs';
 import {
@@ -234,6 +234,11 @@ test('an upstream name matches unless a name character touches it, in every comm
         ['@iarna/toml', '@iarna/toml-x'],
         ['n3', 'n3x'],
         ['n3', 'n3-<n>'],
+        // Unicode look-alikes are not the ASCII letters: fullwidth N, long s for s, dotless i for i.
+        ['n3', '\uff2e3'],
+        ['n3', '\uff4e3'],
+        ['semver', '\u017femver'],
+        ['rdf-canonize', 'rdf-canon\u0131ze'],
         ['semver', 'node-semver'],
     ]) {
         for (const wrap of wrappers) {
@@ -253,6 +258,15 @@ test('an upstream name matches unless a name character touches it, in every comm
         ['semver', 'Semver'],
         ['node-semver', 'node-semver'],
         ['node-semver', 'Node-Semver'],
+        // Non-ASCII neighbors are boundaries, even ones that fold to ASCII letters under Unicode case folding: the
+        // Kelvin sign, long s, the Turkish dotted and dotless i, and fullwidth letters.
+        ['n3', '\u212an3'],
+        ['n3', 'n3\u017f'],
+        ['n3', '\u0130n3'],
+        ['n3', 'n3\u0131'],
+        ['n3', '\uff2en3'],
+        ['n3', 'n3\uff4e'],
+        ['semver', '\u212aSemver\u017f'],
     ]) {
         for (const wrap of wrappers) {
             rows.push({ name, comment: wrap(text), found: true });
@@ -261,7 +275,7 @@ test('an upstream name matches unless a name character touches it, in every comm
     for (const { name, comment, found } of rows) {
         const comments = rustComments(comment);
         assert.equal(comments.length, 1, comment);
-        const matched = wholeWord(name).test(comments[0].text);
+        const matched = mentionsName(comments[0].text, name);
         assert.equal(matched, found, `${name} in ${JSON.stringify(comment)}`);
         // Every comment the earlier matcher found is still found, unless the table lists it as another name.
         if (oldWholeWord(name).test(comment) && !matched) {
@@ -284,10 +298,18 @@ test('an upstream name matches exactly where the boundary rule says, for random 
             character === '-'
         );
     }
+    // ASCII A-Z lowered one UTF-16 unit at a time; nothing else changes, so indexes stay those of `text`.
+    function fold(text) {
+        let folded = '';
+        for (let index = 0; index < text.length; index += 1) {
+            const code = text.charCodeAt(index);
+            folded += code >= 65 && code <= 90 ? String.fromCharCode(code + 32) : text[index];
+        }
+        return folded;
+    }
     function oracle(text, name) {
-        const lowerText = text.toLowerCase();
-        const lowerName = name.toLowerCase();
-        assert.equal(lowerText.length, text.length);
+        const lowerText = fold(text);
+        const lowerName = fold(name);
         for (let start = lowerText.indexOf(lowerName); start !== -1; start = lowerText.indexOf(lowerName, start + 1)) {
             if (start > 0 && nameCharacter(text[start - 1])) {
                 continue;
@@ -318,7 +340,27 @@ test('an upstream name matches exactly where the boundary rule says, for random 
         return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
     }
     const printable = Array.from({ length: 95 }, (_, index) => String.fromCharCode(32 + index));
-    const unicode = ['é', 'ß', 'λ', '—', '“', '”', ' ', '​', '中', '🦀', '\n', '\t'];
+    const unicode = [
+        'é',
+        'ß',
+        'λ',
+        '\u212a',
+        '\u017f',
+        '\u0131',
+        '\u0130',
+        '\uff2e',
+        '\uff4e',
+        '\uff13',
+        '—',
+        '“',
+        '”',
+        ' ',
+        '​',
+        '中',
+        '🦀',
+        '\n',
+        '\t',
+    ];
     // Characters near the boundary, drawn more often so `@scope/`, dots and touching name characters come up.
     const pointed = ['@', '/', '.', '-', '_', 'a', 'Z', '0', ' ', '`', '*', '!'];
     function context(length, names) {
@@ -358,12 +400,11 @@ test('an upstream name matches exactly where the boundary rule says, for random 
     }
     const seen = { found: 0, missed: 0 };
     for (const name of names) {
-        const pattern = wholeWord(name);
         for (let round = 0; round < 5000; round += 1) {
             const text = `${context(Math.floor(random() * 6), names)}${cased(name)}${context(Math.floor(random() * 6), names)}`;
             const expected = oracle(text, name);
             seen[expected ? 'found' : 'missed'] += 1;
-            assert.equal(pattern.test(text), expected, `${name} in ${JSON.stringify(text)}`);
+            assert.equal(mentionsName(text, name), expected, `${name} in ${JSON.stringify(text)}`);
         }
     }
     // Both outcomes come up often, so the comparison covers each side of the rule.

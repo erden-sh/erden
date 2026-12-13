@@ -4,7 +4,7 @@
 //
 // The comments of every Rust file under a native-* crate's src/ are read with string and character literals skipped,
 // so a generated fixture's text never counts. A file is a problem when its comments
-// - name an entry's upstream (its package name or one of its `aliases`, as `wholeWord` matches) and the entry neither lists it in `files` nor
+// - name an entry's upstream (its package name or one of its `aliases`, as `mentionsName` matches) and the entry neither lists it in `files` nor
 //   explains it in `references`;
 // - say code was ported, translated, adapted, derived, copied or taken from, or is a port of, a source that is neither
 //   Erden's own (an `@erden/` package, or a path that exists in this repository, as `ownSource` decides) nor named by
@@ -68,7 +68,7 @@ function escapeRegExp(text) {
 }
 
 /**
- * `name` as a mention in comment text, case ignored, because prose capitalizes names (`N3.js`, `YAML`). Letters,
+ * Whether `text` mentions `name`, ASCII case ignored, because prose capitalizes names (`N3.js`, `YAML`). Letters,
  * digits, `.`, `_` and `-` make up npm names, so none may come right before the name, and none but `.` right after it:
  * `yaml` is not found in `js-yaml`, `pnpm-lock.yaml` or `yaml-language`. Every other neighbor is a boundary (`//n3`,
  * `/n3`, `n3@latest`, `n3/lib`, `(n3)`, `` `n3` ``), and a `.` after the name always ends it (`n3.`, `n3.js`,
@@ -76,14 +76,25 @@ function escapeRegExp(text) {
  * right after `@<scope>/` is part of a scoped package (`toml` in `@iarna/toml`), which matches only as its own whole
  * `@scope/name`.
  */
-export function wholeWord(name) {
-    return new RegExp(`${nameStart(name)}(?![A-Za-z0-9_-])`, 'iu');
+export function mentionsName(text, name) {
+    return new RegExp(`${nameStart(name)}(?![a-z0-9_-])`, 'u').test(asciiLower(text));
 }
 
-// `name` where a mention may start: wholeWord's left boundary and scope exception.
+// `text` with ASCII A-Z lowered and every other character kept. Case-insensitive regular expressions also fold Unicode
+// (the Kelvin sign to `k`, long s to `s`), which would let a non-ASCII neighbor count as a name character.
+export function asciiLower(text) {
+    let lowered = '';
+    for (const character of text) {
+        const code = character.codePointAt(0);
+        lowered += code >= 65 && code <= 90 ? String.fromCodePoint(code + 32) : character;
+    }
+    return lowered;
+}
+
+// `name`, ASCII-lowered, where a mention may start: mentionsName's left boundary and scope exception.
 function nameStart(name) {
-    const scope = name.startsWith('@') ? '' : '(?<!@[A-Za-z0-9._-]+/)';
-    return `(?<![A-Za-z0-9._-])${scope}${escapeRegExp(name)}`;
+    const scope = name.startsWith('@') ? '' : '(?<!@[a-z0-9._-]+/)';
+    return `(?<![a-z0-9._-])${scope}${escapeRegExp(asciiLower(name))}`;
 }
 
 /** The comments of Rust source `text`, each with its line, string, raw string and character literals skipped. */
@@ -300,7 +311,7 @@ export function portedProblems(root = repository, { sourceRoot = root } = {}) {
             ),
         ].map((name) => ({ key, entry, name })),
     );
-    const known = new Set(named.map(({ name }) => name.toLowerCase()));
+    const known = new Set(named.map(({ name }) => asciiLower(name)));
     const mentions = ported.mentions ?? {};
     for (const [name, files] of Object.entries(mentions)) {
         for (const file of Object.keys(files)) {
@@ -310,17 +321,17 @@ export function portedProblems(root = repository, { sourceRoot = root } = {}) {
         }
     }
     const versioned = lockedNpmPackages(root)
-        .filter((name) => !known.has(name.toLowerCase()))
+        .filter((name) => !known.has(asciiLower(name)))
         .map((name) => ({
             name,
-            pattern: new RegExp(`${nameStart(name)}(?:@| v?)\\d+\\.\\d+\\.\\d+`, 'iu'),
+            pattern: new RegExp(`${nameStart(name)}(?:@| v?)\\d+\\.\\d+\\.\\d+`, 'u'),
         }));
     for (const file of nativeRustFiles(root)) {
         const comments = rustComments(readFileSync(join(root, file), 'utf8'));
         const reported = new Set();
         for (const { key, entry, name } of named) {
             const listed = (entry.files ?? []).includes(file) || Object.hasOwn(entry.references ?? {}, file);
-            const mention = comments.find((comment) => wholeWord(name).test(comment.text));
+            const mention = comments.find((comment) => mentionsName(comment.text, name));
             if (!listed && mention !== undefined && !reported.has(key)) {
                 reported.add(key);
                 problems.push(`${file}:${String(mention.line)} names ${name}, but ${key} does not list ${file}`);
@@ -333,15 +344,14 @@ export function portedProblems(root = repository, { sourceRoot = root } = {}) {
                 if (/\b(?:not|never)\s+$/u.test(comment.text.slice(0, match.index))) {
                     continue;
                 }
-                const lower = source.toLowerCase();
-                if (!ownSource(source, sourceRoot) && ![...known].some((name) => wholeWord(name).test(lower))) {
+                if (!ownSource(source, sourceRoot) && ![...known].some((name) => mentionsName(source, name))) {
                     problems.push(
                         `${file}:${String(comment.line)} says code came from "${source.trim()}", which no ported/PORTED.json entry names`,
                     );
                 }
             }
             for (const { name, pattern } of versioned) {
-                if (pattern.test(comment.text) && !Object.hasOwn(mentions[name] ?? {}, file)) {
+                if (pattern.test(asciiLower(comment.text)) && !Object.hasOwn(mentions[name] ?? {}, file)) {
                     problems.push(
                         `${file}:${String(comment.line)} names ${name} at an exact version, which no ported/PORTED.json entry names`,
                     );
