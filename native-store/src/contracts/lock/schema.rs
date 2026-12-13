@@ -282,7 +282,8 @@ fn closed<'a>(value: &'a Value, keys: &[&str]) -> Option<Vec<&'a Value>> {
     Some(out)
 }
 
-/// A string value as text, a lone surrogate read as U+FFFD (as the lock port has always read it).
+/// A string value as text, a lone surrogate read as U+FFFD: what `new URL` makes of it (a USVString), so the
+/// preliminary registry-origin check sees what Node.js sees. The schema's fields go through [`checked`].
 fn string(value: &Value) -> Option<std::borrow::Cow<'_, str>> {
     match value {
         Value::String(text) => Some(std::borrow::Cow::Borrowed(text)),
@@ -291,7 +292,11 @@ fn string(value: &Value) -> Option<std::borrow::Cow<'_, str>> {
     }
 }
 
+/// A schema string: `isBoundedLockfileScalar` (or the field's pattern) refuses a string with a lone surrogate first.
 fn checked(value: &Value, rule: fn(&str) -> bool) -> Option<String> {
+    if matches!(value, Value::IllFormed(_)) {
+        return None;
+    }
     let text = string(value)?;
     rule(&text).then(|| text.into_owned())
 }
@@ -412,10 +417,8 @@ fn lockfile(value: &Value) -> Option<LockfileV1> {
     }
     let registry_origin = match fields[1] {
         Value::Null => None,
-        value => match string(value) {
-            Some(origin) if lock_registry_origin(&origin) == Ok(true) => Some(origin.into_owned()),
-            _ => return None,
-        },
+        Value::String(origin) if lock_registry_origin(origin) == Ok(true) => Some(origin.clone()),
+        _ => return None,
     };
     let root = closed(fields[3], &["canonicalIri", "alias"])?;
     let counts = closed(
