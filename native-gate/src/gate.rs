@@ -467,7 +467,8 @@ fn check_unguarded(dir: &Path, prov_dir: &Path) -> Result<Output, Refusal> {
     let has_citations = report["stages"]["citations"]["details"]["citations"]
         .as_array()
         .is_some_and(|items| !items.is_empty());
-    let stdout = format!("{}\n", canonical(&report)).into_bytes();
+    // The report as report.ts writes it: JavaScript objects rebuilt from sorted keys.
+    let stdout = format!("{}\n", crate::canonical::canonical_js(&report)).into_bytes();
     let stderr = if failed {
         crate::recovery::check_failed("check", &report).unwrap_or_default()
     } else {

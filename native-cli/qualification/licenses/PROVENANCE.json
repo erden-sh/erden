@@ -1,4 +1,96 @@
 {
+    "geo-traits@0.3.0": {
+        "repository": "https://github.com/georust/geo",
+        "commit": "4516cec59e0cbd832ac7f0e00204758e6f8bd3e4",
+        "pathInVcs": "geo-traits",
+        "commitSource": ".cargo_vcs_info.json of the published crate",
+        "files": {
+            "LICENSE-APACHE": {
+                "url": "https://raw.githubusercontent.com/georust/geo/4516cec59e0cbd832ac7f0e00204758e6f8bd3e4/LICENSE-APACHE",
+                "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+            },
+            "LICENSE-MIT": {
+                "url": "https://raw.githubusercontent.com/georust/geo/4516cec59e0cbd832ac7f0e00204758e6f8bd3e4/LICENSE-MIT",
+                "sha256": "2f8267b247fd81e9555a2e196e119a5b341bcae21011cd93985c312f1312f727"
+            }
+        }
+    },
+    "geo-types@0.7.19": {
+        "repository": "https://github.com/georust/geo",
+        "commit": "981be9feea12cdede572fb252064536cb8b287b1",
+        "pathInVcs": "geo-types",
+        "commitSource": ".cargo_vcs_info.json of the published crate",
+        "files": {
+            "LICENSE-APACHE": {
+                "url": "https://raw.githubusercontent.com/georust/geo/981be9feea12cdede572fb252064536cb8b287b1/LICENSE-APACHE",
+                "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+            },
+            "LICENSE-MIT": {
+                "url": "https://raw.githubusercontent.com/georust/geo/981be9feea12cdede572fb252064536cb8b287b1/LICENSE-MIT",
+                "sha256": "2f8267b247fd81e9555a2e196e119a5b341bcae21011cd93985c312f1312f727"
+            }
+        }
+    },
+    "geo@0.31.0": {
+        "repository": "https://github.com/georust/geo",
+        "commit": "daf0515b0317b93480020a8cfb1dc7b46a4526ad",
+        "pathInVcs": "geo",
+        "commitSource": ".cargo_vcs_info.json of the published crate",
+        "files": {
+            "LICENSE-APACHE": {
+                "url": "https://raw.githubusercontent.com/georust/geo/daf0515b0317b93480020a8cfb1dc7b46a4526ad/LICENSE-APACHE",
+                "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+            },
+            "LICENSE-MIT": {
+                "url": "https://raw.githubusercontent.com/georust/geo/daf0515b0317b93480020a8cfb1dc7b46a4526ad/LICENSE-MIT",
+                "sha256": "2f8267b247fd81e9555a2e196e119a5b341bcae21011cd93985c312f1312f727"
+            }
+        }
+    },
+    "i_overlay@4.0.7": {
+        "repository": "https://github.com/iShape-Rust/iOverlay",
+        "commit": "a071220dfc6095edb82426b880a4019db3ea67b5",
+        "pathInVcs": "iOverlay",
+        "commitSource": ".cargo_vcs_info.json of the published crate",
+        "files": {
+            "LICENSE": {
+                "url": "https://raw.githubusercontent.com/iShape-Rust/iOverlay/a071220dfc6095edb82426b880a4019db3ea67b5/LICENSE",
+                "sha256": "260cc580f53a756821a0f35475e2cd6da790f8fed0efc058252fe1bed8f2689e"
+            }
+        }
+    },
+    "oxigraph@0.5.9": {
+        "repository": "https://github.com/oxigraph/oxigraph",
+        "commit": "d6f5b98941f4b0d1f09d8ce822929670a6a359a6",
+        "pathInVcs": "lib/oxigraph",
+        "commitSource": ".cargo_vcs_info.json of the published crate",
+        "files": {
+            "LICENSE-APACHE": {
+                "url": "https://raw.githubusercontent.com/oxigraph/oxigraph/d6f5b98941f4b0d1f09d8ce822929670a6a359a6/LICENSE-APACHE",
+                "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+            },
+            "LICENSE-MIT": {
+                "url": "https://raw.githubusercontent.com/oxigraph/oxigraph/d6f5b98941f4b0d1f09d8ce822929670a6a359a6/LICENSE-MIT",
+                "sha256": "1f4f6736adc52ebfda18bb84947e0ef492bd86a408c0e83872efb75ed5e02838"
+            }
+        }
+    },
+    "oxjsonld@0.2.5": {
+        "repository": "https://github.com/oxigraph/oxigraph",
+        "commit": "55c13d4df0156cd729810644402d8019d3d4de0a",
+        "pathInVcs": "lib/oxjsonld",
+        "commitSource": ".cargo_vcs_info.json of the published crate",
+        "files": {
+            "LICENSE-APACHE": {
+                "url": "https://raw.githubusercontent.com/oxigraph/oxigraph/55c13d4df0156cd729810644402d8019d3d4de0a/LICENSE-APACHE",
+                "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+            },
+            "LICENSE-MIT": {
+                "url": "https://raw.githubusercontent.com/oxigraph/oxigraph/55c13d4df0156cd729810644402d8019d3d4de0a/LICENSE-MIT",
+                "sha256": "1f4f6736adc52ebfda18bb84947e0ef492bd86a408c0e83872efb75ed5e02838"
+            }
+        }
+    },
     "oxrdf@0.3.3": {
         "repository": "https://github.com/oxigraph/oxigraph",
         "commit": "4f8e1d890eee73062eaf809b779ed1b276aa11d4",
@@ -15,11 +107,234 @@
             }
         }
     },
+    "oxrdfio@0.2.5": {
+        "repository": "https://github.com/oxigraph/oxigraph",
+        "commit": "55c13d4df0156cd729810644402d8019d3d4de0a",
+        "pathInVcs": "lib/oxrdfio",
+        "commitSource": ".cargo_vcs_info.json of the published crate",
+        "files": {
+            "LICENSE-APACHE": {
+                "url": "https://raw.githubusercontent.com/oxigraph/oxigraph/55c13d4df0156cd729810644402d8019d3d4de0a/LICENSE-APACHE",
+                "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+            },
+            "LICENSE-MIT": {
+                "url": "https://raw.githubusercontent.com/oxigraph/oxigraph/55c13d4df0156cd729810644402d8019d3d4de0a/LICENSE-MIT",
+                "sha256": "1f4f6736adc52ebfda18bb84947e0ef492bd86a408c0e83872efb75ed5e02838"
+            }
+        }
+    },
+    "oxrdfxml@0.2.3": {
+        "repository": "https://github.com/oxigraph/oxigraph",
+        "commit": "4f8e1d890eee73062eaf809b779ed1b276aa11d4",
+        "pathInVcs": "lib/oxrdfxml",
+        "commitSource": ".cargo_vcs_info.json of the published crate",
+        "files": {
+            "LICENSE-APACHE": {
+                "url": "https://raw.githubusercontent.com/oxigraph/oxigraph/4f8e1d890eee73062eaf809b779ed1b276aa11d4/LICENSE-APACHE",
+                "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+            },
+            "LICENSE-MIT": {
+                "url": "https://raw.githubusercontent.com/oxigraph/oxigraph/4f8e1d890eee73062eaf809b779ed1b276aa11d4/LICENSE-MIT",
+                "sha256": "1f4f6736adc52ebfda18bb84947e0ef492bd86a408c0e83872efb75ed5e02838"
+            }
+        }
+    },
+    "oxsdatatypes@0.2.2": {
+        "repository": "https://github.com/oxigraph/oxigraph",
+        "commit": "0a6f4b3bce38cd628911558cf6c7a37e6dcb9704",
+        "pathInVcs": "lib/oxsdatatypes",
+        "commitSource": ".cargo_vcs_info.json of the published crate",
+        "files": {
+            "LICENSE-APACHE": {
+                "url": "https://raw.githubusercontent.com/oxigraph/oxigraph/0a6f4b3bce38cd628911558cf6c7a37e6dcb9704/LICENSE-APACHE",
+                "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+            },
+            "LICENSE-MIT": {
+                "url": "https://raw.githubusercontent.com/oxigraph/oxigraph/0a6f4b3bce38cd628911558cf6c7a37e6dcb9704/LICENSE-MIT",
+                "sha256": "1f4f6736adc52ebfda18bb84947e0ef492bd86a408c0e83872efb75ed5e02838"
+            }
+        }
+    },
+    "oxttl@0.2.3": {
+        "repository": "https://github.com/oxigraph/oxigraph",
+        "commit": "4f8e1d890eee73062eaf809b779ed1b276aa11d4",
+        "pathInVcs": "lib/oxttl",
+        "commitSource": ".cargo_vcs_info.json of the published crate",
+        "files": {
+            "LICENSE-APACHE": {
+                "url": "https://raw.githubusercontent.com/oxigraph/oxigraph/4f8e1d890eee73062eaf809b779ed1b276aa11d4/LICENSE-APACHE",
+                "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+            },
+            "LICENSE-MIT": {
+                "url": "https://raw.githubusercontent.com/oxigraph/oxigraph/4f8e1d890eee73062eaf809b779ed1b276aa11d4/LICENSE-MIT",
+                "sha256": "1f4f6736adc52ebfda18bb84947e0ef492bd86a408c0e83872efb75ed5e02838"
+            }
+        }
+    },
+    "pdqselect@0.1.0": {
+        "repository": null,
+        "commit": null,
+        "pathInVcs": null,
+        "commitSource": "none: neither pdqselect 0.1.0 nor 0.1.1 has .cargo_vcs_info.json, a repository field, or a license file, and its crates.io owner has no public repository for it",
+        "note": "Declared Apache-2.0/MIT; Apache-2.0 is selected and the text is the Apache Software Foundation's canonical one, which has no fields to fill in.",
+        "files": {
+            "LICENSE-APACHE": {
+                "url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+                "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+            }
+        }
+    },
+    "rstar@0.10.0": {
+        "repository": "https://github.com/georust/rstar",
+        "commit": "d454a5654b5e5064b854c3b880e0f5782e90a6cb",
+        "pathInVcs": "rstar",
+        "commitSource": ".cargo_vcs_info.json of the published crate",
+        "files": {
+            "LICENSE-APACHE": {
+                "url": "https://raw.githubusercontent.com/georust/rstar/d454a5654b5e5064b854c3b880e0f5782e90a6cb/LICENSE-APACHE",
+                "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+            },
+            "LICENSE-MIT": {
+                "url": "https://raw.githubusercontent.com/georust/rstar/d454a5654b5e5064b854c3b880e0f5782e90a6cb/LICENSE-MIT",
+                "sha256": "9b3a76c27bac8f3e0ff2d1f64f65941c50310ae3ff69318cea230bd4a36822c5"
+            }
+        }
+    },
+    "rstar@0.11.0": {
+        "repository": "https://github.com/georust/rstar",
+        "commit": "bfea7bf9edcced003ed7ca5e468b36ef8fcf1f72",
+        "pathInVcs": "rstar",
+        "commitSource": ".cargo_vcs_info.json of the published crate",
+        "files": {
+            "LICENSE-APACHE": {
+                "url": "https://raw.githubusercontent.com/georust/rstar/bfea7bf9edcced003ed7ca5e468b36ef8fcf1f72/LICENSE-APACHE",
+                "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+            },
+            "LICENSE-MIT": {
+                "url": "https://raw.githubusercontent.com/georust/rstar/bfea7bf9edcced003ed7ca5e468b36ef8fcf1f72/LICENSE-MIT",
+                "sha256": "9b3a76c27bac8f3e0ff2d1f64f65941c50310ae3ff69318cea230bd4a36822c5"
+            }
+        }
+    },
+    "rstar@0.12.2": {
+        "repository": "https://github.com/georust/rstar",
+        "commit": "c8c5bf9e41468281d030869d409e3f67f1aaf5b7",
+        "pathInVcs": "rstar",
+        "commitSource": ".cargo_vcs_info.json of the published crate",
+        "files": {
+            "LICENSE-APACHE": {
+                "url": "https://raw.githubusercontent.com/georust/rstar/c8c5bf9e41468281d030869d409e3f67f1aaf5b7/LICENSE-APACHE",
+                "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+            },
+            "LICENSE-MIT": {
+                "url": "https://raw.githubusercontent.com/georust/rstar/c8c5bf9e41468281d030869d409e3f67f1aaf5b7/LICENSE-MIT",
+                "sha256": "9b3a76c27bac8f3e0ff2d1f64f65941c50310ae3ff69318cea230bd4a36822c5"
+            }
+        }
+    },
+    "rstar@0.8.4": {
+        "repository": "https://github.com/Stoeoef/rstar",
+        "commit": "dcb9b849b735fee0a05486ac2c0b48b70703c6ad",
+        "pathInVcs": "",
+        "commitSource": ".cargo_vcs_info.json of the published crate",
+        "files": {
+            "LICENSE-APACHE": {
+                "url": "https://raw.githubusercontent.com/Stoeoef/rstar/dcb9b849b735fee0a05486ac2c0b48b70703c6ad/LICENSE-APACHE",
+                "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+            },
+            "LICENSE-MIT": {
+                "url": "https://raw.githubusercontent.com/Stoeoef/rstar/dcb9b849b735fee0a05486ac2c0b48b70703c6ad/LICENSE-MIT",
+                "sha256": "9b3a76c27bac8f3e0ff2d1f64f65941c50310ae3ff69318cea230bd4a36822c5"
+            }
+        }
+    },
+    "rstar@0.9.3": {
+        "repository": "https://github.com/georust/rstar",
+        "commit": "50d6d32beab29acd69e1c6701b3d7d24fc697a8b",
+        "pathInVcs": "rstar",
+        "commitSource": ".cargo_vcs_info.json of the published crate",
+        "files": {
+            "LICENSE-APACHE": {
+                "url": "https://raw.githubusercontent.com/georust/rstar/50d6d32beab29acd69e1c6701b3d7d24fc697a8b/LICENSE-APACHE",
+                "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+            },
+            "LICENSE-MIT": {
+                "url": "https://raw.githubusercontent.com/georust/rstar/50d6d32beab29acd69e1c6701b3d7d24fc697a8b/LICENSE-MIT",
+                "sha256": "9b3a76c27bac8f3e0ff2d1f64f65941c50310ae3ff69318cea230bd4a36822c5"
+            }
+        }
+    },
+    "sparesults@0.3.3": {
+        "repository": "https://github.com/oxigraph/oxigraph",
+        "commit": "4f8e1d890eee73062eaf809b779ed1b276aa11d4",
+        "pathInVcs": "lib/sparesults",
+        "commitSource": ".cargo_vcs_info.json of the published crate",
+        "files": {
+            "LICENSE-APACHE": {
+                "url": "https://raw.githubusercontent.com/oxigraph/oxigraph/4f8e1d890eee73062eaf809b779ed1b276aa11d4/LICENSE-APACHE",
+                "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+            },
+            "LICENSE-MIT": {
+                "url": "https://raw.githubusercontent.com/oxigraph/oxigraph/4f8e1d890eee73062eaf809b779ed1b276aa11d4/LICENSE-MIT",
+                "sha256": "1f4f6736adc52ebfda18bb84947e0ef492bd86a408c0e83872efb75ed5e02838"
+            }
+        }
+    },
+    "spareval@0.2.6": {
+        "repository": "https://github.com/oxigraph/oxigraph",
+        "commit": "45e892308368d8b2c271d06dc04de17dfb6de80f",
+        "pathInVcs": "lib/spareval",
+        "commitSource": ".cargo_vcs_info.json of the published crate",
+        "note": "native-query/vendor/spareval is a patched copy of this crate (license-policy.json `vendored`); its texts are the published crate's.",
+        "files": {
+            "LICENSE-APACHE": {
+                "url": "https://raw.githubusercontent.com/oxigraph/oxigraph/45e892308368d8b2c271d06dc04de17dfb6de80f/LICENSE-APACHE",
+                "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+            },
+            "LICENSE-MIT": {
+                "url": "https://raw.githubusercontent.com/oxigraph/oxigraph/45e892308368d8b2c271d06dc04de17dfb6de80f/LICENSE-MIT",
+                "sha256": "1f4f6736adc52ebfda18bb84947e0ef492bd86a408c0e83872efb75ed5e02838"
+            }
+        }
+    },
     "spargebra@0.4.6": {
         "repository": "https://github.com/oxigraph/oxigraph",
         "commit": "45e892308368d8b2c271d06dc04de17dfb6de80f",
         "pathInVcs": "lib/spargebra",
         "commitSource": ".cargo_vcs_info.json of the published crate",
+        "files": {
+            "LICENSE-APACHE": {
+                "url": "https://raw.githubusercontent.com/oxigraph/oxigraph/45e892308368d8b2c271d06dc04de17dfb6de80f/LICENSE-APACHE",
+                "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+            },
+            "LICENSE-MIT": {
+                "url": "https://raw.githubusercontent.com/oxigraph/oxigraph/45e892308368d8b2c271d06dc04de17dfb6de80f/LICENSE-MIT",
+                "sha256": "1f4f6736adc52ebfda18bb84947e0ef492bd86a408c0e83872efb75ed5e02838"
+            }
+        }
+    },
+    "spargeo@0.5.5": {
+        "repository": "https://github.com/oxigraph/oxigraph",
+        "commit": "8e752ed77e744d45b60c45156ccc213f1ccebd7c",
+        "pathInVcs": "lib/spargeo",
+        "commitSource": ".cargo_vcs_info.json of the published crate",
+        "files": {
+            "LICENSE-APACHE": {
+                "url": "https://raw.githubusercontent.com/oxigraph/oxigraph/8e752ed77e744d45b60c45156ccc213f1ccebd7c/LICENSE-APACHE",
+                "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+            },
+            "LICENSE-MIT": {
+                "url": "https://raw.githubusercontent.com/oxigraph/oxigraph/8e752ed77e744d45b60c45156ccc213f1ccebd7c/LICENSE-MIT",
+                "sha256": "1f4f6736adc52ebfda18bb84947e0ef492bd86a408c0e83872efb75ed5e02838"
+            }
+        }
+    },
+    "sparopt@0.3.6": {
+        "repository": "https://github.com/oxigraph/oxigraph",
+        "commit": "45e892308368d8b2c271d06dc04de17dfb6de80f",
+        "pathInVcs": "lib/sparopt",
+        "commitSource": ".cargo_vcs_info.json of the published crate",
+        "note": "native-query/vendor/sparopt is a patched copy of this crate (license-policy.json `vendored`); its texts are the published crate's.",
         "files": {
             "LICENSE-APACHE": {
                 "url": "https://raw.githubusercontent.com/oxigraph/oxigraph/45e892308368d8b2c271d06dc04de17dfb6de80f/LICENSE-APACHE",

@@ -1,0 +1,71 @@
+{
+    "root": "/tmp/erden-query-entailment/multi",
+    "cacheFiles": {},
+    "cold": {
+        "canonicalIri": "https://example.invalid/erden/query-corpus/multi",
+        "manifestFile": "erden.config.json",
+        "regime": "asserted",
+        "entailment": null,
+        "entailedUnavailable": false,
+        "reasons": [
+            {
+                "code": "entailment-unavailable",
+                "cause": "CHECK_INVALID_REASONER_INPUT"
+            }
+        ],
+        "dataset": {
+            "defaultGraph": ["urn:erden:release-query:v1:graph:declared"],
+            "namedGraphs": [
+                "urn:erden:release-query:v1:graph:declared",
+                "urn:erden:source:root:ontology:0000",
+                "urn:erden:source:root:ontology:0001",
+                "urn:erden:source:root:ontology:0002:a-%C3%A9.ttl",
+                "urn:erden:source:root:ontology:0002:b%20file.ttl"
+            ],
+            "sourceGraphs": [
+                "urn:erden:source:root:ontology:0000",
+                "urn:erden:source:root:ontology:0001",
+                "urn:erden:source:root:ontology:0002:a-%C3%A9.ttl",
+                "urn:erden:source:root:ontology:0002:b%20file.ttl"
+            ],
+            "quadCounts": {
+                "declared": 18,
+                "inferred": 0
+            }
+        }
+    },
+    "warm": {
+        "canonicalIri": "https://example.invalid/erden/query-corpus/multi",
+        "manifestFile": "erden.config.json",
+        "regime": "asserted",
+        "entailment": null,
+        "entailedUnavailable": false,
+        "reasons": [
+            {
+                "code": "entailment-unavailable",
+                "cause": "CHECK_INVALID_REASONER_INPUT"
+            }
+        ],
+        "dataset": {
+            "defaultGraph": ["urn:erden:release-query:v1:graph:declared"],
+            "namedGraphs": [
+                "urn:erden:release-query:v1:graph:declared",
+                "urn:erden:source:root:ontology:0000",
+                "urn:erden:source:root:ontology:0001",
+                "urn:erden:source:root:ontology:0002:a-%C3%A9.ttl",
+                "urn:erden:source:root:ontology:0002:b%20file.ttl"
+            ],
+            "sourceGraphs": [
+                "urn:erden:source:root:ontology:0000",
+                "urn:erden:source:root:ontology:0001",
+                "urn:erden:source:root:ontology:0002:a-%C3%A9.ttl",
+                "urn:erden:source:root:ontology:0002:b%20file.ttl"
+            ],
+            "quadCounts": {
+                "declared": 18,
+                "inferred": 0
+            }
+        }
+    },
+    "warmNquadsSha256": "d56c245cc6b22278357d427fc7a541f23305ac01ebf85239585c0f5230b90dd2"
+}

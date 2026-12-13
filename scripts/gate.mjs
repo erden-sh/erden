@@ -43,6 +43,13 @@ function engine(name, ...args) {
         fatal: true,
     };
 }
+/**
+ * native-query's getrandom backend, which the native CLI front links on Linux x64 glibc (`erden query`). No Cargo
+ * configuration may reach a front build (release/build-front.mjs), so the front's builds pass the cfg in RUSTFLAGS,
+ * and in RUSTDOCFLAGS for its doc tests. native-query's own builds read it from native-query/.cargo/config.toml.
+ */
+const QUERY_ENGINE_RUSTFLAGS = '--cfg getrandom_backend="custom"';
+
 /** `cargo test` of an engine, the native gate or the native CLI front. Cargo's own lock serializes concurrent gates; dependency builds are shared by worktrees. */
 function cargo(name) {
     return {
@@ -50,7 +57,12 @@ function cargo(name) {
         // --release: the engines' process tests have wall-clock limits that an unoptimized build overruns on this host.
         argv: ['cargo', 'test', '--release', '--locked'],
         cwd: name, // rustup reads rust-toolchain.toml from the working directory
-        env: { CARGO_TARGET_DIR: join(cacheRoot(), 'cargo-target', name) },
+        env: {
+            CARGO_TARGET_DIR: join(cacheRoot(), 'cargo-target', name),
+            ...(name === 'native-cli'
+                ? { RUSTFLAGS: QUERY_ENGINE_RUSTFLAGS, RUSTDOCFLAGS: QUERY_ENGINE_RUSTFLAGS }
+                : {}),
+        },
     };
 }
 

@@ -1,0 +1,4 @@
+{
+    "exit": 0,
+    "stdout": "{\"head\":{\"vars\":[\"s\",\"o\"]},\"results\":{\"bindings\":[{\"s\":{\"type\":\"bnode\",\"value\":\"fe008feb3a6d7f78c9632f62c45fcd2e\"},\"o\":{\"type\":\"literal\",\"value\":\"from nt\"}},{\"s\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/multi#a\"},\"o\":{\"type\":\"literal\",\"value\":\"nt literal\",\"xml:lang\":\"en\"}},{\"s\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/multi#shared\"},\"o\":{\"type\":\"literal\",\"value\":\"same in two sources\"}},{\"s\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/multi#two\"},\"o\":{\"type\":\"literal\",\"value\":\"on one line\"}},{\"s\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/multi#typed\"},\"o\":{\"type\":\"literal\",\"value\":\"3\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}}]}}\n"
+}

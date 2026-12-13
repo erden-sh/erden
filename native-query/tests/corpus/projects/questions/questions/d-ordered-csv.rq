@@ -1,0 +1,6 @@
+# @ask What are the names, in order?
+# @expect results expected/ordered.csv
+# @from requirements.md#order
+# @regime asserted
+PREFIX q: <https://example.invalid/erden/query-corpus/questions#>
+SELECT ?name WHERE { ?thing q:name ?name } ORDER BY ?name

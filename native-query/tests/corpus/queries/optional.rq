@@ -1,0 +1,7 @@
+PREFIX gate: <https://example.invalid/erden/latency-gate/pass#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+SELECT ?f ?name ?callee WHERE {
+  ?f a/rdfs:subClassOf* gate:Function .
+  OPTIONAL { ?f gate:functionName ?name }
+  OPTIONAL { ?f gate:calls ?callee }
+} ORDER BY ?f

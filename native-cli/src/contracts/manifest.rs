@@ -192,7 +192,7 @@ fn trimmed_text(value: &str) -> bool {
 }
 
 /// `^@[a-z0-9][a-z0-9-]*/[a-z0-9][a-z0-9-]*$`, the contract's scoped alias.
-fn scoped_alias(value: &str) -> bool {
+pub fn scoped_alias(value: &str) -> bool {
     let Some(rest) = value.strip_prefix('@') else {
         return false;
     };

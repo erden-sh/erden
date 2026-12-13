@@ -139,7 +139,7 @@ pub fn run(arguments: &CheckArguments) -> Option<Answer> {
         return None;
     }
     let root = project.root;
-    let records = engines?.records;
+    let records = engines?;
     let answer = gate(arguments, &root)?;
     // The front answers: only now may the engine verification records be written (src/engines.rs).
     crate::commands::install::common::commit(Some(records));

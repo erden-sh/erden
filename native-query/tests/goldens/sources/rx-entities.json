@@ -1,0 +1,7 @@
+{
+    "outcome": "statements",
+    "lines": [
+        "<https://example.invalid/x#s> <https://example.invalid/x#p> <https://example.invalid/x#o> .",
+        "<https://example.invalid/x#s> <https://example.invalid/x#q> \"https://example.invalid/x#text\" ."
+    ]
+}

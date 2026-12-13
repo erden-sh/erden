@@ -263,10 +263,9 @@ function environment(root, extra) {
  * engine verification caches are left out. The erden-gate executable's pin cache (`pins/` in the cache directory) is
  * written by the gate subprocess the Node.js CLI starts, a cache of its own the front never reads. The front's
  * records (`engines/` in the state directory, src/engines.rs), with the state directory itself when they are all it
- * holds, are left out only when the front answered (`answered`), or in a case where an earlier run of the front
- * answered (an engine case, whose `records` checks them, or a prewarmed one): they are the front's own cache, which
- * the Node.js CLI has no counterpart for. When the front hands off, they are compared like everything else,
- * so a record written before a hand-off is a difference.
+ * holds, are left out only when a run of the front in the case answered, setup runs included (`answered`): they are
+ * the front's own cache, which the Node.js CLI has no counterpart for. A run of the front that hands off must leave them
+ * as they were (`side` checks every one), so a record written before a hand-off is a difference either way.
  */
 const RECORDS = 'config/erden/engines';
 /**
@@ -535,9 +534,26 @@ function side(testCase, argv, other, root) {
     testCase.prepare?.(project);
     const env = environment(root, testCase.env ?? {});
     const cwd = join(root, testCase.cwd ?? 'project');
-    if (testCase.prewarm) {
-        run(other, testCase.args, { env, cwd });
+    // Whether a run of the front in the case answered (setup runs included), and the front's runs that handed off after
+    // changing its engine records.
+    let answered = false;
+    const recordsBeforeHandOff = [];
+    /** Runs the command once; returns its result and whether it started the Node.js CLI. */
+    function once(command, label, tty = false, merged = undefined) {
+        const front = command !== NODE;
+        const before = front ? recordInodes(root).join(', ') : '';
         rmSync(env.ERDEN_DIFF_MARK, { force: true });
+        const result = run(command, testCase.args, { env, cwd, tty, merged });
+        const handedOff = existsSync(env.ERDEN_DIFF_MARK);
+        if (front && !handedOff) {
+            answered = true;
+        } else if (front && recordInodes(root).join(', ') !== before) {
+            recordsBeforeHandOff.push(`${label}: before ${before}; after ${recordInodes(root).join(', ')}`);
+        }
+        return { result, handedOff };
+    }
+    if (testCase.prewarm) {
+        once(other, 'prewarm');
     }
     if (testCase.wrongAnswer) {
         env.LD_PRELOAD = wrongAnswerShim();
@@ -553,9 +569,8 @@ function side(testCase, argv, other, root) {
         testCase.frontEngines(engines.packages, engines.distributions);
     }
     if (testCase.restamp !== undefined) {
-        run(argv, testCase.args, { env, cwd });
+        once(argv, 'restamp run');
         restamp(env.XDG_CACHE_HOME, testCase.restamp);
-        rmSync(env.ERDEN_DIFF_MARK, { force: true });
     }
     // An engine case runs the command once first on both sides, then changes the front's engines or records.
     let records;
@@ -565,52 +580,44 @@ function side(testCase, argv, other, root) {
             argv = engines.argv;
             delete env.ERDEN_NODE_CLI;
             pastCtime(engines.packages, env.TMPDIR);
-            run(argv, testCase.args, { env, cwd });
+            once(argv, 'first run');
             testCase.engines(engines.packages, join(root, RECORDS));
             pastCtime(engines.packages, env.TMPDIR);
             records = { before: recordInodes(root) };
         } else {
-            run(argv, testCase.args, { env, cwd });
+            once(argv, 'first run');
         }
-        rmSync(env.ERDEN_DIFF_MARK, { force: true });
     }
     // The state the first timed run starts from: a hand-off must leave it as it is for the Node.js CLI.
     rmSync(env.ERDEN_DIFF_MARK, { force: true });
     rmSync(env.ERDEN_DIFF_HANDOFF, { force: true });
     const before = JSON.stringify(handOffState(root));
     const runs = [];
+    let nodeRan = false;
     for (let index = 0; index < (testCase.repeat ?? 1); index += 1) {
-        runs.push(
-            run(argv, testCase.args, {
-                env,
-                cwd,
-                merged: testCase.merged ? join(root, 'merged-output') : undefined,
-                tty: testCase.tty,
-            }),
+        const { result, handedOff } = once(
+            argv,
+            `run ${String(index + 1)}`,
+            testCase.tty,
+            testCase.merged ? join(root, 'merged-output') : undefined,
         );
+        runs.push(result);
+        nodeRan ||= handedOff;
     }
     if (records !== undefined) {
         records.after = recordInodes(root);
     }
-    const nodeRan = existsSync(env.ERDEN_DIFF_MARK);
     const handOff = nodeRan ? readFileSync(env.ERDEN_DIFF_HANDOFF, 'utf8') : before;
     return {
         projectOpens: trace === undefined ? [] : projectOpens(trace, project),
         handOffChanged: handOffDifference(JSON.parse(before), JSON.parse(handOff)),
         runs,
         files: tree(project),
-        // An engine case's records come from its first, answered run and are checked by its `records`; a prewarmed
-        // case's may come from the front's run before the CLI's, and a restamped case's from its first run.
-        state: stateNames(
-            root,
-            (argv !== NODE && !nodeRan) ||
-                testCase.engines !== undefined ||
-                testCase.prewarm === true ||
-                testCase.restamp !== undefined,
-        ),
+        state: stateNames(root, answered),
         data: tree(join(root, DATA)),
         nodeRan,
         records,
+        recordsBeforeHandOff,
     };
 }
 
@@ -650,6 +657,16 @@ for (const testCase of selected) {
         caseFailures.push(
             `${testCase.name}: state entries differ\n  node : ${node.state.join(', ')}\n  front: ${front.state.join(', ')}`,
         );
+    }
+    for (const [label, sideRuns] of [
+        ['node', node],
+        ['front', front],
+    ]) {
+        for (const line of sideRuns.recordsBeforeHandOff) {
+            caseFailures.push(
+                `${testCase.name}: on the ${label} side, a run of the front changed its engine records and handed off (${line})`,
+            );
+        }
     }
     if (testCase.records !== undefined) {
         const { before, after } = front.records;

@@ -37,6 +37,14 @@ Changes to the `erden` CLI that a user or a script can see. Each release's notes
   `erden lint` rule `erden/unknown-future-flag` warns about it. The field is read from CLI 0.4.0, so a manifest that
   sets it declares `"requires": { "cli": "0.4.0" }`. Flags change no check result and no package identity; the JSON
   Schema and every manifest format carry them.
+- **The `license` manifest field.** The license a project is published under, as an SPDX license expression like
+  npm's and Cargo's `license`: `"license": "CC-BY-4.0"`, `"MIT OR Apache-2.0"`, `"Apache-2.0 WITH LLVM-exception"` or
+  `"LicenseRef-<name>"` for a license the [SPDX list](https://spdx.org/licenses/) does not have. It is optional, kept
+  exactly as written, and at most 256 bytes. Anything else is a manifest error that suggests the closest valid
+  expression where there is one, for example `"mit" is not an SPDX license expression; did you mean "MIT"?`, and
+  points at the line in every manifest format. The registry shows the license on the release page and the share card.
+  The field is read from CLI 0.4.0, so a manifest that sets it declares `"requires": { "cli": "0.4.0" }`; the JSON
+  Schema and every manifest format carry it.
 - **Errors you can recover from.** Every failure of every command prints, under its unchanged first line, the cause in
   one line, the fix as numbered steps with the exact command, and the address of its advisory page
   (`https://erden.sh/docs/errors/<code>`). With `--json`, a failure is one `erden.error/v1` line on standard error;
@@ -154,6 +162,12 @@ Changes to the `erden` CLI that a user or a script can see. Each release's notes
   project or the store. Such a swap now stops the command, as other swaps already did. An entry of an abandoned
   store stage that was made unreadable now stops the store operation that would clean it up, instead of being made
   writable by path.
+
+- **`erden query` serves cached inferences only from the current reasoner and profile.** An entry of the entailment
+  cache is now used only when the reasoner name, version and calculus digest, and the profile id and digest it records
+  are the current toolchain's, and its input and certificate digests are SHA-256 digests. Any other entry is a miss:
+  the query reasons again and replaces it. Before, any non-empty provenance was accepted and printed as the answer's.
+
 - **Package extraction never changes the mode of a swapped-in symlink's target.** Extraction set each created
   directory's and staged file's mode by path and only then checked that the path was still what it created. Someone
   with write access to the destination's parent could swap a directory or file for a symlink in that window, and the

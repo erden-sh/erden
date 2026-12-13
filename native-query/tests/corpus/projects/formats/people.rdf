@@ -1,0 +1,49 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE rdf:RDF [
+    <!-- Namespace abbreviations, as FIBO and OWL ontologies declare them. -->
+    <!ENTITY ex "https://example.invalid/erden/query-corpus/formats#">
+    <!ENTITY xsd "http://www.w3.org/2001/XMLSchema#">
+    <!ENTITY rdfs "http://www.w3.org/2000/01/rdf-schema#">
+]>
+<rdf:RDF
+    xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+    xmlns:rdfs="&rdfs;"
+    xmlns:ex="&ex;"
+    xml:base="https://example.invalid/erden/query-corpus/formats/people/">
+    <ex:Person rdf:about="&ex;alice" xml:lang="EN-US">
+        <rdfs:label>Alice</rdfs:label>
+        <rdfs:comment xml:lang="fr">Une personne</rdfs:comment>
+        <ex:age rdf:datatype="&xsd;integer">42</ex:age>
+        <ex:height rdf:datatype="&xsd;string">1.70</ex:height>
+        <ex:knows rdf:nodeID="friend"/>
+        <ex:knows rdf:resource="bob"/>
+        <ex:address rdf:parseType="Resource">
+            <ex:street>1 Example Way</ex:street>
+            <ex:city>
+                <ex:City>
+                    <ex:name>Exampleville</ex:name>
+                </ex:City>
+            </ex:city>
+        </ex:address>
+        <ex:favorites rdf:parseType="Collection">
+            <rdf:Description rdf:about="#red"/>
+            <rdf:Description rdf:about="#green"/>
+            <ex:Color/>
+        </ex:favorites>
+        <ex:note rdf:parseType="Literal"><b xmlns="http://www.w3.org/1999/xhtml">bold</b> text</ex:note>
+        <ex:empty/>
+    </ex:Person>
+    <rdf:Description rdf:nodeID="friend" ex:name="Carol" ex:nick="C &amp; C">
+        <ex:knows rdf:nodeID="friend"/>
+        <ex:knows>
+            <rdf:Description>
+                <ex:name>nested anonymous</ex:name>
+            </rdf:Description>
+        </ex:knows>
+    </rdf:Description>
+    <rdf:Description rdf:ID="local" ex:tab="a&#9;b"/>
+    <rdf:Bag rdf:about="bag">
+        <rdf:li>one</rdf:li>
+        <rdf:li>two</rdf:li>
+    </rdf:Bag>
+</rdf:RDF>

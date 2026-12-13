@@ -20,6 +20,7 @@
         "sortSideEffects": false
     },
     "ignorePatterns": [
+        "native-query/vendor/**",
         ".agents/**",
         ".claude/**",
         "**/build/**",
@@ -33,6 +34,7 @@
         "reasoner/distribution/src/artifacts.js",
         "reasoner/protocol/fixtures/**",
         "reasoner/qualification/**",
+        "release/licenses/kept/**",
         "reasoner/*-x64-*/metadata.json",
         "reasoner/*-arm64*/metadata.json",
         "shacl/distribution/fixtures/**",

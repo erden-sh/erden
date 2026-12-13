@@ -14,7 +14,7 @@ path = "src/main.rs"
 # BSD-2/3-Clause, ISC, 0BSD, CC0-1.0, Zlib, Unicode-3.0, CDLA-Permissive-2.0, on every transitive crate's full SPDX
 # expression.
 # TODO(license audit): an HTTP client with a post-quantum TLS stack (X25519MLKEM768) is being chosen separately; until
-# then a port that needs the network hands off. oxigraph (local query) is being spiked separately.
+# then a port that needs the network hands off. oxigraph (local query) comes with native-query (linux x64 glibc).
 [dependencies]
 # The .erdenpkg gzip trailer (packages/package-format: stored DEFLATE blocks and ustar, ported by hand).
 crc32fast = "=1.5.6"
@@ -32,6 +32,9 @@ libc = "=0.2.191"
 # off to the Node.js CLI.
 [target.'cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))'.dependencies]
 erden-gate = { path = "../native-gate" }
+# `erden query`, answered where the native gate is (src/commands/query/): the Node.js CLI's local query engine
+# (oxigraph 0.5.9 with its entropy, clock and worker semantics) and dataset, from native-query/.
+erden-query = { path = "../native-query" }
 sha2 = { version = "=0.10.9", features = ["asm"] }
 
 [profile.release]
@@ -40,3 +43,12 @@ lto = "fat"
 opt-level = 3
 panic = "abort"
 strip = "symbols"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(getrandom_backend, values("custom"))'] }
+
+# native-query's sparopt and spareval with their orders as the WebAssembly build computes them (native-query/Cargo.toml
+# says why). A patch applies only from the workspace root, so the front repeats native-query's.
+[patch.crates-io]
+sparopt = { path = "../native-query/vendor/sparopt" }
+spareval = { path = "../native-query/vendor/spareval" }

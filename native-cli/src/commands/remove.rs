@@ -65,7 +65,7 @@ fn native(identifier: &str, config: Option<&str>, json: bool) -> Option<super::A
     // The decide phase reads only: every check that can hand the run off comes before `commit`. The engines come first,
     // as the CLI's `CurrentToolchain.inspect` does: when they are not the pinned ones, the CLI fails without reading the
     // project, and the front hands off without having read it either.
-    let records = crate::engines::toolchain()?.records;
+    let records = crate::engines::toolchain()?;
     let state = inspect_project_dependency_state(&InspectStateInput {
         from: from.clone(),
         explicit_path: manifest_path.clone(),

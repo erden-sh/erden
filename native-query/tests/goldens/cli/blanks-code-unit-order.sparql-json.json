@@ -1,0 +1,4 @@
+{
+    "exit": 0,
+    "stdout": "{\"head\":{\"vars\":[\"s\",\"o\"]},\"results\":{\"bindings\":[{\"s\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#hub\"},\"o\":{\"type\":\"literal\",\"value\":\"hub\"}},{\"s\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#ﬁ\"},\"o\":{\"type\":\"literal\",\"value\":\"ligature (U+FB01)\"}},{\"s\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#～\"},\"o\":{\"type\":\"literal\",\"value\":\"fullwidth tilde (U+FF5E)\"}},{\"s\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#𐐀\"},\"o\":{\"type\":\"literal\",\"value\":\"deseret (U+10400)\"}},{\"s\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#😀\"},\"o\":{\"type\":\"literal\",\"value\":\"astral (U+1F600)\"}}]}}\n"
+}

@@ -100,9 +100,28 @@ SPDX-License-Identifier = "MIT"
 path = [
     "native-cli/qualification/gate/licenses/**",
     "native-cli/qualification/launcher/licenses/**",
+    "native-query/vendor/LICENSE-APACHE",
+    "native-query/vendor/LICENSE-MIT",
     "reasoner/qualification/licenses/**",
+    "release/licenses/kept/*@*/**",
     "shacl/qualification/licenses/**",
 ]
 precedence = "override"
 SPDX-FileCopyrightText = "the respective upstream authors"
 SPDX-License-Identifier = "LicenseRef-Third-Party-Notices"
+
+# sparopt 0.3.6, the Oxigraph project's SPARQL optimizer, vendored with one change marked "Erden" in src/algebra.rs
+# (native-query/Cargo.toml says why). The change is Erden's, under the same terms.
+[[annotations]]
+path = "native-query/vendor/sparopt/**"
+precedence = "override"
+SPDX-FileCopyrightText = ["Tpt and the Oxigraph contributors", "2026 Ingenio Ventures Inc"]
+SPDX-License-Identifier = "MIT OR Apache-2.0"
+
+# spareval 0.2.6, the Oxigraph project's SPARQL evaluator, vendored with the changes marked "Erden" (src/wasm_order.rs
+# and src/eval.rs; native-query/Cargo.toml says why). The changes are Erden's, under the same terms.
+[[annotations]]
+path = "native-query/vendor/spareval/**"
+precedence = "override"
+SPDX-FileCopyrightText = ["Tpt and the Oxigraph contributors", "2026 Ingenio Ventures Inc"]
+SPDX-License-Identifier = "MIT OR Apache-2.0"

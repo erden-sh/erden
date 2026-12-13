@@ -1,0 +1,12 @@
+{
+    "results": [
+        {
+            "outcome": "unavailable",
+            "message": "Parser error at line 1 between columns 1 and 55: Invalid IRI code point ''"
+        },
+        {
+            "outcome": "unavailable",
+            "message": "Parser error at line 1 between columns 1 and 55: Invalid IRI code point ''"
+        }
+    ]
+}

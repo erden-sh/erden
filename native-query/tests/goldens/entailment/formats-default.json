@@ -1,0 +1,105 @@
+{
+    "root": "/tmp/erden-query-entailment/formats",
+    "cacheFiles": {
+        "276f5f9e7d9694c1d93570d01bf6ac9be8df34850aca60fd37b1e1275b0e3865.json": "{\"schema\":\"erden.entailment-cache/v2\",\"key\":\"sha256:276f5f9e7d9694c1d93570d01bf6ac9be8df34850aca60fd37b1e1275b0e3865\",\"outcome\":\"entailed\",\"reasoner\":{\"name\":\"erden-reasoner\",\"version\":\"0.3.0+purrdf.0.12.0.dfb1df7\",\"calculusDigest\":\"sha256:fc444990f8c8c180df359a6beca8811fa3f4f2382f590fcb2f2a56957c19529c\"},\"profile\":{\"id\":\"erden-required-constructs-v2\",\"digest\":\"sha256:ff36438e2500497ed8dc8b955cf7033c9bed781495c214793c0ba6859bbede5f\"},\"inputDigest\":\"sha256:40c0e773fa397b9fef0b4050fc1da07c4acbd25ce1418e4b979f4bee77925e3a\",\"certificateDigest\":\"sha256:e57bc4eac3a3ab931a60323a03da54d3c66c156a387af5a2b4aab6a122702ef5\",\"outsideProfileStatements\":39,\"ntriples\":\"\",\"ntriplesSha256\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"statementCount\":0}"
+    },
+    "cold": {
+        "canonicalIri": "https://example.invalid/erden/query-corpus/formats",
+        "manifestFile": "erden.config.json",
+        "regime": "entailed",
+        "entailment": {
+            "reasoner": {
+                "name": "erden-reasoner",
+                "version": "0.3.0+purrdf.0.12.0.dfb1df7",
+                "calculusDigest": "sha256:fc444990f8c8c180df359a6beca8811fa3f4f2382f590fcb2f2a56957c19529c"
+            },
+            "profile": {
+                "id": "erden-required-constructs-v2",
+                "digest": "sha256:ff36438e2500497ed8dc8b955cf7033c9bed781495c214793c0ba6859bbede5f"
+            },
+            "inputDigest": "sha256:40c0e773fa397b9fef0b4050fc1da07c4acbd25ce1418e4b979f4bee77925e3a",
+            "certificateDigest": "sha256:e57bc4eac3a3ab931a60323a03da54d3c66c156a387af5a2b4aab6a122702ef5",
+            "cached": false
+        },
+        "entailedUnavailable": false,
+        "reasons": [
+            {
+                "code": "statements-outside-profile",
+                "count": 39
+            }
+        ],
+        "dataset": {
+            "defaultGraph": ["urn:erden:release-query:v1:graph:declared", "urn:erden:release-query:v1:graph:inferred"],
+            "namedGraphs": [
+                "urn:erden:release-query:v1:graph:declared",
+                "urn:erden:release-query:v1:graph:inferred",
+                "urn:erden:source:root:ontology:0000",
+                "urn:erden:source:root:ontology:0001",
+                "urn:erden:source:root:ontology:0002",
+                "urn:erden:source:root:ontology:0003",
+                "urn:erden:source:root:ontology:0004:a.ttl"
+            ],
+            "sourceGraphs": [
+                "urn:erden:source:root:ontology:0000",
+                "urn:erden:source:root:ontology:0001",
+                "urn:erden:source:root:ontology:0002",
+                "urn:erden:source:root:ontology:0003",
+                "urn:erden:source:root:ontology:0004:a.ttl"
+            ],
+            "quadCounts": {
+                "declared": 75,
+                "inferred": 0
+            }
+        }
+    },
+    "warm": {
+        "canonicalIri": "https://example.invalid/erden/query-corpus/formats",
+        "manifestFile": "erden.config.json",
+        "regime": "entailed",
+        "entailment": {
+            "reasoner": {
+                "name": "erden-reasoner",
+                "version": "0.3.0+purrdf.0.12.0.dfb1df7",
+                "calculusDigest": "sha256:fc444990f8c8c180df359a6beca8811fa3f4f2382f590fcb2f2a56957c19529c"
+            },
+            "profile": {
+                "id": "erden-required-constructs-v2",
+                "digest": "sha256:ff36438e2500497ed8dc8b955cf7033c9bed781495c214793c0ba6859bbede5f"
+            },
+            "inputDigest": "sha256:40c0e773fa397b9fef0b4050fc1da07c4acbd25ce1418e4b979f4bee77925e3a",
+            "certificateDigest": "sha256:e57bc4eac3a3ab931a60323a03da54d3c66c156a387af5a2b4aab6a122702ef5",
+            "cached": true
+        },
+        "entailedUnavailable": false,
+        "reasons": [
+            {
+                "code": "statements-outside-profile",
+                "count": 39
+            }
+        ],
+        "dataset": {
+            "defaultGraph": ["urn:erden:release-query:v1:graph:declared", "urn:erden:release-query:v1:graph:inferred"],
+            "namedGraphs": [
+                "urn:erden:release-query:v1:graph:declared",
+                "urn:erden:release-query:v1:graph:inferred",
+                "urn:erden:source:root:ontology:0000",
+                "urn:erden:source:root:ontology:0001",
+                "urn:erden:source:root:ontology:0002",
+                "urn:erden:source:root:ontology:0003",
+                "urn:erden:source:root:ontology:0004:a.ttl"
+            ],
+            "sourceGraphs": [
+                "urn:erden:source:root:ontology:0000",
+                "urn:erden:source:root:ontology:0001",
+                "urn:erden:source:root:ontology:0002",
+                "urn:erden:source:root:ontology:0003",
+                "urn:erden:source:root:ontology:0004:a.ttl"
+            ],
+            "quadCounts": {
+                "declared": 75,
+                "inferred": 0
+            }
+        }
+    },
+    "warmNquadsSha256": "47ecc0b4cc32f9b28c29bcca5ecb1ea679afc5a311b171cac42e8eda56d197a7"
+}

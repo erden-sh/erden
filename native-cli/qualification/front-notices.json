@@ -1,7 +1,7 @@
 {
     "schemaVersion": 1,
-    "cargoLockSha256": "sha256:2db46cf1633b6052be747a39110d92f79b5111f95ff7c3eedf2c474fd4b1dc02",
-    "portedSha256": "sha256:9f94081f62311dcf0eae5ca26c0559fdd5f8bd96dcea6d4e7bd712eeeb5ff2f5",
+    "cargoLockSha256": "sha256:16062c1496a643ba0c40ff8cdb6292effa759b94d8abe199a535f608913e0593",
+    "portedSha256": "sha256:f628d4e470a2bd09dd03bfb238306b1ca309efbb9fe3c94f4e4c80b93b0b50c4",
     "ported": {
         "launcher": {
             "@iarna/toml@2.2.5": "ISC",

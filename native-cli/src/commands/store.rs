@@ -104,7 +104,7 @@ fn native(arguments: &StoreArguments) -> Option<super::Answer> {
     let records: std::cell::RefCell<Option<crate::engines::Records>> = std::cell::RefCell::new(None);
     let toolchain_fn = || {
         let ok = verified.get().unwrap_or_else(|| {
-            let verification = crate::engines::toolchain().map(|toolchain| toolchain.records);
+            let verification = crate::engines::toolchain();
             let ok = verification.is_some();
             *records.borrow_mut() = verification;
             verified.set(Some(ok));

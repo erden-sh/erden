@@ -55,11 +55,16 @@
                 }
             },
             "names": ["n3", "N3.js"],
-            "files": ["native-gate/src/turtle.rs"],
+            "files": [
+                "native-gate/src/turtle.rs",
+                "native-query/src/dataset/term.rs",
+                "native-query/src/dataset/turtle.rs"
+            ],
             "references": {
-                "native-gate/src/gate.rs": "Says when the gate parses shapes so that its blank-node labels are those of n3's process-wide counter; the counter itself is in turtle.rs."
+                "native-gate/src/gate.rs": "Says when the gate parses shapes so that its blank-node labels are those of n3's process-wide counter; the counter itself is in turtle.rs.",
+                "native-query/src/dataset/formats.rs": "Says that `convertTerm` lower-cases a language tag as n3's `DataFactory` does; the RDF/XML and JSON-LD readers there are Oxigraph's."
             },
-            "description": "The Turtle lexer and parser of src/N3Lexer.js and src/N3Parser.js: token rules, `_parseLiteral`, `_unescape`, `_unescapedIri`, the prefixed-name and blank-node patterns, statement order and blank-node counter, `_setBase`, `_resolveIRI` and `_removeDotSegments`."
+            "description": "The Turtle lexer and parser of src/N3Lexer.js and src/N3Parser.js: token rules, `_parseLiteral`, `_unescape`, `_unescapedIri`, the prefixed-name and blank-node patterns, statement order and blank-node counter, `_setBase`, `_resolveIRI` and `_removeDotSegments`. native-query's Turtle and N-Triples reader follows the same lexer and parser, and its terms render as n3's N-Triples `Writer` does."
         },
         "rdf-canonize@5.0.0": {
             "project": "rdf-canonize",
@@ -134,7 +139,9 @@
     },
     "mentions": {
         "oxigraph": {
-            "native-gate/src/gate.rs": "Says the competency question is parsed with spargebra as the check's oxigraph npm package builds it; spargebra is a linked crate with its own notice."
+            "native-gate/src/gate.rs": "Says the competency question is parsed with spargebra as the check's oxigraph npm package builds it; spargebra is a linked crate with its own notice.",
+            "native-query/src/dataset/formats.rs": "Says the RDF/XML and JSON-LD sources are parsed with the oxigraph crates as the npm oxigraph@0.5.9 build runs them; those crates are linked, with their own notices.",
+            "native-query/src/engine.rs": "Says the queries are evaluated with the oxigraph crates as the npm oxigraph@0.5.9 build evaluates them; those crates are linked, with their own notices."
         }
     }
 }

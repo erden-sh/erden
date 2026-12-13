@@ -1,0 +1,14 @@
+{
+    "root": "/tmp/erden-query-entailment/questions-asserted",
+    "cacheFiles": {},
+    "cold": {
+        "exit": 0,
+        "stdout": "met              one.rq: 2 rows, expected == 2 [asserted]\nmet              two.rq: 0 rows, expected == 0 [asserted]\n2 questions: 2 met, 0 failed, 0 partial\nRegime: asserted (simple entailment: what the files say)\nComplete\n",
+        "stderr": ""
+    },
+    "warm": {
+        "exit": 0,
+        "stdout": "met              one.rq: 2 rows, expected == 2 [asserted]\nmet              two.rq: 0 rows, expected == 0 [asserted]\n2 questions: 2 met, 0 failed, 0 partial\nRegime: asserted (simple entailment: what the files say)\nComplete\n",
+        "stderr": ""
+    }
+}
