@@ -37,7 +37,7 @@ export const ISOLATED_HOME_VARIABLE = 'ERDEN_ISOLATED_HOME';
 /** The worktree whose node_modules holds the test runs' own tool caches. */
 const worktree = resolve(import.meta.dirname, '..', '..');
 
-/** Where test runs keep npm's, pnpm's and sccache's caches: in this worktree, never in the user's home. */
+/** Where test runs keep npm's and pnpm's caches: in this worktree, never in the user's home. */
 export const TOOL_CACHE_ROOT = join(worktree, 'node_modules', '.cache', 'erden-test-tools');
 
 /**
@@ -47,13 +47,16 @@ export const TOOL_CACHE_ROOT = join(worktree, 'node_modules', '.cache', 'erden-t
  *   cargo's binaries and crate registry, the pinned Node.js). Only rustup and cargo write there (a toolchain that a
  *   rust-toolchain.toml names, a crate download), as every build on this host does; no test state goes there, and
  *   moving them would download every toolchain and crate again for each worktree.
+ * - SCCACHE_DIR: the real one ($XDG_CACHE_HOME/sccache or ~/.cache/sccache), so that a server started during the run
+ *   uses the cache the host's gates and lanes share on purpose. It is a content-addressed build cache, not Erden user
+ *   data; a cache per worktree would compile every crate cold on each worktree's first gate.
  * - DOCKER_CONFIG: the real one, read only. `docker run` reads its registry credentials there and writes nothing;
  *   no test runs `docker login`, `buildx` or anything else that writes it.
- * - npm_config_cache, pnpm_config_cache_dir, SCCACHE_DIR: TOOL_CACHE_ROOT, kept between runs of this worktree.
- *   npm also writes its logs into its cache.
- * - pnpm_config_store_dir, with `pnpmStore`: the store this worktree installed from (`pnpm store path`), which pnpm
- *   otherwise derives from the home. pnpm only adds content-addressed files to it. A store inside the user's home is
- *   not kept: the run gets one in TOOL_CACHE_ROOT instead.
+ * - pnpm_config_store_dir, with `pnpmStore`: the real store (`pnpm store path`), which pnpm otherwise derives from the
+ *   home, so `pnpm install` uses the store it always does. pnpm only adds content-addressed files to it.
+ * - npm_config_cache, pnpm_config_cache_dir: TOOL_CACHE_ROOT, kept between runs of this worktree, for the npm and
+ *   pnpm commands the test scripts run (npm also writes its logs into its cache). A step that installs the workspace
+ *   itself sets pnpm's real cache back (scripts/gate.mjs).
  *
  * Git keeps no location: it runs without the user's global configuration.
  */
@@ -62,21 +65,19 @@ export function toolchainEnvironment(
     { home = homedir(), pnpmStore = false, cacheRoot = TOOL_CACHE_ROOT } = {},
 ) {
     const tools = {};
+    const realCache = environment.XDG_CACHE_HOME ?? join(home, '.cache');
     for (const [name, path] of Object.entries({
         RUSTUP_HOME: join(home, '.rustup'),
         CARGO_HOME: join(home, '.cargo'),
         NVM_DIR: join(home, '.nvm'),
+        SCCACHE_DIR: join(realCache, 'sccache'),
         DOCKER_CONFIG: join(home, '.docker'),
     })) {
         if (environment[name] === undefined && existsSync(path)) {
             tools[name] = path;
         }
     }
-    for (const [name, directory] of Object.entries({
-        npm_config_cache: 'npm',
-        pnpm_config_cache_dir: 'pnpm',
-        SCCACHE_DIR: 'sccache',
-    })) {
+    for (const [name, directory] of Object.entries({ npm_config_cache: 'npm', pnpm_config_cache_dir: 'pnpm' })) {
         if (environment[name] === undefined) {
             tools[name] = join(cacheRoot, directory);
         }
@@ -84,7 +85,8 @@ export function toolchainEnvironment(
     if (pnpmStore && environment.pnpm_config_store_dir === undefined) {
         const store = spawnSync('pnpm', ['store', 'path'], { encoding: 'utf8', env: environment, shell: false });
         const path = store.status === 0 ? store.stdout.trim().replace(/[\\/]v\d+$/u, '') : '';
-        tools.pnpm_config_store_dir = path.length > 0 && !isInside(path, home) ? path : join(cacheRoot, 'pnpm-store');
+        // Without an answer from pnpm, a store of the run's own rather than one under the temporary home.
+        tools.pnpm_config_store_dir = path.length > 0 ? path : join(cacheRoot, 'pnpm-store');
     }
     return tools;
 }

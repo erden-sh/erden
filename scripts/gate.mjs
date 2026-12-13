@@ -63,7 +63,16 @@ function cargo(name) {
     };
 }
 
-const bootstrap = { ...pnpm('bootstrap:workspace'), fatal: true };
+// The workspace install uses pnpm's real cache and store, as an install outside the gate does; only the npm and pnpm
+// commands of the test steps use the worktree's tool cache (scripts/lib/isolated-home.mjs).
+const bootstrap = {
+    ...pnpm('bootstrap:workspace'),
+    fatal: true,
+    env: {
+        pnpm_config_cache_dir:
+            process.env.pnpm_config_cache_dir ?? join(process.env.XDG_CACHE_HOME ?? join(homedir(), '.cache'), 'pnpm'),
+    },
+};
 
 export function checkSteps() {
     return [

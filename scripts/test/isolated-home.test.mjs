@@ -61,20 +61,20 @@ test('a script started by an isolated run keeps that run home', () => {
     assert.equal(child.stdout.trim(), runHome);
 });
 
-test('the toolchains keep their installations, and the tool caches move out of the home', () => {
+test('the toolchains and the shared build cache keep their locations, and the package caches move out of the home', () => {
     withScratch((root) => {
         const home = join(root, 'home');
         const cacheRoot = join(root, 'tools');
-        for (const directory of ['.cargo', '.docker', '.npm']) {
+        for (const directory of ['.cargo', '.docker', '.npm', join('.cache', 'sccache')]) {
             mkdirSync(join(home, directory), { recursive: true });
         }
         writeFileSync(join(home, '.gitconfig'), '');
         assert.deepEqual(toolchainEnvironment({}, { home, cacheRoot }), {
             CARGO_HOME: join(home, '.cargo'),
+            SCCACHE_DIR: join(home, '.cache', 'sccache'),
             DOCKER_CONFIG: join(home, '.docker'),
             npm_config_cache: join(cacheRoot, 'npm'),
             pnpm_config_cache_dir: join(cacheRoot, 'pnpm'),
-            SCCACHE_DIR: join(cacheRoot, 'sccache'),
         });
         // A location the environment already names is left as it is.
         const named = join(root, 'named-npm-cache');
