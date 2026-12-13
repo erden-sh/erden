@@ -72,7 +72,8 @@ const { values } = parseArgs({
  * scratch root (default `project`); `merged` runs the command with standard error on standard output (`2>&1`), so
  * that the order of the two is compared too; `repeat` runs the command that many times in the same root and compares every run;
  * `prewarm` first runs the command once with the other implementation; `engines` and `records` are for the engine
- * verification cases (`side` below); `expect` is whether the front answers it itself (`native`) or runs the Node.js CLI
+ * verification cases (`side` below); `frontEngines` runs the front from its own engine packages, changed by it first,
+ * with no earlier run (so a record it writes before handing off is a difference); `expect` is whether the front answers it itself (`native`) or runs the Node.js CLI
  * (`node`). A case of `SESSION_CASES` runs `runs` in sequence from a release layout (the session cases below).
  */
 const CASE_DIRECTORY = join(REPO, 'bench/cli/cases');
@@ -388,6 +389,12 @@ function side(testCase, argv, other, root) {
     if (testCase.prewarm) {
         run(other, testCase.args, { env, cwd });
         rmSync(env.ERDEN_DIFF_MARK, { force: true });
+    }
+    if (testCase.frontEngines !== undefined && argv === FRONT) {
+        const engines = engineTree(root);
+        argv = engines.argv;
+        testCase.frontEngines(engines.packages);
+        pastCtime(engines.packages, env.TMPDIR);
     }
     // An engine case runs the command once first on both sides, then changes the front's engines or records.
     let records;

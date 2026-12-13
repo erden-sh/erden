@@ -1,6 +1,6 @@
 // The `install` cases (native-cli/src/commands/install.rs). The store-backed projects are
 // bench/cli/store-fixture.mjs's. An install that needs a registry is the Node.js CLI's.
-import { installReplacedByFile, readOnlyProject, storeFixture } from '../helpers.mjs';
+import { alterShacl, installReplacedByFile, readOnlyProject, storeFixture } from '../helpers.mjs';
 
 function stored(name, scenario, args, expect, extra = {}, then = undefined) {
     return { name, fixture: null, prepare: storeFixture(scenario, then), args, expect, ...extra };
@@ -79,4 +79,8 @@ export const CASES = [
         {},
         installReplacedByFile,
     ),
+    // One engine verifies and the other does not: the front hands off having written no verification record.
+    stored('install --offline, one engine altered', 'install-removed', ['install', '--offline'], 'node', {
+        frontEngines: alterShacl,
+    }),
 ];

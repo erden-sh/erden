@@ -124,3 +124,8 @@ export function installReplacedByFile(project) {
     writeFileSync(join(project, '.erden'), 'x\n');
     chmodSync(join(project, '.erden'), 0o644);
 }
+
+/** A `frontEngines` edit: the front's SHACL engine binary altered at the same size, so its verification fails. */
+export function alterShacl(packages) {
+    alterInPlace(join(packages.shacl, 'bin/erden-shacl'));
+}

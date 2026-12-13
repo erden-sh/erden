@@ -1,5 +1,5 @@
 // The `remove` cases (native-cli/src/commands/remove.rs). The store-backed projects are bench/cli/store-fixture.mjs's.
-import { installReplacedByFile, readOnlyProject, storeFixture } from '../helpers.mjs';
+import { alterShacl, installReplacedByFile, readOnlyProject, storeFixture } from '../helpers.mjs';
 
 function stored(name, scenario, args, expect, then = undefined) {
     return { name, fixture: null, prepare: storeFixture(scenario, then), args, expect };
@@ -26,4 +26,9 @@ export const CASES = [
         readOnlyProject,
     ),
     stored('remove, .erden is a file', 'installed', ['remove', '@example/a'], 'node', installReplacedByFile),
+    // One engine verifies and the other does not: the front hands off having written no verification record.
+    {
+        ...stored('remove, one engine altered', 'installed', ['remove', '@example/a'], 'node'),
+        frontEngines: alterShacl,
+    },
 ];

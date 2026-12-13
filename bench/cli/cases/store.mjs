@@ -1,5 +1,5 @@
 // The `store` cases (native-cli/src/commands/store.rs). The store-backed projects are bench/cli/store-fixture.mjs's.
-import { readOnlyObjects, readOnlyRegistrations, storeFixture } from '../helpers.mjs';
+import { alterShacl, readOnlyObjects, readOnlyRegistrations, storeFixture } from '../helpers.mjs';
 
 function stored(name, scenario, args, expect, extra = {}, then = undefined) {
     return { name, fixture: null, prepare: storeFixture(scenario, then), args, expect, ...extra };
@@ -55,4 +55,13 @@ export const CASES = [
     ),
     // The status already fails (before anything is written): the CLI's.
     stored('store prune, read-only objects', 'dependency-dropped', ['store', 'prune'], 'node', {}, readOnlyObjects),
+    // One engine verifies and the other does not: the front hands off having written no verification record.
+    {
+        ...stored('store status, one engine altered', 'installed', ['store', 'status'], 'node'),
+        frontEngines: alterShacl,
+    },
+    {
+        ...stored('store prune, one engine altered', 'dependency-dropped', ['store', 'prune'], 'node'),
+        frontEngines: alterShacl,
+    },
 ];
