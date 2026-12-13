@@ -1,0 +1,233 @@
+[
+ {
+  "pieces": [],
+  "result": {
+   "ok": {
+    "offset": 0,
+    "runs": [],
+    "span": {
+     "offset": 0,
+     "length": 0
+    }
+   }
+  }
+ },
+ {
+  "pieces": [
+   [
+    100,
+    10
+   ]
+  ],
+  "result": {
+   "ok": {
+    "offset": 100,
+    "runs": [
+     [
+      10,
+      1
+     ]
+    ],
+    "span": {
+     "offset": 100,
+     "length": 10
+    }
+   }
+  }
+ },
+ {
+  "pieces": [
+   [
+    100,
+    10
+   ],
+   [
+    110,
+    5
+   ]
+  ],
+  "result": {
+   "ok": {
+    "offset": 100,
+    "runs": [
+     [
+      15,
+      1
+     ]
+    ],
+    "span": {
+     "offset": 100,
+     "length": 15
+    }
+   }
+  }
+ },
+ {
+  "pieces": [
+   [
+    100,
+    10
+   ],
+   [
+    115,
+    20
+   ]
+  ],
+  "result": {
+   "ok": {
+    "offset": 100,
+    "runs": [
+     [
+      10,
+      1
+     ],
+     [
+      20,
+      1
+     ]
+    ],
+    "span": {
+     "offset": 100,
+     "length": 35
+    }
+   }
+  }
+ },
+ {
+  "pieces": [
+   [
+    100,
+    10
+   ],
+   [
+    125,
+    20
+   ]
+  ],
+  "result": {
+   "ok": {
+    "offset": 100,
+    "runs": [
+     [
+      10,
+      1
+     ],
+     [
+      0,
+      2
+     ],
+     [
+      20,
+      1
+     ]
+    ],
+    "span": {
+     "offset": 100,
+     "length": 45
+    }
+   }
+  }
+ },
+ {
+  "pieces": [
+   [
+    100,
+    10
+   ],
+   [
+    112,
+    20
+   ]
+  ],
+  "result": {
+   "error": {
+    "code": "invalid-location",
+    "message": "Package file location does not describe the archive"
+   }
+  }
+ },
+ {
+  "pieces": [
+   [
+    100,
+    10
+   ],
+   [
+    100,
+    20
+   ]
+  ],
+  "result": {
+   "error": {
+    "code": "invalid-location",
+    "message": "Package file location does not describe the archive"
+   }
+  }
+ },
+ {
+  "pieces": [
+   [
+    100,
+    65535
+   ],
+   [
+    65640,
+    65535
+   ],
+   [
+    131180,
+    65535
+   ],
+   [
+    196720,
+    3
+   ]
+  ],
+  "result": {
+   "ok": {
+    "offset": 100,
+    "runs": [
+     [
+      65535,
+      3
+     ],
+     [
+      3,
+      1
+     ]
+    ],
+    "span": {
+     "offset": 100,
+     "length": 196623
+    }
+   }
+  }
+ },
+ {
+  "pieces": [
+   [
+    100,
+    0
+   ],
+   [
+    100,
+    5
+   ]
+  ],
+  "result": {
+   "ok": {
+    "offset": 100,
+    "runs": [
+     [
+      5,
+      1
+     ]
+    ],
+    "span": {
+     "offset": 100,
+     "length": 5
+    }
+   }
+  }
+ }
+]
