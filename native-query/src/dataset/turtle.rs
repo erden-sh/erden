@@ -35,10 +35,17 @@ fn refuse<T>(message: impl Into<String>) -> Result<T> {
 pub enum Syntax {
     Turtle,
     NTriples,
+    /// Read by Oxigraph (super::formats), not by this reader.
+    RdfXml,
+    /// Read by Oxigraph (super::formats), not by this reader.
+    JsonLd,
 }
 
 /// Parses one source's text (already decoded as strict UTF-8, its first BOM removed as `TextDecoder` does).
 pub fn parse(text: &str, syntax: Syntax, base_iri: &str, blank_prefix: &str) -> Result<Vec<Triple>> {
+    if matches!(syntax, Syntax::RdfXml | Syntax::JsonLd) {
+        return refuse("RDF/XML and JSON-LD are not Turtle");
+    }
     // n3's lexer strips one more leading BOM of its own.
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let tokens = Lexer::new(text, syntax == Syntax::NTriples).tokenize()?;

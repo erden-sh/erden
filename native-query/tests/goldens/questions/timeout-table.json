@@ -1,0 +1,14 @@
+{
+    "root": "/tmp/erden-query-entailment/questions-timeout",
+    "cacheFiles": {},
+    "cold": {
+        "exit": 3,
+        "stdout": "FAILED           heavy.rq: no answer within 1 s (--timeout) [asserted]\n1 question: 0 met, 1 failed, 0 partial\nRegime: asserted (simple entailment: what the files say)\nComplete\n",
+        "stderr": ""
+    },
+    "warm": {
+        "exit": 3,
+        "stdout": "FAILED           heavy.rq: no answer within 1 s (--timeout) [asserted]\n1 question: 0 met, 1 failed, 0 partial\nRegime: asserted (simple entailment: what the files say)\nComplete\n",
+        "stderr": ""
+    }
+}

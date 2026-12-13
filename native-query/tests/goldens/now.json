@@ -1,4 +1,4 @@
 {
     "outcome": "complete",
-    "text": "{\"head\":{\"vars\":[\"now\"]},\"results\":{\"bindings\":[{\"now\":{\"type\":\"literal\",\"value\":\"2026-12-12T22:37:31.773000137251487744Z\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#dateTime\"}}]}}"
+    "text": "{\"head\":{\"vars\":[\"now\"]},\"results\":{\"bindings\":[{\"now\":{\"type\":\"literal\",\"value\":\"2026-12-13T01:32:14.954999893897248768Z\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#dateTime\"}}]}}"
 }
