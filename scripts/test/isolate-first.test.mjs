@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import nodePath, { dirname, join, resolve, win32 } from 'node:path';
 import { test } from 'node:test';
 
 import { parseSync } from 'oxc-parser';
@@ -26,6 +26,11 @@ const ISOLATING_ENTRIES = [
 
 /** Top-level calls that do nothing but compute a value. Any other call at load may write, spawn or read the home. */
 const PURE_CALLS = new Set(['Object.freeze', 'join', 'resolve', 'posix.join', 'win32.join', 'Set', 'Map', 'RegExp']);
+
+/** `file` relative to `base`, with forward slashes whatever the platform's separator, as ISOLATING_ENTRIES names it. */
+function slashed(file, base = repository, paths = nodePath) {
+    return paths.relative(base, file).split(paths.sep).join('/');
+}
 
 function parse(path) {
     const { errors, program } = parseSync(path, readFileSync(path, 'utf8'), { lang: 'js', sourceType: 'module' });
@@ -81,7 +86,7 @@ function loadTimeCalls(node, calls = []) {
  * PURE_CALLS (except `allowed`, the isolation itself), and each import of something other than a Node.js built-in or a
  * relative module.
  */
-function sideEffectsAtLoad(start, allowed = new Map()) {
+function sideEffectsAtLoad(start, allowed = new Map(), base = repository) {
     const found = [];
     const seen = new Set();
     function visit(path) {
@@ -90,7 +95,7 @@ function sideEffectsAtLoad(start, allowed = new Map()) {
         }
         seen.add(path);
         const program = parse(path);
-        const name = relative(repository, path);
+        const name = slashed(path, base);
         for (const statement of program.body) {
             if (
                 statement.type === 'ImportDeclaration' ||
@@ -138,7 +143,7 @@ test('every script that runs Erden outside vitest and the gate isolates before a
                 entry.name.endsWith('.mjs') &&
                 /^import '[^']*isolate-first\.mjs';|isolateProcessHome\(/mu.test(readFileSync(path, 'utf8'))
             ) {
-                found.push(relative(repository, path));
+                found.push(slashed(path));
             }
         }
     }
@@ -179,9 +184,7 @@ test('the scan finds a module that compiles, writes or spawns at load', () => {
             join(root, 'lib', 'timer.mjs'),
             "import { spawnSync } from 'node:child_process';\nimport { mkdtempSync } from 'node:fs';\nimport 'some-package';\nconst TIMER = timerBinary();\nconst dir = mkdtempSync('x');\nspawnSync('cc');\nfunction timerBinary() { return 1; }\n",
         );
-        const found = sideEffectsAtLoad(join(root, 'first.mjs')).map((line) =>
-            line.replace(`${relative(repository, root)}/`, ''),
-        );
+        const found = sideEffectsAtLoad(join(root, 'first.mjs'), new Map(), root);
         assert.deepEqual(found, [
             'lib/timer.mjs imports some-package, which may do anything at load',
             'lib/timer.mjs calls timerBinary at load',
@@ -191,4 +194,17 @@ test('the scan finds a module that compiles, writes or spawns at load', () => {
     } finally {
         cleanupTestTempRoot(root);
     }
+});
+
+test('names are relative and slashed on every platform', () => {
+    const base = win32.join('D:\\', 'work tree', 'erden');
+    assert.equal(slashed(win32.join(base, 'bench', 'cli', 'run.mjs'), base, win32), 'bench/cli/run.mjs');
+    assert.equal(
+        slashed(win32.join(base, 'scripts', 'test', 'x.test.mjs'), base, win32).startsWith('scripts/test/'),
+        true,
+    );
+    assert.equal(
+        slashed(nodePath.posix.join('/var/empty', 'erden', 'lib', 'timer.mjs'), '/var/empty/erden', nodePath.posix),
+        'lib/timer.mjs',
+    );
 });
