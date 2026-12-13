@@ -50,6 +50,57 @@ export function cargoLockDigest(root = crate) {
     return `sha256:${hash(readFileSync(join(root, 'Cargo.lock')))}`;
 }
 
+/** The `name@version` of every package native-cli/Cargo.lock locks. */
+export function lockedComponents(root = crate) {
+    const components = new Set();
+    for (const block of readFileSync(join(root, 'Cargo.lock'), 'utf8').split('[[package]]').slice(1)) {
+        const name = /^name = "([^"]+)"$/mu.exec(block)?.[1];
+        const version = /^version = "([^"]+)"$/mu.exec(block)?.[1];
+        if (name !== undefined && version !== undefined) {
+            components.add(`${name}@${version}`);
+        }
+    }
+    return components;
+}
+
+/**
+ * The problems of the kept license texts under `directory` (`licenses/<name>@<version>/` and `PROVENANCE.json`), checked
+ * both ways: every kept directory has a PROVENANCE component and every component a directory, the files on disk are
+ * exactly the files it lists, each file has its recorded SHA-256, and every component is still in `locked`.
+ */
+export function keptLicenseProblems(directory, locked) {
+    const problems = [];
+    const provenance = JSON.parse(readFileSync(join(directory, 'PROVENANCE.json'), 'utf8'));
+    const kept = readdirSync(directory, { withFileTypes: true }).filter((entry) => entry.name !== 'PROVENANCE.json');
+    for (const entry of kept) {
+        if (!entry.isDirectory()) {
+            problems.push(`licenses/${entry.name} is not a kept component directory`);
+        } else if (!Object.hasOwn(provenance, entry.name)) {
+            problems.push(`licenses/${entry.name}/ has no component in licenses/PROVENANCE.json`);
+        }
+    }
+    for (const [component, record] of Object.entries(provenance)) {
+        if (!locked.has(component)) {
+            problems.push(`licenses/PROVENANCE.json names ${component}, which native-cli/Cargo.lock no longer locks`);
+        }
+        const path = join(directory, component);
+        const onDisk = existsSync(path) && statSync(path).isDirectory() ? readdirSync(path).sort() : [];
+        const listed = Object.keys(record.files ?? {}).sort();
+        for (const name of listed.filter((file) => !onDisk.includes(file))) {
+            problems.push(`licenses/PROVENANCE.json lists ${component}/${name}, which is missing`);
+        }
+        for (const name of onDisk.filter((file) => !listed.includes(file))) {
+            problems.push(`licenses/${component}/${name} is not listed in licenses/PROVENANCE.json`);
+        }
+        for (const name of listed.filter((file) => onDisk.includes(file))) {
+            if (record.files[name].sha256 !== hash(readFileSync(join(path, name)))) {
+                problems.push(`licenses/${component}/${name} does not have its recorded SHA-256`);
+            }
+        }
+    }
+    return problems;
+}
+
 function licenseFilesOf(item) {
     let directory = dirname(item.manifest_path);
     // A registry crate holds its own license files; a crate from a git repository may keep them at the repository root.
@@ -264,6 +315,10 @@ function writeSet(set, entries, targets, lock) {
 
 function main() {
     const { values } = parseArgs({ options: { offline: { type: 'boolean', default: false } } });
+    const problems = keptLicenseProblems(join(qualification, 'licenses'), lockedComponents());
+    if (problems.length > 0) {
+        throw new Error(`The kept license texts do not match licenses/PROVENANCE.json:\n${problems.join('\n')}`);
+    }
     const sets = new Map();
     for (const target of FRONT_TARGETS) {
         const entries = inventory(target, values.offline).map(record);
