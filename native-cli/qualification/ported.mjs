@@ -4,7 +4,7 @@
 //
 // The comments of every Rust file under a native-* crate's src/ are read with string and character literals skipped,
 // so a generated fixture's text never counts. A file is a problem when its comments
-// - name an entry's upstream (one of its `names`, as a whole word) and the entry neither lists it in `files` nor
+// - name an entry's upstream (its package name or one of its `aliases`, as `wholeWord` matches) and the entry neither lists it in `files` nor
 //   explains it in `references`;
 // - say code was ported, translated, adapted, derived, copied or taken from, or is a port of, a source that is neither
 //   Erden's own (an `@erden/` package, or a path that exists in this repository, as `ownSource` decides) nor named by
@@ -68,15 +68,16 @@ function escapeRegExp(text) {
 }
 
 /**
- * `name` as a mention in comment text. Letters, digits, `.`, `_` and `-` make up npm names, so the name must not touch one
- * on either side: `yaml` is not found in `js-yaml`, `pnpm-lock.yaml` or `yaml-language`. Every other neighbor counts as a
- * boundary (`//n3`, `/n3`, `n3@latest`, `n3/lib`, `(n3)`, `` `n3` ``), because a missed mention costs a license notice
- * while a false one costs a review. Two exceptions: full stops right after the name end a sentence (`n3.`, but not
- * `n3.js`), and an unscoped name right after `@<scope>/` is part of a scoped package (`toml` in `@iarna/toml`), which
- * matches only as its own whole `@scope/name`.
+ * `name` as a mention in comment text, case ignored, because prose capitalizes names (`N3.js`, `YAML`). Letters,
+ * digits, `.`, `_` and `-` make up npm names, so none may come right before the name, and none but `.` right after it:
+ * `yaml` is not found in `js-yaml`, `pnpm-lock.yaml` or `yaml-language`. Every other neighbor is a boundary (`//n3`,
+ * `/n3`, `n3@latest`, `n3/lib`, `(n3)`, `` `n3` ``), and a `.` after the name always ends it (`n3.`, `n3.js`,
+ * `yaml.v3`), because a missed mention costs a license notice while a false one costs a review. An unscoped name
+ * right after `@<scope>/` is part of a scoped package (`toml` in `@iarna/toml`), which matches only as its own whole
+ * `@scope/name`.
  */
 export function wholeWord(name) {
-    return new RegExp(`${nameStart(name)}(?!\\.*[A-Za-z0-9_-])`, 'u');
+    return new RegExp(`${nameStart(name)}(?![A-Za-z0-9_-])`, 'iu');
 }
 
 // `name` where a mention may start: wholeWord's left boundary and scope exception.
@@ -242,8 +243,12 @@ export function portedProblems(root = repository, { sourceRoot = root } = {}) {
                 problems.push(`${key}: no ${field}`);
             }
         }
-        if (!Array.isArray(entry.names) || entry.names.length === 0) {
-            problems.push(`${key}: no names`);
+        if (
+            entry.aliases !== undefined &&
+            (!Array.isArray(entry.aliases) ||
+                entry.aliases.some((alias) => typeof alias !== 'string' || alias.trim() === ''))
+        ) {
+            problems.push(`${key}: aliases is not a list of names`);
         }
         if (!Array.isArray(entry.files) || entry.files.length === 0) {
             problems.push(`${key}: no files`);
@@ -288,7 +293,12 @@ export function portedProblems(root = repository, { sourceRoot = root } = {}) {
     }
 
     const named = entries.flatMap(([key, entry]) =>
-        [...(entry.names ?? []), key.slice(0, key.lastIndexOf('@'))].map((name) => ({ key, entry, name })),
+        [
+            key.slice(0, key.lastIndexOf('@')),
+            ...(Array.isArray(entry.aliases) ? entry.aliases : []).filter(
+                (alias) => typeof alias === 'string' && alias.trim() !== '',
+            ),
+        ].map((name) => ({ key, entry, name })),
     );
     const known = new Set(named.map(({ name }) => name.toLowerCase()));
     const mentions = ported.mentions ?? {};
@@ -303,7 +313,7 @@ export function portedProblems(root = repository, { sourceRoot = root } = {}) {
         .filter((name) => !known.has(name.toLowerCase()))
         .map((name) => ({
             name,
-            pattern: new RegExp(`${nameStart(name)}(?:@| v?)\\d+\\.\\d+\\.\\d+`, 'u'),
+            pattern: new RegExp(`${nameStart(name)}(?:@| v?)\\d+\\.\\d+\\.\\d+`, 'iu'),
         }));
     for (const file of nativeRustFiles(root)) {
         const comments = rustComments(readFileSync(join(root, file), 'utf8'));

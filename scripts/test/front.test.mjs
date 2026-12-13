@@ -228,17 +228,34 @@ test('an upstream name matches unless a name character touches it, in every comm
         ['yaml', 'js-yaml.'],
         ['yaml', 'yaml-language'],
         ['yaml', 'pnpm-lock.yaml'],
-        ['yaml', 'yaml.parse'],
         ['toml', '@iarna/toml'],
         ['toml', '@iarna/toml@2.2.5'],
         ['toml', 'toml-edit'],
         ['@iarna/toml', '@iarna/toml-x'],
         ['n3', 'n3x'],
         ['n3', 'n3-<n>'],
-        ['n3', 'n3.js'],
+        ['semver', 'node-semver'],
     ]) {
         for (const wrap of wrappers) {
             rows.push({ name, comment: wrap(text), found: false });
+        }
+    }
+    // Capitalized prose, a `.` that always ends a name, and aliases.
+    for (const [name, text] of [
+        ['n3', 'N3.js'],
+        ['n3', "N3.js's"],
+        ['N3.js', 'N3.js'],
+        ['N3.js', "N3.js's"],
+        ['n3', 'n3.js'],
+        ['yaml', 'YAML'],
+        ['yaml', 'yaml.v3'],
+        ['yaml', 'yaml.parse'],
+        ['semver', 'Semver'],
+        ['node-semver', 'node-semver'],
+        ['node-semver', 'Node-Semver'],
+    ]) {
+        for (const wrap of wrappers) {
+            rows.push({ name, comment: wrap(text), found: true });
         }
     }
     for (const { name, comment, found } of rows) {
@@ -254,8 +271,8 @@ test('an upstream name matches unless a name character touches it, in every comm
 });
 
 test('an upstream name matches exactly where the boundary rule says, for random contexts around every entry name', () => {
-    // The rule as plain character checks: a name character (A-Z, a-z, 0-9, `.`, `_`, `-`) may not touch an occurrence,
-    // except full stops right after it; an unscoped name right after `@<scope>/` belongs to the scoped package.
+    // The rule as plain character checks, case ignored: no name character (A-Z, a-z, 0-9, `.`, `_`, `-`) right before an
+    // occurrence and none but `.` right after it; an unscoped name right after `@<scope>/` belongs to the scoped package.
     function nameCharacter(character) {
         const code = character.charCodeAt(0);
         return (
@@ -268,7 +285,10 @@ test('an upstream name matches exactly where the boundary rule says, for random 
         );
     }
     function oracle(text, name) {
-        for (let start = text.indexOf(name); start !== -1; start = text.indexOf(name, start + 1)) {
+        const lowerText = text.toLowerCase();
+        const lowerName = name.toLowerCase();
+        assert.equal(lowerText.length, text.length);
+        for (let start = lowerText.indexOf(lowerName); start !== -1; start = lowerText.indexOf(lowerName, start + 1)) {
             if (start > 0 && nameCharacter(text[start - 1])) {
                 continue;
             }
@@ -281,10 +301,7 @@ test('an upstream name matches exactly where the boundary rule says, for random 
                     continue;
                 }
             }
-            let end = start + name.length;
-            while (end < text.length && text[end] === '.') {
-                end += 1;
-            }
+            const end = start + name.length;
             if (end < text.length && nameCharacter(text[end]) && text[end] !== '.') {
                 continue;
             }
@@ -323,18 +340,27 @@ test('an upstream name matches exactly where the boundary rule says, for random 
     const entries = Object.entries(readPorted(root).entries);
     const names = [
         ...new Set([
-            ...entries.flatMap(([key, entry]) => [...(entry.names ?? []), key.slice(0, key.lastIndexOf('@'))]),
+            ...entries.flatMap(([key, entry]) => [key.slice(0, key.lastIndexOf('@')), ...(entry.aliases ?? [])]),
             'yaml',
             'toml',
             '@iarna/toml',
         ]),
     ];
-    assert.ok(names.includes('n3') && names.includes('rdf-canonize') && names.includes('semver'));
+    assert.ok(
+        ['n3', 'N3.js', 'rdf-canonize', 'semver', 'node-semver'].every((name) => names.includes(name)),
+        names.join(),
+    );
+    // The name as written in prose: each letter upper- or lowercase at random.
+    function cased(name) {
+        return [...name]
+            .map((character) => (random() < 0.5 ? character.toUpperCase() : character.toLowerCase()))
+            .join('');
+    }
     const seen = { found: 0, missed: 0 };
     for (const name of names) {
         const pattern = wholeWord(name);
         for (let round = 0; round < 5000; round += 1) {
-            const text = `${context(Math.floor(random() * 6), names)}${name}${context(Math.floor(random() * 6), names)}`;
+            const text = `${context(Math.floor(random() * 6), names)}${cased(name)}${context(Math.floor(random() * 6), names)}`;
             const expected = oracle(text, name);
             seen[expected ? 'found' : 'missed'] += 1;
             assert.equal(pattern.test(text), expected, `${name} in ${JSON.stringify(text)}`);
@@ -387,7 +413,16 @@ test('every Rust file with third-party code is in PORTED.json, with its license 
     assert.deepEqual(portedProblems(copy, { sourceRoot: root }), [
         'native-gate/src/extra.rs:1 names n3, but n3@2.1.1 does not list native-gate/src/extra.rs',
     ]);
-    for (const comment of ['// Follows n3@2.1.1.', '//n3 lexer behavior.', '/*n3/src/N3Lexer.js*/', '/// `n3`.']) {
+    for (const comment of [
+        '// Follows n3@2.1.1.',
+        '//n3 lexer behavior.',
+        '/*n3/src/N3Lexer.js*/',
+        '/// `n3`.',
+        '////n3 lexer',
+        '// Uses n3@latest.',
+        "// Follows N3.js's lexer.",
+        '// As N3 reads it.',
+    ]) {
         writeFileSync(join(copy, 'native-gate', 'src', 'extra.rs'), `${comment}\n`);
         assert.deepEqual(
             portedProblems(copy, { sourceRoot: root }),
@@ -395,6 +430,11 @@ test('every Rust file with third-party code is in PORTED.json, with its license 
             comment,
         );
     }
+    // An alias counts like the package name: node-semver names semver@7.8.5, though `semver` alone does not match it.
+    writeFileSync(join(copy, 'native-gate', 'src', 'extra.rs'), "// Follows node-semver's compare.\n");
+    assert.deepEqual(portedProblems(copy, { sourceRoot: root }), [
+        'native-gate/src/extra.rs:1 names node-semver, but semver@7.8.5 does not list native-gate/src/extra.rs',
+    ]);
 
     // Port wording for a source no entry names. Only an `@erden/` package or a path that exists in this repository is
     // Erden's own: a third-party module path (js-yaml/lib/loader.js) or a missing Erden-looking path is not. Denials
@@ -437,7 +477,7 @@ test('every Rust file with third-party code is in PORTED.json, with its license 
         ported.entries['@iarna/toml@2.2.5'] = {
             ...structuredClone(ported.entries['semver@7.8.5']),
             project: '@iarna/toml',
-            names: ['@iarna/toml'],
+            aliases: [],
             files: ['native-gate/src/extra.rs'],
             references: {},
         };
@@ -452,6 +492,12 @@ test('every Rust file with third-party code is in PORTED.json, with its license 
     assert.deepEqual(portedProblems(copy, { sourceRoot: root }), [
         'ported/@iarna/other@1.0.0 is not an entry of ported/PORTED.json',
     ]);
+
+    // Aliases, when given, are names.
+    edit((ported) => {
+        ported.entries['n3@2.1.1'].aliases = ['N3.js', ' '];
+    });
+    assert.deepEqual(portedProblems(copy, { sourceRoot: root }), ['n3@2.1.1: aliases is not a list of names']);
 
     // A listed file that is gone.
     fresh();

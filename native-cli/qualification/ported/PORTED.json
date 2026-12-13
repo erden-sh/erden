@@ -1,5 +1,5 @@
 {
-    "comment": "Third-party code that Erden's Rust crates port, translate or closely follow, with the upstream license each port carries. One entry per upstream release, keyed `<npm or crate name>@<version>`: `project`, `repository`, `tag`, `commit` (the full commit the tag points to, which `commitSource` says how it was found), `license` (an SPDX expression the native front's license policy, native-cli/qualification/license-policy.json, allows for code), `copyright`, `licenseFiles` (each kept beside this file in `<key>/<name>`, taken byte for byte from `url`, the raw file at `commit`, with its `sha256`), `names` (the words that name this upstream in a comment, matched case-sensitively as whole words), `files` (every Rust file with code from it), `references` (Rust files that name it without code from it, each with why) and `description` (what was ported). `mentions` lists, per npm package, the Rust files whose comments give it at an exact version without code from it, each with why. generate-notices.mjs puts each entry whose files belong to a crate linked into a front in that front's THIRD-PARTY-NOTICES.md and licenses/, and scripts/test/front.test.mjs fails when a Rust comment names an upstream in a file the entry does not list, uses port wording for a source no entry names, or gives a third-party package at an exact version that neither an entry nor `mentions` covers. See native-cli/qualification/ported.mjs for every check.",
+    "comment": "Third-party code that Erden's Rust crates port, translate or closely follow, with the upstream license each port carries. One entry per upstream release, keyed `<npm or crate name>@<version>`: `project`, `repository`, `tag`, `commit` (the full commit the tag points to, which `commitSource` says how it was found), `license` (an SPDX expression the native front's license policy, native-cli/qualification/license-policy.json, allows for code), `copyright`, `licenseFiles` (each kept beside this file in `<key>/<name>`, taken byte for byte from `url`, the raw file at `commit`, with its `sha256`), `aliases` (optional: other names of this upstream, such as its project name, that count as a mention of it like the package name does; a mention is matched case-insensitively wherever no letter, digit, `.`, `_` or `-` comes before it and no letter, digit, `_` or `-` comes after it), `files` (every Rust file with code from it), `references` (Rust files that name it without code from it, each with why) and `description` (what was ported). `mentions` lists, per npm package, the Rust files whose comments give it at an exact version without code from it, each with why. generate-notices.mjs puts each entry whose files belong to a crate linked into a front in that front's THIRD-PARTY-NOTICES.md and licenses/, and scripts/test/front.test.mjs fails when a Rust comment names an upstream in a file the entry does not list, uses port wording for a source no entry names, or gives a third-party package at an exact version that neither an entry nor `mentions` covers. See native-cli/qualification/ported.mjs for every check.",
     "schemaVersion": 1,
     "entries": {
         "n3@2.1.1": {
@@ -16,7 +16,7 @@
                     "sha256": "70e26495341839bb3702ba9ce0b4ba401236a045d182cc2ca4465382aa192b5b"
                 }
             },
-            "names": ["n3", "N3.js"],
+            "aliases": ["N3.js"],
             "files": ["native-gate/src/turtle.rs"],
             "references": {
                 "native-gate/src/gate.rs": "Says when the gate parses shapes so that its blank-node labels are those of n3's process-wide counter; the counter itself is in turtle.rs."
@@ -37,7 +37,6 @@
                     "sha256": "ce809f30d8416b87c46a5affa6e5f8cdad868df31045986ea510bed856b397aa"
                 }
             },
-            "names": ["rdf-canonize"],
             "files": ["native-gate/src/turtle.rs"],
             "references": {},
             "description": "The canonical N-Quads serialization of lib/NQuads.js (`_stringLiteralEscape`'s escape map and the UTF-16 order of the sorted lines) and the first-degree blank-node hash of lib/RDFC10Sync.js, for the graph digests."
@@ -56,7 +55,7 @@
                     "sha256": "4ec3d4c66cd87f5c8d8ad911b10f99bf27cb00cdfcff82621956e379186b016b"
                 }
             },
-            "names": ["node-semver"],
+            "aliases": ["node-semver"],
             "files": ["native-package-format/src/semver.rs"],
             "references": {
                 "native-package-format/src/lib.rs": "Lists semver.rs among the crate's modules.",
