@@ -159,11 +159,12 @@ Changes to the `erden` CLI that a user or a script can see. Each release's notes
   registering their own project. With about 1,100 registrations an install took 1.4 s, and another project's corrupt
   registration or a registration it was writing at that moment made the install fail with exit 3. They now read only
   their own project's registrations, so install time no longer grows with the number of projects in the store, and
-  only a problem with this project's own registrations stops it. `erden store status` and `erden store prune` still
-  read every registration and still refuse while any of them is corrupt or being written. The store's layout does
-  not change, so earlier releases keep working with it: a small cache next to the store
-  (`$XDG_DATA_HOME/erden/store/v1.registration-index/`), safe to delete, remembers which project each registration
-  belongs to. See [docs/store-registrations.md](docs/store-registrations.md).
+  only a problem with this project's own registrations, or with one no project can be determined for, stops it (the
+  error names the file). `erden store status` and `erden store prune` still read every registration and still refuse
+  while any of them is corrupt or being written. An install that stopped partway through publishing no longer blocks
+  every other project once it has been idle for 10 minutes. The store's layout does not change, so earlier releases
+  keep working with it: a small cache next to the store (`$XDG_DATA_HOME/erden/store/v1.registration-index/`), safe to
+  delete, remembers which project each registration belongs to. See [docs/store-registrations.md](docs/store-registrations.md).
 - **Package extraction never changes the mode of a swapped-in symlink's target.** Extraction set each created
   directory's and staged file's mode by path and only then checked that the path was still what it created. Someone
   with write access to the destination's parent could swap a directory or file for a symlink in that window, and the

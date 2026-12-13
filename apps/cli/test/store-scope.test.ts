@@ -110,7 +110,10 @@ function storeRegistrations(): string {
     return join(base, 'store', 'v1', 'registrations');
 }
 
-/** 1,000 other projects' registrations, one corrupt registration and one registration being written. */
+/**
+ * 1,000 other projects' registrations, a corrupt generation of one of them (its readable one says whose it is) and
+ * another project's registration being written.
+ */
 function seedUnrelated(projectRoot: string) {
     const lock = parseLockfile(readFileSync(join(projectRoot, 'erden.lock')));
     const registrations = storeRegistrations();
@@ -138,7 +141,7 @@ function seedUnrelated(projectRoot: string) {
             encodeStoreProjectReferenceMarker(unrelated),
         );
     }
-    const corruptId = registrationIdFor(PATH_STYLE, join(root, 'corrupt', 'erden.config.json'));
+    const corruptId = registrationIdFor(PATH_STYLE, join(root, 'unrelated', '0', 'erden.config.json'));
     write(`${corruptId}.${'f'.repeat(64)}.json`, '{}\n');
     const staged = marker(join(root, 'in-flight'));
     write(
