@@ -5,10 +5,13 @@ import { createHash } from 'node:crypto';
 import {
     chmodSync,
     closeSync,
+    lstatSync,
     openSync,
     readFileSync,
     readSync,
+    readdirSync,
     renameSync,
+    rmSync,
     statSync,
     utimesSync,
     writeFileSync,
@@ -128,4 +131,29 @@ export function installReplacedByFile(project) {
 /** A `frontEngines` edit: the front's SHACL engine binary altered at the same size, so its verification fails. */
 export function alterShacl(packages) {
     alterInPlace(join(packages.shacl, 'bin/erden-shacl'));
+}
+
+/** A `frontEngines` edit: the front's SHACL engine binary removed. */
+export function removeShacl(packages) {
+    rmSync(join(packages.shacl, 'bin/erden-shacl'));
+}
+
+/**
+ * A `storeFixture` follow-up for the `abandoned-download` scenario: its download stage made stale, every entry's
+ * modification time an hour back (staleness is the newest one in the stage), so that an install reclaims it.
+ */
+export function staleStage(project) {
+    const objects = join(dirname(project), 'home/.local/share/erden/store/v1/objects');
+    const hourAgo = new Date(Date.now() - 3_600_000);
+    function backdate(path) {
+        if (lstatSync(path).isDirectory()) {
+            for (const name of readdirSync(path)) {
+                backdate(join(path, name));
+            }
+        }
+        utimesSync(path, hourAgo, hourAgo);
+    }
+    for (const name of readdirSync(objects).filter((entry) => entry.includes('.stage-'))) {
+        backdate(join(objects, name));
+    }
 }

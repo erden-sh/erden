@@ -1,5 +1,12 @@
 // The `remove` cases (native-cli/src/commands/remove.rs). The store-backed projects are bench/cli/store-fixture.mjs's.
-import { alterShacl, installReplacedByFile, readOnlyProject, storeFixture } from '../helpers.mjs';
+import {
+    alterShacl,
+    installReplacedByFile,
+    readOnlyProject,
+    removeShacl,
+    staleStage,
+    storeFixture,
+} from '../helpers.mjs';
 
 function stored(name, scenario, args, expect, then = undefined) {
     return { name, fixture: null, prepare: storeFixture(scenario, then), args, expect };
@@ -30,5 +37,28 @@ export const CASES = [
     {
         ...stored('remove, one engine altered', 'installed', ['remove', '@example/a'], 'node'),
         frontEngines: alterShacl,
+    },
+    // A stale download stage, as for install: reclaimed once committed, and left as it is when an engine is missing or
+    // altered and the front hands off.
+    { ...stored('remove, stale download', 'abandoned-download', ['remove', '@example/a'], 'native', staleStage) },
+    {
+        ...stored(
+            'remove, stale download, one engine altered',
+            'abandoned-download',
+            ['remove', '@example/a'],
+            'node',
+            staleStage,
+        ),
+        frontEngines: alterShacl,
+    },
+    {
+        ...stored(
+            'remove, stale download, one engine missing',
+            'abandoned-download',
+            ['remove', '@example/a'],
+            'node',
+            staleStage,
+        ),
+        frontEngines: removeShacl,
     },
 ];

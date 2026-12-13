@@ -1,6 +1,13 @@
 // The `install` cases (native-cli/src/commands/install.rs). The store-backed projects are
 // bench/cli/store-fixture.mjs's. An install that needs a registry is the Node.js CLI's.
-import { alterShacl, installReplacedByFile, readOnlyProject, storeFixture } from '../helpers.mjs';
+import {
+    alterShacl,
+    installReplacedByFile,
+    readOnlyProject,
+    removeShacl,
+    staleStage,
+    storeFixture,
+} from '../helpers.mjs';
 
 function stored(name, scenario, args, expect, extra = {}, then = undefined) {
     return { name, fixture: null, prepare: storeFixture(scenario, then), args, expect, ...extra };
@@ -83,4 +90,31 @@ export const CASES = [
     stored('install --offline, one engine altered', 'install-removed', ['install', '--offline'], 'node', {
         frontEngines: alterShacl,
     }),
+    // A stale download stage the CLI reclaims (deletes) when it installs: the front decides without reclaiming and
+    // reclaims it once committed, as the CLI does. With an engine missing or altered it hands off, and must leave the
+    // stage as it found it (the CLI then fails before it touches the store).
+    stored(
+        'install --offline, stale download',
+        'abandoned-download',
+        ['install', '--offline'],
+        'native',
+        {},
+        staleStage,
+    ),
+    stored(
+        'install --offline, stale download, one engine altered',
+        'abandoned-download',
+        ['install', '--offline'],
+        'node',
+        { frontEngines: alterShacl },
+        staleStage,
+    ),
+    stored(
+        'install --offline, stale download, one engine missing',
+        'abandoned-download',
+        ['install', '--offline'],
+        'node',
+        { frontEngines: removeShacl },
+        staleStage,
+    ),
 ];

@@ -46,17 +46,19 @@ import {
     openSync,
     readFileSync,
     readdirSync,
-    readlinkSync,
     rmSync,
     statSync,
     symlinkSync,
     writeFileSync,
 } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { createRequire } from 'node:module';
+import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
 import { FIXTURES, GATE, REPO, sha256 } from './helpers.mjs';
+
+const { handOffState, tree } = createRequire(import.meta.url)('./tree.cjs');
 
 const BIN = join(REPO, 'apps/cli/dist/bin.js');
 
@@ -199,10 +201,20 @@ process.on('exit', () => {
         removeTree(SCRATCH);
     }
 });
+// Loaded by every Node.js process of a case: it records that Node.js ran, and the first one records the state as the
+// front left it when it handed off (`handOff` in `side`).
 const MARKER = join(SCRATCH, 'node-ran.cjs');
 writeFileSync(
     MARKER,
-    "require('node:fs').appendFileSync(process.env.ERDEN_DIFF_MARK, process.argv.slice(1).join(' ') + '\\n');\n",
+    [
+        "const fs = require('node:fs');",
+        'if (!fs.existsSync(process.env.ERDEN_DIFF_MARK)) {',
+        `    const state = require(${JSON.stringify(join(REPO, 'bench/cli/tree.cjs'))}).handOffState(process.env.ERDEN_DIFF_ROOT);`,
+        '    fs.writeFileSync(process.env.ERDEN_DIFF_HANDOFF, JSON.stringify(state));',
+        '}',
+        "fs.appendFileSync(process.env.ERDEN_DIFF_MARK, process.argv.slice(1).join(' ') + '\\n');",
+        '',
+    ].join('\n'),
 );
 
 /** A fresh scratch root at `path` with a copy of a fixture as `project` at canonical modes. */
@@ -239,38 +251,10 @@ function environment(root, extra) {
         ERDEN_NODE_CLI: BIN,
         NODE_OPTIONS: `--require=${MARKER}`,
         ERDEN_DIFF_MARK: join(root, 'node-ran'),
+        ERDEN_DIFF_ROOT: root,
+        ERDEN_DIFF_HANDOFF: join(root, 'hand-off.json'),
         ...extra,
     };
-}
-
-/** Every entry below `directory`, with its mode and, for files, its digest. */
-function tree(directory, skip = () => false) {
-    const out = [];
-    function walk(current) {
-        if (!existsSync(current)) {
-            return;
-        }
-        for (const name of readdirSync(current).sort()) {
-            const path = join(current, name);
-            const rel = relative(directory, path);
-            if (skip(rel)) {
-                continue;
-            }
-            const stat = lstatSync(path);
-            const mode = (stat.mode & 0o7777).toString(8);
-            if (stat.isDirectory()) {
-                out.push(`${rel}/ ${mode}`);
-                walk(path);
-            } else if (stat.isSymbolicLink()) {
-                out.push(`${rel} -> ${readlinkSync(path)}`);
-            } else {
-                // The link count tells a hard link into the package store from a copy.
-                out.push(`${rel} ${mode} links=${String(stat.nlink)} ${sha256(readFileSync(path))}`);
-            }
-        }
-    }
-    walk(directory);
-    return out;
 }
 
 /**
@@ -450,6 +434,19 @@ function restamp(cache, edit) {
     }
 }
 
+/** The first part of a hand-off state that differs (`project`, `store`, `state`) with its first differing entry. */
+function handOffDifference(before, after) {
+    for (const key of Object.keys(before)) {
+        const left = new Set(before[key]);
+        const right = new Set(after[key]);
+        const changed = [...left].find((line) => !right.has(line)) ?? [...right].find((line) => !left.has(line));
+        if (changed !== undefined) {
+            return `the ${key} (${changed.split(' ')[0]})`;
+        }
+    }
+    return undefined;
+}
+
 /** One implementation's runs of a case in a fresh root: the outputs, the files, and whether Node.js started. */
 function side(testCase, argv, other, root) {
     const project = makeRoot(root, testCase.fixture === undefined ? 'pass' : testCase.fixture);
@@ -463,8 +460,9 @@ function side(testCase, argv, other, root) {
     if (testCase.frontEngines !== undefined && argv === FRONT) {
         const engines = engineTree(root);
         argv = engines.argv;
-        testCase.frontEngines(engines.packages);
+        // No earlier run left records, so the stamps only need to precede the edit (which may remove a binary).
         pastCtime(engines.packages, env.TMPDIR);
+        testCase.frontEngines(engines.packages);
     }
     if (testCase.restamp !== undefined) {
         run(argv, testCase.args, { env, cwd });
@@ -487,6 +485,10 @@ function side(testCase, argv, other, root) {
         }
         rmSync(env.ERDEN_DIFF_MARK, { force: true });
     }
+    // The state the first timed run starts from: a hand-off must leave it as it is for the Node.js CLI.
+    rmSync(env.ERDEN_DIFF_MARK, { force: true });
+    rmSync(env.ERDEN_DIFF_HANDOFF, { force: true });
+    const before = JSON.stringify(handOffState(root));
     const runs = [];
     for (let index = 0; index < (testCase.repeat ?? 1); index += 1) {
         runs.push(
@@ -502,14 +504,19 @@ function side(testCase, argv, other, root) {
         records.after = recordInodes(root);
     }
     const nodeRan = existsSync(env.ERDEN_DIFF_MARK);
+    const handOff = nodeRan ? readFileSync(env.ERDEN_DIFF_HANDOFF, 'utf8') : before;
     return {
+        handOffChanged: handOffDifference(JSON.parse(before), JSON.parse(handOff)),
         runs,
         files: tree(project),
         // An engine case's records come from its first, answered run and are checked by its `records`; a prewarmed
-        // case's may come from the front's run before the CLI's.
+        // case's may come from the front's run before the CLI's, and a restamped case's from its first run.
         state: stateNames(
             root,
-            (argv !== NODE && !nodeRan) || testCase.engines !== undefined || testCase.prewarm === true,
+            (argv !== NODE && !nodeRan) ||
+                testCase.engines !== undefined ||
+                testCase.prewarm === true ||
+                testCase.restamp !== undefined,
         ),
         data: tree(join(root, DATA)),
         nodeRan,
@@ -564,6 +571,9 @@ for (const testCase of selected) {
         }
     }
     const answered = front.nodeRan ? 'node' : 'native';
+    if (front.handOffChanged !== undefined) {
+        caseFailures.push(`${testCase.name}: the front changed ${front.handOffChanged} before handing off`);
+    }
     if (answered !== testCase.expect) {
         caseFailures.push(`${testCase.name}: the front answered as ${answered}, expected ${testCase.expect}`);
     }
