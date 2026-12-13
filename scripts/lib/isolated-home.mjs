@@ -349,6 +349,7 @@ export function testEnvironment(
         result.npm_config_logs_dir,
         result.pnpm_config_cache_dir,
         result.COREPACK_HOME,
+        ...(result.pnpm_config_store_dir === paths.join(cacheRoot, 'pnpm-store') ? [result.pnpm_config_store_dir] : []),
     ]) {
         const real = realLocation(own, paths);
         if (
@@ -359,6 +360,12 @@ export function testEnvironment(
         ) {
             throw new Error(`${own} leads into the user's Erden directories; remove that link`);
         }
+    }
+    // And every link anywhere below the tool cache (npm's _cacache, a generated pnpm store, and whatever a tool makes
+    // there next): the run writes through all of it. The whole tree is scanned, whatever its size.
+    const linked = linkInto(cacheRoot, paths, protectedDirectories, realLocation, Number.POSITIVE_INFINITY);
+    if (linked !== undefined) {
+        throw new Error(`${linked} leads into the user's Erden directories; remove that link`);
     }
     return result;
 }
@@ -410,7 +417,7 @@ function sharedLocation(
 }
 
 /** The first symbolic link below `directory` whose target is in `protectedDirectories`, or undefined. */
-function linkInto(directory, paths, protectedDirectories, realLocation) {
+function linkInto(directory, paths, protectedDirectories, realLocation, limit = 100_000) {
     const pending = [directory];
     let visited = 0;
     while (pending.length > 0) {
@@ -429,7 +436,7 @@ function linkInto(directory, paths, protectedDirectories, realLocation) {
         }
         for (const entry of entries) {
             visited += 1;
-            if (visited > 100_000) {
+            if (visited > limit) {
                 throw new Error(`${directory} holds too many entries to check for links into the Erden directories`);
             }
             const path = paths.join(current, entry.name);

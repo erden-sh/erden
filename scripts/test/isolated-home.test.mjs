@@ -721,3 +721,31 @@ test(
         }
     },
 );
+
+test(
+    'the isolation refuses a link into the Erden directories anywhere below the tool cache',
+    { skip: process.platform === 'win32' },
+    () => {
+        const base = mkdtempSync(join(tmpdir(), 'erden-isolation-round5-'));
+        try {
+            const home = join(base, 'home');
+            const config = join(home, '.config', 'erden');
+            mkdirSync(config, { recursive: true });
+            const tools = join(base, 'tools');
+            const options = { home, platform: 'linux', cacheRoot: tools, create: false };
+            // npm's content cache below ordinary npm and log directories.
+            mkdirSync(join(tools, 'npm', '_logs'), { recursive: true });
+            symlinkSync(config, join(tools, 'npm', '_cacache'));
+            assert.throws(() => testEnvironment({}, options), /_cacache leads into the user's Erden directories/u);
+            rmSync(join(tools, 'npm', '_cacache'));
+            // The generated pnpm store, when no install record names one.
+            symlinkSync(config, join(tools, 'pnpm-store'));
+            assert.throws(
+                () => testEnvironment({}, { ...options, pnpmStore: true, root: join(base, 'no-install') }),
+                /pnpm-store leads into the user's Erden directories/u,
+            );
+        } finally {
+            rmSync(base, { recursive: true, force: true });
+        }
+    },
+);
