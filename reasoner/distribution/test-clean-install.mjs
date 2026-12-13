@@ -1,17 +1,16 @@
+// First, before anything else loads: an environment built from scratch and a temporary home, so that neither this
+// script nor what it runs touches this user's Erden store, caches or settings (scripts/lib/isolate-first.mjs).
+import '../../scripts/lib/isolate-first.mjs';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { packExactVersion } from '../../scripts/lib/exact-pack.mjs';
-import { isolateProcessHome } from '../../scripts/lib/isolated-home.mjs';
 import { skipUntilReasonerRelease } from '../../scripts/lib/reasoner-release.mjs';
 import { cleanupTestTempRoot, makeTestTempRoot } from '../../scripts/lib/test-temp-root.mjs';
 
 import { REASONER_TOOL } from './src/index.js';
-
-// Run with a temporary home, so the CLI this script runs never touches this user's Erden store, caches or settings.
-isolateProcessHome();
 
 const PNPM_VERSION = '12.21.0';
 

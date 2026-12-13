@@ -3,6 +3,9 @@
 // order do not count). `--version` and stderr stay byte-for-byte. `gate_edit_*` is the
 // warm-after-edit measurement: an ontology literal changes between calls.
 
+// First, before anything else loads: an environment built from scratch and a temporary home, so that neither this
+// script nor what it runs touches this user's Erden store, caches or settings (scripts/lib/isolate-first.mjs).
+import '../../scripts/lib/isolate-first.mjs';
 import { spawnSync } from 'node:child_process';
 import {
     cpSync,
@@ -19,16 +22,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { isolateProcessHome } from '../../scripts/lib/isolated-home.mjs';
-
 import { normalizeReport } from './normalize-report.mjs';
 import { assertBinaryRefused, assertResponseRefused } from './tamper.mjs';
-
-// Run with an environment built from scratch and a temporary home (scripts/lib/isolated-home.mjs), so that neither
-// this script nor the CLI it runs touches this user's Erden store, caches or settings.
-isolateProcessHome({
-    keep: ['ERDEN_BENCH_ARTIFACT', 'ERDEN_BENCH_COMMAND', 'ERDEN_BENCH_SETUP', 'ERDEN_BENCH_TEARDOWN'],
-});
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '../..');

@@ -99,9 +99,8 @@ function muslEntry(engine, target) {
     return { binary: join(entry, 'files', target, `erden-${engine}`), record: join(entry, 'files', `${target}.json`) };
 }
 
-export function testSteps({ scratch }) {
-    const target = hostTarget();
-    const musl = hostTarget('musl');
+/** The test gate's steps, for the host's targets unless `target` and `musl` name others (as the guard test does). */
+export function testSteps({ scratch, target = hostTarget(), musl = hostTarget('musl') }) {
     const requests = join(scratch, 'determinism-requests');
     const answers = join(scratch, 'determinism-answers');
     const shaclRequests = join(scratch, 'shacl-determinism-requests');

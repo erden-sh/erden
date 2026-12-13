@@ -4,6 +4,7 @@ import {
     existsSync,
     mkdirSync,
     mkdtempSync,
+    readdirSync,
     realpathSync,
     rmSync,
     symlinkSync,
@@ -321,6 +322,36 @@ test("the pnpm store is read from pnpm's record of the install, without running 
         assert.equal(installedPnpmStore(root, win32), windowsStore);
         record('relative/store/v11');
         assert.equal(installedPnpmStore(root, posix), undefined);
+    });
+});
+
+test('a test root is made in the temporary directory the isolation sets, though the temp-root module loaded first', () => {
+    withScratch((root) => {
+        // As on Windows: the temporary directory is in the user's home, so the isolation moves it into the worktree.
+        const home = join(root, 'real home');
+        const temporary = join(home, 'AppData', 'Local', 'Temp');
+        mkdirSync(temporary, { recursive: true });
+        const temporaryRoot = new URL('../lib/test-temp-root.mjs', import.meta.url).href;
+        const script = `
+            import { cleanupTestTempRoot, makeTestTempRoot } from ${JSON.stringify(temporaryRoot)};
+            import { TOOL_CACHE_ROOT, replaceEnvironment, testEnvironment } from ${JSON.stringify(helper)};
+            import { tmpdir } from 'node:os';
+            import { join } from 'node:path';
+            replaceEnvironment(process.env, testEnvironment(process.env));
+            const made = makeTestTempRoot('erden-test-home-');
+            console.log(JSON.stringify({ made, temporary: tmpdir(), expected: join(TOOL_CACHE_ROOT, 'tmp') }));
+            cleanupTestTempRoot(made);
+        `;
+        const child = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+            encoding: 'utf8',
+            env: { ...process.env, HOME: home, USERPROFILE: home, TMPDIR: temporary, TEMP: temporary, TMP: temporary },
+        });
+        assert.equal(child.status, 0, child.stderr);
+        const { made, temporary: moved, expected } = JSON.parse(child.stdout);
+        assert.equal(moved, expected);
+        assert.equal(dirname(made), expected);
+        assert.equal(existsSync(made), false);
+        assert.deepEqual(readdirSync(temporary), []);
     });
 });
 

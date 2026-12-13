@@ -1,3 +1,6 @@
+// First, before anything else loads: an environment built from scratch and a temporary home, so that neither this
+// script nor what it runs touches this user's Erden store, caches or settings (scripts/lib/isolate-first.mjs).
+import './lib/isolate-first.mjs';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -7,11 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { QUALIFIED_REASONER_ARTIFACTS, detectRuntime } from '../reasoner/distribution/src/index.js';
 
 import { packExactVersion } from './lib/exact-pack.mjs';
-import { isolateProcessHome } from './lib/isolated-home.mjs';
 import { cleanupTestTempRoot, makeTestTempRoot } from './lib/test-temp-root.mjs';
-
-// Run with a temporary home, so the CLI this script runs never touches this user's Erden store, caches or settings.
-isolateProcessHome();
 
 const workspaceRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const isWindows = process.platform === 'win32';

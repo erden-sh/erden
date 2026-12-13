@@ -17,6 +17,9 @@
 // entailment cache (erden/entailments), the native gate its state (erden-native-gate). So a silent fallback is a
 // failure and not a fast "on" number. The warm reports of both sides must be equal byte for byte. The timer is bench/latency/time-cmd.c, compiled into the temp directory; this script does not change the
 // latency harness.
+// First, before anything else loads: an environment built from scratch and a temporary home, so that neither this
+// script nor what it runs touches this user's Erden store, caches or settings (scripts/lib/isolate-first.mjs).
+import '../../scripts/lib/isolate-first.mjs';
 import { spawnSync } from 'node:child_process';
 import {
     appendFileSync,
@@ -33,12 +36,6 @@ import {
 import { loadavg, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-
-import { isolateProcessHome } from '../../scripts/lib/isolated-home.mjs';
-
-// Run with an environment built from scratch and a temporary home (scripts/lib/isolated-home.mjs), so that neither
-// this script nor the CLI it runs touches this user's Erden store, caches or settings.
-isolateProcessHome({ keep: ['ERDEN_BENCH_COMMAND'] });
 
 const HERE = import.meta.dirname;
 const REPO = resolve(HERE, '../..');
