@@ -6,7 +6,13 @@ import { isSupportedRange, PACKAGE_CODEC_LIMITS, type ReferenceResolvedDependenc
 
 import { decodeCheckProjectReport, type CheckProjectReport } from '../check/report.js';
 import { decodeLockToolchain, LOCKFILE_LIMITS, type LockToolchain } from '../lock/index.js';
-import { isCanonicalOntologyIri, isRegistryOrigin, isScopedAlias, normalizeRegistryOrigin } from '../manifest/index.js';
+import {
+    isCanonicalOntologyIri,
+    isRegistryOrigin,
+    isScopedAlias,
+    isSpdxLicenseExpression,
+    normalizeRegistryOrigin,
+} from '../manifest/index.js';
 
 import { publicationInputInvalid } from './errors.js';
 
@@ -177,11 +183,17 @@ export interface LegacyAuthenticatedPublicationCandidateReceiptV1 {
 export const PUBLICATION_PUBLIC_METADATA_LIMITS = Object.freeze({
     maxTitleBytes: 256,
     maxDescriptionBytes: 4_096,
+    maxLicenseBytes: 256,
 });
 
 export interface PublicationCandidatePublicMetadata {
     readonly title: string | null;
     readonly description: string | null;
+    /**
+     * The manifest's SPDX license expression. Present only when the manifest has one, so metadata written before the
+     * field existed, and metadata without a license, keep their exact shape.
+     */
+    readonly license?: string;
 }
 
 export interface AuthenticatedPublicationCandidateReceiptV2 extends LegacyAuthenticatedPublicationCandidateReceiptV1 {
@@ -720,7 +732,9 @@ function decodeLegacyCandidateReceipt(input: unknown): LegacyAuthenticatedPublic
 
 export function decodePublicationCandidatePublicMetadata(input: unknown): PublicationCandidatePublicMetadata {
     try {
-        const value = record(input, ['description', 'title']);
+        const hasLicense =
+            input !== null && typeof input === 'object' && Object.prototype.hasOwnProperty.call(input, 'license');
+        const value = record(input, hasLicense ? ['description', 'license', 'title'] : ['description', 'title']);
         function decode(raw: unknown, maximum: number): string | null {
             if (raw === null) {
                 return null;
@@ -735,9 +749,19 @@ export function decodePublicationCandidatePublicMetadata(input: unknown): Public
             }
             return raw;
         }
+        const license = hasLicense ? value['license'] : undefined;
+        if (
+            hasLicense &&
+            (typeof license !== 'string' ||
+                textEncoder.encode(license).byteLength > PUBLICATION_PUBLIC_METADATA_LIMITS.maxLicenseBytes ||
+                !isSpdxLicenseExpression(license))
+        ) {
+            throw publicationInputInvalid();
+        }
         return Object.freeze({
             title: decode(value['title'], PUBLICATION_PUBLIC_METADATA_LIMITS.maxTitleBytes),
             description: decode(value['description'], PUBLICATION_PUBLIC_METADATA_LIMITS.maxDescriptionBytes),
+            ...(typeof license === 'string' ? { license } : {}),
         });
     } catch {
         throw publicationInputInvalid();
