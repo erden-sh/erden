@@ -15,6 +15,7 @@ use crate::dataset::Refusal;
 use crate::dataset::entailment::{PreparedQuery, QueryOptions, Reason, Regime, prepare};
 use crate::dataset::term::compare_utf16;
 use crate::engine::{Format, Outcome, Query};
+use crate::guarded::read_regular_file;
 use crate::js_json::{Json, quote, terminal_safe_json, terminal_text};
 use crate::scan::{Form, is_js_space, scan_sparql_query};
 use crate::worker::{WorkerCommand, run_batch};
@@ -271,8 +272,9 @@ fn js_number(value: f64) -> String {
     if value.is_infinite() {
         return "Infinity".into();
     }
+    // Rust's `Display` and `LowerExp` of an f64 write the shortest digits that round-trip, as `Number#toString` does.
     if value.abs() < 1e21 {
-        return format!("{value:.0}");
+        return format!("{value}");
     }
     let text = format!("{value:e}");
     match text.split_once('e') {
@@ -551,7 +553,10 @@ fn utf8(bytes: Vec<u8>, path: &str) -> Result<String, Refusal> {
 /// `discoverCompetencyQuestions` over the manifest's `sources.competencyQuestions`.
 fn discover_questions(root: &Path) -> Result<Vec<Question>, Refusal> {
     let manifest: Value = serde_json::from_str(
-        &fs::read_to_string(root.join("erden.config.json")).map_err(|error| Refusal(error.to_string()))?,
+        &String::from_utf8(
+            read_regular_file(&root.join("erden.config.json"), None).map_err(|error| Refusal(error.to_string()))?,
+        )
+        .map_err(|_| Refusal("the manifest is not UTF-8".into()))?,
     )
     .map_err(|error| Refusal(error.to_string()))?;
     let entries = match manifest.pointer("/sources/competencyQuestions") {
@@ -592,7 +597,8 @@ fn discover_questions(root: &Path) -> Result<Vec<Question>, Refusal> {
                 .collect()
         };
         for (id, locator) in files {
-            let bytes = fs::read(&locator).map_err(|error| Refusal(format!("{locator}: {error}")))?;
+            let bytes =
+                read_regular_file(Path::new(&locator), None).map_err(|error| Refusal(format!("{locator}: {error}")))?;
             let text = utf8(bytes, &locator)?;
             let (metadata, diagnostics) = parse_metadata(&text);
             questions.push(Question { id, locator, text, metadata, diagnostics });
@@ -894,14 +900,20 @@ pub fn run_questions(
             match failure {
                 Some(reason) => Verdict { rows: None, ok: false, reason },
                 None => {
-                    let expected = expected_results_locator(&question.locator, question.metadata.expect.as_deref())
-                        .and_then(|locator| {
-                            let metadata = fs::metadata(&locator).ok()?;
-                            if metadata.len() > MAXIMUM_EXPECTED_RESULTS_BYTES {
-                                return None;
+                    // `runtime.readFile(locator, MAXIMUM_EXPECTED_RESULTS_BYTES)`, null when it throws.
+                    let expected = match expected_results_locator(&question.locator, question.metadata.expect.as_deref())
+                    {
+                        None => None,
+                        Some(locator) => {
+                            match read_regular_file(Path::new(&locator), Some(MAXIMUM_EXPECTED_RESULTS_BYTES)) {
+                                Ok(bytes) => Some(bytes),
+                                Err(error) if error.kind() == std::io::ErrorKind::Unsupported => {
+                                    return Err(Refusal(error.to_string()));
+                                }
+                                Err(_) => None,
                             }
-                            fs::read(&locator).ok()
-                        });
+                        }
+                    };
                     judge(
                         question.metadata.expect.as_deref(),
                         &answer,
@@ -1039,6 +1051,10 @@ mod tests {
         assert_eq!(parse_expectation(Some("results .json")), None);
         assert_eq!(render_question("a {{ x }} {{{y}} {{z").0, "a {{x}} {{{y}} {{z");
         assert_eq!(js_number(1e21), "1e+21");
+        assert_eq!(js_number(1.5e300), "1.5e+300");
+        assert_eq!(js_number(1_000_000_000_000_000_100.0), "1000000000000000100");
+        assert_eq!(js_number(123.0), "123");
+        assert_eq!(js_number(0.0), "0");
         assert_eq!(metadata_value("# @ask  What?\n#           more\n#  no", "ask").as_deref(), Some("What? more"));
     }
 

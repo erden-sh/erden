@@ -95,3 +95,59 @@ fn questions_answer_as_the_node_cli() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
     assert!(answered > 0);
 }
+
+/// Expected results are read as the Node.js CLI's `readCliQueryFile` reads them: through a symbolic link or from a
+/// FIFO they cannot be read (and a FIFO is never waited on), whatever they would hold.
+#[cfg(unix)]
+#[test]
+fn expected_results_through_a_link_or_a_fifo_cannot_be_read() {
+    let worker = WorkerCommand {
+        program: env!("CARGO_BIN_EXE_erden-query-harness").into(),
+        args: vec![WORKER_ARGUMENT.into()],
+    };
+    let toolchain = read_json(&crate_path("tests/goldens/entailment/toolchain.json"));
+    let reasoner = ReasonerPin {
+        version: toolchain["reasoner"]["version"].as_str().unwrap().to_owned(),
+        sha256: toolchain["reasoner"]["sha256"].as_str().unwrap().to_owned(),
+    };
+    let scratch = std::env::temp_dir().join(format!("erden-query-questions-guarded-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&scratch);
+    let expected = "questions/expected/names.srj";
+    for kind in ["regular", "link", "fifo"] {
+        let root = scratch_project(&crate_path("tests/corpus"), "questions", &scratch.join(kind)).unwrap();
+        let file = root.join(expected);
+        match kind {
+            "link" => {
+                let target = root.join("names-target.srj");
+                fs::rename(&file, &target).unwrap();
+                std::os::unix::fs::symlink(&target, &file).unwrap();
+            }
+            "fifo" => {
+                fs::remove_file(&file).unwrap();
+                let name = std::ffi::CString::new(file.to_str().unwrap()).unwrap();
+                assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+            }
+            _ => {}
+        }
+        let root_text = root.to_str().unwrap().to_owned();
+        let selection = vec!["questions/c-results-json.rq".to_owned()];
+        let dataset = QueryOptions {
+            regime: Some(Regime::Asserted),
+            reasoner: reasoner.clone(),
+            limits: DEFAULT_REASONER_LIMITS,
+            cache_directory: None,
+            locator_alias: None,
+        };
+        let command = QuestionsOptions {
+            selection: &selection,
+            cwd: &root_text,
+            json: false,
+            timeout_seconds: 60,
+            allow_incomplete: true,
+        };
+        let output = run_questions(&root, &dataset, &command, &worker).unwrap();
+        let unreadable = output.stdout.contains("expected results file expected/names.srj could not be read");
+        assert_eq!(unreadable, kind != "regular", "{kind}: {}", output.stdout);
+    }
+    let _ = fs::remove_dir_all(&scratch);
+}

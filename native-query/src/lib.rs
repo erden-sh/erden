@@ -13,6 +13,7 @@ pub mod engine;
 #[doc(hidden)]
 pub mod harness;
 pub mod entropy;
+pub mod guarded;
 pub mod js_json;
 pub mod questions;
 pub mod release_query;

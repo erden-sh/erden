@@ -13,6 +13,7 @@ use std::path::{Component, Path, PathBuf};
 use serde_json::Value;
 
 use super::term::compare_utf16;
+use crate::guarded::read_regular_file;
 use super::{Dataset, Refusal, Source, Syntax, assemble};
 
 /// A project's asserted dataset and the fields of the answer that name the project.
@@ -116,7 +117,7 @@ pub fn prepare_asserted(root: &Path) -> Result<PreparedProject, Refusal> {
     #[cfg(not(unix))]
     let _ = metadata;
     let manifest_text = decode(
-        fs::read(&manifest_path).map_err(|error| Refusal(format!("{MANIFEST}: {error}")))?,
+        read_regular_file(&manifest_path, None).map_err(|error| Refusal(format!("{MANIFEST}: {error}")))?,
         &manifest_path,
     )?;
     let manifest: Value =
@@ -135,7 +136,10 @@ pub fn prepare_asserted(root: &Path) -> Result<PreparedProject, Refusal> {
     let lock_path = root.join("erden.lock");
     if fs::symlink_metadata(&lock_path).is_ok() {
         regular_file(&lock_path)?;
-        let lock = fs::read_to_string(&lock_path).map_err(|error| Refusal(format!("erden.lock: {error}")))?;
+        let lock = String::from_utf8(
+            read_regular_file(&lock_path, None).map_err(|error| Refusal(format!("erden.lock: {error}")))?,
+        )
+        .map_err(|_| Refusal("erden.lock is not UTF-8".into()))?;
         if !lock.lines().any(|line| line == "packages: []") {
             return refuse("a lock with packages is outside the native slice");
         }
@@ -230,7 +234,7 @@ fn read_source(
     media_type: &str,
 ) -> Result<(Source, SourceDescriptor), Refusal> {
     regular_file(path)?;
-    let bytes = fs::read(path).map_err(|error| Refusal(format!("{}: {error}", path.display())))?;
+    let bytes = read_regular_file(path, None).map_err(|error| Refusal(format!("{}: {error}", path.display())))?;
     let Some(locator) = path.to_str() else {
         return refuse("a source path is not UTF-8");
     };
