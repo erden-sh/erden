@@ -15,7 +15,6 @@ import { join, resolve } from 'node:path';
 import { cacheRoot, hostTarget } from './engine-cache.mjs';
 import {
     ISOLATED_HOME_VARIABLE,
-    attributeChanges,
     changedEntries,
     otherTestRuns,
     snapshotDirectories,
@@ -296,10 +295,10 @@ function main() {
     }
     normalizeModes();
     // Every step runs with a temporary home (scripts/lib/isolated-home.mjs), so no test reads or writes this user's
-    // Erden store, caches or configuration, or shares them with another gate. The guard at the end fails the run when
-    // they changed and the change is this run's: an entry that names this worktree or the run's temporary roots, or
-    // any change while no other worktree's test run was seen. A change made while another worktree's run was going
-    // (a branch without this isolation) only warns, naming that worktree.
+    // Erden store, caches or configuration, or shares them with another gate. That isolation is what protects them. The
+    // snapshot below is a diagnostic only: when the user's Erden directories changed during the run it warns, naming
+    // the paths and the other worktrees' test runs (gate.mjs, vitest, the CLI test scripts) seen meanwhile, since a
+    // branch without the isolation, or the user's own Erden, may write them at any time.
     const real = userErdenDirectories(process.env);
     const before = snapshotDirectories(real);
     const otherRuns = new Map();
@@ -340,20 +339,12 @@ function main() {
     sampleOtherRuns();
     const changed = changedEntries(before, snapshotDirectories(real));
     if (changed.length > 0) {
-        const { ours, theirs, others } = attributeChanges({
-            changed,
-            ownRoots: [repository, home, scratch],
-            otherRuns: [...otherRuns.values()],
-        });
-        if (theirs.length > 0) {
-            process.stdout.write(
-                `\ngate: warning: the user's Erden directories changed while other worktrees' test runs were going (${others.join(', ')}); nothing ties these to this run:\n${listed(theirs)}`,
-            );
-        }
-        if (ours.length > 0) {
-            process.stdout.write(`\ngate: this run changed the user's Erden directories:\n${listed(ours)}`);
-            failures.push("the user's Erden directories left unchanged");
-        }
+        const others = [...new Set([...otherRuns.values()].map((run) => run.cwd))].sort();
+        process.stdout.write(
+            `\ngate: warning: the user's Erden directories changed during the run (other worktrees' test runs seen: ${
+                others.length === 0 ? 'none' : others.join(', ')
+            }):\n${listed(changed)}`,
+        );
     }
     const seconds = Math.round((Date.now() - started) / 1000);
     if (failures.length > 0) {

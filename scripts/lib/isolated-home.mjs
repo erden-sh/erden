@@ -3,8 +3,7 @@
 // ~/.cache/erden, the CLI state and credentials in $XDG_CONFIG_HOME/erden or ~/.config/erden, and %LOCALAPPDATA%\Erden
 // on Windows. A test that runs the real CLI or its services with this process's environment would read and write the
 // user's own, and share them with every other run on the host. Pointing these variables at a temporary root keeps each
-// run apart; the toolchains the run needs (rustup, cargo, npm's and pnpm's stores, git's and docker's configuration)
-// keep their real locations, so a run neither rebuilds nor downloads them.
+// run apart. See toolchainEnvironment for the tools that keep a location outside it.
 import { spawnSync } from 'node:child_process';
 import {
     existsSync,
@@ -14,10 +13,11 @@ import {
     readdirSync,
     readFileSync,
     readlinkSync,
+    realpathSync,
     rmSync,
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { isAbsolute, join, posix, relative, resolve, win32 } from 'node:path';
 
 /** Each variable that names a user directory, and the directory under the temporary root it gets. */
 export const USER_DIRECTORIES = Object.freeze({
@@ -34,36 +34,59 @@ export const USER_DIRECTORIES = Object.freeze({
 /** Set by isolateProcessHome, so that a script a run starts keeps the run's home instead of making another. */
 export const ISOLATED_HOME_VARIABLE = 'ERDEN_ISOLATED_HOME';
 
+/** The worktree whose node_modules holds the test runs' own tool caches. */
+const worktree = resolve(import.meta.dirname, '..', '..');
+
+/** Where test runs keep npm's, pnpm's and sccache's caches: in this worktree, never in the user's home. */
+export const TOOL_CACHE_ROOT = join(worktree, 'node_modules', '.cache', 'erden-test-tools');
+
 /**
- * The real locations of the toolchains a run uses, for each one this environment does not name already and that
- * exists. With `pnpmStore`, also pnpm's store, which pnpm otherwise derives from the home (one `pnpm store path`).
+ * The tool locations a run with a temporary home needs, for each variable this environment does not set already:
+ *
+ * - RUSTUP_HOME, CARGO_HOME, NVM_DIR: the real ones. They hold the toolchains themselves (rustup's toolchains,
+ *   cargo's binaries and crate registry, the pinned Node.js). Only rustup and cargo write there (a toolchain that a
+ *   rust-toolchain.toml names, a crate download), as every build on this host does; no test state goes there, and
+ *   moving them would download every toolchain and crate again for each worktree.
+ * - DOCKER_CONFIG: the real one, read only. `docker run` reads its registry credentials there and writes nothing;
+ *   no test runs `docker login`, `buildx` or anything else that writes it.
+ * - npm_config_cache, pnpm_config_cache_dir, SCCACHE_DIR: TOOL_CACHE_ROOT, kept between runs of this worktree.
+ *   npm also writes its logs into its cache.
+ * - pnpm_config_store_dir, with `pnpmStore`: the store this worktree installed from (`pnpm store path`), which pnpm
+ *   otherwise derives from the home. pnpm only adds content-addressed files to it. A store inside the user's home is
+ *   not kept: the run gets one in TOOL_CACHE_ROOT instead.
+ *
+ * Git keeps no location: it runs without the user's global configuration.
  */
-export function toolchainEnvironment(environment = process.env, { home = homedir(), pnpmStore = false } = {}) {
-    const cache = environment.XDG_CACHE_HOME ?? join(home, '.cache');
-    const candidates = {
+export function toolchainEnvironment(
+    environment = process.env,
+    { home = homedir(), pnpmStore = false, cacheRoot = TOOL_CACHE_ROOT } = {},
+) {
+    const tools = {};
+    for (const [name, path] of Object.entries({
         RUSTUP_HOME: join(home, '.rustup'),
         CARGO_HOME: join(home, '.cargo'),
         NVM_DIR: join(home, '.nvm'),
-        npm_config_cache: join(home, '.npm'),
-        pnpm_config_cache_dir: join(cache, 'pnpm'),
-        SCCACHE_DIR: join(cache, 'sccache'),
         DOCKER_CONFIG: join(home, '.docker'),
-        GIT_CONFIG_GLOBAL: join(home, '.gitconfig'),
-    };
-    const preserved = {};
-    for (const [name, path] of Object.entries(candidates)) {
+    })) {
         if (environment[name] === undefined && existsSync(path)) {
-            preserved[name] = path;
+            tools[name] = path;
+        }
+    }
+    for (const [name, directory] of Object.entries({
+        npm_config_cache: 'npm',
+        pnpm_config_cache_dir: 'pnpm',
+        SCCACHE_DIR: 'sccache',
+    })) {
+        if (environment[name] === undefined) {
+            tools[name] = join(cacheRoot, directory);
         }
     }
     if (pnpmStore && environment.pnpm_config_store_dir === undefined) {
         const store = spawnSync('pnpm', ['store', 'path'], { encoding: 'utf8', env: environment, shell: false });
         const path = store.status === 0 ? store.stdout.trim().replace(/[\\/]v\d+$/u, '') : '';
-        if (path.length > 0) {
-            preserved.pnpm_config_store_dir = path;
-        }
+        tools.pnpm_config_store_dir = path.length > 0 && !isInside(path, home) ? path : join(cacheRoot, 'pnpm-store');
     }
-    return preserved;
+    return tools;
 }
 
 /** Makes the user directories under `root` and returns the variables that point at them. */
@@ -97,19 +120,22 @@ export function isolateProcessHome(prefix = 'erden-isolated-home-') {
 }
 
 /** The Erden directories in the user's real home that a test run must leave alone, for `environment`. */
-export function userErdenDirectories(environment = process.env, home = homedir()) {
-    if (process.platform === 'win32') {
-        const local = environment.LOCALAPPDATA ?? join(home, 'AppData', 'Local');
-        return [join(local, 'Erden')];
+export function userErdenDirectories(environment = process.env, home = homedir(), platform = process.platform) {
+    if (platform === 'win32') {
+        const local = environment.LOCALAPPDATA ?? win32.join(home, 'AppData', 'Local');
+        return [win32.join(local, 'Erden')];
     }
     return [
-        join(environment.XDG_CONFIG_HOME ?? join(home, '.config'), 'erden'),
-        join(environment.XDG_CACHE_HOME ?? join(home, '.cache'), 'erden'),
-        join(environment.XDG_DATA_HOME ?? join(home, '.local', 'share'), 'erden'),
+        posix.join(environment.XDG_CONFIG_HOME ?? posix.join(home, '.config'), 'erden'),
+        posix.join(environment.XDG_CACHE_HOME ?? posix.join(home, '.cache'), 'erden'),
+        posix.join(environment.XDG_DATA_HOME ?? posix.join(home, '.local', 'share'), 'erden'),
     ];
 }
 
-/** Every entry under `directories`, by path, with its kind, size and modification time; cheap enough to take twice. */
+/**
+ * Every entry under `directories`, by path, with its kind, size and modification time; cheap enough to take twice. A
+ * directory that is a symbolic link is read through it, so an Erden directory kept on another disk is seen.
+ */
 export function snapshotDirectories(directories) {
     const entries = new Map();
     function visit(path) {
@@ -126,7 +152,13 @@ export function snapshotDirectories(directories) {
         }
     }
     for (const directory of directories) {
-        visit(directory);
+        let real;
+        try {
+            real = realpathSync(directory);
+        } catch {
+            continue;
+        }
+        visit(real);
     }
     return entries;
 }
@@ -152,7 +184,8 @@ const TEST_RUN =
     /(?:^|[\s/])(?:gate\.mjs|vitest(?:\.mjs)?|test-cli-packed-install\.mjs|test-cli-archive\.mjs|test-clean-install\.mjs)(?:\s|$)/u;
 
 function isInside(path, root) {
-    return path === root || path.startsWith(root.endsWith('/') ? root : `${root}/`);
+    const rest = relative(root, path);
+    return rest === '' || (!rest.startsWith('..') && !isAbsolute(rest));
 }
 
 /**
@@ -189,37 +222,4 @@ export function otherTestRuns(repository, proc = '/proc') {
         }
     }
     return runs;
-}
-
-/**
- * Splits the changed entries of the user's Erden directories into this run's and other runs'. An entry is this run's
- * when its path or (for a file up to 1 MiB) its content names one of `ownRoots` (the worktree, the run's temporary
- * home and scratch): a store registration names its project root and manifest, a cache or state entry the paths it
- * was made for. When no other worktree's test run was seen during the run, every change is this run's. Otherwise the
- * rest are attributed to the other runs, by their working directories.
- */
-export function attributeChanges({ changed, ownRoots, otherRuns, read = readSmallFile }) {
-    if (otherRuns.length === 0) {
-        return { ours: [...changed], theirs: [], others: [] };
-    }
-    const ours = [];
-    const theirs = [];
-    for (const path of changed) {
-        const content = read(path) ?? '';
-        if (ownRoots.some((root) => path.includes(root) || content.includes(root))) {
-            ours.push(path);
-        } else {
-            theirs.push(path);
-        }
-    }
-    return { ours, theirs, others: [...new Set(otherRuns.map((run) => run.cwd))].sort() };
-}
-
-function readSmallFile(path) {
-    try {
-        const stats = lstatSync(path);
-        return stats.isFile() && stats.size <= 1 << 20 ? readFileSync(path, 'utf8') : null;
-    } catch {
-        return null;
-    }
 }
