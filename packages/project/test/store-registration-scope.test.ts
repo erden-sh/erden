@@ -773,3 +773,64 @@ describe('an install interrupted between its administration stage and marker', (
         expect(await Effect.runPromise(maintenance(project).status())).toMatchObject({ outcome: 'healthy' });
     });
 });
+
+describe('rewriting the registration index', () => {
+    /** A store whose index has far more lines than registrations, so the next scan rewrites it. */
+    async function bloated(prefix: string) {
+        const project = await fixture(prefix);
+        await Effect.runPromise(makeLocalPackageStore().refreshProjectReference(refreshInput(project)));
+        await fs.appendFile(indexPath(project), '["not a line"]\n'.repeat(1100));
+        const elsewhere = join(project.root, 'elsewhere');
+        await fs.mkdir(elsewhere, { mode: 0o700 });
+        return { project, elsewhere };
+    }
+
+    /** Replaces the index directory with a link to `elsewhere`, keeping the original beside it. */
+    async function swap(project: Fixture, elsewhere: string): Promise<void> {
+        const directory = `${project.storeRoot}.registration-index`;
+        await fs.rename(directory, `${directory}.moved`);
+        await fs.symlink(elsewhere, directory);
+    }
+
+    it.skipIf(process.platform === 'win32').each(['before the rename', 'before the new file is created'] as const)(
+        'never touches anything outside when the directory is replaced %s',
+        async (moment) => {
+            const { project, elsewhere } = await bloated(`erden-store-scope-index-swap-${String(moment.length)}-`);
+            const base = makeNodeStoreFileSystemPort().operations;
+            let swapped = false;
+            const store = makeLocalPackageStore(
+                makeNodeStoreFileSystemPort({
+                    rename: (async (from: string, to: string) => {
+                        if (moment === 'before the rename' && !swapped && basename(to) === INDEX_FILE) {
+                            swapped = true;
+                            await swap(project, elsewhere);
+                        }
+                        await base.rename(from, to);
+                    }) as typeof fs.rename,
+                    open: (async (path: Parameters<typeof fs.open>[0], ...rest: unknown[]) => {
+                        if (moment !== 'before the rename' && !swapped && String(path).endsWith('.tmp')) {
+                            swapped = true;
+                            await swap(project, elsewhere);
+                        }
+                        return await (base.open as (...arguments_: unknown[]) => Promise<unknown>)(path, ...rest);
+                    }) as typeof fs.open,
+                }),
+            );
+            const hit = await Effect.runPromise(store.refreshProjectReference(refreshInput(project)));
+            expect(hit.status).toBe('hit');
+            expect(swapped).toBe(true);
+            expect(await fs.readdir(elsewhere)).toEqual([]);
+        },
+    );
+
+    it('replaces an index too large to read with what the next scan learns', async () => {
+        const project = await fixture('erden-store-scope-index-oversized-');
+        await Effect.runPromise(makeLocalPackageStore().refreshProjectReference(refreshInput(project)));
+        await fs.truncate(indexPath(project), 33 * 1024 * 1024);
+
+        const hit = await Effect.runPromise(makeLocalPackageStore().refreshProjectReference(refreshInput(project)));
+        expect(hit.status).toBe('hit');
+        expect((await fs.stat(indexPath(project))).size).toBeLessThan(4096);
+        expect(await readIndex(project)).toEqual([indexLine(join(project.projectRoot, 'erden.config.json'))]);
+    });
+});

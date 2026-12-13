@@ -31,7 +31,11 @@ registration's root to be its manifest's directory), and the ID is in every file
 of date, and prune leaves lines in place (a rewrite keeps only the IDs still in `registrations/` once the file has many
 more lines than that). The cache is read and written only through a directory and file that are not links, belong to
 the user and are not group- or world-writable (compared by identity after opening, `O_NOFOLLOW` where the platform has
-it); anything else reads as no cache. Lines are appended with one write; a torn line does not parse and is skipped.
+it); anything else reads as no cache. Every change (append, the rewrite's new file, its rename and cleanup) goes
+through the directory opened once without following a link (on Linux by `/proc/self/fd`, so a directory replaced
+afterwards is not followed), and only while its path still names that directory; after a failed check nothing is
+touched. A file over 32 MiB cannot be read, so the next scan replaces it with what it learns. Lines are appended with
+one write; a torn line does not parse and is skipped.
 
 ## Which commands read what
 

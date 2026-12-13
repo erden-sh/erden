@@ -1590,6 +1590,8 @@ interface RegistrationIndexRead {
     readonly owners: Map<string, RegistrationOwner>;
     /** Lines in the file, verified or not: compaction rewrites a file that has many more than the store needs. */
     readonly lines: number;
+    /** Over the size the reader reads: damaged, so the next scan replaces it with what it learns. */
+    readonly oversized: boolean;
 }
 
 /** Reads the index; any failure, link, foreign or writable entry reads as an empty index. */
@@ -1602,7 +1604,11 @@ async function readRegistrationIndex(
         const root = registrationIndexRoot(storeRoot);
         const before = await operations.lstat(root, { bigint: true });
         if (!privateIndexEntry(before, 'directory')) {
-            return { owners, lines: 0 };
+            return { owners, lines: 0, oversized: false };
+        }
+        const file = await operations.lstat(join(root, REGISTRATION_INDEX_FILE), { bigint: true });
+        if (privateIndexEntry(file, 'file') && file.size > BigInt(REGISTRATION_INDEX_MAX_BYTES)) {
+            return { owners, lines: 0, oversized: true };
         }
         // lstat, open, fstat and lstat again, comparing identities: never a link, never a replaced file.
         const read = await readFileVerified(
@@ -1613,7 +1619,7 @@ async function readRegistrationIndex(
         );
         const after = await operations.lstat(root, { bigint: true });
         if (!privateIndexEntry(read.stats, 'file') || !sameEntry(before, after)) {
-            return { owners, lines: 0 };
+            return { owners, lines: 0, oversized: false };
         }
         const lines = new TextDecoder('utf-8', { fatal: false }).decode(read.bytes).split('\n');
         for (const line of lines) {
@@ -1631,16 +1637,72 @@ async function readRegistrationIndex(
                 owners.set(value[0], owner);
             }
         }
-        return { owners, lines: lines.length };
+        return { owners, lines: lines.length, oversized: false };
     } catch {
-        return { owners: new Map(), lines: 0 };
+        return { owners: new Map(), lines: 0, oversized: false };
+    }
+}
+
+/** The index directory, opened and checked once; every change to the index goes through it. */
+interface RegistrationIndexDirectory {
+    readonly path: string;
+    readonly identity: BigIntStats;
+    /** Where its entries are named: `/proc/self/fd/<fd>` on Linux, which resolves through the opened directory itself. */
+    readonly base: string;
+    readonly handle: FileHandle | undefined;
+}
+
+async function openRegistrationIndexDirectory(
+    operations: StoreNodeOperations,
+    path: string,
+): Promise<RegistrationIndexDirectory | null> {
+    let handle: FileHandle | undefined;
+    try {
+        const identity = await operations.lstat(path, { bigint: true });
+        if (!privateIndexEntry(identity, 'directory')) {
+            return null;
+        }
+        if (process.platform !== 'win32') {
+            handle = await operations.open(
+                path,
+                fsConstants.O_RDONLY | fsConstants.O_DIRECTORY | REGISTRATION_INDEX_NOFOLLOW,
+            );
+            const opened = await operations.stat(handle);
+            if (!privateIndexEntry(opened, 'directory') || !sameEntry(opened, identity)) {
+                await operations.close(handle);
+                return null;
+            }
+        }
+        const proc = handle === undefined ? null : `/proc/self/fd/${String(handle.fd)}`;
+        const base = proc !== null && (await lstatOrNull(operations, proc)) !== null ? proc : path;
+        return { path, identity, base, handle };
+    } catch {
+        if (handle !== undefined) {
+            await operations.close(handle).catch(() => undefined);
+        }
+        return null;
+    }
+}
+
+/** Whether the index directory's path still names the directory that was checked; checked before every change. */
+async function registrationIndexDirectoryHolds(
+    operations: StoreNodeOperations,
+    directory: RegistrationIndexDirectory,
+): Promise<boolean> {
+    try {
+        const now = await operations.lstat(directory.path, { bigint: true });
+        return privateIndexEntry(now, 'directory') && sameEntry(now, directory.identity);
+    } catch {
+        return false;
     }
 }
 
 /**
  * Appends lines to the index in one write, or with `replace` writes a new index and renames it into place. Best
  * effort: a failure leaves the index as it was, which only costs later reads, and a torn or interleaved line does not
- * verify and is skipped.
+ * verify and is skipped. The directory is opened without following a link and checked once, and before each change
+ * (create, rename, remove) its path must still name it; on Linux the change is made through the opened directory
+ * itself, so a directory replaced after that check is not followed either. After a failed check nothing is touched.
  */
 async function writeRegistrationIndex(
     operations: StoreNodeOperations,
@@ -1652,10 +1714,6 @@ async function writeRegistrationIndex(
         return;
     }
     const root = registrationIndexRoot(storeRoot);
-    const target = join(root, REGISTRATION_INDEX_FILE);
-    const path = replace ? join(root, `.${REGISTRATION_INDEX_FILE}.${operations.token()}.tmp`) : target;
-    let handle: FileHandle | undefined;
-    let written = false;
     try {
         if ((await lstatOrNull(operations, root)) === null) {
             await operations.mkdir(root, { mode: 0o700 }).catch((error: unknown) => {
@@ -1664,8 +1722,19 @@ async function writeRegistrationIndex(
                 }
             });
         }
-        const directory = await operations.lstat(root, { bigint: true });
-        if (!privateIndexEntry(directory, 'directory')) {
+    } catch {
+        return;
+    }
+    const directory = await openRegistrationIndexDirectory(operations, root);
+    if (directory === null) {
+        return;
+    }
+    const name = replace ? `.${REGISTRATION_INDEX_FILE}.${operations.token()}.tmp` : REGISTRATION_INDEX_FILE;
+    const path = join(directory.base, name);
+    let handle: FileHandle | undefined;
+    let temporary = false;
+    try {
+        if (!(await registrationIndexDirectoryHolds(operations, directory))) {
             return;
         }
         handle = await operations.open(
@@ -1676,10 +1745,14 @@ async function writeRegistrationIndex(
                 REGISTRATION_INDEX_NOFOLLOW,
             0o600,
         );
+        temporary = replace;
         const opened = await operations.stat(handle);
         const linked = await operations.lstat(path, { bigint: true });
-        const directoryAfter = await operations.lstat(root, { bigint: true });
-        if (!privateIndexEntry(opened, 'file') || !sameEntry(opened, linked) || !sameEntry(directory, directoryAfter)) {
+        if (
+            !privateIndexEntry(opened, 'file') ||
+            !sameEntry(opened, linked) ||
+            !(await registrationIndexDirectoryHolds(operations, directory))
+        ) {
             return;
         }
         const text = entries
@@ -1690,16 +1763,24 @@ async function writeRegistrationIndex(
             .join('');
         await writeAll(operations, handle, new TextEncoder().encode(text));
         await operations.sync(handle);
-        written = true;
+        if (replace) {
+            if (!(await registrationIndexDirectoryHolds(operations, directory))) {
+                return;
+            }
+            await operations.rename(path, join(directory.base, REGISTRATION_INDEX_FILE));
+            temporary = false;
+        }
     } catch {
         /* best effort: see readRegistrationIndex */
     } finally {
         if (handle !== undefined) {
             await operations.close(handle).catch(() => undefined);
         }
-        if (replace) {
-            await (written ? operations.rename(path, target) : Promise.resolve()).catch(() => undefined);
+        if (temporary && (await registrationIndexDirectoryHolds(operations, directory))) {
             await operations.rm(path, { force: true }).catch(() => undefined);
+        }
+        if (directory.handle !== undefined) {
+            await operations.close(directory.handle).catch(() => undefined);
         }
     }
 }
@@ -1776,8 +1857,8 @@ async function registrationOwners(
             learned.push([registrationId, owner] as const);
         }
     }
-    if (compact && index.lines > 2 * groups.size + 1024) {
-        // Lines of pruned registrations accumulate; keep those of the IDs the store still has.
+    if (compact && (index.oversized || index.lines > 2 * groups.size + 1024)) {
+        // Lines of pruned registrations accumulate, and an oversized file is unreadable: keep the IDs the store has.
         await writeRegistrationIndex(operations, storeRoot, [...owners], true);
     } else {
         await writeRegistrationIndex(operations, storeRoot, learned);
