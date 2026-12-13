@@ -1,0 +1,4 @@
+# @ask Do the names match a wrong list?
+# @expect results expected/wrong.csv
+# @from requirements.md#wrong
+SELECT ?name WHERE { ?thing <https://example.invalid/erden/query-corpus/questions#name> ?name }

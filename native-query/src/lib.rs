@@ -13,6 +13,9 @@ pub mod engine;
 #[doc(hidden)]
 pub mod harness;
 pub mod entropy;
+pub mod js_json;
+pub mod questions;
+pub mod scan;
 pub mod worker;
 
 pub use engine::{Format, Outcome, Query};

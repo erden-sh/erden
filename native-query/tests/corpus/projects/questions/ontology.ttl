@@ -1,0 +1,14 @@
+@prefix q: <https://example.invalid/erden/query-corpus/questions#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+<https://example.invalid/erden/query-corpus/questions> a owl:Ontology .
+
+q:Vehicle a owl:Class ; rdfs:label "vehicle"@en .
+q:Car a owl:Class ; rdfs:subClassOf q:Vehicle ; rdfs:label "car"@en .
+q:Truck a owl:Class ; rdfs:subClassOf q:Vehicle ; rdfs:label "truck"@en .
+q:name a owl:DatatypeProperty .
+
+q:beetle a q:Car ; q:name "Beetle" .
+q:mini a q:Car ; q:name "Mini" .
+q:actros a q:Truck ; q:name "Actros, heavy" .

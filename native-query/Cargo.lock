@@ -185,6 +185,7 @@ dependencies = [
  "oxigraph",
  "oxsdatatypes",
  "rand",
+ "regex",
  "serde_json",
  "sha2",
  "spargeo",

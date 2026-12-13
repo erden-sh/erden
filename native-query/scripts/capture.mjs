@@ -301,6 +301,37 @@ try {
             `entailment ${item.name}: cold ${cold.regime} ${JSON.stringify(cold.reasons)}, warm ${warm.regime} cached=${String(warm.entailment?.cached)}, ${String(Object.keys(cacheFiles).length)} cache files\n`,
         );
     }
+    // `erden query --questions`: a cold CLI run, then a warm one with the cache it left (src/questions.rs).
+    for (const item of corpus.questions) {
+        const root = scratchProject(item.project, ENTAILMENT_ROOT);
+        rmSync(ENTAILMENT_CACHE, { recursive: true, force: true });
+        const args = [BIN, 'query', root, ...item.args, '--questions', ...(item.selection ?? [])];
+        function run() {
+            const result = spawnSync(process.execPath, args, {
+                cwd: root,
+                env: environment,
+                encoding: 'utf8',
+                maxBuffer: 1 << 28,
+            });
+            return { exit: result.status, stdout: result.stdout, stderr: result.stderr };
+        }
+        const cold = run();
+        const warm = run();
+        let cacheFiles = {};
+        try {
+            cacheFiles = Object.fromEntries(
+                readdirSync(ENTAILMENT_CACHE)
+                    .sort()
+                    .map((name) => [name, readFileSync(join(ENTAILMENT_CACHE, name), 'utf8')]),
+            );
+        } catch {
+            cacheFiles = {};
+        }
+        write(join(GOLDENS, 'questions', `${item.name}.json`), json({ root, cacheFiles, cold, warm }));
+        process.stdout.write(
+            `questions ${item.name}: cold exit ${String(cold.exit)}, warm exit ${String(warm.exit)}\n`,
+        );
+    }
     rmSync(ENTAILMENT_ROOT, { recursive: true, force: true });
 
     const now = await runLocalQuery({
