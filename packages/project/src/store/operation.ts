@@ -2749,9 +2749,10 @@ async function recoverRegistrationAdmin(
     const registrationMarker = marker;
     const stagePath = join(registrationsRoot, marker.stageName);
     const finalPath = join(registrationsRoot, marker.finalName);
-    // `foreign` allows a final that is not this publication's: the same generation (so the same bytes) linked by
-    // another publisher while this one had not linked its stage yet. Only the stage check below can then prove that
-    // this publication never linked, and nothing of the final is touched.
+    // `foreign` allows a final that is not this publication's: the same generation (so the same bytes, checked here)
+    // linked by another publisher while this one had not linked its stage yet. A final of another inode was never
+    // this publication's: its link would have made the final its stage's inode, and no other process removes a final
+    // while this marker is active. Nothing of a foreign final is touched.
     async function authenticateFinal(
         foreign = false,
     ): Promise<{ readonly read: Awaited<ReturnType<typeof readFileVerified>>; readonly ours: boolean }> {
@@ -2784,22 +2785,19 @@ async function recoverRegistrationAdmin(
     }
     const finalStats = await lstatOrNull(operations, finalPath);
     let finalRead: Awaited<ReturnType<typeof readFileVerified>> | null = null;
-    let foreignFinal = false;
     if (finalStats !== null) {
         const final = await authenticateFinal(true);
         if (final.ours) {
             finalRead = final.read;
-        } else {
-            foreignFinal = true;
         }
     }
+    // A final of this generation that this publication did not link (another inode) has the same bytes. Only the
+    // publication holding the marker links or removes a final of its name, so the final is either its own or one that
+    // another install published before this one linked; either way it stays, and only the stage and marker go. A
+    // stage still present must be unlinked (its exact written identity); a stage already gone was removed by a
+    // recovery of this same marker that stopped before removing the marker, so recovery is safe to repeat at every
+    // step.
     const stageStats = await lstatOrNull(operations, stagePath);
-    if (foreignFinal && stageStats === null) {
-        throw new LocalPackageStoreError(
-            'STORE_ROLLBACK_UNSAFE',
-            'The interrupted registration destination is not the authenticated generation',
-        );
-    }
     if (stageStats !== null) {
         const stage = await readFileVerified(
             operations,

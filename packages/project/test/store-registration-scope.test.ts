@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
+import type { FileHandle } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 
 import { Effect } from 'effect';
@@ -1155,6 +1156,162 @@ describe('two installs of one project at once', () => {
         },
         300_000,
     );
+});
+
+/**
+ * A store that stops before creating its registration stage until released, then dies (its calls never return) at its
+ * `crashAt`-th call on the store after it holds the administration marker, as if the process were killed there. A
+ * publication killed before it holds the marker leaves only its own stage, which is not this case.
+ */
+function stopThenCrashStore(storeRoot: string, crashAt: number) {
+    const base = makeNodeStoreFileSystemPort().operations;
+    const handles = new Set<FileHandle>();
+    const { promise: released, resolve: release } = Promise.withResolvers<undefined>();
+    const { promise: paused, resolve: reached } = Promise.withResolvers<undefined>();
+    let stopped = false;
+    let armed = false;
+    let calls = 0;
+    let crashed = false;
+    const overrides: Record<string, unknown> = { warn: () => undefined };
+    for (const [name, value] of Object.entries(base)) {
+        if (typeof value !== 'function' || name === 'token' || name === 'warn') {
+            continue;
+        }
+        const call = value as (...arguments_: unknown[]) => Promise<unknown>;
+        overrides[name] = async (...arguments_: unknown[]) => {
+            const [target] = arguments_;
+            const inStore = HANDLE_OPERATIONS.has(name)
+                ? handles.has(target as FileHandle)
+                : String(target) === storeRoot || String(target).startsWith(`${storeRoot}/`);
+            if (inStore) {
+                if (
+                    !stopped &&
+                    name === 'open' &&
+                    /\/registrations\/\.[0-9a-f]{64}\..*\.stage-/u.test(String(target))
+                ) {
+                    stopped = true;
+                    reached(undefined);
+                    await released;
+                } else if (armed) {
+                    calls += 1;
+                    if (calls >= crashAt) {
+                        crashed = true;
+                        return await new Promise<never>(() => undefined);
+                    }
+                }
+            }
+            const result = await call(...arguments_);
+            if (name === 'open') {
+                handles.add(result as FileHandle);
+            }
+            if (name === 'close') {
+                handles.delete(target as FileHandle);
+            }
+            if (stopped && name === 'link' && String(arguments_[1]).endsWith('/.erden.store-admin.transaction.json')) {
+                armed = true;
+            }
+            return result;
+        };
+    }
+    return {
+        store: makeLocalPackageStore(makeNodeStoreFileSystemPort(overrides)),
+        paused,
+        release: () => {
+            release(undefined);
+        },
+        crashed: () => crashed,
+        // The handles a killed process held, which its exit closes.
+        exit: async () => {
+            await Promise.all(
+                [...handles].map(async (handle) => {
+                    await handle.close();
+                }),
+            );
+        },
+    };
+}
+
+describe('an install that finds its own generation already published', () => {
+    it('never leaves the store blocked, wherever it is killed after that, its recovery included', async () => {
+        const project = await fixture('erden-store-scope-same-generation-crash-');
+        let crashes = 0;
+        let forged = false;
+        for (let crashAt = 1; ; crashAt += 1) {
+            const run = { ...project, storeRoot: join(project.root, String(crashAt), 'v1') };
+            await fs.mkdir(join(run.storeRoot, 'registrations'), { recursive: true, mode: 0o700 });
+            const dying = stopThenCrashStore(run.storeRoot, crashAt);
+            const first = Effect.runPromise(
+                Effect.match(dying.store.refreshProjectReference(refreshInput(run)), {
+                    onFailure: (error) => error.code,
+                    onSuccess: (value) => value.status,
+                }),
+            );
+            await dying.paused;
+            // The same manifest and lock publish the same generation while the first is stopped.
+            expect(
+                await Effect.runPromise(makeLocalPackageStore().refreshProjectReference(refreshInput(run))),
+            ).toMatchObject({ status: 'registered' });
+            dying.release();
+            const label = `killed at call ${String(crashAt)} under the marker`;
+            const outcome = await Promise.race([
+                first,
+                new Promise<'killed'>((resolve) => {
+                    const poll = setInterval(() => {
+                        if (dying.crashed()) {
+                            clearInterval(poll);
+                            resolve('killed');
+                        }
+                    }, 5);
+                    void first.finally(() => {
+                        clearInterval(poll);
+                    });
+                }),
+            ]);
+            if (outcome !== 'killed') {
+                // It ran to the end without reaching the crash point: every earlier point has been covered.
+                expect(outcome, label).toBe('hit');
+                break;
+            }
+            crashes += 1;
+            await dying.exit();
+            const registrations = await fs.readdir(join(run.storeRoot, 'registrations'));
+            if (
+                !forged &&
+                registrations.every((name) => !name.includes('.stage-')) &&
+                (await fs.readdir(run.storeRoot)).includes('.erden.store-admin.transaction.json')
+            ) {
+                // The stage is gone and the marker remains: a final of the right name with other bytes is refused.
+                forged = true;
+                const copy = join(project.root, `${String(crashAt)}-forged`, 'v1');
+                await fs.cp(run.storeRoot, copy, { recursive: true });
+                const [finalName] = registrations;
+                await fs.rm(join(copy, 'registrations', finalName as string));
+                await fs.writeFile(join(copy, 'registrations', finalName as string), '{"forged":true}\n', {
+                    mode: 0o444,
+                });
+                const refused = await Effect.runPromise(
+                    Effect.flip(
+                        makeLocalPackageStore().refreshProjectReference(refreshInput({ ...run, storeRoot: copy })),
+                    ),
+                );
+                expect(['STORE_ROLLBACK_UNSAFE', 'STORE_REPAIR_REQUIRED'], label).toContain(refused.code);
+            }
+            // Whatever it left, the next refresh of this project and of another one recovers and succeeds.
+            expect(
+                await Effect.runPromise(makeLocalPackageStore().refreshProjectReference(refreshInput(run))),
+                label,
+            ).toMatchObject({ status: 'hit' });
+            const unrelated = await otherProject(run, `unrelated-${String(crashAt)}`);
+            expect(
+                await Effect.runPromise(makeLocalPackageStore().refreshProjectReference(refreshInput(unrelated))),
+                label,
+            ).toMatchObject({ status: 'registered' });
+            expect(await residue(run.storeRoot), label).toEqual([]);
+            expect(await currentHeads(run.storeRoot, project.projectRoot), label).toBe(1);
+        }
+        expect(crashes).toBeGreaterThan(20);
+        expect(forged).toBe(true);
+    }, 300_000);
 });
 
 describe('an install interrupted between its administration stage and marker', () => {
