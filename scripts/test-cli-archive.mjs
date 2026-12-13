@@ -10,7 +10,10 @@
 //   front answers and for one the single executable answers, which proves that each counts the tree as a release;
 // - the bundled CLI reads nothing from outside the tree: the workspace is not on any path it reports, and the front
 //   runs its own single executable even from inside this checkout;
-// - on Unix, bin/erden is the front (no single-executable fuse) and lib/erden-node the single executable.
+// - on Unix, bin/erden is the front (no single-executable fuse) and lib/erden-node the single executable;
+// - the tree passes the third-party IP evaluation (release/third-party-ip/evaluate.mjs, docs/third-party-ip.md), two
+//   runs of it write byte-identical reports, and each mutation of release/third-party-ip/mutations.mjs fails it for
+//   exactly its own rule.
 //
 // The engines are the pinned ones this workspace holds (shacl/<platform>/bin or ERDEN_TEST_SHACL_BIN, and
 // reasoner/<platform>/bin, else ERDEN_REASONER_BIN), and Node.js is the one running this script, which must be the pinned version (CI's setup-node
@@ -30,6 +33,8 @@ import { TELEMETRY_NOTICE, inCi } from '../apps/cli/dist/telemetry.js';
 import { frontTargetOf, testFront } from '../release/build-front.mjs';
 import { RELEASE_PLATFORMS, hostPlatform } from '../release/lib/platforms.mjs';
 import { SEA_FUSE } from '../release/lib/sea.mjs';
+import { checkDeterminism, mutationSuite } from '../release/third-party-ip/mutations.mjs';
+import { pnpmStorePath } from '../release/third-party-ip/sources.mjs';
 
 import { reasonerUnpinned, stalePinsAdvice } from './lib/engine-pins.mjs';
 
@@ -99,10 +104,13 @@ function frontArguments(work) {
 const work = mkdtempSync(join(realpathSync.native(tmpdir()), 'erden-cli-archive-test-'));
 try {
     const tree = join(work, 'tree');
+    const facts = join(work, 'facts');
     const built = run(process.execPath, [
         join(root, 'release', 'build-cli-archive.mjs'),
         '--tree',
         tree,
+        '--facts',
+        facts,
         '--node-executable',
         node,
         '--reasoner',
@@ -228,8 +236,23 @@ try {
             throw new Error(`The archive tree still holds ${absent}, which the single executable bundles`);
         }
     }
+    // Third-party IP: the evaluation passes and is deterministic, and every mutation fails it for its own rule alone.
+    // The evaluator reads each locked crate's published .crate from Cargo's cache, offline: fetch the workspaces of
+    // the binaries the tree ships first (a no-op where they are cached).
+    for (const workspace of ['reasoner', 'shacl', ...(frontTarget === undefined ? [] : ['native-cli'])]) {
+        run('cargo', ['fetch', '--locked'], { cwd: join(root, workspace) });
+    }
+    const ip = { source: root, tree, facts, store: pnpmStorePath(root) };
+    checkDeterminism(ip);
+    const { base, results } = mutationSuite(ip);
+    const wrong = results.filter((result) => !result.ok);
+    if (wrong.length > 0) {
+        throw new Error(
+            `Third-party IP mutations that did not fail for exactly their own rule:\n${wrong.map((result) => `${result.name}: expected ${String(result.rule)}, broke ${JSON.stringify(result.broken)}`).join('\n')}`,
+        );
+    }
     process.stdout.write(
-        `${JSON.stringify({ platform: platformName, archive: RELEASE_PLATFORMS[platformName].archive, version, ...report.smoke, singleExecutable: report.singleExecutable, front: report.front })}\n`,
+        `${JSON.stringify({ platform: platformName, archive: RELEASE_PLATFORMS[platformName].archive, version, ...report.smoke, singleExecutable: report.singleExecutable, front: report.front, thirdPartyIp: { summary: base.summary, mutations: results.length } })}\n`,
     );
 } finally {
     rmSync(work, { recursive: true, force: true, maxRetries: 5 });
