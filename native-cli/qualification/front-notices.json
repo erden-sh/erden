@@ -1,6 +1,6 @@
 {
     "schemaVersion": 1,
-    "cargoLockSha256": "sha256:8c95c1b5c55d9194c2844c27cdd8f08cdd610926c5baded9e596f4602cb5d2ef",
+    "cargoLockSha256": "sha256:72af1818f75e76d58264b7b8d9015d0b7d1c37f3e5bb8e0a3300818d39330ffe",
     "targets": {
         "aarch64-apple-darwin": "launcher",
         "aarch64-unknown-linux-gnu": "launcher",
