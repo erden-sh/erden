@@ -3342,25 +3342,11 @@ async function refreshProjectReferencePromise(
             active.identity.dev === adminStage.identity.dev &&
             active.identity.ino === adminStage.identity.ino;
         if (activeIsOurs) {
-            // This publication still holds the administration marker: recover it now, as the next refresh would
-            // (rolled forward if its generation is the final, rolled back if it never linked), so a failure here
-            // never leaves the store blocked.
-            try {
-                await recoverRegistrationAdmin(operations, input.storeRoot, registrationsRoot);
-            } catch (recoveryError) {
-                throw new LocalPackageStoreError(
-                    'STORE_ROLLBACK_UNSAFE',
-                    'Registration retained authenticated transaction evidence',
-                    recoveryError,
-                );
-            }
-            throw error instanceof LocalPackageStoreError
-                ? error
-                : new LocalPackageStoreError(
-                      'STORE_REFERENCE_BUSY',
-                      'Another store change interrupted this registration; run the command again',
-                      error,
-                  );
+            throw new LocalPackageStoreError(
+                'STORE_ROLLBACK_UNSAFE',
+                'Registration retained authenticated transaction evidence',
+                error,
+            );
         }
         if (stage !== undefined && (await lstatOrNull(operations, stagePath)) !== null) {
             try {

@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
 
@@ -16,6 +17,7 @@ import {
     nodeLocalPackageStore,
     nodePackProjectService,
     nodeTransactionResidue,
+    PROJECT_INSTALL_LOCK,
     renderCheckProjectError,
     renderInstallProjectError,
     unavailableDependencyRegistry,
@@ -103,6 +105,14 @@ async function interruptedInstall(projectRoot: string, root: string, overrides: 
     await reached;
     reachedKill = undefined;
     expect(settled).toBe(false);
+    // A killed process leaves its project install lock behind, naming a process that no longer runs; the stopped
+    // install here is still this process, so give its lock the ID of a process that has exited, as the kill would.
+    const lockPath = join(projectRoot, PROJECT_INSTALL_LOCK);
+    const record = JSON.parse(await fs.readFile(lockPath, 'utf8')) as Record<string, unknown>;
+    await fs.writeFile(
+        lockPath,
+        `${JSON.stringify({ ...record, pid: spawnSync(process.execPath, ['-e', '']).pid })}\n`,
+    );
 }
 
 const interruptions: ReadonlyArray<readonly [string, Operations, ReadonlyArray<string>]> = [

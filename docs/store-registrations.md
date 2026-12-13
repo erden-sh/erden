@@ -133,8 +133,7 @@ published it first, the compare-and-swap finds this very generation as the head:
 and administration marker and reports the head as found (`hit`). Recovering an interrupted publication accepts a
 final of its generation that it did not link (another inode) when its stage still has the exact identity it was
 written with, which a link would have changed: that publication never linked, so its stage and marker are removed and
-the final is left alone. A publication that fails while it holds the marker recovers it at once instead of leaving
-it for the next refresh. Before this, the loser kept the marker and every refresh in the store, of any project,
+the final is left alone. Before this, the loser kept the marker and every refresh in the store, of any project,
 refused with `STORE_ROLLBACK_UNSAFE` until the marker was removed by hand (on main as well, through the failed link).
 
 - Two installs of different projects at once never see each other's entries. Their publications still serialize on
