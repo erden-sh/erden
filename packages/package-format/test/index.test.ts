@@ -278,6 +278,9 @@ describe('@erden/package-format V1 contract', () => {
         expect(policy.isAlwaysExcluded('.erdenignore')).toBe(true);
         expect(policy.isAlwaysExcluded('.git/config')).toBe(true);
         expect(policy.isAlwaysExcluded('.erden/install.json')).toBe(true);
+        expect(policy.isAlwaysExcluded('.erden.install-lock.json')).toBe(true);
+        expect(policy.isAlwaysExcluded('.erden.install-lock.json.tsome-token.claim-0')).toBe(true);
+        expect(policy.isAlwaysExcluded('sub/.erden.install-lock.json')).toBe(false);
         expect(policy.isIgnored('build/generated.ttl')).toBe(true);
         expect(policy.isIgnored('ordinary.tmp')).toBe(true);
         expect(policy.isIgnored('important.tmp')).toBe(false);

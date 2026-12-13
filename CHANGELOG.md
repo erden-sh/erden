@@ -169,7 +169,7 @@ Changes to the `erden` CLI that a user or a script can see. Each release's notes
   ("another erden install is running in this project; run it again when it finishes"), instead of possibly leaving an
   older lock registered or installed over a newer one. The lock is `.erden.install-lock.json` in the project root; one
   left by a command that stopped is taken over once its process is gone or it is 10 minutes old, through a takeover
-  claim next to it (`.erden.install-lock.json.*.claim-*`). An identical install killed while recovering no longer
+  claim next to it (`.erden.install-lock.json.*.claim-*`). `erden pack` leaves the lock and its claims out of the package. An identical install killed while recovering no longer
   leaves the store blocked. `erden store status` and `erden store prune` still read every registration and still refuse
   while any of them is corrupt or being written. An install that stopped partway through publishing no longer blocks
   every other project once it has been idle for 10 minutes. The store's layout does not change, so earlier releases

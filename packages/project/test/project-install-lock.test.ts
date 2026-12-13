@@ -411,6 +411,27 @@ describe('a second command while an install of the project is stopped', () => {
         60_000,
     );
 
+    it('stops an install that lost its lock before it materializes .erden', async () => {
+        const project = await fixture('erden-install-lock-lost-install-');
+        const stopping = stoppingStore('refreshProjectReference');
+        const first = settle(services(project, stopping.store).install.install({ from: project.projectRoot }));
+        await stopping.reached;
+        // Another command takes the lock over while the install is stopped (as if it had judged it abandoned).
+        const path = join(project.projectRoot, PROJECT_INSTALL_LOCK);
+        await fs.rm(path);
+        await writeLock(project, {
+            format: 'erden.project-install-lock/v1',
+            token: 'another-holder',
+            pid: process.pid,
+            hostname: hostname(),
+        });
+        stopping.release();
+        // Its next ownership check, after registering, stops it before .erden changes.
+        expect(await first).toMatchObject({ failure: 'INSTALL_PROJECT_BUSY' });
+        await expect(fs.lstat(join(project.projectRoot, '.erden'))).rejects.toMatchObject({ code: 'ENOENT' });
+        expect(JSON.parse(await fs.readFile(path, 'utf8'))).toMatchObject({ token: 'another-holder' });
+    });
+
     it.each(['refreshProjectReference', 'materialize'] as const)(
         'lets the next install of a changed lock run once the first, stopped before %s, is done',
         async (method) => {

@@ -198,7 +198,8 @@ acquires and releases and leaves nothing (at once, unless a remaining file has n
 the 10 minutes). Holders count as gone exactly when they crashed.
 
 The name starts with neither `.erden.dependencies.` nor `.erden.stage-`/`.erden.backup-`, so released CLIs, which do
-not know the lock, ignore it (and do not take it). Residual risk: a released CLI, or a hand edit of the manifest or
+not know the lock, ignore it (and do not take it). `erden pack` never ships the lock or its claims: like `.erden/`, they
+are always excluded from a package (`isAlwaysExcludedPackagePath`), so one left by a stopped install is not packed. Residual risk: a released CLI, or a hand edit of the manifest or
 `erden.lock` during an install, is not serialized; the install's final revision check then fails as before, and the
 registration and `.erden` it wrote stay until the next install. A holder whose process ID is reused, or stopped for 10
 minutes (for example with SIGSTOP, or on another host sharing the project), can be judged gone while it runs; no lock
