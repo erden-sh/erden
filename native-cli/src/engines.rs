@@ -14,8 +14,9 @@
 //! difference, a missing or unreadable record, or one naming another pin, means a hash and a new record. Without a
 //! state directory every run hashes. Rewriting a file's bytes changes its ctime, which no user can set back. ctime
 //! comes from a clock that ticks every few milliseconds, so a write within the tick of the verification could keep
-//! every field; a record is written only when the binary's ctime is earlier than the record's own creation, which
-//! the same clock stamps before the hash starts. The erden-gate executable's pin cache (`pins/`) keys on path, size
+//! every field; a record is written only when the binary's ctime is earlier than a stamp the same clock (the coarse
+//! real-time clock) gives before the hash starts. Records are written only once the command decides to answer
+//! (`Records::keep`), never before a hand-off. The erden-gate executable's pin cache (`pins/`) keys on path, size
 //! and mtime only and writes in place, so it is not reused here.
 //!
 //! The reasoner resolver also runs a known-answer self-test (a spawn of the reasoner) when the CLI inspects the
@@ -154,12 +155,85 @@ fn digest(file: &mut File) -> Option<(String, u64)> {
     Some((format!("sha256:{}", hex(&hasher.finalize())), total))
 }
 
-/// The package is the pinned one; `records` is where verifications are recorded (None: hash, record nothing).
+/// A record of a verification, written only once the command that verified decides to answer (`Records::keep`):
+/// until then the front writes nothing, so a later hand-off leaves this user's state as the CLI would.
+#[derive(Debug)]
+pub struct Pending {
+    path: PathBuf,
+    text: String,
+}
+
+impl Pending {
+    fn keep(self) {
+        let Some(parent) = self.path.parent() else {
+            return;
+        };
+        if session::create_private_directory(parent).is_none() {
+            return;
+        }
+        let Some(token) = session::random_uuid() else {
+            return;
+        };
+        let stage = PathBuf::from(format!("{}.{token}.tmp", self.path.display()));
+        let staged = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&stage);
+        let written = staged.is_ok_and(|mut file| file.write_all(self.text.as_bytes()).is_ok())
+            && fs::rename(&stage, &self.path).is_ok();
+        if !written {
+            let _ = fs::remove_file(&stage);
+        }
+    }
+}
+
+/// The verifications both engines passed, with the records still to write.
+#[derive(Debug)]
+pub struct Records(Vec<Pending>);
+
+impl Records {
+    /// Writes the records: call it only once nothing can hand the command off.
+    pub fn keep(self) {
+        for pending in self.0 {
+            pending.keep();
+        }
+    }
+}
+
+/// Now on the clock file timestamps come from (the coarse real-time clock, which a ctime is never earlier than once
+/// taken), as (seconds, nanoseconds).
+fn file_clock() -> Option<(i64, i64)> {
+    let mut now = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: `now` is a valid timespec for clock_gettime to fill.
+    (unsafe { libc::clock_gettime(libc::CLOCK_REALTIME_COARSE, &mut now) } == 0)
+        .then_some((now.tv_sec, now.tv_nsec))
+}
+
+/// The package is the pinned one; `records` is where verifications are recorded (None: hash, record nothing). The
+/// record is written at once: the tests' form of [`inspect_package`].
+#[cfg(test)]
 fn verify_package(
     directory: &Path,
     package: &EnginePackage,
     records: Option<&Path>,
 ) -> Option<Verification> {
+    let (verification, pending) = inspect_package(directory, package, records)?;
+    if let Some(pending) = pending {
+        pending.keep();
+    }
+    Some(verification)
+}
+
+/// The package is the pinned one, and the record to write for it, if any; nothing is written here.
+fn inspect_package(
+    directory: &Path,
+    package: &EnginePackage,
+    records: Option<&Path>,
+) -> Option<(Verification, Option<Pending>)> {
     let root = fs::canonicalize(directory).ok()?;
     if hex(&Sha256::digest(plain_file(&root.join("package.json"))?)) != package.package_json_sha256
         || hex(&Sha256::digest(plain_file(&root.join("metadata.json"))?))
@@ -193,53 +267,26 @@ fn verify_package(
     if let Some((path, text)) = &record
         && read_record(path).is_some_and(|saved| saved == text.as_bytes())
     {
-        return Some(Verification::Recorded);
+        return Some((Verification::Recorded, None));
     }
-    // The record is staged before the hash, so its creation time is a stamp from the clock ctime uses, taken before
-    // any byte is read.
-    let stage = record.as_ref().and_then(|(path, _)| stage_record(path));
+    // The stamp is taken before the hash, from the clock ctime uses, before any byte is read: a write during the
+    // hash gives the binary a ctime no earlier than it.
+    let created = file_clock();
     let (digest, total) = digest(&mut file)?;
     if total != package.bytes || digest != package.sha256 {
-        if let Some((stage, _, _)) = stage {
-            let _ = fs::remove_file(stage);
-        }
         return None;
     }
-    if let (Some((stage, mut staged, created)), Some((path, text))) = (stage, record) {
-        let unchanged = file
-            .metadata()
-            .is_ok_and(|after| same_identity(&before, &after));
-        let earlier = (before.ctime(), before.ctime_nsec()) < created;
-        let written = unchanged
-            && earlier
-            && staged.write_all(text.as_bytes()).is_ok()
-            && fs::rename(&stage, &path).is_ok();
-        if !written {
-            let _ = fs::remove_file(&stage);
-        }
-    }
-    Some(Verification::Hashed)
-}
-
-/// A new private file beside `path`, with its creation time (its ctime when it was created).
-fn stage_record(path: &Path) -> Option<(PathBuf, File, (i64, i64))> {
-    session::create_private_directory(path.parent()?)?;
-    let stage = PathBuf::from(format!(
-        "{}.{}.tmp",
-        path.display(),
-        session::random_uuid()?
-    ));
-    let file = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&stage)
-        .ok()?;
-    let Ok(meta) = file.metadata() else {
-        let _ = fs::remove_file(&stage);
-        return None;
-    };
-    Some((stage, file, (meta.ctime(), meta.ctime_nsec())))
+    let unchanged = file
+        .metadata()
+        .is_ok_and(|after| same_identity(&before, &after));
+    let earlier = created.is_some_and(|created| (before.ctime(), before.ctime_nsec()) < created);
+    let pending = record
+        .filter(|_| unchanged && earlier)
+        .map(|(path, text)| Pending {
+            path,
+            text: text.clone(),
+        });
+    Some((Verification::Hashed, pending))
 }
 
 /// Where this user's verifications are recorded: `<state>/engines`, or None without a state directory.
@@ -247,16 +294,19 @@ fn records_directory() -> Option<PathBuf> {
     crate::dirs::state_directory().map(|state| state.join("engines"))
 }
 
-/// Both engines are where the CLI would find them and are the pinned binaries; None when either is not.
-pub fn verified() -> Option<()> {
+/// Both engines are where the CLI would find them and are the pinned binaries; None when either is not. Nothing is
+/// written: the records to write are returned, for the caller to keep once it answers.
+pub fn verified() -> Option<Records> {
     let [reasoner, shacl] = engine_packages()?;
     let records = records_directory();
     let records = records.as_deref();
     // One thread per engine: a digest is one sequential stream, so the two binaries are what can run at once.
     std::thread::scope(|scope| {
-        let reasoner = scope.spawn(|| verify_package(&reasoner, &REASONER_PACKAGE, records));
-        let shacl = verify_package(&shacl, &SHACL_PACKAGE, records);
-        reasoner.join().ok().flatten().and(shacl).map(|_| ())
+        let reasoner = scope.spawn(|| inspect_package(&reasoner, &REASONER_PACKAGE, records));
+        let shacl = inspect_package(&shacl, &SHACL_PACKAGE, records);
+        let (_, reasoner) = reasoner.join().ok().flatten()?;
+        let (_, shacl) = shacl?;
+        Some(Records(reasoner.into_iter().chain(shacl).collect()))
     })
 }
 

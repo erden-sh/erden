@@ -87,9 +87,9 @@ mod healthy {
         } = known_answer::resolved()?;
         known_answer::fixture(&reasoner_distribution, &REASONER_KNOWN_ANSWER)?;
         known_answer::fixture(&shacl_distribution, &SHACL_KNOWN_ANSWER)?;
-        std::thread::scope(|scope| {
+        let records = std::thread::scope(|scope| {
             let node = scope.spawn(node_is_required);
-            let engines = crate::engines::verified().and_then(|()| {
+            let engines = crate::engines::verified().and_then(|records| {
                 let reasoner = scope.spawn(|| {
                     known_answer::passes(
                         &reasoner_package,
@@ -99,10 +99,13 @@ mod healthy {
                 });
                 let shacl =
                     known_answer::passes(&shacl_package, SHACL_PACKAGE.binary, &SHACL_KNOWN_ANSWER);
-                reasoner.join().ok().flatten().and(shacl)
+                reasoner.join().ok().flatten().and(shacl).map(|()| records)
             });
             node.join().ok().flatten().and(engines)
-        })
+        })?;
+        // Every check passed: the front answers, so the verification records may be written.
+        records.keep();
+        Some(())
     }
 
     /// The `node` a hand-off would run (`Command::new("node")`, an `execvp` over `PATH`); None when `PATH` is unset or

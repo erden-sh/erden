@@ -566,7 +566,8 @@ mod project {
         decide(options).unwrap_or(Outcome::HandOff)
     }
 
-    /// The outcome, or None to hand off; nothing is written before the target is decided.
+    /// The outcome, or None to hand off; nothing is written, the engine records included, before every hand-off is
+    /// decided.
     fn decide(options: &Options) -> Option<Outcome> {
         if !CODES.iter().all(|code| has_recovery(code)) {
             return None;
@@ -581,7 +582,7 @@ mod project {
         // The toolchain inspection of the lock: the reasoner the CLI would resolve, verified, and its known answer.
         let resolved = known_answer::resolved()?;
         known_answer::fixture(&resolved.reasoner_distribution, &REASONER_KNOWN_ANSWER)?;
-        crate::engines::verified()?;
+        let records = crate::engines::verified()?;
         known_answer::passes(
             &resolved.reasoner_package,
             REASONER_PACKAGE.binary,
@@ -589,7 +590,10 @@ mod project {
         )?;
         let cwd = std::env::current_dir().ok()?;
         let target = paths::resolve(cwd.to_str()?, &options.target);
-        let answer = match target_ready(&target)? {
+        let ready = target_ready(&target)?;
+        // Nothing hands the command off from here: the verification records may be written.
+        records.keep();
+        let answer = match ready {
             Err(error) => failure(&error, options.json)?,
             Ok((parent, token)) => {
                 match commit(&parent, paths::basename(&target), &token, &files) {
