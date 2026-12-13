@@ -7,6 +7,20 @@ Changes to the `erden` CLI that a user or a script can see. Each release's notes
 
 ### Added
 
+- **The archive's third-party IP is evaluated.** The archive tree that `test:cli:archive` builds is checked by
+  `release/third-party-ip/evaluate.mjs`, a pure function of the lockfiles, the built tree and the policy. It lists every
+  third-party component with how it reaches the archive (`linked`, `bundled` or `verbatim`), the evidence for that,
+  and the rule applied, in a canonical JSON report. It fails on any of these:
+    - a file in the archive that no fact attributes;
+    - a shipped third-party file that differs from the published one;
+    - a banned or unclassified license anywhere in a component's expression;
+    - weak copyleft or share-alike code incorporated without an exception;
+    - a license file that contradicts the declared license;
+    - a component whose license texts or NOTICE files are missing from the archive's THIRD-PARTY-NOTICES.
+      The license classes live in one policy, `release/third-party-ip/policy.json`, which the archive's npm notices and the
+      native front's notices now share. The archive's THIRD-PARTY-NOTICES now also carry each npm package's NOTICE and
+      copyright files. [docs/third-party-ip.md](docs/third-party-ip.md) describes the evaluator and what it doesn't cover
+      yet.
 - **Telemetry names the path that answered `erden check`.** A `check` event now carries `checkPath`: `native` when
   the native gate produced the result (its integrity refusal included), `legacy` when the Node.js check ran (every
   fallback included). Other commands, and checks that stop before either path runs, send no such field. The event
