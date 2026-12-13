@@ -15,6 +15,9 @@
 // - engine/<case>.json: `runLocalQueries` batches (timeouts, traps, errors, entropy across queries);
 // - sources/<case>.json: one RDF/XML or JSON-LD source through packages/ontology's `parseOntologySource`, as its
 //   statements or the error the assembly reports;
+// - sweep/<project>.json: generated GROUP BY, DISTINCT, UNION, OPTIONAL, MINUS, property path and graph queries
+//   over each project the corpus `sweep` names, with no ORDER BY, and the engine's answers (`runLocalQueries`), which
+//   the harness compares byte for byte: the order of unordered answers is the WebAssembly build's;
 // - now.json: one `NOW()` answer of the WebAssembly engine, for the clock test.
 //
 // The CLI runs with a scratch HOME and XDG directories, telemetry and update notices off, and no network use: the
@@ -44,6 +47,7 @@ const CRATE = join(HERE, '..');
 const REPO = join(CRATE, '..');
 const CORPUS = join(CRATE, 'tests/corpus');
 const LARGE_DATASET_BYTES = 256 * 1024;
+const SWEEP_TEXT_BYTES = 16 * 1024;
 const GOLDENS = join(CRATE, 'tests/goldens');
 const BIN = join(REPO, 'apps/cli/dist/bin.js');
 
@@ -100,6 +104,98 @@ function queryText(spec) {
         return `SELECT * WHERE { FILTER(${'('.repeat(depth)}1${')'.repeat(depth)}) }`;
     }
     throw new Error(`unknown generated query ${kind}`);
+}
+
+/** The IRIs in the predicate position of `nquads`, then those in the object position of rdf:type, each sorted. */
+function vocabulary(nquads) {
+    const predicates = new Set();
+    const classes = new Set();
+    for (const line of nquads.split('\n')) {
+        const match = /^(?:<[^>]*>|_:\S+) <([^>]*)> (<[^>]*>)?/u.exec(line);
+        if (match === null) {
+            continue;
+        }
+        predicates.add(match[1]);
+        if (match[1] === 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type' && match[2] !== undefined) {
+            classes.add(match[2].slice(1, -1));
+        }
+    }
+    return { predicates: [...predicates].sort(), classes: [...classes].sort() };
+}
+
+/**
+ * The sweep's queries over a dataset: no ORDER BY anywhere, so every answer is in the engine's own order. Fixed
+ * shapes, then shapes over the first predicates and classes of the dataset.
+ */
+function sweepQueries(nquads) {
+    const prefixes =
+        'PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\n';
+    const fixed = [
+        'SELECT ?p (COUNT(*) AS ?n) WHERE { ?s ?p ?o } GROUP BY ?p',
+        'SELECT ?c (COUNT(?s) AS ?n) WHERE { ?s a ?c } GROUP BY ?c',
+        'SELECT ?s (COUNT(*) AS ?n) WHERE { ?s ?p ?o } GROUP BY ?s',
+        'SELECT ?s ?p (COUNT(?o) AS ?n) WHERE { ?s ?p ?o } GROUP BY ?s ?p',
+        'SELECT ?o (COUNT(*) AS ?n) WHERE { ?s ?p ?o } GROUP BY ?o HAVING (COUNT(*) > 1)',
+        'SELECT ?p (COUNT(DISTINCT ?s) AS ?n) (MIN(STR(?o)) AS ?least) WHERE { ?s ?p ?o } GROUP BY ?p',
+        'SELECT ?k (COUNT(*) AS ?n) WHERE { ?s ?p ?o BIND(isLiteral(?o) AS ?k) } GROUP BY ?k',
+        'SELECT ?dt (COUNT(*) AS ?n) WHERE { ?s ?p ?o FILTER(isLiteral(?o)) BIND(DATATYPE(?o) AS ?dt) } GROUP BY ?dt',
+        'SELECT ?lang (COUNT(*) AS ?n) WHERE { ?s ?p ?o BIND(LANG(?o) AS ?lang) } GROUP BY ?lang',
+        'SELECT ?g (COUNT(*) AS ?n) WHERE { GRAPH ?g { ?s ?p ?o } } GROUP BY ?g',
+        'SELECT * WHERE { { SELECT ?p (COUNT(*) AS ?n) WHERE { ?s ?p ?o } GROUP BY ?p } ?x ?p ?y }',
+        'SELECT ?n (COUNT(*) AS ?m) WHERE { { SELECT ?s (COUNT(*) AS ?n) WHERE { ?s ?p ?o } GROUP BY ?s } } GROUP BY ?n',
+        'SELECT ?s (GROUP_CONCAT(STR(?p); SEPARATOR="|") AS ?all) WHERE { ?s ?p ?o } GROUP BY ?s',
+        'SELECT (COUNT(*) AS ?n) WHERE { ?s ?p ?o }',
+        'SELECT DISTINCT ?p WHERE { ?s ?p ?o }',
+        'SELECT DISTINCT ?s WHERE { ?s ?p ?o }',
+        'SELECT DISTINCT ?o WHERE { ?s ?p ?o }',
+        'SELECT DISTINCT ?c WHERE { ?s a ?c }',
+        'SELECT REDUCED ?p WHERE { ?s ?p ?o }',
+        'SELECT DISTINCT ?s ?c WHERE { ?s a ?c OPTIONAL { ?s ?p ?o } }',
+        'SELECT * WHERE { { ?s a ?c } UNION { ?s ?p ?o FILTER(isLiteral(?o)) } }',
+        'SELECT ?x WHERE { { ?x a ?c } UNION { ?y ?p ?x } }',
+        'SELECT DISTINCT ?x WHERE { { ?x ?p ?y } UNION { ?y ?p ?x } }',
+        'SELECT * WHERE { ?s a ?c OPTIONAL { ?s ?p ?o FILTER(isLiteral(?o)) } }',
+        'SELECT * WHERE { ?s ?p ?o OPTIONAL { ?o a ?c } }',
+        'SELECT * WHERE { ?s ?p ?o OPTIONAL { ?o ?q ?r } }',
+        'SELECT * WHERE { ?s ?p ?o MINUS { ?s a ?c } }',
+        'SELECT * WHERE { ?s ?p ?o FILTER EXISTS { ?o ?q ?r } }',
+        'SELECT * WHERE { ?s ?p ?o . ?o ?q ?r }',
+        'SELECT * WHERE { ?s rdfs:subClassOf+ ?o }',
+        'SELECT * WHERE { ?s rdfs:subClassOf* ?o }',
+        'SELECT * WHERE { ?s rdf:type/rdfs:subClassOf* ?c }',
+        'SELECT * WHERE { ?s (!rdf:type)+ ?o }',
+        'SELECT * WHERE { ?s (!rdf:type)* ?o }',
+        'SELECT DISTINCT ?o WHERE { ?s (^rdf:type|rdf:type)+ ?o }',
+        'SELECT * WHERE { GRAPH ?g { ?s ?p ?o } }',
+        'CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }',
+        'CONSTRUCT { ?p <https://example.invalid/count> ?n } WHERE { SELECT ?p (COUNT(*) AS ?n) WHERE { ?s ?p ?o } GROUP BY ?p }',
+        'DESCRIBE ?s WHERE { ?s a ?c }',
+    ];
+    const { predicates, classes } = vocabulary(nquads);
+    const generated = [];
+    const chosen = predicates.slice(0, 6);
+    for (const [index, predicate] of chosen.entries()) {
+        const p = `<${predicate}>`;
+        const q = `<${chosen[(index + 1) % chosen.length]}>`;
+        generated.push(
+            `SELECT ?o (COUNT(*) AS ?n) WHERE { ?s ${p} ?o } GROUP BY ?o`,
+            `SELECT ?s (GROUP_CONCAT(STR(?o); SEPARATOR="|") AS ?all) (SAMPLE(?o) AS ?one) WHERE { ?s ${p} ?o } GROUP BY ?s`,
+            `SELECT DISTINCT ?s WHERE { ?s ${p} ?o }`,
+            `SELECT * WHERE { ?s ${p} ?o OPTIONAL { ?o ?x ?y } }`,
+            `SELECT * WHERE { ?s ${p}+ ?o }`,
+            `SELECT * WHERE { ?s ${p}* ?o }`,
+            `SELECT * WHERE { { ?s ${p} ?o } UNION { ?s ${q} ?o } }`,
+            `SELECT ?s (COUNT(?o) AS ?n) WHERE { { ?s ${p} ?o } UNION { ?s ${q} ?o } } GROUP BY ?s`,
+        );
+    }
+    for (const type of classes.slice(0, 4)) {
+        generated.push(
+            `SELECT ?p (COUNT(*) AS ?n) WHERE { ?s a <${type}> ; ?p ?o } GROUP BY ?p`,
+            `SELECT DISTINCT ?o WHERE { ?s a <${type}> ; ?p ?o }`,
+            `SELECT * WHERE { ?s a <${type}> OPTIONAL { ?s ?p ?o } }`,
+        );
+    }
+    return [...fixed, ...generated].map((query) => `${prefixes}${query}\n`);
 }
 
 /** A corpus project in the scratch directory (or under `parent`), with the modes the CLI requires. */
@@ -166,7 +262,7 @@ function resultJson(result) {
 }
 
 // Every golden this script writes; release-query.json is capture-release-query.mjs's.
-for (const name of ['cli', 'engine', 'entailment', 'projects', 'questions', 'sources', 'now.json']) {
+for (const name of ['cli', 'engine', 'entailment', 'projects', 'questions', 'sources', 'sweep', 'now.json']) {
     rmSync(join(GOLDENS, name), { recursive: true, force: true });
 }
 const prepared = new Map();
@@ -342,6 +438,42 @@ try {
             `entailment ${item.name}: cold ${cold.regime} ${JSON.stringify(cold.reasons)}, warm ${warm.regime} cached=${String(warm.entailment?.cached)}, ${String(Object.keys(cacheFiles).length)} cache files\n`,
         );
     }
+    for (const name of corpus.sweep) {
+        const { project } = prepared.get(name);
+        const queries = sweepQueries(project.dataset.nquads);
+        const specs = queries.flatMap((query) =>
+            (/\n(?:CONSTRUCT|DESCRIBE) /u.test(query) ? ['ntriples'] : ['json', 'csv']).map((format) => ({
+                query,
+                format,
+            })),
+        );
+        const results = await runLocalQueries({
+            nquads: project.dataset.nquads,
+            queries: specs.map((spec) => ({
+                query: spec.query,
+                defaultGraph: project.dataset.defaultGraph,
+                namedGraphs: project.dataset.namedGraphs,
+                format: spec.format,
+            })),
+            milliseconds: 60_000,
+        });
+        // A large answer (the blanks project's) is kept as its SHA-256, which the harness compares just as exactly.
+        const cases = specs.map((spec, index) => {
+            const result = resultJson(results[index]);
+            if (typeof result.text === 'string' && Buffer.byteLength(result.text) > SWEEP_TEXT_BYTES) {
+                const { text, ...rest } = result;
+                return { ...spec, result: { ...rest, textSha256: createHash('sha256').update(text).digest('hex') } };
+            }
+            return { ...spec, result };
+        });
+        const incomplete = cases.filter((item) => item.result.outcome !== 'complete');
+        if (incomplete.length > 0) {
+            problems.push(`sweep ${name}: ${String(incomplete.length)} answers are not complete`);
+        }
+        write(join(GOLDENS, 'sweep', `${name}.json`), json({ cases }));
+        process.stdout.write(`sweep ${name}: ${String(cases.length)} answers\n`);
+    }
+
     // `erden query --questions`: a cold CLI run, then a warm one with the cache it left (src/questions.rs).
     for (const item of corpus.questions) {
         const root = scratchProject(item.project, ENTAILMENT_ROOT);

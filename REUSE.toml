@@ -68,3 +68,11 @@ path = "native-query/vendor/sparopt/**"
 precedence = "override"
 SPDX-FileCopyrightText = ["Tpt and the Oxigraph contributors", "2026 Ingenio Ventures Inc"]
 SPDX-License-Identifier = "MIT OR Apache-2.0"
+
+# spareval 0.2.6, the Oxigraph project's SPARQL evaluator, vendored with the changes marked "Erden" (src/wasm_order.rs
+# and src/eval.rs; native-query/Cargo.toml says why). The changes are Erden's, under the same terms.
+[[annotations]]
+path = "native-query/vendor/spareval/**"
+precedence = "override"
+SPDX-FileCopyrightText = ["Tpt and the Oxigraph contributors", "2026 Ingenio Ventures Inc"]
+SPDX-License-Identifier = "MIT OR Apache-2.0"

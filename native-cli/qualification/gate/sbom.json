@@ -19,7 +19,7 @@
         "properties": [
             {
                 "name": "erden:cargo-lock-sha256",
-                "value": "sha256:4e1621620d14a63f2b163afcaa380ad52c53eac383866eb8a22de59e9c513a61"
+                "value": "sha256:faeb661895c1a5fe134859f96614235093e933d27b7b4365ccbaa6a2f2c288aa"
             },
             {
                 "name": "erden:targets",

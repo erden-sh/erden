@@ -13,15 +13,18 @@ entropy (Erden's seeded xorshift stream behind getrandom), the same `NOW()` cloc
 and trap semantics. native-query/tests/corpus runs its corpus against goldens captured from the Node.js CLI
 (native-query/scripts/capture.mjs). What still differs:
 
-1. **Solution order of unordered queries.** Oxigraph's GROUP BY and some joins collect solutions in hash tables
-   (FxHasher, hashbrown), whose iteration order depends on the target's pointer width. The WebAssembly build (wasm32)
-   and the native build (64-bit) give the same multiset of solutions in different orders when the query has no
-   ORDER BY, and order rows that tie under its ORDER BY differently. Pinning the transitive crates to the versions in
-   the WebAssembly build does not change this. A query whose ORDER BY is total, ASK, CONSTRUCT, and plain
-   BGP/OPTIONAL/UNION/DISTINCT/LIMIT queries were byte-identical in every corpus case. The harness compares the
-   cases marked `unordered` as multisets and reports them as such (in the corpus: `GROUP BY` without `ORDER BY`).
-   The competency-question judge already compares answers as sets unless the query orders them. Lasting byte
-   equality would need both CLIs on one engine build.
+1. **Not a divergence any more: the order of unordered answers.** spareval answers the groups of GROUP BY, the nodes
+   of a transitive closure (`p+`, `p*`) and the graphs of a zero-length path in the iteration order of FxHashMap and
+   FxHashSet tables. That order depends on the target: rustc-hash's FxHasher is a different function on 32-bit
+   targets (a 32-bit state and multiplier, 4-byte `usize` length prefixes and enum discriminants), and std's hashbrown
+   0.16.1 scans 8-byte control groups on wasm32 (its generic implementation) but 16-byte ones with SSE2. The Node.js
+   CLI's npm oxigraph 0.5.9 is built for wasm32 with Rust 1.96.0 (std's hashbrown 0.16.1) and rustc-hash 2.1.2.
+   native-query vendors spareval (vendor/spareval) so that it keeps its native tables for lookups and replays every
+   growth and insertion on a model of the wasm32 table (src/wasm_order.rs), answering in that table's order. The
+   harness compares every case byte for byte, with no multiset exemption, including a sweep of about 900 generated
+   GROUP BY, HAVING, aggregate, DISTINCT, REDUCED, UNION, OPTIONAL, MINUS, EXISTS, join, property path, GRAPH,
+   CONSTRUCT and DESCRIBE queries with no ORDER BY over five corpus projects (tests/goldens/sweep). If a later
+   oxigraph or Rust build of the npm package changes these tables, the sweep shows it.
 2. **Where deep nesting traps.** WebAssembly's 1 MiB stack traps (`LOCAL_QUERY_ENGINE_UNAVAILABLE: memory access out
 of bounds`) at a nesting depth that depends on the query's shape: 626 nested groups, 625 nested OPTIONALs, 1,549
    nested parentheses, 1,916 terms of `1+1+…` (measured with runLocalQueries). The native worker runs the engine on a

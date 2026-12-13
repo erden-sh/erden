@@ -71,6 +71,12 @@
             "version": "0.3.6",
             "source": "registry+https://github.com/rust-lang/crates.io-index",
             "reason": "native-query's copy of sparopt 0.3.6 with the WebAssembly build's expression hash (native-query/DIVERGENCES.md); its license is the published crate's"
+        },
+        "spareval": {
+            "path": "native-query/vendor/spareval",
+            "version": "0.2.6",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "reason": "native-query's copy of spareval 0.2.6 that answers in the WebAssembly build's hash-table order (native-query/vendor/spareval/src/wasm_order.rs); its license is the published crate's"
         }
     }
 }

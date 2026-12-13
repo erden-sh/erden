@@ -42,5 +42,9 @@ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(getrandom_backend, values(
 # sparopt 0.3.6 (MIT OR Apache-2.0, by Tpt) with one change, marked "Erden" in vendor/sparopt/src/algebra.rs: its
 # operand-order hashes treat usize and isize as wasm32 does. The patch applies only where this is the workspace root:
 # a binary that builds this crate (native-cli) needs the same [patch.crates-io] entry.
+# spareval 0.2.6 (MIT OR Apache-2.0, by Tpt) with the changes marked "Erden" (vendor/spareval/src/wasm_order.rs and
+# eval.rs): the groups of GROUP BY, the nodes of a transitive closure and the graphs of a zero-length path are
+# answered in the order the WebAssembly build's hash tables iterate them, not the native tables' order.
 [patch.crates-io]
 sparopt = { path = "vendor/sparopt" }
+spareval = { path = "vendor/spareval" }

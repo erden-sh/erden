@@ -12,6 +12,10 @@ const UPDATE = `${PREFIX}INSERT DATA { gate:x a gate:Module }\n`;
 const SERVICE = 'SELECT * WHERE { SERVICE <https://example.invalid/sparql> { ?s ?p ?o } }\n';
 // The registry's query language refuses an unbounded property path; the local engine answers it.
 const PATH = `${PREFIX}SELECT ?caller ?callee WHERE { ?caller gate:calls+ ?callee } ORDER BY ?caller ?callee\n`;
+// No ORDER BY: the groups come in the WebAssembly build's hash-table order (native-query vendor/spareval wasm_order.rs).
+const GROUPS = 'SELECT ?type (COUNT(?s) AS ?n) WHERE { ?s a ?type } GROUP BY ?type\n';
+const PREDICATES = 'SELECT ?p (COUNT(*) AS ?n) (SAMPLE(?o) AS ?any) WHERE { ?s ?p ?o } GROUP BY ?p\n';
+const CLOSURE = 'SELECT * WHERE { ?s (!<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>)* ?o }\n';
 const SYNTAX = 'SELEC ?x WHERE { ?x ?p ?o }\n';
 // Nine copies of the dataset joined: no answer within a second on either side.
 const SLOW = `SELECT (COUNT(*) AS ?n) WHERE { ${Array.from({ length: 9 }, (_, index) => `?s${String(index)} ?p${String(index)} ?o${String(index)} .`).join(' ')} }\n`;
@@ -78,6 +82,15 @@ export const CASES = [
     { name: 'query asserted csv', prepare: query(SELECT), args: [...ASSERTED, '--csv'], expect: 'native' },
     { name: 'query asserted tsv', prepare: query(SELECT), args: [...ASSERTED, '--tsv'], expect: 'native' },
     { name: 'query asserted ask', prepare: query(ASK), args: ASSERTED, expect: 'native' },
+    { name: 'query group by unordered csv', prepare: query(GROUPS), args: [...ASSERTED, '--csv'], expect: 'native' },
+    {
+        name: 'query group by unordered sparql-json',
+        prepare: query(PREDICATES),
+        args: [...ASSERTED, '--sparql-json'],
+        expect: 'native',
+    },
+    { name: 'query group by unordered table', prepare: query(PREDICATES), args: ASSERTED, expect: 'native' },
+    { name: 'query closure unordered tsv', prepare: query(CLOSURE), args: [...ASSERTED, '--tsv'], expect: 'native' },
     { name: 'query asserted construct', prepare: query(CONSTRUCT), args: ASSERTED, expect: 'native' },
     {
         name: 'query asserted construct json',
@@ -153,6 +166,8 @@ export const CASES = [
     { name: 'query time limit', prepare: query(SLOW), args: [...ASSERTED, '--timeout', '1'], expect: 'native' },
 
     // Left to the Node.js CLI.
+    // The worker's argument typed by hand: without the launch token the front runs no worker (native-query worker.rs).
+    { name: 'query worker argument by hand', args: ['--erden-internal-query-worker'], expect: 'node' },
     { name: 'query usage, no source', args: ['query'], expect: 'node' },
     { name: 'query usage, questions as csv', args: ['query', '--questions', '--csv'], expect: 'node' },
     { name: 'query usage, empty file', prepare: query(''), args: FILE, expect: 'node' },

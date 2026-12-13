@@ -765,5 +765,6 @@
             "mediaType": "application/ld+json",
             "text": "{\"@context\": {\"@version\": 1.1}, \"@id\": \"https://example.invalid/x#s\", \"https://example.invalid/x#p\": {\"@triple\": {\"@id\": \"https://example.invalid/x#a\", \"https://example.invalid/x#b\": {\"@id\": \"https://example.invalid/x#c\"}}}}"
         }
-    ]
+    ],
+    "sweep": ["pass", "features", "multi", "blanks", "formats"]
 }

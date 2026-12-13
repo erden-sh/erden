@@ -7,15 +7,15 @@
 //! - Engine cases: batches through `runLocalQueries` (timeouts, traps, errors, entropy across queries) against
 //!   [`crate::worker::run_batch`].
 //!
-//! A case is compared byte for byte. A case the corpus marks `unordered` (no ORDER BY, or ties under it) passes as a
-//! multiset when its bytes differ, and is reported as such: hash-based operators order solutions differently in the
-//! WebAssembly build (native-query/DIVERGENCES.md).
+//! Every case is compared byte for byte, unordered ones included (no ORDER BY, or ties under it): the native build
+//! answers in the WebAssembly build's order (vendor/spareval/src/wasm_order.rs).
 
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
+use sha2::Digest as _;
 
 use crate::dataset::project::prepare_asserted;
 use crate::engine::{Format, Outcome, Query};
@@ -25,7 +25,6 @@ pub struct Report {
     pub passed: bool,
     pub text: String,
     pub exact: usize,
-    pub multiset: usize,
     pub failed: usize,
 }
 
@@ -85,106 +84,25 @@ pub fn terminal_safe_json(text: &str) -> String {
     output
 }
 
-/// CSV records: line breaks inside quoted fields stay in their record.
-fn csv_records(text: &str) -> Vec<String> {
-    let mut records = Vec::new();
-    let mut current = String::new();
-    let mut quoted = false;
-    let mut chars = text.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '"' {
-            quoted = !quoted;
-        }
-        if !quoted && (c == '\n' || (c == '\r' && chars.peek() == Some(&'\n'))) {
-            if c == '\r' {
-                chars.next();
-            }
-            records.push(std::mem::take(&mut current));
-            continue;
-        }
-        current.push(c);
-    }
-    if !current.is_empty() {
-        records.push(current);
-    }
-    records
-}
-
-/// Whether two answers are the same multiset of solutions (or statements), in `format`.
-pub fn same_multiset(format: Format, left: &str, right: &str) -> bool {
-    match format {
-        Format::Json => {
-            let (Ok(left), Ok(right)) = (
-                serde_json::from_str::<Value>(left),
-                serde_json::from_str::<Value>(right),
-            ) else {
-                return false;
-            };
-            if left.get("head") != right.get("head") || left.get("boolean") != right.get("boolean") {
-                return false;
-            }
-            let bindings = |value: &Value| {
-                let mut rows: Vec<String> = value
-                    .pointer("/results/bindings")
-                    .and_then(Value::as_array)
-                    .map(|rows| rows.iter().map(|row| canonical(row)).collect())
-                    .unwrap_or_default();
-                rows.sort();
-                rows
-            };
-            bindings(&left) == bindings(&right)
-        }
-        Format::Csv | Format::Tsv | Format::NTriples => {
-            let records = |text: &str| -> (Option<String>, Vec<String>) {
-                let mut records = if format == Format::Csv {
-                    csv_records(text)
-                } else {
-                    text.lines().map(str::to_owned).collect()
-                };
-                let header = (format != Format::NTriples && !records.is_empty()).then(|| records.remove(0));
-                records.sort();
-                (header, records)
-            };
-            records(left) == records(right)
-        }
-    }
-}
-
-/// JSON with object keys sorted, for comparing bindings whatever their key order.
-fn canonical(value: &Value) -> String {
-    match value {
-        Value::Object(map) => {
-            let mut keys: Vec<&String> = map.keys().collect();
-            keys.sort();
-            let parts: Vec<String> = keys
-                .into_iter()
-                .map(|key| format!("{}:{}", Value::String(key.clone()), canonical(&map[key])))
-                .collect();
-            format!("{{{}}}", parts.join(","))
-        }
-        Value::Array(items) => format!("[{}]", items.iter().map(canonical).collect::<Vec<_>>().join(",")),
-        other => other.to_string(),
-    }
-}
-
 enum Verdict {
     Exact,
-    Multiset,
     Differs(String),
 }
 
-fn compare_text(format: Format, unordered: bool, expected: &str, actual: &str) -> Verdict {
+fn compare_text(expected: &str, actual: &str) -> Verdict {
     if expected == actual {
         Verdict::Exact
-    } else if unordered && same_multiset(format, expected, actual) {
-        Verdict::Multiset
     } else {
         Verdict::Differs(first_difference(expected, actual))
     }
 }
 
 fn first_difference(expected: &str, actual: &str) -> String {
-    let position = expected.bytes().zip(actual.bytes()).take_while(|(a, b)| a == b).count();
+    let position = expected
+        .bytes()
+        .zip(actual.bytes())
+        .take_while(|(a, b)| a == b)
+        .count();
     let window = |text: &str| {
         let mut start = position.saturating_sub(60);
         while !text.is_char_boundary(start) {
@@ -206,9 +124,13 @@ fn first_difference(expected: &str, actual: &str) -> String {
 fn outcome_value(outcome: &Outcome) -> Value {
     match outcome {
         Outcome::Complete { text, .. } => serde_json::json!({"outcome": "complete", "text": text}),
-        Outcome::QueryError(message) => serde_json::json!({"outcome": "query-error", "message": message}),
+        Outcome::QueryError(message) => {
+            serde_json::json!({"outcome": "query-error", "message": message})
+        }
         Outcome::TimeLimit => serde_json::json!({"outcome": "time-limit"}),
-        Outcome::Unavailable(message) => serde_json::json!({"outcome": "unavailable", "message": message}),
+        Outcome::Unavailable(message) => {
+            serde_json::json!({"outcome": "unavailable", "message": message})
+        }
     }
 }
 
@@ -238,7 +160,8 @@ pub fn scratch_project(corpus: &Path, name: &str, scratch: &Path) -> Result<Path
         Ok(())
     }
     let target = scratch.join(name);
-    copy(&corpus.join("projects").join(name), &target).map_err(|error| format!("{name}: {error}"))?;
+    copy(&corpus.join("projects").join(name), &target)
+        .map_err(|error| format!("{name}: {error}"))?;
     fs::canonicalize(&target).map_err(|error| format!("{name}: {error}"))
 }
 
@@ -246,7 +169,6 @@ struct Tally {
     text: String,
     known: usize,
     exact: usize,
-    multiset: usize,
     failed: usize,
 }
 
@@ -256,10 +178,6 @@ impl Tally {
             Verdict::Exact => {
                 self.exact += 1;
                 let _ = writeln!(self.text, "exact     {name}");
-            }
-            Verdict::Multiset => {
-                self.multiset += 1;
-                let _ = writeln!(self.text, "multiset  {name}");
             }
             Verdict::Differs(detail) => {
                 self.failed += 1;
@@ -276,7 +194,6 @@ pub fn run(goldens: &Path, worker: &WorkerCommand) -> Report {
         text: String::new(),
         known: 0,
         exact: 0,
-        multiset: 0,
         failed: 0,
     };
     if let Err(error) = run_cases(&corpus, goldens, worker, &mut tally) {
@@ -285,14 +202,13 @@ pub fn run(goldens: &Path, worker: &WorkerCommand) -> Report {
     }
     let _ = writeln!(
         tally.text,
-        "{} exact, {} as multisets (unordered), {} known divergences, {} differ",
-        tally.exact, tally.multiset, tally.known, tally.failed
+        "{} exact, {} known divergences, {} differ",
+        tally.exact, tally.known, tally.failed
     );
     Report {
         passed: tally.failed == 0,
         text: tally.text,
         exact: tally.exact,
-        multiset: tally.multiset,
         failed: tally.failed,
     }
 }
@@ -306,23 +222,42 @@ struct Prepared {
 fn strings(value: &Value) -> Vec<String> {
     value
         .as_array()
-        .map(|items| items.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        })
         .unwrap_or_default()
 }
 
-fn run_cases(corpus: &Path, goldens: &Path, worker: &WorkerCommand, tally: &mut Tally) -> Result<(), String> {
+fn run_cases(
+    corpus: &Path,
+    goldens: &Path,
+    worker: &WorkerCommand,
+    tally: &mut Tally,
+) -> Result<(), String> {
     let manifest = read_json(&corpus.join("corpus.json"))?;
-    let scratch_root = std::env::temp_dir().join(format!("erden-query-harness-{}", std::process::id()));
+    let scratch_root =
+        std::env::temp_dir().join(format!("erden-query-harness-{}", std::process::id()));
     let _ = fs::remove_dir_all(&scratch_root);
     fs::create_dir_all(&scratch_root).map_err(|error| error.to_string())?;
     let result = (|| {
         let mut projects = std::collections::HashMap::new();
-        for name in manifest.get("projects").and_then(Value::as_array).into_iter().flatten() {
+        for name in manifest
+            .get("projects")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
             let name = name.as_str().unwrap_or_default();
             let root = scratch_project(corpus, name, &scratch_root)?;
             // A large dataset's golden is its SHA-256 (scripts/capture.mjs).
             let digest_file = goldens.join("projects").join(format!("{name}.nq.sha256"));
-            let golden_digest = fs::read_to_string(&digest_file).ok().map(|text| text.trim().to_owned());
+            let golden_digest = fs::read_to_string(&digest_file)
+                .ok()
+                .map(|text| text.trim().to_owned());
             let mut golden_nquads = match golden_digest {
                 Some(_) => String::new(),
                 None => fs::read_to_string(goldens.join("projects").join(format!("{name}.nq")))
@@ -344,10 +279,12 @@ fn run_cases(corpus: &Path, goldens: &Path, worker: &WorkerCommand, tally: &mut 
                                 golden_nquads = dataset.nquads.clone();
                                 Verdict::Exact
                             } else {
-                                Verdict::Differs(format!("SHA-256 expected {expected} got {actual}"))
+                                Verdict::Differs(format!(
+                                    "SHA-256 expected {expected} got {actual}"
+                                ))
                             }
                         }
-                        None => compare_text(Format::NTriples, false, &golden_nquads, &dataset.nquads),
+                        None => compare_text(&golden_nquads, &dataset.nquads),
                     };
                     let fields = [
                         ("defaultGraph", serde_json::json!(dataset.default_graph)),
@@ -359,7 +296,10 @@ fn run_cases(corpus: &Path, goldens: &Path, worker: &WorkerCommand, tally: &mut 
                     ];
                     for (key, value) in fields {
                         if matches!(verdict, Verdict::Exact) && golden.get(key) != Some(&value) {
-                            verdict = Verdict::Differs(format!("{key}: expected {} got {value}", golden[key]));
+                            verdict = Verdict::Differs(format!(
+                                "{key}: expected {} got {value}",
+                                golden[key]
+                            ));
                         }
                     }
                     tally.record(&format!("dataset {name}"), verdict);
@@ -376,14 +316,23 @@ fn run_cases(corpus: &Path, goldens: &Path, worker: &WorkerCommand, tally: &mut 
             );
         }
 
-        for case in manifest.get("cli").and_then(Value::as_array).into_iter().flatten() {
+        for case in manifest
+            .get("cli")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
             let name = string(case, "name");
             let project = projects
                 .get(string(case, "project"))
                 .ok_or_else(|| format!("{name}: unknown project"))?;
             let text = query_text(corpus, case)?;
-            let unordered = string(case, "order") == "unordered";
-            for output in case.get("outputs").and_then(Value::as_array).into_iter().flatten() {
+            for output in case
+                .get("outputs")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+            {
                 let output = output.as_str().unwrap_or_default();
                 let label = format!("cli {name} --{output}");
                 let golden = read_json(&goldens.join("cli").join(format!("{name}.{output}.json")))?;
@@ -400,7 +349,13 @@ fn run_cases(corpus: &Path, goldens: &Path, worker: &WorkerCommand, tally: &mut 
                     named_graphs: project.named_graphs.clone(),
                     format,
                 };
-                let outcome = run_batch(worker, &project.nquads, std::slice::from_ref(&query), 60_000).remove(0);
+                let outcome = run_batch(
+                    worker,
+                    &project.nquads,
+                    std::slice::from_ref(&query),
+                    60_000,
+                )
+                .remove(0);
                 let stdout = string(&golden, "stdout");
                 let verdict = match (&outcome, golden.get("exit").and_then(Value::as_i64)) {
                     (Outcome::Complete { text, .. }, Some(0)) => match output {
@@ -410,21 +365,110 @@ fn run_cases(corpus: &Path, goldens: &Path, worker: &WorkerCommand, tally: &mut 
                                 native.push('\n');
                             }
                             // Ordering is compared on the engine's text; the transform only escapes characters.
-                            compare_text(format, unordered, stdout, &native)
+                            compare_text(stdout, &native)
                         }
                         "json" => {
-                            let envelope: Value = serde_json::from_str(stdout).map_err(|error| error.to_string())?;
-                            compare_text(format, unordered, string(&envelope["result"], "ntriples"), text)
+                            let envelope: Value =
+                                serde_json::from_str(stdout).map_err(|error| error.to_string())?;
+                            compare_text(string(&envelope["result"], "ntriples"), text)
                         }
-                        _ => compare_text(format, unordered, stdout, text),
+                        _ => compare_text(stdout, text),
                     },
-                    (outcome, exit) => Verdict::Differs(format!("native {outcome:?}, Node.js exit {exit:?}")),
+                    (outcome, exit) => {
+                        Verdict::Differs(format!("native {outcome:?}, Node.js exit {exit:?}"))
+                    }
                 };
                 tally.record(&label, verdict);
             }
         }
 
-        for case in manifest.get("engine").and_then(Value::as_array).into_iter().flatten() {
+        // The sweep: generated queries with no ORDER BY over whole projects, in one batch per project, byte for byte.
+        for name in manifest
+            .get("sweep")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let name = name.as_str().unwrap_or_default();
+            let project = projects
+                .get(name)
+                .ok_or_else(|| format!("sweep {name}: unknown project"))?;
+            let golden = read_json(&goldens.join("sweep").join(format!("{name}.json")))?;
+            let cases = golden
+                .get("cases")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            let mut queries = Vec::new();
+            for case in &cases {
+                queries.push(Query {
+                    text: string(case, "query").to_owned(),
+                    default_graph: project.default_graph.clone(),
+                    named_graphs: project.named_graphs.clone(),
+                    format: Format::from_name(string(case, "format"))
+                        .ok_or_else(|| format!("sweep {name}: format"))?,
+                });
+            }
+            // The sweep is about answers and their order, not time: a generous budget, so a slow (debug) build under
+            // load does not turn an answer into a time limit.
+            let outcomes = run_batch(worker, &project.nquads, &queries, 600_000);
+            for (index, (outcome, case)) in outcomes.iter().zip(&cases).enumerate() {
+                let expected = &case["result"];
+                let verdict = match (outcome, string(expected, "outcome")) {
+                    (Outcome::Complete { text, .. }, "complete") => {
+                        match expected.get("textSha256") {
+                            // A large answer's golden is its SHA-256 (scripts/capture.mjs).
+                            Some(digest) => {
+                                let actual = sha2::Sha256::digest(text.as_bytes())
+                                    .iter()
+                                    .map(|byte| format!("{byte:02x}"))
+                                    .collect::<String>();
+                                if digest.as_str() == Some(actual.as_str()) {
+                                    Verdict::Exact
+                                } else {
+                                    Verdict::Differs(format!("SHA-256 {actual}, expected {digest}"))
+                                }
+                            }
+                            None => compare_text(string(expected, "text"), text),
+                        }
+                    }
+                    _ if outcome_value(outcome) == *expected => Verdict::Exact,
+                    _ => Verdict::Differs(format!(
+                        "expected {expected} got {}",
+                        outcome_value(outcome)
+                    )),
+                };
+                let first_line = string(case, "query")
+                    .lines()
+                    .nth(2)
+                    .unwrap_or_default()
+                    .to_owned();
+                tally.record(
+                    &format!(
+                        "sweep {name} #{index} {} {first_line}",
+                        string(case, "format")
+                    ),
+                    verdict,
+                );
+            }
+            if outcomes.len() != cases.len() {
+                tally.record(
+                    &format!("sweep {name}"),
+                    Verdict::Differs(format!(
+                        "{} results, expected {}",
+                        outcomes.len(),
+                        cases.len()
+                    )),
+                );
+            }
+        }
+
+        for case in manifest
+            .get("engine")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
             let name = string(case, "name");
             let golden = read_json(&goldens.join("engine").join(format!("{name}.json")))?;
             let (nquads, default_graph, named_graphs) =
@@ -439,8 +483,13 @@ fn run_cases(corpus: &Path, goldens: &Path, worker: &WorkerCommand, tally: &mut 
                     )
                 } else {
                     let file = string(case, "dataset");
-                    let nquads = fs::read_to_string(corpus.join(file)).map_err(|error| format!("{file}: {error}"))?;
-                    (nquads, strings(&case["defaultGraph"]), strings(&case["namedGraphs"]))
+                    let nquads = fs::read_to_string(corpus.join(file))
+                        .map_err(|error| format!("{file}: {error}"))?;
+                    (
+                        nquads,
+                        strings(&case["defaultGraph"]),
+                        strings(&case["namedGraphs"]),
+                    )
                 };
             let specs = case
                 .get("queries")
@@ -453,10 +502,14 @@ fn run_cases(corpus: &Path, goldens: &Path, worker: &WorkerCommand, tally: &mut 
                     text: query_text(corpus, spec)?,
                     default_graph: default_graph.clone(),
                     named_graphs: named_graphs.clone(),
-                    format: Format::from_name(string(spec, "format")).ok_or_else(|| format!("{name}: format"))?,
+                    format: Format::from_name(string(spec, "format"))
+                        .ok_or_else(|| format!("{name}: format"))?,
                 });
             }
-            let milliseconds = case.get("milliseconds").and_then(Value::as_u64).unwrap_or(60_000);
+            let milliseconds = case
+                .get("milliseconds")
+                .and_then(Value::as_u64)
+                .unwrap_or(60_000);
             // A known divergence is reported, not failed: the corpus keeps it so a change on either side shows.
             let known = case.get("known").and_then(Value::as_str);
             let outcomes = run_batch(worker, &nquads, &queries, milliseconds);
@@ -468,20 +521,21 @@ fn run_cases(corpus: &Path, goldens: &Path, worker: &WorkerCommand, tally: &mut 
             if expected.len() != outcomes.len() {
                 tally.record(
                     &format!("engine {name}"),
-                    Verdict::Differs(format!("{} results, expected {}", outcomes.len(), expected.len())),
+                    Verdict::Differs(format!(
+                        "{} results, expected {}",
+                        outcomes.len(),
+                        expected.len()
+                    )),
                 );
                 continue;
             }
-            for (index, ((outcome, expected), spec)) in outcomes.iter().zip(&expected).zip(&specs).enumerate() {
+            for (index, (outcome, expected)) in outcomes.iter().zip(&expected).enumerate() {
                 let label = format!("engine {name} #{index}");
                 let actual = outcome_value(outcome);
                 let verdict = match (outcome, string(expected, "outcome")) {
-                    (Outcome::Complete { text, .. }, "complete") => compare_text(
-                        queries[index].format,
-                        string(spec, "order") == "unordered",
-                        string(expected, "text"),
-                        text,
-                    ),
+                    (Outcome::Complete { text, .. }, "complete") => {
+                        compare_text(string(expected, "text"), text)
+                    }
                     _ if actual == *expected => Verdict::Exact,
                     _ => Verdict::Differs(format!("expected {expected} got {actual}")),
                 };
