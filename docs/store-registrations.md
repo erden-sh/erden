@@ -161,26 +161,46 @@ running in this project; run it again when it finishes". A refused command has r
 an install that had read an older `erden.lock` could register it as the successor of a newer install's generation, or
 materialize it over the newer `.erden`, and then fail its final revision check, leaving both behind (on main as well).
 
-The lock is created exclusively (`wx`) and holds `{"format":"erden.project-install-lock/v1","token","pid","hostname"}`;
-the token is the lock's nonce. If its record cannot be written (for example `ENOSPC`), the creator removes it. Its
-holder touches it every minute. It counts as abandoned when its process is gone (same host, no such process ID) or it
-has not been touched for 10 minutes, the store's rule for its own abandoned stages.
+The lock holds `{"format":"erden.project-install-lock/v1","token","pid","hostname","host","boot","start","since"}`;
+the token is the lock's nonce. It is written whole to a file of its own (`.erden.install-lock.json.<token>.new`) and
+then linked to its name, which fails if the name exists, so the lock never exists without its whole record; if the
+record cannot be written (for example `ENOSPC`), the file of its own is removed and nothing else is left.
+
+Who holds it. `host`, `boot` and `start` say whether the holder still runs:
+
+- On Linux, `host` is `/etc/machine-id` with the process-ID namespace (`/proc/self/ns/pid`), so two containers that
+  share a machine ID, or a container and its host, never compare process IDs; `boot` is the kernel's boot ID; `start` is
+  the process's start time, field 22 of `/proc/<pid>/stat`. The machine ID, not the boot ID, names the host so that a
+  lock left before a reboot is recognized as this host's and taken over (another boot means its process is gone).
+  Without a machine ID the host is unknown.
+- On macOS and Windows, `host` is the host name and `boot` and `start` are unknown.
+
+Taking over goes by liveness alone, never by age. A lock is taken over only when its holder is provably gone: the same
+host and another boot, no process of its ID (`kill(pid, 0)` fails with `ESRCH`), or one of that ID that started at
+another time (the ID was reused). A live process is never taken over, however long it is suspended or slow. A lock of
+another host, or one whose host is unknown or whose record cannot be read, is never taken over automatically: the
+command refuses with `INSTALL_PROJECT_BUSY`, naming the process, the host and since when it holds the lock, and saying
+to remove `.erden.install-lock.json` once that process is known to have stopped. On macOS and Windows a reused process
+ID is taken for its holder, so such a lock waits until that process exits. No heartbeat is needed: nothing reads the
+lock's age.
 
 Taking over. A lock is removed only by its holder or by the one taker holding the top claim of that very lock, and
 nothing is ever renamed over it, so the lock path changes only when the one process allowed to remove its file does
-so. A taker that judged a lock abandoned creates a claim `.erden.install-lock.json.<key>.claim-<level>` exclusively,
-with a record like the lock's; `<key>` is `t<nonce>` of the judged lock (`i<inode>-<mtime>` for one whose record was
-never written). If a claim of that key exists, the taker takes the next level only if that claim's holder is gone by
-the same rule, and is refused otherwise. Holding its claim, it re-reads the lock and removes it only if it is still the
-file it judged (device, inode, mtime and nonce); the judged file never comes back (a new lock is a new file), so every
-claim of that key is then garbage and the taker removes them, and creates its own lock as usual. A new holder also
-removes claims of any other key. A crashed taker leaves its claim, which the next taker passes by taking the next
-level.
+so. A taker that judged a lock gone publishes a claim `.erden.install-lock.json.t<nonce>.claim-<level>` the same way
+(whole record, then a link that fails if it exists), with `<nonce>` that of the judged lock. If claims of that lock
+exist, the taker takes the next level only if the top claim's holder is gone by the same rule, and is refused
+otherwise; a claim of another host is never passed automatically. Holding its claim, it re-reads the lock and removes
+it only if it is still the file it judged (device, inode, mtime and nonce); the judged file never comes back (a new
+lock is a new file), so every claim of that lock is then garbage and the taker removes them all, and creates its own
+lock as usual. Levels are not bounded, so takers that crash one after another never exhaust them. A new holder also
+removes claims of any other lock, and the record files (`.new`) of writers that are gone or that are 10 minutes old (a
+crash while writing leaves no record to tell; removing one still in use only fails that acquisition).
 
 A holder checks that the lock path still names its file with its nonce before every irreversible step: every
-dependency-state recheck (before writing the manifest and `erden.lock`, before registering in the store, before
-materializing `.erden`), and at release, which removes the lock only if it is still its own. A command that lost its
-lock stops with `INSTALL_PROJECT_BUSY`.
+dependency-state recheck and write (before writing the manifest and `erden.lock`, before registering in the store,
+before materializing `.erden`), and at release, which removes the lock only if it is still its own. A command that lost
+its lock stops with `INSTALL_PROJECT_BUSY`. With the liveness rule only a person removing the lock by hand can take it
+from a live holder.
 
 Why not a tombstone. Taking over by renaming the lock to a tombstone, checking the tombstone, and putting back a live
 lock moved by mistake (`link`, which never clobbers) leaves a gap: with three commands, A judges the dead lock
@@ -190,22 +210,28 @@ check and the step are separate calls. `install-lock-model.test.ts` finds this c
 
 The protocol is written as step functions that yield one filesystem call at a time; the real lock runs them on the
 filesystem, and `install-lock-model.test.ts` runs them on an in-memory one and enumerates every interleaving of the
-commands' calls, a crash of any command before any call, and a failed record write, merging interleavings that reach
-the same files and the same call results. Each command acquires, twice checks and takes an irreversible step (a step
-of its own, after the check), and releases. It checks that no two commands take overlapping check-and-step windows,
-that whatever remains once all have finished or crashed belongs to a crashed one, and that a new command then
-acquires and releases and leaves nothing (at once, unless a remaining file has no complete record, which waits out
-the 10 minutes). Holders count as gone exactly when they crashed.
+commands' calls, a crash of any command before any call, a command suspended for good (alive, never taking another
+step; one resumed after any number of other steps is just another interleaving), the clock jumping 11 minutes at any
+point (every running command resumes after that long, and the record files written before are old, so a suspended
+writer's record file is removed under it), and a failed record write, merging interleavings that reach the same files and the same call results. Each command acquires,
+checks and takes an irreversible step (a step of its own, after the check), and releases. It checks that no two
+commands take overlapping check-and-step windows, that whatever remains once all have finished, crashed or been
+suspended belongs to a crashed or suspended one, and that a new command then acquires and releases and leaves nothing,
+unless a suspended command still holds a file. A holder is gone exactly when it crashed. Scenarios: a free project (with
+crashes, suspensions, write failures and the clock jump), a dead holder (with crashes and suspensions; with the clock
+jump), a dead holder past two claims of dead takers, another host's lock (always refused, never removed), and three
+commands with at most two preemptions.
 
 The name starts with neither `.erden.dependencies.` nor `.erden.stage-`/`.erden.backup-`, so released CLIs, which do
 not know the lock, ignore it (and do not take it). `erden pack` never ships the lock or its claims: like `.erden/`, they
 are always excluded from a package (`isAlwaysExcludedPackagePath`), so one left by a stopped install is not packed. Residual risk: a released CLI, or a hand edit of the manifest or
 `erden.lock` during an install, is not serialized; the install's final revision check then fails as before, and the
-registration and `.erden` it wrote stay until the next install. A holder whose process ID is reused, or stopped for 10
-minutes (for example with SIGSTOP, or on another host sharing the project), can be judged gone while it runs; no lock
-kept in the filesystem can rule that out. `project-install-lock.test.ts` stops an install before it registers and
-before it materializes, and checks that another install and a dependency change are refused without a trace, that the
-first completes with a consistent registration and `.erden`, and the crash, claim, write-failure and age rules.
+registration and `.erden` it wrote stay until the next install. Two hosts with the same host name sharing a project on
+macOS or Windows (or two Linux hosts with a cloned machine ID and the initial process-ID namespace) are taken for one
+host. `project-install-lock.test.ts` stops an install before it registers and before it materializes, and checks that
+another install and a dependency change are refused without a trace, that the first completes with a consistent
+registration and `.erden`, that a taker or a releasing holder suspended past ten minutes is never taken over, that
+sixteen claims of crashed takers are passed, and the crash, claim, write-failure and other-host rules.
 
 ## Migration
 
@@ -223,7 +249,7 @@ verified the same way (a line counts only when the ID is the digest of its manif
 the named file's `lstat`), the same per-project
 lookup, the same rule for unreadable registrations (refuse under an ID the invocation computes, otherwise ignore with
 the warning) and boundary check for refresh, the same recovery of an abandoned administration stage,
-and the full scan for status and prune. It must also take the project install lock (same file, record, claims and abandonment rule, and the ownership
-check before each irreversible step) around every command that changes a project, and report `INSTALL_PROJECT_BUSY`. The cross-implementation diff (`bench/cli/diff.mjs`) should cover a store with
+and the full scan for status and prune. It must also take the project install lock (same file, record, claims and liveness rule, and the ownership check
+before each irreversible step) around every command that changes a project, and report `INSTALL_PROJECT_BUSY`. The cross-implementation diff (`bench/cli/diff.mjs`) should cover a store with
 unrelated, corrupt and in-flight registrations, a project registered under a non-default manifest name, and a damaged
 cache.

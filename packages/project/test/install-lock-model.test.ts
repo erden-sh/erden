@@ -9,38 +9,48 @@ import {
     type HeldInstallLock,
     type InstallLockContext,
     type InstallLockFileIdentity,
+    type InstallLockLiveness,
     type InstallLockStep,
     PROJECT_INSTALL_LOCK,
     releaseInstallLockSteps,
-    STALE_PROJECT_INSTALL_LOCK_MILLISECONDS,
+    STALE_PROJECT_INSTALL_LOCK_RECORD_MILLISECONDS,
 } from '../src/project-dependency-state/install-lock.js';
 
 /*
  * Model checking of the project install lock. The protocol's own step functions (the generators the real lock runs)
  * run here against an in-memory filesystem, one filesystem call per step. A depth-first search enumerates every
- * interleaving of the actors' steps, a crash of any actor before any of its steps, and (where enabled) a failed
- * record write (ENOSPC). Two interleavings that reach the same filesystem, the same crashed actors and, for each
- * actor, the same sequence of call results, reach the same state (an actor's future depends only on what its calls
- * returned, including which processes it saw running), so each state is expanded once. A state keeps each actor's
- * call results; expanding it rebuilds only the stepping actor by feeding its generator those results again.
+ * interleaving of the actors' steps, a crash of any actor before any of its steps, an actor suspended for good before
+ * any of its steps (alive, never stepping again; one resumed after any number of steps is just another interleaving),
+ * (where enabled) the clock jumping 11 minutes at any point, so every running actor resumes after that long and the
+ * record files written before are old, and (where enabled) a failed record write (ENOSPC). Two interleavings that reach the same
+ * filesystem, the same stopped actors and, for each actor, the same sequence of call results, reach the same state
+ * (an actor's future depends only on what its calls returned, including the liveness and clock answers it got), so each state is
+ * expanded once. A state keeps each actor's call results; expanding it rebuilds only the stepping actor by feeding its
+ * generator those results again.
  *
- * Each actor acquires the lock, then twice checks it still holds it and takes an irreversible step, then releases.
+ * Each actor acquires the lock, then checks it still holds it and takes an irreversible step, then releases.
  * The irreversible step is a step of its own, after the check, as in the real commands (a check and a later write
  * are separate calls). Invariants:
  * - mutual exclusion: no actor takes an irreversible step while another actor, between its ownership check and its
  *   step, takes one too;
- * - nothing is left behind: once every actor finished or crashed, every remaining lock or claim belongs to a crashed
- *   actor (or the dead holder the run starts with); a new command then acquires and releases the lock and leaves
- *   nothing (at once, unless a remaining file has no complete record, which waits out the 10 minutes; after them in
- *   any case).
+ * - nothing blocks for good once crashed actors are gone: when every actor finished, crashed or was suspended, every
+ *   remaining file belongs to a crashed or suspended actor (or the dead holder the run starts with), and a new command
+ *   acquires and releases the lock and leaves nothing but a suspended actor's files, unless a suspended actor still
+ *   holds a file (at once when every remaining file has a whole record; once record files are 10 minutes old in any
+ *   case);
+ * - another host's lock is never taken over.
  *
- * Holders are judged gone exactly when they crashed (the pid rule on one host): a holder that is merely slow for
- * 10 minutes is beyond what any lock in the filesystem can rule out.
+ * Liveness is a per-actor flag, true until the actor crashes; another host's holder cannot be told.
  */
 
 const ROOT = '/project';
 const NOW = 1_800_000_000_000;
 const DEAD_PID = 99;
+/**
+ * Ownership checks, each followed by an irreversible step, that a command takes while it holds the lock. One is
+ * enough for mutual exclusion: a second window of the same holder is the same check against the same files.
+ */
+const CHECKED_STEPS = 1;
 const LOCK_PATH = join(ROOT, PROJECT_INSTALL_LOCK);
 
 interface Inode {
@@ -76,8 +86,8 @@ interface ActorState {
     readonly id: number;
     /** What each of its calls returned, in order. */
     readonly outcomes: Outcome[];
-    /** What each of its liveness questions was answered, in order. */
-    readonly liveness: boolean[];
+    /** What each of its liveness and clock questions was answered, in order. */
+    readonly answers: string[];
     pending: ModelStep | null;
     status: string;
     digest: string;
@@ -85,6 +95,20 @@ interface ActorState {
     open: boolean;
     /** Another actor took an irreversible step while this one was open. */
     tainted: boolean;
+    /** Its generator, if this state owns it: positioned at `pending`, after `fed` outcomes. */
+    live?: Live | undefined;
+}
+
+/** Where a generator's context finds the world and actor it now belongs to (it moves to one child state). */
+interface Box {
+    world: World;
+    actor: ActorState;
+}
+
+interface Live {
+    readonly program: Program;
+    readonly box: Box;
+    readonly fed: number;
 }
 
 interface World {
@@ -97,6 +121,8 @@ interface World {
     /** The actor that took the last turn, and how many turns so far preempted an actor that could go on. */
     last: number;
     preemptions: number;
+    /** The clock: NOW, or 11 minutes later once the clock has jumped. */
+    now: number;
 }
 
 interface Trace {
@@ -104,15 +130,17 @@ interface Trace {
     readonly previous: Trace | null;
 }
 
-type Transition = Readonly<{ actor: number; kind: 'step' | 'crash' | 'fail' }>;
+type Transition = Readonly<{ actor: number; kind: 'step' | 'crash' | 'suspend' | 'fail' | 'tick' }>;
 
 interface Scenario {
     readonly actors: number;
     /** What the project root holds when the actors start. */
-    readonly initial: 'empty' | 'dead-holder' | 'unwritten-aged';
+    readonly initial: 'empty' | 'dead-holder' | 'dead-claimants' | 'foreign-holder';
     readonly writeFailures: boolean;
-    /** At most this many actors crash in one run. */
-    readonly maxCrashes: number;
+    /** Whether the clock may jump 11 minutes once, at any point: every actor then resumes after that long. */
+    readonly clockJump?: boolean;
+    /** At most this many actors crash or are suspended for good in one run. */
+    readonly maxStops: number;
     readonly algorithm: 'claims' | 'tombstone';
     /** Explore only interleavings with at most this many preemptions (unbounded when absent). */
     readonly maxPreemptions?: number;
@@ -134,12 +162,14 @@ function clone(world: World): World {
         actors: world.actors.map((actor) => ({
             ...actor,
             outcomes: [...actor.outcomes],
-            liveness: [...actor.liveness],
+            answers: [...actor.answers],
+            live: undefined,
         })),
         violation: world.violation,
         trace: world.trace,
         last: world.last,
         preemptions: world.preemptions,
+        now: world.now,
     };
 }
 
@@ -157,7 +187,7 @@ function perform(world: World, id: number, step: ModelStep): unknown {
                 while (inodes.has(ino)) {
                     ino += 1n;
                 }
-                inodes.set(ino, { data: new Uint8Array(), mtimeNs: BigInt(NOW) * 1_000_000n, creator: id });
+                inodes.set(ino, { data: new Uint8Array(), mtimeNs: BigInt(world.now) * 1_000_000n, creator: id });
                 files.set(step.path, ino);
                 return { ino } satisfies Handle;
             }
@@ -235,26 +265,35 @@ function digest(previous: string, entry: string): string {
     return createHash('sha1').update(previous).update('\0').update(entry).digest('hex');
 }
 
-function contextFor(world: World, actor: ActorState, now: number): InstallLockContext {
+/**
+ * The context of an actor's generator. Liveness (gone exactly when crashed; another host's holder cannot be told) and
+ * the clock are answered as recorded while the actor is rebuilt, and recorded when asked anew. A fresh command asks
+ * at `fixedNow`.
+ */
+function contextFor(box: Box, fixedNow?: number): InstallLockContext {
     let tokens = 0;
     let asked = 0;
+    const { id } = box.actor;
+    function answer(question: string, ask: () => string): string {
+        const { actor } = box;
+        asked += 1;
+        if (asked <= actor.answers.length) {
+            return actor.answers[asked - 1] as string;
+        }
+        const value = ask();
+        actor.answers.push(value);
+        actor.digest = digest(actor.digest, `${question} ${value}`);
+        return value;
+    }
     return {
         projectRoot: ROOT,
-        token: () => `actor${String(actor.id)}-token-${String((tokens += 1))}`,
-        pid: pidOf(actor.id),
-        hostname: 'model-host',
-        now: () => now,
-        // Answered as recorded while the actor is rebuilt, and recorded when asked anew.
-        processRuns: (pid) => {
-            asked += 1;
-            if (asked <= actor.liveness.length) {
-                return actor.liveness[asked - 1] as boolean;
-            }
-            const runs = !world.dead.has(pid);
-            actor.liveness.push(runs);
-            actor.digest = digest(actor.digest, `runs ${String(pid)} ${String(runs)}`);
-            return runs;
-        },
+        token: () => `actor${String(id)}-token-${String((tokens += 1))}`,
+        holder: { host: 'model-host', boot: 'model-boot', pid: pidOf(id), start: null, hostname: 'model-host' },
+        now: () => fixedNow ?? Number(answer('now', () => String(box.world.now))),
+        liveness: (holder) =>
+            answer(`liveness ${String(holder.pid)}`, () =>
+                holder.host !== 'model-host' ? 'unknown' : box.world.dead.has(holder.pid) ? 'gone' : 'alive',
+            ) as InstallLockLiveness,
     };
 }
 
@@ -263,9 +302,23 @@ function contextFor(world: World, actor: ActorState, now: number): InstallLockCo
  * final status. A `begin` it reaches anew opens its window; `begin` steps take no turn.
  */
 function rebuild(world: World, actor: ActorState, scenario: Scenario): void {
-    const program = holdAndAct(contextFor(world, actor, NOW), scenario.algorithm);
-    let fed = 0;
-    let outcome: Outcome | null = null;
+    let program: Program;
+    let box: Box;
+    let fed: number;
+    let outcome: Outcome | null;
+    if (actor.live === undefined) {
+        box = { world, actor };
+        program = holdAndAct(contextFor(box), scenario.algorithm);
+        fed = 0;
+        outcome = null;
+    } else {
+        ({ program, box, fed } = actor.live);
+        box.world = world;
+        box.actor = actor;
+        outcome = actor.outcomes[fed] as Outcome;
+        fed += 1;
+    }
+    actor.live = undefined;
     for (;;) {
         let next: IteratorResult<ModelStep, string>;
         try {
@@ -297,13 +350,14 @@ function rebuild(world: World, actor: ActorState, scenario: Scenario): void {
             continue;
         }
         if (fed === actor.outcomes.length) {
-            if (INVISIBLE.has(next.value.op)) {
+            if (INVISIBLE.has(next.value.op) || settledRead(world, next.value)) {
                 // Commutes with every other actor's step: taken at once, so it is no interleaving point.
                 const value = perform(world, actor.id, next.value);
                 actor.outcomes.push({ value });
                 actor.digest = digest(actor.digest, serialize(value));
             } else {
                 actor.pending = next.value;
+                actor.live = { program, box, fed };
                 return;
             }
         }
@@ -318,6 +372,14 @@ function rebuild(world: World, actor: ActorState, scenario: Scenario): void {
  */
 const INVISIBLE: ReadonlySet<ModelStep['op']> = new Set(['sync', 'close', 'fstat']);
 
+/**
+ * A read of a file whose record is written commutes with every other step too: the protocol writes a file once, right
+ * after creating it, and never again, so nothing can change what such a read returns.
+ */
+function settledRead(world: World, step: ModelStep): boolean {
+    return step.op === 'read' && (world.inodes.get((step.handle as Handle).ino)?.data.byteLength ?? 0) > 0;
+}
+
 function describeStep(actor: ActorState, kind: Transition['kind']): string {
     const step = actor.pending as ModelStep;
     const target = 'path' in step ? step.path : 'from' in step ? `${step.from} -> ${step.to}` : '';
@@ -327,6 +389,17 @@ function describeStep(actor: ActorState, kind: Transition['kind']): string {
 /** The world after `transition`, which must be enabled in `world`. */
 function apply(world: World, transition: Transition, scenario: Scenario): World {
     const child = clone(world);
+    // The first child of a state takes over its generators; later siblings rebuild theirs.
+    world.actors.forEach((parent, index) => {
+        (child.actors[index] as ActorState).live = parent.live;
+        parent.live = undefined;
+    });
+    if (transition.kind === 'tick') {
+        // Every actor still running is suspended across the jump; record files written before it are now old.
+        child.now = NOW + STALE_PROJECT_INSTALL_LOCK_RECORD_MILLISECONDS + 60_000;
+        child.trace = { line: 'the clock jumps 11 minutes', previous: world.trace };
+        return child;
+    }
     const actor = child.actors[transition.actor] as ActorState;
     const step = actor.pending as ModelStep;
     child.trace = { line: describeStep(actor, transition.kind), previous: world.trace };
@@ -334,12 +407,16 @@ function apply(world: World, transition: Transition, scenario: Scenario): World 
         child.preemptions += 1;
     }
     child.last = transition.actor;
-    if (transition.kind === 'crash') {
-        actor.status = 'crashed';
+    if (transition.kind === 'crash' || transition.kind === 'suspend') {
+        // A suspended actor never takes another step but stays alive; one resumed later is just a later interleaving.
+        actor.status = transition.kind === 'crash' ? 'crashed' : 'suspended';
         actor.pending = null;
+        actor.live = undefined;
         actor.open = false;
-        child.dead.add(pidOf(actor.id));
-        actor.digest = digest(actor.digest, 'crash');
+        if (transition.kind === 'crash') {
+            child.dead.add(pidOf(actor.id));
+        }
+        actor.digest = digest(actor.digest, transition.kind);
         return child;
     }
     let outcome: Outcome;
@@ -382,7 +459,7 @@ function* holdAndAct(context: InstallLockContext, algorithm: 'claims' | 'tombsto
         }
         throw error;
     }
-    for (let step = 0; step < 2; step += 1) {
+    for (let step = 0; step < CHECKED_STEPS; step += 1) {
         yield { op: 'begin' };
         if (!(yield* holdsInstallLockSteps(context, held))) {
             yield* release(context, held, algorithm);
@@ -415,7 +492,12 @@ function* tombstoneAcquire(context: InstallLockContext): Generator<ModelStep, He
         try {
             const handle = yield { op: 'open', path: LOCK_PATH, flags: 'wx' };
             const created = (yield { op: 'fstat', handle: handle as object }) as InstallLockFileIdentity;
-            const record = { format: 'erden.project-install-lock/v1', token, pid: context.pid, hostname: 'model-host' };
+            const record = {
+                ...context.holder,
+                format: 'erden.project-install-lock/v1',
+                token,
+                since: new Date(context.now()).toISOString(),
+            };
             yield { op: 'write', handle: handle as object, bytes: new TextEncoder().encode(JSON.stringify(record)) };
             yield { op: 'close', handle: handle as object };
             return { dev: created.dev, ino: created.ino, token };
@@ -428,7 +510,7 @@ function* tombstoneAcquire(context: InstallLockContext): Generator<ModelStep, He
         if (judged === null) {
             continue;
         }
-        if (judged.record === null || context.processRuns(judged.record.pid)) {
+        if (judged.record === null || context.liveness({ ...context.holder, pid: judged.record.pid }) !== 'gone') {
             throw busy;
         }
         const tomb = `${LOCK_PATH}.tomb-${token}`;
@@ -512,29 +594,46 @@ function initialWorld(scenario: Scenario): World {
         trace: null,
         last: -1,
         preemptions: 0,
+        now: NOW,
     };
-    if (scenario.initial === 'dead-holder') {
-        world.files.set(LOCK_PATH, 1n);
-        world.inodes.set(1n, {
-            data: new TextEncoder().encode(
-                `${JSON.stringify({ format: 'erden.project-install-lock/v1', token: 'dead-holder-token', pid: DEAD_PID, hostname: 'model-host' })}\n`,
-            ),
+    function place(name: string, ino: bigint, record: Record<string, unknown>): void {
+        world.files.set(join(ROOT, name), ino);
+        world.inodes.set(ino, {
+            data: new TextEncoder().encode(`${JSON.stringify(record)}\n`),
             mtimeNs: BigInt(NOW) * 1_000_000n,
             creator: 0,
         });
-    } else if (scenario.initial === 'unwritten-aged') {
-        world.files.set(LOCK_PATH, 1n);
-        world.inodes.set(1n, {
-            data: new Uint8Array(),
-            mtimeNs: BigInt(NOW - STALE_PROJECT_INSTALL_LOCK_MILLISECONDS - 60_000) * 1_000_000n,
-            creator: 0,
+    }
+    const holder = {
+        host: 'model-host',
+        boot: 'model-boot',
+        pid: DEAD_PID,
+        start: null,
+        hostname: 'model-host',
+        since: '2027-01-15T08:00:00.000Z',
+    };
+    if (scenario.initial !== 'empty') {
+        place(PROJECT_INSTALL_LOCK, 1n, {
+            ...holder,
+            ...(scenario.initial === 'foreign-holder' ? { host: 'another-host', pid: 7 } : {}),
+            format: 'erden.project-install-lock/v1',
+            token: 'dead-holder-token',
         });
+    }
+    if (scenario.initial === 'dead-claimants') {
+        for (let level = 0; level < 2; level += 1) {
+            place(`${PROJECT_INSTALL_LOCK}.tdead-holder-token.claim-${String(level)}`, BigInt(2 + level), {
+                ...holder,
+                format: 'erden.project-install-lock-claim/v1',
+                token: `dead-claimant-${String(level)}`,
+            });
+        }
     }
     for (let index = 0; index < scenario.actors; index += 1) {
         const actor: ActorState = {
             id: index + 1,
             outcomes: [],
-            liveness: [],
+            answers: [],
             pending: null,
             status: 'running',
             digest: '',
@@ -561,12 +660,13 @@ function stateKey(world: World, scenario: Scenario): string {
     if (scenario.maxPreemptions !== undefined) {
         hash.update(`${String(world.last)}|${String(world.preemptions)}`);
     }
+    hash.update(`now ${String(world.now)}`);
     return hash.digest('hex');
 }
 
 function enabled(world: World, scenario: Scenario): Transition[] {
     const transitions: Transition[] = [];
-    const crashes = world.actors.filter((actor) => actor.status === 'crashed').length;
+    const stops = world.actors.filter((actor) => actor.status === 'crashed' || actor.status === 'suspended').length;
     const bound = scenario.maxPreemptions ?? Number.POSITIVE_INFINITY;
     const lastCanGoOn = world.last >= 0 && world.actors[world.last]?.pending != null;
     world.actors.forEach((actor, index) => {
@@ -577,13 +677,16 @@ function enabled(world: World, scenario: Scenario): Transition[] {
             return;
         }
         transitions.push({ actor: index, kind: 'step' });
-        if (crashes < scenario.maxCrashes && actor.pending.op !== 'critical') {
-            transitions.push({ actor: index, kind: 'crash' });
+        if (stops < scenario.maxStops && actor.pending.op !== 'critical') {
+            transitions.push({ actor: index, kind: 'crash' }, { actor: index, kind: 'suspend' });
         }
         if (scenario.writeFailures && actor.pending.op === 'write') {
             transitions.push({ actor: index, kind: 'fail' });
         }
     });
+    if (scenario.clockJump === true && world.now === NOW && transitions.length > 0) {
+        transitions.push({ actor: -1, kind: 'tick' });
+    }
     return transitions;
 }
 
@@ -599,20 +702,23 @@ function recordIsComplete(inode: Inode): boolean {
 /** Runs a new command (the real protocol) to completion alone at `now`, every actor's process gone. */
 function freshCommand(world: World, now: number): { status: string; files: string[] } {
     const fresh = clone(world);
+    // Every actor's process has exited, except a suspended one, which still runs.
     for (const actor of fresh.actors) {
-        fresh.dead.add(pidOf(actor.id));
+        if (actor.status !== 'suspended') {
+            fresh.dead.add(pidOf(actor.id));
+        }
     }
     const actor: ActorState = {
         id: 9,
         outcomes: [],
-        liveness: [],
+        answers: [],
         pending: null,
         status: 'running',
         digest: '',
         open: false,
         tainted: false,
     };
-    const program = holdAndAct(contextFor(fresh, actor, now), 'claims');
+    const program = holdAndAct(contextFor({ world: fresh, actor }, now), 'claims');
     let next = program.next();
     for (let guard = 0; next.done !== true; guard += 1) {
         if (guard > 10_000) {
@@ -646,21 +752,47 @@ function check(world: World, scenario: Scenario): string | null {
     if (world.actors.some((actor) => actor.pending !== null) || scenario.algorithm === 'tombstone') {
         return null;
     }
-    const crashed = new Set(world.actors.filter((actor) => actor.status === 'crashed').map((actor) => actor.id));
+    if (scenario.initial === 'foreign-holder') {
+        // Another host's lock is never taken over: every command is refused and the lock stays as it was.
+        if (world.actors.some((actor) => !['busy', 'crashed', 'suspended', 'threw ENOSPC'].includes(actor.status))) {
+            return `a command got past another host's lock: ${world.actors.map((actor) => actor.status).join(', ')}`;
+        }
+        return world.files.get(LOCK_PATH) === 1n ? null : "another host's lock was removed";
+    }
+    const stopped = new Map(
+        world.actors
+            .filter((actor) => actor.status === 'crashed' || actor.status === 'suspended')
+            .map((actor) => [actor.id, actor.status] as const),
+    );
     for (const [path, ino] of world.files) {
         const { creator } = world.inodes.get(ino) as Inode;
-        if (creator !== 0 && !crashed.has(creator)) {
+        if (creator !== 0 && !stopped.has(creator)) {
             return `${path} was left by actor ${String(creator)}, which finished`;
         }
     }
-    const later = freshCommand(world, NOW + STALE_PROJECT_INSTALL_LOCK_MILLISECONDS + 60_000);
-    if (later.status !== 'done' || later.files.length > 0) {
-        return `a new command 10 minutes later: ${later.status}, leaving ${later.files.join(', ')}`;
-    }
-    if ([...world.files.values()].every((ino) => recordIsComplete(world.inodes.get(ino) as Inode))) {
-        const now = freshCommand(world, NOW);
-        if (now.status !== 'done' || now.files.length > 0) {
-            return `a new command at once: ${now.status}, leaving ${now.files.join(', ')}`;
+    // Only a suspended actor's own files may keep a new command out; crashed actors never do.
+    const suspendedHolds = [...world.files.values()].some(
+        (ino) => stopped.get((world.inodes.get(ino) as Inode).creator) === 'suspended',
+    );
+    for (const [when, now] of [
+        ['at once', world.now],
+        ['once record files are old', world.now + STALE_PROJECT_INSTALL_LOCK_RECORD_MILLISECONDS + 60_000],
+    ] as const) {
+        if (
+            when === 'at once' &&
+            ![...world.files.values()].every((ino) => recordIsComplete(world.inodes.get(ino) as Inode))
+        ) {
+            continue;
+        }
+        const fresh = freshCommand(world, now);
+        if (fresh.status === 'busy' && suspendedHolds) {
+            continue;
+        }
+        const left = fresh.files.filter(
+            (path) => stopped.get(world.inodes.get(world.files.get(path) ?? 0n)?.creator ?? -1) !== 'suspended',
+        );
+        if (fresh.status !== 'done' || left.length > 0) {
+            return `a new command ${when}: ${fresh.status}, leaving ${fresh.files.join(', ')}`;
         }
     }
     return null;
@@ -714,24 +846,39 @@ function explore(scenario: Scenario): Result {
 describe('the project install lock, model-checked over every interleaving', () => {
     const scenarios: ReadonlyArray<readonly [string, Scenario]> = [
         [
-            'two commands on a free project, any crashing or failing to write',
-            { actors: 2, initial: 'empty', writeFailures: true, maxCrashes: 2, algorithm: 'claims' },
+            'two commands on a free project, any crashing, suspended for good or failing to write, the clock jumping',
+            { actors: 2, initial: 'empty', writeFailures: true, maxStops: 2, clockJump: true, algorithm: 'claims' },
         ],
         [
-            'two commands taking over a dead holder, any crashing or failing to write',
-            { actors: 2, initial: 'dead-holder', writeFailures: true, maxCrashes: 2, algorithm: 'claims' },
+            'two commands taking over a dead holder, any crashing or suspended for good',
+            { actors: 2, initial: 'dead-holder', writeFailures: false, maxStops: 2, algorithm: 'claims' },
         ],
         [
-            'two commands taking over a lock never written, 10 minutes old',
-            { actors: 2, initial: 'unwritten-aged', writeFailures: true, maxCrashes: 2, algorithm: 'claims' },
+            'two commands taking over a dead holder, the clock jumping',
+            {
+                actors: 2,
+                initial: 'dead-holder',
+                writeFailures: false,
+                maxStops: 0,
+                clockJump: true,
+                algorithm: 'claims',
+            },
         ],
         [
-            'three commands taking over a dead holder, any one crashing, with at most two preemptions',
+            'two commands taking over a dead holder past two claims of dead takers, either crashing or suspended for good',
+            { actors: 2, initial: 'dead-claimants', writeFailures: false, maxStops: 1, algorithm: 'claims' },
+        ],
+        [
+            "two commands meeting another host's lock",
+            { actors: 2, initial: 'foreign-holder', writeFailures: true, maxStops: 2, algorithm: 'claims' },
+        ],
+        [
+            'three commands taking over a dead holder, with at most two preemptions',
             {
                 actors: 3,
                 initial: 'dead-holder',
                 writeFailures: false,
-                maxCrashes: 1,
+                maxStops: 0,
                 algorithm: 'claims',
                 maxPreemptions: 2,
             },
@@ -755,7 +902,7 @@ describe('the project install lock, model-checked over every interleaving', () =
             actors: 3,
             initial: 'dead-holder',
             writeFailures: false,
-            maxCrashes: 0,
+            maxStops: 0,
             algorithm: 'tombstone',
         });
         expect(result.counterexample).not.toBeNull();

@@ -800,10 +800,15 @@ export const ERROR_RECOVERY_CATALOG: Readonly<Record<string, ErrorRecoveryEntry>
     },
     INSTALL_PROJECT_BUSY: {
         family: 'install',
-        cause: 'Another erden install, add, remove or update is running in this project and holds its install lock (.erden.install-lock.json). A lock left by a command that stopped is taken over once its process is gone, or once it has not been touched for 10 minutes.',
+        cause: 'Another erden install, add, remove or update is running in this project and holds its install lock (.erden.install-lock.json). A lock left by a command that stopped is taken over once its process is provably gone; one held by a process on another machine is never taken over automatically.',
         fix: [
             { description: 'Wait for the other erden command in this project to finish' },
             { description: 'Run your erden install, add, remove or update command again' },
+            {
+                description:
+                    'If the message names a process on another machine and you know it has stopped, remove the lock it names',
+                command: 'rm .erden.install-lock.json',
+            },
         ],
     },
     INSTALL_PROJECT_FROZEN_LOCK_REQUIRED: {
