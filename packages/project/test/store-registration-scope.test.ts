@@ -485,6 +485,30 @@ async function otherProject(project: Fixture, name = 'other'): Promise<Fixture> 
     return { ...project, projectRoot };
 }
 
+/** A store whose warnings are collected instead of written to stderr. */
+function warningStore(warnings: string[] = []) {
+    return {
+        store: makeLocalPackageStore(makeNodeStoreFileSystemPort({ warn: (line) => warnings.push(line) })),
+        warnings,
+    };
+}
+
+/** A store that cannot name entries through an open directory, as on platforms without /proc/self/fd. */
+function unanchoredStore(warnings: string[] = []) {
+    const base = makeNodeStoreFileSystemPort().operations;
+    return makeLocalPackageStore(
+        makeNodeStoreFileSystemPort({
+            warn: (line) => warnings.push(line),
+            lstat: (async (path: Parameters<typeof fs.lstat>[0], ...rest: unknown[]) => {
+                if (String(path).startsWith('/proc/self/fd')) {
+                    throw Object.assign(new Error('no such file or directory'), { code: 'ENOENT' });
+                }
+                return await (base.lstat as (...arguments_: unknown[]) => Promise<unknown>)(path, ...rest);
+            }) as typeof fs.lstat,
+        }),
+    );
+}
+
 async function refreshOutcome(store: ReturnType<typeof makeLocalPackageStore>, input: ReturnType<typeof refreshInput>) {
     const result = await Effect.runPromise(
         Effect.match(store.refreshProjectReference(input), {
@@ -529,11 +553,17 @@ describe('the registration index changes only how long a lookup takes', () => {
             for (const root of [project.projectRoot, other.projectRoot]) {
                 await fs.copyFile(join(root, 'erden.config.json'), join(root, 'custom.json'));
             }
+            // Linux writes and reads the index; macOS and Windows only read one (here, a copy of Linux's); the oracle
+            // has none.
             const indexed = { ...project, storeRoot: join(project.root, 'indexed', 'v1') };
+            const readOnly = { ...project, storeRoot: join(project.root, 'read-only', 'v1') };
             const oracle = { ...project, storeRoot: join(project.root, 'oracle', 'v1') };
-            await fs.mkdir(join(project.root, 'indexed'), { mode: 0o700 });
-            await fs.mkdir(join(project.root, 'oracle'), { mode: 0o700 });
-            const store = makeLocalPackageStore();
+            for (const directory of ['indexed', 'read-only', 'oracle']) {
+                await fs.mkdir(join(project.root, directory), { mode: 0o700 });
+            }
+            const store = warningStore().store;
+            const readOnlyStore = unanchoredStore();
+            const stores = [indexed, readOnly, oracle];
             const next = random(seed);
             function pick<A>(values: ReadonlyArray<A>): A {
                 return values[Math.floor(next() * values.length)] as A;
@@ -611,25 +641,53 @@ describe('the registration index changes only how long a lookup takes', () => {
                 await fs.writeFile(indexFile, lines.join('\n'));
                 return kind;
             }
+            /** Now and then, the same registration file of either project corrupted in every store. */
+            async function corruptRegistration(): Promise<string> {
+                const finals = (await fs.readdir(join(oracle.storeRoot, 'registrations')).catch(() => []))
+                    .filter((name) => !name.startsWith('.'))
+                    .sort();
+                if (finals.length === 0 || next() >= 0.15) {
+                    return '';
+                }
+                const name = pick(finals);
+                for (const fixture_ of stores) {
+                    await overwrite(join(fixture_.storeRoot, 'registrations', name), '{}\n');
+                }
+                return ` and corrupting ${name}`;
+            }
+            const readOnlyIndex = `${readOnly.storeRoot}.registration-index`;
             for (let step = 0; step < 40; step += 1) {
                 const target = pick([project, other]);
                 const manifest = pick(['erden.config.json', 'custom.json']);
                 const manifestSha256 = digest(pick(['1', '2', '3']));
-                const kind = await damage();
+                const kind = `${await damage()}${await corruptRegistration()}`;
                 await fs.rm(`${oracle.storeRoot}.registration-index`, { recursive: true, force: true });
+                await fs.rm(readOnlyIndex, { recursive: true, force: true });
+                if ((await lstatOrNull(indexFile)) !== null) {
+                    await fs.mkdir(readOnlyIndex, { mode: 0o700 });
+                    await fs.copyFile(indexFile, join(readOnlyIndex, INDEX_FILE));
+                    await fs.chmod(join(readOnlyIndex, INDEX_FILE), 0o600);
+                }
                 const actual = await refreshOutcome(
                     store,
                     refreshInput({ ...target, storeRoot: indexed.storeRoot }, manifest, manifestSha256),
+                );
+                const readOnlyActual = await refreshOutcome(
+                    readOnlyStore,
+                    refreshInput({ ...target, storeRoot: readOnly.storeRoot }, manifest, manifestSha256),
                 );
                 const expected = await refreshOutcome(
                     store,
                     refreshInput({ ...target, storeRoot: oracle.storeRoot }, manifest, manifestSha256),
                 );
                 expect(actual, `step ${String(step)} after ${kind}`).toEqual(expected);
+                expect(readOnlyActual, `step ${String(step)} after ${kind}, read-only index`).toEqual(expected);
             }
-            expect((await fs.readdir(join(indexed.storeRoot, 'registrations'))).sort()).toEqual(
-                (await fs.readdir(join(oracle.storeRoot, 'registrations'))).sort(),
-            );
+            for (const fixture_ of [indexed, readOnly]) {
+                expect((await fs.readdir(join(fixture_.storeRoot, 'registrations'))).sort()).toEqual(
+                    (await fs.readdir(join(oracle.storeRoot, 'registrations'))).sort(),
+                );
+            }
         },
         60_000,
     );
@@ -658,9 +716,9 @@ describe('the registration index changes only how long a lookup takes', () => {
         });
     });
 
-    it('refuses a registration that no project can be determined for, with or without the index', async () => {
+    it('ignores, with a warning, a damaged registration no project can be determined for, with or without the index', async () => {
         const project = await fixture('erden-store-scope-undetermined-');
-        await Effect.runPromise(makeLocalPackageStore().refreshProjectReference(refreshInput(project)));
+        const first = await Effect.runPromise(makeLocalPackageStore().refreshProjectReference(refreshInput(project)));
         const unknownId = registrationIdFor(PATH_STYLE, join(project.root, 'never-read', 'custom.json'));
         const name = `${unknownId}.${digest('f')}.json`;
         await fs.writeFile(join(project.registrationsRoot, name), '{}\n', { flag: 'wx', mode: 0o444 });
@@ -668,61 +726,82 @@ describe('the registration index changes only how long a lookup takes', () => {
             if (index === 'absent') {
                 await fs.rm(`${project.storeRoot}.registration-index`, { recursive: true, force: true });
             }
-            const failure = await Effect.runPromise(
-                makeLocalPackageStore().refreshProjectReference(refreshInput(project)).pipe(Effect.flip),
-            );
-            expect(failure, index).toMatchObject({ code: 'STORE_REFERENCE_INVALID' });
-            expect((failure as Error).message, index).toContain(name);
-            expect((failure as Error).message, index).toContain('erden store status');
+            const { store, warnings } = warningStore();
+            const hit = await Effect.runPromise(store.refreshProjectReference(refreshInput(project)));
+            expect(hit, index).toMatchObject({ status: 'hit', generationSha256: first.generationSha256 });
+            expect(warnings, index).toHaveLength(1);
+            expect(warnings[0], index).toContain(name);
+            expect(warnings[0], index).toContain('erden store status');
         }
+        expect(await Effect.runPromise(maintenance(project).status())).toMatchObject({
+            outcome: 'issues',
+            registrations: { corrupt: [unknownId] },
+        });
     });
 
-    it('refuses its own corrupt head under another manifest name, with or without the index', async () => {
+    it('does not see its own head under another manifest name once it is corrupt, with or without the index', async () => {
         const project = await fixture('erden-store-scope-corrupt-custom-');
         await fs.copyFile(join(project.projectRoot, 'erden.config.json'), join(project.projectRoot, 'custom.json'));
-        const custom = await Effect.runPromise(
-            makeLocalPackageStore().refreshProjectReference(refreshInput(project, 'custom.json')),
-        );
-        await overwrite(
-            join(project.registrationsRoot, `${custom.registrationId}.${custom.generationSha256}.json`),
-            '{}\n',
-        );
+        const outcomes = [];
         for (const index of ['present', 'absent']) {
+            const fixture_ = { ...project, storeRoot: join(project.root, index, 'v1') };
+            await fs.mkdir(join(project.root, index), { mode: 0o700 });
+            const custom = await Effect.runPromise(
+                makeLocalPackageStore().refreshProjectReference(refreshInput(fixture_, 'custom.json')),
+            );
+            const customName = `${custom.registrationId}.${custom.generationSha256}.json`;
+            await overwrite(join(fixture_.storeRoot, 'registrations', customName), '{}\n');
             if (index === 'absent') {
-                await fs.rm(`${project.storeRoot}.registration-index`, { recursive: true, force: true });
+                await fs.rm(`${fixture_.storeRoot}.registration-index`, { recursive: true, force: true });
             }
+            // Named with --config, the corrupt head's ID is one this invocation computes: refusal, as before.
+            const { store, warnings } = warningStore();
             const failure = await Effect.runPromise(
-                makeLocalPackageStore().refreshProjectReference(refreshInput(project)).pipe(Effect.flip),
+                store.refreshProjectReference(refreshInput(fixture_, 'custom.json')).pipe(Effect.flip),
             );
             expect(failure, index).toMatchObject({ code: 'STORE_REFERENCE_INVALID' });
-            expect(await fs.readdir(project.registrationsRoot), index).toHaveLength(1);
+            // A default-manifest install cannot tell the file is this project's, so it starts a new history.
+            const registered = await Effect.runPromise(store.refreshProjectReference(refreshInput(fixture_)));
+            expect(registered, index).toMatchObject({ status: 'registered' });
+            expect(
+                await readMarker(
+                    join(fixture_.storeRoot, 'registrations'),
+                    registered.registrationId,
+                    registered.generationSha256,
+                ),
+                index,
+            ).toMatchObject({ previous: null });
+            expect(warnings, index).toEqual([expect.stringContaining(customName)]);
+            outcomes.push({ failure: (failure as Error).message, registered });
         }
+        expect(outcomes[1]).toEqual(outcomes[0]);
     });
 
-    it.skipIf(!INDEX_WRITTEN)(
-        'lets another project corrupt the only file of an ID once the index has learned whose it is',
-        async () => {
-            const project = await fixture('erden-store-scope-learned-');
-            const other = await otherProject(project);
-            await fs.copyFile(join(other.projectRoot, 'erden.config.json'), join(other.projectRoot, 'custom.json'));
-            const store = makeLocalPackageStore();
-            const foreign = await Effect.runPromise(store.refreshProjectReference(refreshInput(other, 'custom.json')));
-            const first = await Effect.runPromise(store.refreshProjectReference(refreshInput(project)));
-            await overwrite(
-                join(project.registrationsRoot, `${foreign.registrationId}.${foreign.generationSha256}.json`),
-                '{}\n',
-            );
+    it("treats another project's corrupt registration the same whether or not the index has learned whose it is", async () => {
+        const project = await fixture('erden-store-scope-learned-');
+        const other = await otherProject(project);
+        await fs.copyFile(join(other.projectRoot, 'erden.config.json'), join(other.projectRoot, 'custom.json'));
+        const store = makeLocalPackageStore();
+        const foreign = await Effect.runPromise(store.refreshProjectReference(refreshInput(other, 'custom.json')));
+        const first = await Effect.runPromise(store.refreshProjectReference(refreshInput(project)));
+        if (INDEX_WRITTEN) {
+            expect(await readIndex(project)).toContain(indexLine(join(other.projectRoot, 'custom.json')));
+        }
+        await overwrite(
+            join(project.registrationsRoot, `${foreign.registrationId}.${foreign.generationSha256}.json`),
+            '{}\n',
+        );
 
-            const hit = await Effect.runPromise(store.refreshProjectReference(refreshInput(project)));
-            expect(hit).toMatchObject({ status: 'hit', generationSha256: first.generationSha256 });
-            // Without the index nothing says whose it is, so it may be this project's head: refusal, as before.
-            await fs.rm(`${project.storeRoot}.registration-index`, { recursive: true, force: true });
-            const failure = await Effect.runPromise(
-                store.refreshProjectReference(refreshInput(project)).pipe(Effect.flip),
-            );
-            expect(failure).toMatchObject({ code: 'STORE_REFERENCE_INVALID' });
-        },
-    );
+        const withIndex = await refreshOutcome(warningStore().store, refreshInput(project));
+        await fs.rm(`${project.storeRoot}.registration-index`, { recursive: true, force: true });
+        const { store: plain, warnings } = warningStore();
+        const withoutIndex = await refreshOutcome(plain, refreshInput(project));
+        expect(withoutIndex).toEqual(withIndex);
+        expect(withoutIndex).toMatchObject({ success: { status: 'hit', generationSha256: first.generationSha256 } });
+        expect(warnings).toEqual([
+            expect.stringContaining(`${foreign.registrationId}.${foreign.generationSha256}.json`),
+        ]);
+    });
 
     it.skipIf(process.platform === 'win32')(
         'never reads or writes an index through a link or in a directory others can write',
@@ -859,21 +938,6 @@ describe('rewriting the registration index', () => {
 });
 
 describe('without directory-relative changes (macOS, Windows)', () => {
-    /** A store that cannot name entries through an open directory, as on platforms without /proc/self/fd. */
-    function unanchoredStore() {
-        const base = makeNodeStoreFileSystemPort().operations;
-        return makeLocalPackageStore(
-            makeNodeStoreFileSystemPort({
-                lstat: (async (path: Parameters<typeof fs.lstat>[0], ...rest: unknown[]) => {
-                    if (String(path).startsWith('/proc/self/fd')) {
-                        throw Object.assign(new Error('no such file or directory'), { code: 'ENOENT' });
-                    }
-                    return await (base.lstat as (...arguments_: unknown[]) => Promise<unknown>)(path, ...rest);
-                }) as typeof fs.lstat,
-            }),
-        );
-    }
-
     it.skipIf(!INDEX_WRITTEN)('never creates, changes or removes an index, and gives the same outcomes', async () => {
         const project = await fixture('erden-store-scope-unanchored-');
         await fs.copyFile(join(project.projectRoot, 'erden.config.json'), join(project.projectRoot, 'custom.json'));

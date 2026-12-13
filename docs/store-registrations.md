@@ -56,22 +56,31 @@ and authenticates only this project root's entries:
    selected manifest's, and every ID whose manifest is in this root (chosen with `--config`, renamed or removed since).
    Every `previous` link of this root's generations adds its ID too, so a predecessor under another root refuses as
    before.
-3. An ID whose project cannot be known (no file of it decodes, and the cache has no line for it) may be this project's
-   head, so refresh refuses with `STORE_REFERENCE_INVALID`, naming the file and pointing at `erden store status`.
+3. An unreadable or corrupt registration file counts as this project's only when its ID is one this invocation can
+   compute: the five default manifest names' in this root and the manifest named by `--config`. There it refuses as
+   before. Every other unreadable entry (a corrupt generation, an unknown name, or a stage or prune quarantine that does
+   not decode) is ignored, with a one-line warning on stderr naming the file and pointing at `erden store status`. The
+   cache never decides how an unreadable file is treated: it only saves reading files that can be read.
 
 An entry belongs to an ID when the portable form of its name (NFC, case-folded) starts with `<id>.` or `.<id>.`.
-Within this root's IDs, the rules are the old ones: a portable-name collision, an unknown name, a corrupt file, a stage
-or a prune quarantine refuses with `STORE_REFERENCE_INVALID` ("The store registration index requires repair before
-refresh"). The head is chosen from those generations exactly as before. `erden path` and the other commands that only
+Within the IDs this invocation computes, the rules are the old ones: a portable-name collision, an unknown name, a
+corrupt file, a stage or a prune quarantine refuses with `STORE_REFERENCE_INVALID` ("The store registration index
+requires repair before refresh"). Under this root's other IDs, a stage or quarantine that decodes still refuses as
+busy, and a portable-name collision still refuses. The head is chosen from those generations exactly as before. `erden path` and the other commands that only
 read an install do not read registrations.
 
 The outcome of a refresh (success or refusal, its code, the generation written and its `previous`) is the same with
-the cache present, absent, stale or garbage; only the time differs. The one case where the cache adds knowledge rather
-than time: an ID all of whose files are unreadable now, whose manifest the cache learned while one was readable. With
-the cache it is known to be another project's and does not block; without it, it might be this project's and refuses.
+the cache present, absent, stale or garbage, and on every platform; only the time differs, and which ignored files are
+warned about (a file the cache lets the refresh skip is never opened, so never found unreadable).
 `packages/project/test/store-registration-scope.test.ts` checks this with a property test that damages the cache
-between refreshes (deleted, truncated, corrupted, swapped, duplicated, forged and garbage lines, a deleted file) and
-compares every outcome with a store that has no cache.
+between refreshes (deleted, truncated, corrupted, swapped, duplicated, forged and garbage lines, a deleted file),
+sometimes corrupts a registration of either project, and compares every outcome of a store that writes the cache
+(Linux) and one that only reads it (macOS, Windows) with a store that has no cache.
+
+Residual risk: a project registered only under an unusual `--config` name whose head later becomes corrupt. A
+default-manifest install cannot tell that file is this project's, so it ignores it with the warning and starts a new
+history (`previous` is null); an install naming that manifest with `--config` still refuses. `erden store status`
+reports the corrupt file either way.
 
 ### Why the directory is still listed
 
@@ -116,7 +125,8 @@ reasoner than this tree, so it is not run. Deleting the cache directory is alway
 
 `native-store` (branch `rust/store-commands`) must implement the same thing: the same cache path and line format,
 verified the same way (a line counts only when the ID is the digest of its manifest path), the same per-project
-lookup, unknown-owner refusal and boundary check for refresh, the same recovery of an abandoned administration stage,
+lookup, the same rule for unreadable registrations (refuse under an ID the invocation computes, otherwise ignore with
+the warning) and boundary check for refresh, the same recovery of an abandoned administration stage,
 and the full scan for status and prune. The cross-implementation diff (`bench/cli/diff.mjs`) should cover a store with
 unrelated, corrupt and in-flight registrations, a project registered under a non-default manifest name, and a damaged
 cache.

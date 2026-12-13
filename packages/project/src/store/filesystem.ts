@@ -83,6 +83,8 @@ export interface StoreNodeOperations {
     readonly close: (handle: FileHandle) => Promise<void>;
     readonly token: () => string;
     readonly enforcePosixModes: boolean;
+    /** Writes one line of warning for the user (stderr), such as a damaged registration a refresh ignored. */
+    readonly warn: (line: string) => void;
 }
 
 const nodeStoreOperations: StoreNodeOperations = Object.freeze({
@@ -113,6 +115,9 @@ const nodeStoreOperations: StoreNodeOperations = Object.freeze({
     },
     token: randomUUID,
     enforcePosixModes: process.platform !== 'win32',
+    warn: (line: string) => {
+        process.stderr.write(`${line}\n`);
+    },
 });
 
 export interface StoreFileSystemPort {

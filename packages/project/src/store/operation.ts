@@ -1818,6 +1818,26 @@ function ownerReadRank(name: string): number {
     return REGISTRATION_FINAL.test(name) ? 0 : REGISTRATION_PRUNE.test(name) ? 1 : 2;
 }
 
+/** Whether a registrations/ file decodes as a generation of `registrationId` (its manifest hashes to that ID). */
+async function decodesUnder(
+    operations: StoreNodeOperations,
+    registrationsRoot: string,
+    name: string,
+    registrationId: string,
+): Promise<boolean> {
+    try {
+        const read = await readFileVerified(
+            operations,
+            join(registrationsRoot, name),
+            undefined,
+            STORE_MARKER_LIMITS.maxProjectReferenceBytes,
+        );
+        return decodeStoreProjectReferenceMarker(read.bytes).registrationId === registrationId;
+    } catch {
+        return false;
+    }
+}
+
 /**
  * Learns the manifest of `registrationId` by reading its files until one decodes under that ID. Any such file will do,
  * a stage or a file with the wrong mode included: the decoder checks that the ID is the digest of the manifest path it
@@ -1901,14 +1921,13 @@ interface ProjectRegistrationScan extends RegistrationScan {
     readonly names: ReadonlyArray<string>;
     /** Whether the selected manifest's registration ID already had a known owner (so the writer need not index it). */
     readonly registrationOwnerKnown: boolean;
+    /** Damaged entries ignored because their IDs are not ones this invocation computes (warned about once). */
+    readonly ignoredNames: ReadonlyArray<string>;
 }
 
-/** The error for an entry whose project cannot be known and which might be this project's. */
-function undeterminedRegistration(name: string): LocalPackageStoreError {
-    return new LocalPackageStoreError(
-        'STORE_REFERENCE_INVALID',
-        `The store registration ${name} cannot be read, so it may belong to this project; \`erden store status\` lists the store's damaged registrations, and removing or restoring the file lets refresh continue`,
-    );
+/** The one-line warning for a damaged registration a refresh ignored because it cannot be this project's. */
+function ignoredRegistrationWarning(name: string): string {
+    return `erden: ignoring the unreadable store registration ${name}, which is not this project's; \`erden store status\` lists the store's damaged registrations`;
 }
 
 /**
@@ -1921,14 +1940,15 @@ function undeterminedRegistration(name: string): LocalPackageStoreError {
  * - and, transitively, the ID of every `previous` link of this root's generations, so a predecessor under another root
  *   is authenticated and refuses as before.
  *
- * Within those IDs, corrupt, busy or unknown entries refuse exactly as before. An ID whose project cannot be known
- * (no file of it decodes and the index has no line for it) might be this project's, so it refuses too, naming the file.
- * Other projects' entries are read only to learn their ID's manifest, once per ID, after which the index answers.
+ * Under the IDs this invocation computes (the defaults and the selected manifest), corrupt, busy or unknown entries
+ * refuse exactly as before. Under any other ID, an entry that cannot be read is ignored with a warning naming it: no
+ * readable file says it is this project's, and the index never decides how an unreadable file is treated, so the
+ * outcome is the same with or without the index, on every platform. Other projects' entries are read only to learn their ID's manifest, once per ID, after which the index answers.
  *
  * Why this keeps the old concurrency guarantees. A change that could alter this project's head is a new, renamed or
  * removed entry under one of this root's IDs. The refresh lists the directory again at its boundary
  * (terminalRegistrationHead), classifies every ID in that listing the same way, and refuses when this root has an ID
- * the scan did not read, when an ID's owner cannot be known, or when the names of the scanned IDs changed. Entries of
+ * the scan did not read, or when the names of the scanned IDs changed. Entries of
  * other roots cannot change which generation is this project's head (`previous` links of other roots are never
  * followed), so ignoring them loses nothing.
  *
@@ -1958,13 +1978,18 @@ async function scanProjectRegistrations(
     const rootKey = registrationRootKeyFor(pathStyle, projectRoot);
     const selectedId = registrationIdFor(pathStyle, manifestPath);
     const pending = [...defaultRegistrationIds(pathStyle, projectRoot), selectedId];
-    const seeded = new Set(pending);
+    // The IDs this invocation can compute: only their damaged files can be told to be this project's.
+    const computed = new Set(pending);
+    const ignored = new Set<string>();
     for (const [registrationId, names] of [...groups].sort(([left], [right]) => compareCodePoints(left, right))) {
         const owner = owners.get(registrationId);
         if (owner?.rootKey === rootKey) {
             pending.push(registrationId);
-        } else if (owner === undefined && !seeded.has(registrationId)) {
-            throw undeterminedRegistration([...names].sort(compareCodePoints)[0] as string);
+        } else if (owner === undefined && !computed.has(registrationId)) {
+            // No file of it can be read and no index line names it: nothing says whose it is.
+            for (const name of names) {
+                ignored.add(name);
+            }
         }
     }
     const portable = new Set<string>();
@@ -1978,6 +2003,7 @@ async function scanProjectRegistrations(
             continue;
         }
         visited.add(registrationId);
+        const isComputed = computed.has(registrationId);
         for (const name of [...(groups.get(registrationId) ?? [])].sort(compareCodePoints)) {
             const key = portableNameKey(name);
             if (portable.has(key)) {
@@ -1995,12 +2021,22 @@ async function scanProjectRegistrations(
                 );
             }
             if (REGISTRATION_STAGE.test(name) || REGISTRATION_PRUNE.test(name)) {
-                busy.add(registrationId);
+                // Under an ID this invocation computed, any stage or quarantine is this project's, as before. Under
+                // another, only one that can be read shows whose it is.
+                if (isComputed || (await decodesUnder(operations, registrationsRoot, name, registrationId))) {
+                    busy.add(registrationId);
+                } else {
+                    ignored.add(name);
+                }
                 continue;
             }
             const final = REGISTRATION_FINAL.exec(name);
             if (final === null) {
-                throw new LocalPackageStoreError('STORE_REFERENCE_INVALID', UNKNOWN_REGISTRATION_ENTRY);
+                if (isComputed) {
+                    throw new LocalPackageStoreError('STORE_REFERENCE_INVALID', UNKNOWN_REGISTRATION_ENTRY);
+                }
+                ignored.add(name);
+                continue;
             }
             const reference = await readRegistration(
                 operations,
@@ -2010,7 +2046,11 @@ async function scanProjectRegistrations(
                 final[2] as string,
             );
             if (reference === null) {
-                corrupt.add(registrationId);
+                if (isComputed) {
+                    corrupt.add(registrationId);
+                } else {
+                    ignored.add(name);
+                }
                 continue;
             }
             references.push(reference);
@@ -2027,6 +2067,7 @@ async function scanProjectRegistrations(
         registrationIds: [...visited].sort(compareCodePoints),
         names: names.sort(compareCodePoints),
         registrationOwnerKnown: owners.has(selectedId),
+        ignoredNames: [...ignored].sort(compareCodePoints),
     });
 }
 
@@ -2147,7 +2188,7 @@ async function terminalRegistrationHead(
     }
     // One listing serves the boundary comparison and the head's portable-name check. Every ID in it is classified as
     // the scan classified them, so a generation of this root under an ID the scan did not read (a concurrent install
-    // with another manifest name), or an entry whose project cannot be known, refuses here.
+    // with another manifest name) refuses here. An ID whose project cannot be known is ignored, as the scan ignores it.
     const boundary = await readDirectoryBounded(operations, registrationsRoot);
     const groups = groupByRegistrationId(boundary);
     const owners = await registrationOwners(operations, storeRoot, registrationsRoot, groups, false);
@@ -2160,9 +2201,7 @@ async function terminalRegistrationHead(
         .sort(compareCodePoints);
     if (
         [...groups.keys()].some(
-            (registrationId) =>
-                !scanned.has(registrationId) &&
-                (owners.get(registrationId) === undefined || owners.get(registrationId)?.rootKey === rootKey),
+            (registrationId) => !scanned.has(registrationId) && owners.get(registrationId)?.rootKey === rootKey,
         ) ||
         expectedNames.length !== finalNames.length ||
         expectedNames.some((name, index) => name !== finalNames[index])
@@ -2804,6 +2843,9 @@ async function refreshProjectReferencePromise(
         projectReal,
         manifestReal,
     );
+    for (const name of scan.ignoredNames) {
+        operations.warn(ignoredRegistrationWarning(name));
+    }
     if (scan.corruptRegistrationIds.length > 0 || scan.busyRegistrationIds.length > 0) {
         throw new LocalPackageStoreError(
             'STORE_REFERENCE_INVALID',

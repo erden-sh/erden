@@ -159,8 +159,9 @@ Changes to the `erden` CLI that a user or a script can see. Each release's notes
   registering their own project. With about 1,100 registrations an install took 1.4 s, and another project's corrupt
   registration or a registration it was writing at that moment made the install fail with exit 3. They now read only
   their own project's registrations, so install time no longer grows with the number of projects in the store, and
-  only a problem with this project's own registrations, or with one no project can be determined for, stops it (the
-  error names the file). `erden store status` and `erden store prune` still read every registration and still refuse
+  only a problem with a registration of this project's manifest (a default name, or the one given with `--config`)
+  stops it. Another unreadable registration is skipped with a one-line warning naming the file and pointing to
+  `erden store status`. `erden store status` and `erden store prune` still read every registration and still refuse
   while any of them is corrupt or being written. An install that stopped partway through publishing no longer blocks
   every other project once it has been idle for 10 minutes. The store's layout does not change, so earlier releases
   keep working with it: a small cache next to the store (`$XDG_DATA_HOME/erden/store/v1.registration-index/`), safe to
