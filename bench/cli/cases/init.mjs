@@ -158,11 +158,13 @@ export const CASES = [
         args: ['init', 'new', '--owned-prefix', 'https://a.example/x#', '--owned-prefix', 'https://a.example/x#'],
         expect: 'node',
     },
+    // The front in a release layout with its own copies of the engines and their resolvers: the toolchain verifies, so
+    // the front writes the project itself.
     {
         name: 'init from a release layout',
         args: ['init', 'new'],
         engines: () => {},
-        expect: 'node',
+        expect: 'native',
     },
     // Usage errors.
     { name: 'init no target', args: ['init'], expect: 'native' },
