@@ -1998,13 +1998,29 @@ async function scanProjectRegistrations(
     const references: VerifiedProjectReference[] = [];
     const corrupt = new Set<string>();
     const busy = new Set<string>();
+    const unconfirmed = new Set<string>();
     for (let registrationId = pending.shift(); registrationId !== undefined; registrationId = pending.shift()) {
         if (visited.has(registrationId)) {
             continue;
         }
         visited.add(registrationId);
         const isComputed = computed.has(registrationId);
-        for (const name of [...(groups.get(registrationId) ?? [])].sort(compareCodePoints)) {
+        const group = groups.get(registrationId) ?? [];
+        // An ID this invocation does not compute is this project's only if one of its files can be read now. The
+        // index may have named it (only a way to skip reads), so read before deciding anything about its entries:
+        // with every file unreadable, it is treated exactly as an ID nothing names.
+        if (
+            !isComputed &&
+            group.length > 0 &&
+            (await learnRegistrationOwner(operations, registrationsRoot, registrationId, group)) === null
+        ) {
+            unconfirmed.add(registrationId);
+            for (const name of group) {
+                ignored.add(name);
+            }
+            continue;
+        }
+        for (const name of [...group].sort(compareCodePoints)) {
             const key = portableNameKey(name);
             if (portable.has(key)) {
                 throw new LocalPackageStoreError(
@@ -2064,7 +2080,9 @@ async function scanProjectRegistrations(
         references,
         corruptRegistrationIds: [...corrupt].sort(compareCodePoints),
         busyRegistrationIds: [...busy].sort(compareCodePoints),
-        registrationIds: [...visited].sort(compareCodePoints),
+        registrationIds: [...visited]
+            .filter((registrationId) => !unconfirmed.has(registrationId))
+            .sort(compareCodePoints),
         names: names.sort(compareCodePoints),
         registrationOwnerKnown: owners.has(selectedId),
         ignoredNames: [...ignored].sort(compareCodePoints),
@@ -2135,6 +2153,60 @@ function registrationHead(
     return heads[0] as VerifiedProjectReference;
 }
 
+/**
+ * This root's current head as every readable registration shows it: the IDs this invocation computes, every ID whose
+ * manifest is in this root (from the index, else by reading its files), and the `previous` links of this root's
+ * generations. Unreadable files are skipped, as the scan skips them; an ambiguous history throws.
+ */
+async function currentRegistrationHead(
+    operations: StoreNodeOperations,
+    storeRoot: string,
+    registrationsRoot: string,
+    pathStyle: 'posix' | 'win32',
+    projectRoot: string,
+    manifestPath: string,
+): Promise<VerifiedProjectReference | null> {
+    const groups = groupByRegistrationId(await readDirectoryBounded(operations, registrationsRoot));
+    const owners = await registrationOwners(operations, storeRoot, registrationsRoot, groups, false);
+    const rootKey = registrationRootKeyFor(pathStyle, projectRoot);
+    const pending = [...defaultRegistrationIds(pathStyle, projectRoot), registrationIdFor(pathStyle, manifestPath)];
+    for (const [registrationId] of groups) {
+        if (owners.get(registrationId)?.rootKey === rootKey) {
+            pending.push(registrationId);
+        }
+    }
+    const visited = new Set<string>();
+    const references: VerifiedProjectReference[] = [];
+    for (let registrationId = pending.shift(); registrationId !== undefined; registrationId = pending.shift()) {
+        if (visited.has(registrationId)) {
+            continue;
+        }
+        visited.add(registrationId);
+        for (const name of [...(groups.get(registrationId) ?? [])].sort(compareCodePoints)) {
+            const final = REGISTRATION_FINAL.exec(name);
+            if (final === null) {
+                continue;
+            }
+            const reference = await readRegistration(
+                operations,
+                registrationsRoot,
+                name,
+                registrationId,
+                final[2] as string,
+            );
+            if (reference === null) {
+                continue;
+            }
+            references.push(reference);
+            if (reference.marker.projectRoot === projectRoot && reference.marker.previous !== null) {
+                pending.push(reference.marker.previous.registrationId);
+            }
+        }
+    }
+    references.sort(compareReferences);
+    return registrationHead(references, projectRoot);
+}
+
 async function terminalRegistrationHead(
     operations: StoreNodeOperations,
     storeRoot: string,
@@ -2188,7 +2260,7 @@ async function terminalRegistrationHead(
     }
     // One listing serves the boundary comparison and the head's portable-name check. Every ID in it is classified as
     // the scan classified them, so a generation of this root under an ID the scan did not read (a concurrent install
-    // with another manifest name) refuses here. An ID whose project cannot be known is ignored, as the scan ignores it.
+    // with another manifest name) refuses here. An ID none of whose files can be read is ignored, as the scan ignores it.
     const boundary = await readDirectoryBounded(operations, registrationsRoot);
     const groups = groupByRegistrationId(boundary);
     const owners = await registrationOwners(operations, storeRoot, registrationsRoot, groups, false);
@@ -2199,10 +2271,20 @@ async function terminalRegistrationHead(
         .filter(([registrationId]) => scanned.has(registrationId))
         .flatMap(([, names]) => names)
         .sort(compareCodePoints);
+    // This root's IDs the scan did not read, confirmed by reading one file (an index line alone decides nothing).
+    let unscannedOwn = false;
+    for (const [registrationId, names] of groups) {
+        if (
+            !scanned.has(registrationId) &&
+            owners.get(registrationId)?.rootKey === rootKey &&
+            (await learnRegistrationOwner(operations, registrationsRoot, registrationId, names)) !== null
+        ) {
+            unscannedOwn = true;
+            break;
+        }
+    }
     if (
-        [...groups.keys()].some(
-            (registrationId) => !scanned.has(registrationId) && owners.get(registrationId)?.rootKey === rootKey,
-        ) ||
+        unscannedOwn ||
         expectedNames.length !== finalNames.length ||
         expectedNames.some((name, index) => name !== finalNames[index])
     ) {
@@ -2946,6 +3028,32 @@ async function refreshProjectReferencePromise(
             active.identity.ino !== adminStage.identity.ino
         ) {
             throw new Error('admin publication');
+        }
+        // Compare-and-swap under the administration marker, which every publication and prune holds: the head this
+        // generation names as `previous` must still be this root's only current head. A concurrent install under
+        // another manifest name may have published since the scan (its stage was then unreadable, so ignored);
+        // publishing anyway would fork the history.
+        const current = await currentRegistrationHead(
+            operations,
+            input.storeRoot,
+            registrationsRoot,
+            pathStyle,
+            projectReal,
+            manifestReal,
+        ).catch(() => undefined);
+        if (
+            current === undefined ||
+            (current === null
+                ? marker.previous !== null
+                : marker.previous === null ||
+                  marker.previous.registrationId !== current.marker.registrationId ||
+                  marker.previous.generationSha256 !== current.generationSha256)
+        ) {
+            await recoverRegistrationAdmin(operations, input.storeRoot, registrationsRoot);
+            throw new LocalPackageStoreError(
+                'STORE_REFERENCE_BUSY',
+                'Another install of this project registered a generation first; run the command again',
+            );
         }
         await operations.link(stagePath, finalPath);
         const published = await readFileVerified(operations, finalPath, bytes.byteLength, bytes.byteLength);

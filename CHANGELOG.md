@@ -161,7 +161,9 @@ Changes to the `erden` CLI that a user or a script can see. Each release's notes
   their own project's registrations, so install time no longer grows with the number of projects in the store, and
   only a problem with a registration of this project's manifest (a default name, or the one given with `--config`)
   stops it. Another unreadable registration is skipped with a one-line warning naming the file and pointing to
-  `erden store status`. `erden store status` and `erden store prune` still read every registration and still refuse
+  `erden store status`. Two installs of one project under different manifest names at once can no longer both publish
+  on the same previous registration and leave a history no later install accepts: the second one now reports
+  `STORE_REFERENCE_BUSY`, and running it again succeeds. `erden store status` and `erden store prune` still read every registration and still refuse
   while any of them is corrupt or being written. An install that stopped partway through publishing no longer blocks
   every other project once it has been idle for 10 minutes. The store's layout does not change, so earlier releases
   keep working with it: a small cache next to the store (`$XDG_DATA_HOME/erden/store/v1.registration-index/`), safe to

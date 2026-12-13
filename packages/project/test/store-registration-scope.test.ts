@@ -509,6 +509,80 @@ function unanchoredStore(warnings: string[] = []) {
     );
 }
 
+/** This root's current generations, from every readable registration: never more than one. */
+async function currentHeads(storeRoot: string, projectRoot: string): Promise<number> {
+    const realRoot = await fs.realpath(projectRoot);
+    const registrations = join(storeRoot, 'registrations');
+    const own: StoreProjectReferenceMarker[] = [];
+    for (const name of await fs.readdir(registrations).catch(() => [])) {
+        if (!/^[0-9a-f]{64}\.[0-9a-f]{64}\.json$/u.test(name)) {
+            continue;
+        }
+        try {
+            const marker = decodeStoreProjectReferenceMarker(await fs.readFile(join(registrations, name)));
+            if (marker.projectRoot === realRoot) {
+                own.push(marker);
+            }
+        } catch {
+            /* unreadable: not a generation anyone can build on */
+        }
+    }
+    const predecessors = new Set(
+        own.flatMap(({ previous }) =>
+            previous === null ? [] : [`${previous.registrationId}.${previous.generationSha256}`],
+        ),
+    );
+    return own.filter(
+        (marker) => !predecessors.has(`${marker.registrationId}.${storeProjectReferenceGenerationSha256(marker)}`),
+    ).length;
+}
+
+/**
+ * Operations on an open handle: they read or write the opened file, which another install never changes (every
+ * registration file is written once by its creator), so stopping between them shows nothing new.
+ */
+const HANDLE_OPERATIONS = new Set(['read', 'write', 'stat', 'sync', 'close']);
+
+/**
+ * A store that stops before its `pauseAt`-th call naming a path in the store or its index, until released. Calls on
+ * the store's ancestors, the project, or an open handle see nothing another install changes.
+ */
+function pausingStore(pauseAt: number, storeRoot: string) {
+    const base = makeNodeStoreFileSystemPort().operations;
+    let calls = 0;
+    const { promise: released, resolve: release } = Promise.withResolvers<undefined>();
+    const { promise: paused, resolve: reached } = Promise.withResolvers<undefined>();
+    const overrides: Record<string, unknown> = { warn: () => undefined };
+    for (const [name, value] of Object.entries(base)) {
+        if (typeof value !== 'function' || name === 'token' || name === 'warn') {
+            continue;
+        }
+        const call = value as (...arguments_: unknown[]) => Promise<unknown>;
+        if (HANDLE_OPERATIONS.has(name)) {
+            continue;
+        }
+        overrides[name] = async (...arguments_: unknown[]) => {
+            const path = String(arguments_[0]);
+            if (path !== storeRoot && !path.startsWith(`${storeRoot}/`) && !path.startsWith(`${storeRoot}.`)) {
+                return await call(...arguments_);
+            }
+            calls += 1;
+            if (calls === pauseAt) {
+                reached(undefined);
+                await released;
+            }
+            return await call(...arguments_);
+        };
+    }
+    return {
+        store: makeLocalPackageStore(makeNodeStoreFileSystemPort(overrides)),
+        paused,
+        release: () => {
+            release(undefined);
+        },
+    };
+}
+
 async function refreshOutcome(store: ReturnType<typeof makeLocalPackageStore>, input: ReturnType<typeof refreshInput>) {
     const result = await Effect.runPromise(
         Effect.match(store.refreshProjectReference(input), {
@@ -641,19 +715,39 @@ describe('the registration index changes only how long a lookup takes', () => {
                 await fs.writeFile(indexFile, lines.join('\n'));
                 return kind;
             }
-            /** Now and then, the same registration file of either project corrupted in every store. */
+            const damaged = { registrations: false };
+            /**
+             * Now and then, the same change to a registration of either project in every store: corrupted, copied under
+             * an upper-case name (a portable-name collision), or both.
+             */
             async function corruptRegistration(): Promise<string> {
                 const finals = (await fs.readdir(join(oracle.storeRoot, 'registrations')).catch(() => []))
-                    .filter((name) => !name.startsWith('.'))
+                    .filter((name) => /^[0-9a-f]/u.test(name))
                     .sort();
                 if (finals.length === 0 || next() >= 0.15) {
                     return '';
                 }
                 const name = pick(finals);
+                const change = pick(['corrupt', 'case-copy', 'corrupt-and-case-copy'] as const);
+                const copy = `${name.slice(0, 64).toUpperCase()}${name.slice(64)}`;
                 for (const fixture_ of stores) {
-                    await overwrite(join(fixture_.storeRoot, 'registrations', name), '{}\n');
+                    const registrations = join(fixture_.storeRoot, 'registrations');
+                    if (change !== 'corrupt') {
+                        // A case-insensitive file system has no room for the copy: then nothing is copied anywhere.
+                        const copied = await fs
+                            .copyFile(join(registrations, name), join(registrations, copy), fs.constants.COPYFILE_EXCL)
+                            .then(() => true)
+                            .catch(() => false);
+                        if (!copied && fixture_ === stores[0]) {
+                            break;
+                        }
+                    }
+                    if (change !== 'case-copy') {
+                        await overwrite(join(registrations, name), '{}\n');
+                    }
                 }
-                return ` and corrupting ${name}`;
+                damaged.registrations = true;
+                return ` and ${change} of ${name}`;
             }
             const readOnlyIndex = `${readOnly.storeRoot}.registration-index`;
             for (let step = 0; step < 40; step += 1) {
@@ -682,6 +776,16 @@ describe('the registration index changes only how long a lookup takes', () => {
                 );
                 expect(actual, `step ${String(step)} after ${kind}`).toEqual(expected);
                 expect(readOnlyActual, `step ${String(step)} after ${kind}, read-only index`).toEqual(expected);
+                if (!damaged.registrations) {
+                    for (const fixture_ of stores) {
+                        for (const root of [project.projectRoot, other.projectRoot]) {
+                            expect(
+                                await currentHeads(fixture_.storeRoot, root),
+                                `step ${String(step)}: one current head`,
+                            ).toBeLessThanOrEqual(1);
+                        }
+                    }
+                }
             }
             for (const fixture_ of [indexed, readOnly]) {
                 expect((await fs.readdir(join(fixture_.storeRoot, 'registrations'))).sort()).toEqual(
@@ -803,6 +907,39 @@ describe('the registration index changes only how long a lookup takes', () => {
         ]);
     });
 
+    // Linux only: macOS and Windows file systems usually cannot hold both names.
+    it.skipIf(process.platform !== 'linux')(
+        'treats a corrupt registration and its case-variant copy the same whether or not the index names it',
+        async () => {
+            const project = await fixture('erden-store-scope-case-copy-');
+            await fs.copyFile(join(project.projectRoot, 'erden.config.json'), join(project.projectRoot, 'custom.json'));
+            const outcomes = [];
+            for (const index of ['present', 'absent']) {
+                const fixture_ = { ...project, storeRoot: join(project.root, index, 'v1') };
+                await fs.mkdir(join(project.root, index), { mode: 0o700 });
+                const custom = await Effect.runPromise(
+                    makeLocalPackageStore().refreshProjectReference(refreshInput(fixture_, 'custom.json')),
+                );
+                const name = `${custom.registrationId}.${custom.generationSha256}.json`;
+                const registrations = join(fixture_.storeRoot, 'registrations');
+                await fs.copyFile(
+                    join(registrations, name),
+                    join(registrations, `${name.slice(0, 64).toUpperCase()}${name.slice(64)}`),
+                );
+                await overwrite(join(registrations, name), '{}\n');
+                if (index === 'absent') {
+                    await fs.rm(`${fixture_.storeRoot}.registration-index`, { recursive: true, force: true });
+                } else if (INDEX_WRITTEN) {
+                    expect(await readIndex(fixture_)).toContain(indexLine(join(project.projectRoot, 'custom.json')));
+                }
+                const outcome = await refreshOutcome(warningStore().store, refreshInput(fixture_));
+                expect(outcome, index).toMatchObject({ success: { status: 'registered' }, previous: null });
+                outcomes.push(outcome);
+            }
+            expect(outcomes[1]).toEqual(outcomes[0]);
+        },
+    );
+
     it.skipIf(process.platform === 'win32')(
         'never reads or writes an index through a link or in a directory others can write',
         async () => {
@@ -825,6 +962,63 @@ describe('the registration index changes only how long a lookup takes', () => {
             ).toBe('registered');
             expect(await fs.readdir(`${project.storeRoot}.registration-index`)).toEqual([]);
         },
+    );
+});
+
+describe('two installs of one project under different manifest names at once', () => {
+    async function outcome(store: ReturnType<typeof makeLocalPackageStore>, input: ReturnType<typeof refreshInput>) {
+        return await Effect.runPromise(
+            Effect.match(store.refreshProjectReference(input), {
+                onFailure: (error) => error.code,
+                onSuccess: (value) => value.status,
+            }),
+        );
+    }
+
+    it.each([
+        ['erden.config.json', 'custom.json'],
+        ['custom.json', 'erden.config.json'],
+        ['custom.json', 'custom-b.json'],
+    ] as const)(
+        'never leave two current heads, wherever %s stops while %s runs',
+        async (first, second) => {
+            const project = await fixture('erden-store-scope-race-');
+            for (const name of ['custom.json', 'custom-b.json']) {
+                await fs.copyFile(join(project.projectRoot, 'erden.config.json'), join(project.projectRoot, name));
+            }
+            let stops = 0;
+            for (let pauseAt = 1; ; pauseAt += 1) {
+                const run = { ...project, storeRoot: join(project.root, String(pauseAt), 'v1') };
+                await fs.mkdir(join(project.root, String(pauseAt)), { mode: 0o700 });
+                const paused = pausingStore(pauseAt, run.storeRoot);
+                const firstRun = outcome(paused.store, refreshInput(run, first, digest('1')));
+                const state = await Promise.race([
+                    paused.paused.then(() => 'paused' as const),
+                    firstRun.then(() => 'done' as const),
+                ]);
+                if (state === 'done') {
+                    break;
+                }
+                stops += 1;
+                const secondOutcome = await outcome(warningStore().store, refreshInput(run, second, digest('2')));
+                paused.release();
+                const firstOutcome = await firstRun;
+                const label = `stopped before call ${String(pauseAt)}: ${firstOutcome} / ${secondOutcome}`;
+                expect(await currentHeads(run.storeRoot, project.projectRoot), label).toBeLessThanOrEqual(1);
+                // Whatever happened, the project can install again with either manifest.
+                for (const [manifest, sha] of [
+                    [first, digest('1')],
+                    [second, digest('2')],
+                ] as const) {
+                    expect(await outcome(warningStore().store, refreshInput(run, manifest, sha)), label).toMatch(
+                        /^(hit|registered)$/u,
+                    );
+                }
+                expect(await currentHeads(run.storeRoot, project.projectRoot), label).toBe(1);
+            }
+            expect(stops).toBeGreaterThan(20);
+        },
+        300_000,
     );
 });
 

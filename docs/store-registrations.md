@@ -55,7 +55,9 @@ and authenticates only this project root's entries:
 2. This root's IDs are the five default manifest names' (`erden.config.json`, `.jsonc`, `.yml`, `.yaml`, `.toml`), the
    selected manifest's, and every ID whose manifest is in this root (chosen with `--config`, renamed or removed since).
    Every `previous` link of this root's generations adds its ID too, so a predecessor under another root refuses as
-   before.
+   before. An ID the invocation does not compute counts as this root's only once one of its files is read and decodes:
+   an ID the cache names but none of whose files can be read is treated exactly like an ID nothing names (step 3), so
+   its entries take part in no check, the portable-name collision check included.
 3. An unreadable or corrupt registration file counts as this project's only when its ID is one this invocation can
    compute: the five default manifest names' in this root and the manifest named by `--config`. There it refuses as
    before. Every other unreadable entry (a corrupt generation, an unknown name, or a stage or prune quarantine that does
@@ -98,7 +100,18 @@ What an install writes in the store, and when, is unchanged: stage, then the sto
 (`.erden.store-admin.transaction.json`, created by an exclusive link), then the final name. Prune writes only while
 it holds that marker. Any change that could alter one project's head is an entry under one of its IDs. The refresh
 compares those names and re-reads the head at its boundary, as the whole-directory comparison did before. It also
-re-checks that no other ID in the boundary listing maps to this root.
+re-checks that no other ID in the boundary listing maps to this root (confirmed by reading one of its files).
+
+Publication is a compare-and-swap. After linking the administration marker and before linking its generation, an
+install recomputes this root's current head from every readable registration (the computed IDs, every ID whose
+manifest is in this root, by the cache or by reading, and the `previous` links). If that head is not the predecessor
+its generation names, it rolls its publication back and refuses with `STORE_REFERENCE_BUSY`; running the command again
+builds on the new head. Without this, two installs of one project under different manifest names could both publish
+with the same predecessor and fork the history: one that scanned before the other's stage existed, or (now that an
+unreadable stage of an ID the invocation does not compute is skipped) while it was still empty. The race existed with
+the whole-store scan too, for two installs that both scanned before either wrote its stage;
+`store-registration-scope.test.ts` stops one install before each of its store calls, runs the other to completion,
+and checks that there is never more than one current head and that both manifests install again afterward.
 
 - Two installs of different projects at once never see each other's entries. Their publications still serialize on
   the administration marker: the administration checks stay store-wide, and the loser of the link reports
