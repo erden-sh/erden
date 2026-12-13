@@ -1,0 +1,173 @@
+// The `query` cases (native-cli/src/commands/query.rs): a local query with --file or --questions, answered natively
+// from the asserted dataset or the entailment cache, and what the front leaves to the Node.js CLI.
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const PREFIX = 'PREFIX gate: <https://example.invalid/erden/latency-gate/pass#>\n';
+const SELECT = `${PREFIX}SELECT ?module ?name WHERE { ?module a gate:Module ; gate:moduleName ?name } ORDER BY ?name\n`;
+const FUNCTIONS = `${PREFIX}SELECT ?function WHERE { ?function a gate:Function } ORDER BY ?function\n`;
+const ASK = `${PREFIX}ASK { ?module a gate:Module }\n`;
+const CONSTRUCT = `${PREFIX}CONSTRUCT { ?module a gate:Module } WHERE { ?module a gate:Module }\n`;
+const UPDATE = `${PREFIX}INSERT DATA { gate:x a gate:Module }\n`;
+const SERVICE = 'SELECT * WHERE { SERVICE <https://example.invalid/sparql> { ?s ?p ?o } }\n';
+// The registry's query language refuses an unbounded property path; the local engine answers it.
+const PATH = `${PREFIX}SELECT ?caller ?callee WHERE { ?caller gate:calls+ ?callee } ORDER BY ?caller ?callee\n`;
+const SYNTAX = 'SELEC ?x WHERE { ?x ?p ?o }\n';
+// Nine copies of the dataset joined: no answer within a second on either side.
+const SLOW = `SELECT (COUNT(*) AS ?n) WHERE { ${Array.from({ length: 9 }, (_, index) => `?s${String(index)} ?p${String(index)} ?o${String(index)} .`).join(' ')} }\n`;
+
+/** A `prepare` that writes `text` as the project's `name`. */
+function query(text, name = 'q.rq') {
+    return (project) => writeFileSync(join(project, name), text);
+}
+
+/** The question without its `# @regime asserted` line: it asks for the entailed regime. */
+function entailedQuestion(project) {
+    const path = join(project, 'question.rq');
+    writeFileSync(path, readFileSync(path, 'utf8').replace('# @regime  asserted\n', ''));
+}
+
+const FILE = ['query', '--file', 'q.rq'];
+const ASSERTED = [...FILE, '--regime', 'asserted'];
+
+export const CASES = [
+    // The project's asserted question: the regime is asserted, so no reasoning is needed.
+    { name: 'query questions', args: ['query', '--questions'], expect: 'native' },
+    { name: 'query questions json', args: ['query', '--questions', '--json'], expect: 'native' },
+    {
+        name: 'query questions selected by path',
+        args: ['query', '--questions', 'question.rq', '--json'],
+        expect: 'native',
+    },
+    {
+        name: 'query questions selected by id',
+        args: ['query', '--questions', 'root:competency-questions:0000', '--allow-incomplete'],
+        expect: 'native',
+    },
+    { name: 'query questions from the root', cwd: '.', args: ['query', 'project', '--questions'], expect: 'native' },
+    { name: 'query questions of the fail fixture', fixture: 'fail', args: ['query', '--questions'], expect: 'native' },
+    // An entailed question reasons on the first run (the CLI's), and is answered from the cache after it.
+    {
+        name: 'query entailed question, cold',
+        prepare: entailedQuestion,
+        args: ['query', '--questions'],
+        expect: 'node',
+    },
+    {
+        name: 'query entailed question, warm',
+        prepare: entailedQuestion,
+        args: ['query', '--questions', '--json'],
+        prewarm: true,
+        expect: 'native',
+    },
+    {
+        name: 'query entailed question, asserted regime',
+        prepare: entailedQuestion,
+        args: ['query', '--questions', '--regime', 'asserted'],
+        expect: 'native',
+    },
+
+    { name: 'query asserted table', prepare: query(SELECT), args: ASSERTED, expect: 'native' },
+    { name: 'query asserted json', prepare: query(SELECT), args: [...ASSERTED, '--json'], expect: 'native' },
+    {
+        name: 'query asserted sparql-json',
+        prepare: query(SELECT),
+        args: [...ASSERTED, '--sparql-json'],
+        expect: 'native',
+    },
+    { name: 'query asserted csv', prepare: query(SELECT), args: [...ASSERTED, '--csv'], expect: 'native' },
+    { name: 'query asserted tsv', prepare: query(SELECT), args: [...ASSERTED, '--tsv'], expect: 'native' },
+    { name: 'query asserted ask', prepare: query(ASK), args: ASSERTED, expect: 'native' },
+    { name: 'query asserted construct', prepare: query(CONSTRUCT), args: ASSERTED, expect: 'native' },
+    {
+        name: 'query asserted construct json',
+        prepare: query(CONSTRUCT),
+        args: [...ASSERTED, '--json'],
+        expect: 'native',
+    },
+    {
+        name: 'query asserted from a subdirectory',
+        prepare: (project) => {
+            mkdirSync(join(project, 'sub'));
+            writeFileSync(join(project, 'sub', 'q.rq'), SELECT);
+        },
+        cwd: 'project/sub',
+        args: ['query', '..', '--file', 'q.rq', '--regime', 'asserted', '--timeout', '30'],
+        expect: 'native',
+    },
+    {
+        name: 'query registry warning',
+        prepare: query(PATH),
+        args: [...ASSERTED, '--allow-incomplete'],
+        expect: 'native',
+    },
+    {
+        name: 'query registry warning json',
+        prepare: query(PATH),
+        args: [...ASSERTED, '--json'],
+        expect: 'native',
+    },
+
+    // The entailed regime (the default): the first run reasons (the CLI's), a later one reads the cache.
+    { name: 'query entailed, cold', prepare: query(FUNCTIONS), args: FILE, expect: 'node' },
+    { name: 'query entailed, warm', prepare: query(FUNCTIONS), args: FILE, prewarm: true, expect: 'native' },
+    {
+        name: 'query entailed json, warm',
+        prepare: query(FUNCTIONS),
+        args: [...FILE, '--regime', 'entailed', '--json'],
+        prewarm: true,
+        expect: 'native',
+    },
+    {
+        name: 'query entailed csv, warm',
+        prepare: query(FUNCTIONS),
+        args: [...FILE, '--csv'],
+        prewarm: true,
+        expect: 'native',
+    },
+
+    // Refusals before the dataset, and the engine's own.
+    { name: 'query update refused', prepare: query(UPDATE), args: FILE, expect: 'native' },
+    { name: 'query service refused', prepare: query(SERVICE), args: FILE, expect: 'native' },
+    { name: 'query construct as csv refused', prepare: query(CONSTRUCT), args: [...FILE, '--csv'], expect: 'native' },
+    {
+        name: 'query registry-compatible refused',
+        prepare: query(PATH),
+        args: [...FILE, '--registry-compatible'],
+        expect: 'native',
+    },
+    {
+        name: 'query not UTF-8 refused',
+        prepare: (project) => writeFileSync(join(project, 'q.rq'), Buffer.from([0x53, 0xff, 0x0a])),
+        args: FILE,
+        expect: 'native',
+    },
+    {
+        name: 'query too large refused',
+        prepare: query(`# ${'x'.repeat(1_048_576)}\nASK {}\n`),
+        args: FILE,
+        expect: 'native',
+    },
+    { name: 'query syntax error', prepare: query(SYNTAX), args: ASSERTED, expect: 'native' },
+    { name: 'query missing file', args: ASSERTED, expect: 'native' },
+    { name: 'query time limit', prepare: query(SLOW), args: [...ASSERTED, '--timeout', '1'], expect: 'native' },
+
+    // Left to the Node.js CLI.
+    { name: 'query usage, no source', args: ['query'], expect: 'node' },
+    { name: 'query usage, questions as csv', args: ['query', '--questions', '--csv'], expect: 'node' },
+    { name: 'query usage, empty file', prepare: query(''), args: FILE, expect: 'node' },
+    { name: 'query stdin', args: ['query', '--stdin', '--regime', 'asserted'], expect: 'node' },
+    {
+        name: 'query config',
+        prepare: query(SELECT),
+        args: [...ASSERTED, '--config', 'erden.config.json'],
+        expect: 'node',
+    },
+    {
+        name: 'query reasoner setting',
+        prepare: query(SELECT),
+        args: ASSERTED,
+        env: { ERDEN_REASONER_MAX_INFERENCES: '1000' },
+        expect: 'node',
+    },
+];

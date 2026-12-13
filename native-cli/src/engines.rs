@@ -240,6 +240,13 @@ fn records_directory() -> Option<PathBuf> {
     crate::dirs::state_directory().map(|state| state.join("engines"))
 }
 
+/// The reasoner is where the CLI would find it and is the pinned binary, hashed now with nothing recorded (`erden
+/// query`, which must not write what the Node.js CLI's query does not); None when it is not.
+pub fn reasoner_verified() -> Option<()> {
+    let [reasoner, _] = engine_packages()?;
+    verify_package(&reasoner, &REASONER_PACKAGE, None).map(|_| ())
+}
+
 /// Both engines are where the CLI would find them and are the pinned binaries; None when either is not.
 pub fn verified() -> Option<()> {
     let [reasoner, shacl] = engine_packages()?;

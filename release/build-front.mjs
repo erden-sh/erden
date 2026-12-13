@@ -59,15 +59,21 @@ export const FRONT_EXPORT_PATHS = Object.freeze([
     'apps/cli/package.json',
     'native-cli',
     'native-gate',
+    'native-query',
     'reasoner/Cargo.toml',
     'reasoner/erden-reasoner',
     'shacl/Cargo.toml',
     'shacl/erden-shacl',
 ]);
 
-const LINUX_RUSTFLAGS =
-    '-C link-arg=-Wl,--build-id=none --remap-path-prefix=/work=/erden --remap-path-prefix=/usr/local/cargo=/cargo';
-const REMAP_RECORD = '--remap-path-prefix=<export>=/erden --remap-path-prefix=<cargo-home>=/cargo';
+/**
+ * native-query's getrandom backend (native-cli/.cargo/config.toml): RUSTFLAGS replaces the config's flags, so every
+ * build that sets RUSTFLAGS passes it too. getrandom 0.3 then calls native-query's seeded entropy, which is the
+ * operating system's outside a local query worker.
+ */
+const GETRANDOM_CFG = '--cfg getrandom_backend="custom"';
+const LINUX_RUSTFLAGS = `-C link-arg=-Wl,--build-id=none --remap-path-prefix=/work=/erden --remap-path-prefix=/usr/local/cargo=/cargo ${GETRANDOM_CFG}`;
+const REMAP_RECORD = `--remap-path-prefix=<export>=/erden --remap-path-prefix=<cargo-home>=/cargo ${GETRANDOM_CFG}`;
 
 /** The targets a front is built for, with the host each builds on (no emulation, no cross-linking). */
 const TARGETS = Object.freeze({
@@ -141,7 +147,8 @@ export function planFrontBuild(target, host, paths = {}, sourceDateEpoch = FRONT
             dockerPlatform: definition.docker,
             command:
                 `export CARGO_TARGET_DIR=/target CARGO_INCREMENTAL=0 SOURCE_DATE_EPOCH=${sourceDateEpoch}; ` +
-                `export RUSTFLAGS="${LINUX_RUSTFLAGS}"; ` +
+                // Single quotes: the cfg's value is a quoted string. RUSTFLAGS splits on spaces only.
+                `export RUSTFLAGS='${LINUX_RUSTFLAGS}'; ` +
                 `cargo build --release --locked --target ${target} --bin erden`,
             rustflagsRecord: LINUX_RUSTFLAGS,
             binaryRelativePath,
@@ -156,7 +163,7 @@ export function planFrontBuild(target, host, paths = {}, sourceDateEpoch = FRONT
         env: {
             CARGO_INCREMENTAL: '0',
             SOURCE_DATE_EPOCH: sourceDateEpoch,
-            RUSTFLAGS: `--remap-path-prefix=${exportRoot}=/erden --remap-path-prefix=${cargoHome}=/cargo`,
+            RUSTFLAGS: `--remap-path-prefix=${exportRoot}=/erden --remap-path-prefix=${cargoHome}=/cargo ${GETRANDOM_CFG}`,
         },
         args: [
             'run',

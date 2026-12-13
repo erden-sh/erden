@@ -75,7 +75,10 @@ test('a macOS front builds natively with the pinned toolchain and its paths rema
     assert.equal(plan.kind, 'native');
     assert.deepEqual(plan.args.slice(0, 3), ['run', '1.98.0', 'cargo']);
     assert.equal(plan.args.at(-1), '/x/export-a/native-cli/Cargo.toml');
-    assert.equal(plan.env.RUSTFLAGS, '--remap-path-prefix=/x/export-a=/erden --remap-path-prefix=/u/.cargo=/cargo');
+    assert.equal(
+        plan.env.RUSTFLAGS,
+        '--remap-path-prefix=/x/export-a=/erden --remap-path-prefix=/u/.cargo=/cargo --cfg getrandom_backend="custom"',
+    );
     assert.throws(
         () => planFrontBuild('aarch64-apple-darwin', { platform: 'darwin', arch: 'arm64' }),
         /needs the export and the Cargo home/u,

@@ -30,7 +30,7 @@ const qualification = import.meta.dirname;
 const crate = resolve(qualification, '..');
 const policy = JSON.parse(readFileSync(join(qualification, 'license-policy.json'), 'utf8'));
 /** Erden's own crates: the archive's LICENSE and NOTICE cover them. */
-const OWN_CRATES = Object.freeze(['erden-front', 'erden-gate', 'erden-reasoner', 'erden-shacl']);
+const OWN_CRATES = Object.freeze(['erden-front', 'erden-gate', 'erden-query', 'erden-reasoner', 'erden-shacl']);
 /** The inventory each target must have. */
 export const NOTICE_SETS = Object.freeze({ 'x86_64-unknown-linux-gnu': 'gate' });
 export const DEFAULT_NOTICE_SET = 'launcher';
@@ -48,6 +48,18 @@ export function noticeSetOf(target) {
 /** The SHA-256 of native-cli/Cargo.lock, as front-notices.json records it. */
 export function cargoLockDigest(root = crate) {
     return `sha256:${hash(readFileSync(join(root, 'Cargo.lock')))}`;
+}
+
+/**
+ * The standard license text license-policy.json names (`withoutLicenseFile`) for a crate that ships no file with its
+ * complete terms: none, or only a pointer to them.
+ */
+function standardLicenseFiles(item) {
+    const exception = policy.withoutLicenseFile?.[item.name];
+    if (exception?.standardText === undefined) {
+        return [];
+    }
+    return [join(crate, '..', 'release', 'licenses', `${exception.standardText}.txt`)];
 }
 
 function licenseFilesOf(item) {
@@ -77,7 +89,7 @@ function licenseFilesOf(item) {
         }
         directory = parent;
     }
-    return [...new Set(found)].sort();
+    return [...new Set([...found, ...standardLicenseFiles(item)])].sort();
 }
 
 /** The crates of `target`'s locked graph, each with whether it is linked into the executable. */
@@ -131,7 +143,14 @@ function inventory(target, offline) {
         .filter((item) => !(item.source === null && OWN_CRATES.includes(item.name)))
         .map((item) => {
             if (item.source === null) {
-                throw new Error(`${item.name} is a path dependency that is not one of Erden's own crates`);
+                // A third-party crate kept in the repository with a change (license-policy.json `vendored`): recorded
+                // as the published crate it was taken from.
+                const vendored = policy.vendored?.[item.name];
+                const expected = vendored === undefined ? null : resolve(crate, '..', vendored.path, 'Cargo.toml');
+                if (expected !== item.manifest_path || vendored.version !== item.version) {
+                    throw new Error(`${item.name} is a path dependency that is not one of Erden's own crates`);
+                }
+                return { item: { ...item, source: vendored.source }, linked: linked.has(item.id) };
             }
             return { item, linked: linked.has(item.id) };
         })

@@ -1,0 +1,8 @@
+# native-query's seeded blank-node entropy: getrandom 0.3 calls `__getrandom_v03_custom`, which native-query defines
+# (native-query/src/entropy.rs; operating-system entropy unless a local query worker set a seed). Every build of the
+# front needs this cfg, which getrandom reads; RUSTFLAGS in the environment replaces it, so a build that sets
+# RUSTFLAGS must pass it too (release/build-front.mjs does). native-query refuses to build without it.
+[build]
+rustflags = ["--cfg", "getrandom_backend=\"custom\""]
+# Doc tests compile the crate with rustdoc, which reads rustdocflags, not rustflags.
+rustdocflags = ["--cfg", "getrandom_backend=\"custom\""]

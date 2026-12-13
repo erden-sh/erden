@@ -9,5 +9,6 @@ pub mod engines;
 pub mod flags;
 pub mod help;
 pub mod lock;
+pub mod query;
 pub mod recovery;
 pub mod telemetry;
