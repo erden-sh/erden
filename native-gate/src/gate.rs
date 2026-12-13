@@ -4650,11 +4650,13 @@ fn type_pattern(text: &str) -> Result<String, Refusal> {
         let Some(name) = name.strip_suffix(':') else {
             return Err(refuse());
         };
+        // SPARQL's PN_PREFIX, ASCII part, without `.`: a letter, then letters, digits, `_`, `-`.
         if !name
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
-            || name.starts_with(['_', '-'])
+            || name.starts_with(|c: char| !c.is_ascii_alphabetic())
             || !iri.starts_with('<')
+            || !sparql_iri(&iri[1..iri.len() - 1])
         {
             return Err(refuse());
         }
@@ -4682,7 +4684,8 @@ fn type_pattern(text: &str) -> Result<String, Refusal> {
     };
     let resolve = |term: &str| -> Option<String> {
         if let Some(iri) = term.strip_prefix('<') {
-            return Some(iri[..iri.len() - 1].to_owned());
+            let iri = &iri[..iri.len() - 1];
+            return sparql_iri(iri).then(|| iri.to_owned());
         }
         let (prefix, local) = term.split_once(':')?;
         let base = prefixes.get(prefix)?;
@@ -4692,7 +4695,8 @@ fn type_pattern(text: &str) -> Result<String, Refusal> {
         if !plain || local.starts_with(['-', '.']) || local.ends_with('.') {
             return None;
         }
-        Some(format!("{base}{local}"))
+        let iri = format!("{base}{local}");
+        sparql_iri(&iri).then_some(iri)
     };
     let is_type = predicate == "a" || resolve(predicate).as_deref() == Some(RDF_TYPE);
     let same_variable = projected == "*" || projected[1..] == variable[1..];
@@ -4706,6 +4710,59 @@ fn type_pattern(text: &str) -> Result<String, Refusal> {
     resolve(object)
         .filter(|iri| !iri.is_empty())
         .ok_or_else(refuse)
+}
+
+/// An absolute IRI the query parser accepts, within an ASCII subset of RFC 3987 that is sure to
+/// parse: a scheme, then unreserved and reserved characters and `%XX` escapes, an authority with
+/// a host and an optional numeric port, and at most one `#`. Anything else (no base IRI is
+/// declared, so a relative reference is an error) is refused rather than guessed at.
+fn sparql_iri(iri: &str) -> bool {
+    let Some((scheme, rest)) = iri.split_once(':') else {
+        return false;
+    };
+    let mut scheme_chars = scheme.chars();
+    if !scheme_chars.next().is_some_and(|c| c.is_ascii_alphabetic())
+        || !scheme_chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+    {
+        return false;
+    }
+    let allowed = |c: char| {
+        c.is_ascii_alphanumeric()
+            || matches!(
+                c,
+                '-' | '.' | '_' | '~' | ':' | '/' | '?' | '#' | '@' | '!' | '$' | '&' | '\''
+                    | '(' | ')' | '*' | '+' | ',' | ';' | '=' | '%'
+            )
+    };
+    if !rest.chars().all(allowed) || rest.matches('#').count() > 1 {
+        return false;
+    }
+    let bytes = rest.as_bytes();
+    for (at, byte) in bytes.iter().enumerate() {
+        if *byte == b'%'
+            && !(at + 2 < bytes.len()
+                && bytes[at + 1].is_ascii_hexdigit()
+                && bytes[at + 2].is_ascii_hexdigit())
+        {
+            return false;
+        }
+    }
+    if let Some(after) = rest.strip_prefix("//") {
+        let end = after.find(['/', '?', '#']).unwrap_or(after.len());
+        let authority = &after[..end];
+        if authority.contains('@') {
+            return false;
+        }
+        let (host, port) = match authority.rsplit_once(':') {
+            Some((host, port)) => (host, Some(port)),
+            None => (authority, None),
+        };
+        if host.contains(':') || port.is_some_and(|port| !port.chars().all(|c| c.is_ascii_digit()))
+        {
+            return false;
+        }
+    }
+    true
 }
 
 /// The tokens of a small SPARQL subset: IRIs, variables, `{ } . *`, and words. Comments run from
@@ -6425,6 +6482,133 @@ mod fuzz {
         // The lone `<` and the cut-off IRI ending in a multibyte character that once panicked.
         assert!(sparql_tokens("SELECT ?x WHERE { ?x a <").is_none());
         assert!(sparql_tokens("SELECT ?x WHERE { ?x a <http://example.invalid/é").is_none());
+        // A prefix name that starts with a digit is a syntax error to the check.
+        assert!(
+            super::type_pattern(
+                "PREFIX 1: <https://example.invalid/> SELECT ?x WHERE { ?x a 1:Absent }"
+            )
+            .is_err()
+        );
+    }
+
+    /// Every question the gate reads as a type pattern, the check's parser (oxigraph, run by node
+    /// as the check runs it) must accept: the gate never passes a query the check rejects as a
+    /// query error. Edge cases of prefix names, local names, variables and IRIs, and mutated
+    /// fixture questions, are fed to both.
+    #[test]
+    fn questions_the_gate_reads_the_check_parses() {
+        let root = repo_root().expect("repo root");
+        let prefixes = [
+            "", "a", "A1", "ex", "1", "1a", "_a", "a_b", "a-b", "a-", "-a", "a.b", "é", "%41",
+        ];
+        let locals = [
+            "", "a", "1", "1a", "_a", "a.b", "a.", ".a", "-a", "a-", "a_b", "%41", "a%2", "é",
+            "a:b", "a\\-b", "a~b", "a#b", "Absent",
+        ];
+        let iris = [
+            "https://example.invalid/",
+            "https://example.invalid/#",
+            "https://example.invalid/a#b#c",
+            "urn:x",
+            "1urn:x",
+            "a+b.c-d:x",
+            "/rel:x",
+            "rel",
+            "http://h:80/",
+            "http://h:x/",
+            "http://u@h/",
+            "http://[::1]/",
+            "http://h/%zz",
+            "http://h/%4",
+            "http://h/%41",
+            "http://h/a b",
+            "http://h/é",
+            "http://h/a|b",
+            "http://h/a^b",
+            "http://h/a`b",
+            "http://h/a\\b",
+            "http://h/a{b",
+            "mailto:a@b",
+            "http:",
+            "http://",
+            "http:///x",
+            "x:",
+            "http://h:/",
+            "tag:a,b:c",
+            "http://h/~a!$&'()*+,;=:@",
+            "http://h/a?b?c",
+            "http://h/a#b?c",
+        ];
+        let variables = ["?x", "$x", "?1", "?_", "?a_b", "?é", "?a-b", "?", "?x."];
+        let mut candidates: Vec<String> = Vec::new();
+        for prefix in prefixes {
+            for local in locals {
+                for iri in iris {
+                    candidates.push(format!(
+                        "PREFIX {prefix}: <{iri}>\nSELECT ?x WHERE {{ ?x a {prefix}:{local} }}\n"
+                    ));
+                }
+            }
+        }
+        for iri in iris {
+            for variable in variables {
+                candidates.push(format!("SELECT {variable} WHERE {{ {variable} a <{iri}> . }}"));
+                candidates.push(format!(
+                    "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\n\
+                     select distinct * {{ {variable} rdf:type <{iri}> }}"
+                ));
+            }
+        }
+        let seeds = seeds(&root, &["rq"]);
+        let mut rng = Rng(0x51A7_C0DE);
+        for _ in 0..iterations() * 5 {
+            let pick = rng.below(seeds.len());
+            candidates.push(mutate(&mut rng, &seeds[pick]));
+        }
+        let accepted: Vec<&String> = candidates
+            .iter()
+            .filter(|text| super::type_pattern(text).is_ok())
+            .collect();
+        assert!(accepted.len() > 100, "too few accepted questions: {}", accepted.len());
+        let script = r#"
+            const { Store } = await import('oxigraph');
+            const queries = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
+            const store = new Store();
+            const verdicts = queries.map((query) => {
+                try {
+                    store.query(query, { results_format: 'application/sparql-results+json' });
+                    return null;
+                } catch (error) {
+                    return String(error);
+                }
+            });
+            process.stdout.write(JSON.stringify(verdicts));
+        "#;
+        let mut child = std::process::Command::new("node")
+            .args(["--input-type=commonjs", "-e"])
+            .arg(format!("(async () => {{ {script} }})().catch((e) => {{ console.error(e); process.exit(2); }});"))
+            .current_dir(root.join("packages/ontology"))
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .expect("node runs the check's query parser");
+        {
+            use std::io::Write as _;
+            let mut stdin = child.stdin.take().expect("stdin");
+            stdin
+                .write_all(serde_json::to_string(&accepted).unwrap().as_bytes())
+                .unwrap();
+        }
+        let output = child.wait_with_output().expect("node");
+        assert!(output.status.success(), "node failed");
+        let verdicts: Vec<Option<String>> = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(verdicts.len(), accepted.len());
+        let rejected: Vec<String> = accepted
+            .iter()
+            .zip(&verdicts)
+            .filter_map(|(query, verdict)| verdict.as_ref().map(|error| format!("{query:?}: {error}")))
+            .collect();
+        assert!(rejected.is_empty(), "the gate reads queries the check rejects:\n{}", rejected.join("\n"));
     }
 
     #[test]
