@@ -20,7 +20,9 @@ another registration ID: the manifest was renamed, changed format, or was chosen
 
 Beside the store, not inside it, is a cache: `<storeRoot>.registration-index/manifests-v1.jsonl` (for the default
 store, `$XDG_DATA_HOME/erden/store/v1.registration-index/`; directory 0700, file 0600). Each line is the JSON array
-`["<registrationId>","<pathStyle>","<manifestPath>"]`: the manifest a registration ID was derived from. It sits outside
+`["<registrationId>","<pathStyle>","<manifestPath>","<name>","<dev>","<ino>","<size>","<mode>","<mtimeNs>","<ctimeNs>"]`
+(all strings): the manifest a registration ID was derived from, and the proof, a file of that ID (`<name>` in
+`registrations/`) that decoded, with its identity as `lstat` reported it then. It sits outside
 the store root because every released CLI refuses an entry it does not know inside the store root, `registrations/` and
 `objects/`, and none of them lists the store root's parent.
 
@@ -28,7 +30,16 @@ A line proves itself. It is used only when `registrationIdFor(pathStyle, manifes
 swapped, truncated, corrupt or forged line either names the true manifest of its ID or is skipped: claiming a wrong
 manifest would take a SHA-256 preimage. The manifest fixes the project root (the marker decoder requires a
 registration's root to be its manifest's directory), and the ID is in every file name, so nothing a line says goes out
-of date, and prune leaves lines in place (a rewrite keeps only the IDs still in `registrations/` once the file has many
+of date, and prune leaves lines in place.
+
+A line saves the read only while its proof holds: the named file is in the listing and an `lstat` of it gives the same
+device, inode, size, mode, mtime and ctime. Registration files are written once and never changed in place, and any
+change to one (rewritten, replaced, chmod, a link added or removed) changes its ctime or inode, so a file whose identity
+still matches still decodes. When the proof does not hold, the ID's files are read exactly as with no cache, and a line
+with the new proof is appended. So whether an ID has a readable file, the only thing the cache answers, gets the same
+answer with or without it. A forged proof (only the user can write the cache) could at most suppress the warning about
+another project's unreadable registration; it changes no outcome. Lines with no proof or a malformed one are skipped
+(prune still leaves lines in place (a rewrite keeps only the IDs still in `registrations/` once the file has many
 more lines than that). The cache is read and written only through a directory and file that are not links, belong to
 the user and are not group- or world-writable (compared by identity after opening, `O_NOFOLLOW` where the platform has
 it); anything else reads as no cache. The cache is written only where a change can be made through the directory itself:
@@ -49,9 +60,10 @@ Every other command that touches registrations (`install`, `add`, `remove`, `upd
 refresh at the end of an install) lists the directory's names once, learns whose each registration ID is, and opens
 and authenticates only this project root's entries:
 
-1. Every ID in the listing gets its manifest from the cache, else by reading its files until one decodes under that ID
-   (a generation, a prune quarantine or a stage; any decodable file of the ID names its manifest), which is then
-   appended to the cache. Other projects' files are read only for an ID the cache does not know: once per ID.
+1. Every ID in the listing gets its manifest from the cache when the line's proof holds (one `lstat`), else by reading
+   its files until one decodes under that ID (a generation, a prune quarantine or a stage; any decodable file of the ID
+   names its manifest), which is then appended to the cache with that file as its proof. Other projects' files are read
+   only for an ID the cache cannot prove: once per ID, and again only after one of its files changes.
 2. This root's IDs are the five default manifest names' (`erden.config.json`, `.jsonc`, `.yml`, `.yaml`, `.toml`), the
    selected manifest's, and every ID whose manifest is in this root (chosen with `--config`, renamed or removed since).
    Every `previous` link of this root's generations adds its ID too, so a predecessor under another root refuses as
@@ -72,11 +84,11 @@ busy, and a portable-name collision still refuses. The head is chosen from those
 read an install do not read registrations.
 
 The outcome of a refresh (success or refusal, its code, the generation written and its `previous`) is the same with
-the cache present, absent, stale or garbage, and on every platform; only the time differs, and which ignored files are
-warned about (a file the cache lets the refresh skip is never opened, so never found unreadable).
+the cache present, absent, stale or garbage, and on every platform, and so are the warnings about ignored registrations;
+only the time differs.
 `packages/project/test/store-registration-scope.test.ts` checks this with a property test that damages the cache
-between refreshes (deleted, truncated, corrupted, swapped, duplicated, forged and garbage lines, a deleted file),
-sometimes corrupts a registration of either project, and compares every outcome of a store that writes the cache
+between refreshes (deleted, truncated, corrupted, swapped, duplicated, forged and garbage lines, a stale proof, a deleted file),
+sometimes corrupts a registration of either project, and compares every outcome and every warning of a store that writes the cache
 (Linux) and one that only reads it (macOS, Windows) with a store that has no cache.
 
 Residual risk: a project registered only under an unusual `--config` name whose head later becomes corrupt. A
@@ -91,7 +103,10 @@ generations, and noticing one another process (a released CLI, or a concurrent i
 just wrote, needs the names. The refresh lists the directory at its existing checkpoints: the scan, the boundary
 comparison (which now also serves the head's portable-name check, one listing fewer than before), and the per-step
 portable-name rechecks of a publication. Each costs a few milliseconds at 2,000 entries.
-`bench/store-registrations/run.mjs` measures install time with 0 and 2,000 unrelated registrations. Removing the
+`bench/store-registrations/run.mjs` measures install time with 0 and 2,000 unrelated registrations (on one Linux
+host under load: a repeat install took 767 and 971 ms, one that registers a new generation 801 and 1,168 ms, and the
+first install, which reads every unrelated registration once, 1,686 ms; checking the proofs, 64 `lstat` calls at a
+time, costs about 90 ms of that at 2,000). Removing the
 listing would take a per-root layout inside the store, which released CLIs refuse.
 
 ## Concurrency
@@ -146,7 +161,8 @@ reasoner than this tree, so it is not run. Deleting the cache directory is alway
 ## Rust port
 
 `native-store` (branch `rust/store-commands`) must implement the same thing: the same cache path and line format,
-verified the same way (a line counts only when the ID is the digest of its manifest path), the same per-project
+verified the same way (a line counts only when the ID is the digest of its manifest path and its proof still matches
+the named file's `lstat`), the same per-project
 lookup, the same rule for unreadable registrations (refuse under an ID the invocation computes, otherwise ignore with
 the warning) and boundary check for refresh, the same recovery of an abandoned administration stage,
 and the full scan for status and prune. The cross-implementation diff (`bench/cli/diff.mjs`) should cover a store with

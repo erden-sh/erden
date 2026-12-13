@@ -199,13 +199,23 @@ function indexPath(project: Fixture): string {
     return join(`${project.storeRoot}.registration-index`, INDEX_FILE);
 }
 
-/** The registration index lines: a cache beside the store, never inside it. */
+/**
+ * The registration index lines: a cache beside the store, never inside it. Each is `[id, pathStyle, manifestPath]`
+ * followed by the proof (a file of the ID that decoded, by name and identity); this returns the first three fields.
+ */
 async function readIndex(project: Fixture): Promise<ReadonlyArray<string>> {
     const text = await fs.readFile(indexPath(project), 'utf8');
-    return text.split('\n').filter((line) => line.length > 0);
+    return text
+        .split('\n')
+        .filter((line) => line.length > 0)
+        .map((line) => {
+            const entry = JSON.parse(line) as unknown[];
+            expect(entry).toHaveLength(10);
+            return JSON.stringify(entry.slice(0, 3));
+        });
 }
 
-/** The index line of a registration ID whose manifest is `manifestPath`. */
+/** The first three fields of the index line of a registration ID whose manifest is `manifestPath`. */
 function indexLine(manifestPath: string): string {
     return JSON.stringify([registrationIdFor(PATH_STYLE, manifestPath), PATH_STYLE, manifestPath]);
 }
@@ -649,8 +659,12 @@ describe('the registration index changes only how long a lookup takes', () => {
             for (const directory of ['indexed', 'read-only', 'oracle']) {
                 await fs.mkdir(join(project.root, directory), { mode: 0o700 });
             }
-            const store = warningStore().store;
-            const readOnlyStore = unanchoredStore();
+            // Each store's warnings are compared too: which unreadable registrations a refresh warns about never
+            // depends on the index either.
+            const indexedWarnings = warningStore();
+            const oracleWarnings = warningStore();
+            const readOnlyWarnings: string[] = [];
+            const readOnlyStore = unanchoredStore(readOnlyWarnings);
             const stores = [indexed, readOnly, oracle];
             const next = random(seed);
             function pick<A>(values: ReadonlyArray<A>): A {
@@ -671,6 +685,7 @@ describe('the registration index changes only how long a lookup takes', () => {
                     'swap-lines',
                     'duplicate-line',
                     'forge-line',
+                    'stale-proof',
                     'garbage-line',
                     'delete-file',
                 ] as const);
@@ -704,9 +719,7 @@ describe('the registration index changes only how long a lookup takes', () => {
                         const parsed = lines.flatMap((value) => {
                             try {
                                 const entry = JSON.parse(value) as unknown;
-                                return Array.isArray(entry) && entry.length === 3
-                                    ? [entry as [string, string, string]]
-                                    : [];
+                                return Array.isArray(entry) && entry.length === 10 ? [entry as string[]] : [];
                             } catch {
                                 return [];
                             }
@@ -714,8 +727,20 @@ describe('the registration index changes only how long a lookup takes', () => {
                         for (const [position, entry] of parsed.entries()) {
                             const donor = parsed[(position + 1 + Math.floor(next() * parsed.length)) % parsed.length];
                             if (donor !== undefined) {
-                                lines.push(JSON.stringify([entry[0], donor[1], donor[2]]));
+                                lines.push(JSON.stringify([entry[0], ...donor.slice(1)]));
                             }
+                        }
+                        break;
+                    }
+                    case 'stale-proof': {
+                        // A line whose proof no longer matches its file (another ctime): the ID's files are read.
+                        try {
+                            const entry = JSON.parse(lines[line] ?? '') as unknown;
+                            if (Array.isArray(entry) && entry.length === 10) {
+                                lines[line] = JSON.stringify([...entry.slice(0, 9), '1']);
+                            }
+                        } catch {
+                            /* not a line: nothing to change */
                         }
                         break;
                     }
@@ -776,8 +801,11 @@ describe('the registration index changes only how long a lookup takes', () => {
                     await fs.copyFile(indexFile, join(readOnlyIndex, INDEX_FILE));
                     await fs.chmod(join(readOnlyIndex, INDEX_FILE), 0o600);
                 }
+                for (const warnings of [indexedWarnings.warnings, oracleWarnings.warnings, readOnlyWarnings]) {
+                    warnings.splice(0);
+                }
                 const actual = await refreshOutcome(
-                    store,
+                    indexedWarnings.store,
                     refreshInput({ ...target, storeRoot: indexed.storeRoot }, manifest, manifestSha256),
                 );
                 const readOnlyActual = await refreshOutcome(
@@ -785,11 +813,17 @@ describe('the registration index changes only how long a lookup takes', () => {
                     refreshInput({ ...target, storeRoot: readOnly.storeRoot }, manifest, manifestSha256),
                 );
                 const expected = await refreshOutcome(
-                    store,
+                    oracleWarnings.store,
                     refreshInput({ ...target, storeRoot: oracle.storeRoot }, manifest, manifestSha256),
                 );
                 expect(actual, `step ${String(step)} after ${kind}`).toEqual(expected);
                 expect(readOnlyActual, `step ${String(step)} after ${kind}, read-only index`).toEqual(expected);
+                expect(indexedWarnings.warnings, `step ${String(step)} after ${kind}: warnings`).toEqual(
+                    oracleWarnings.warnings,
+                );
+                expect(readOnlyWarnings, `step ${String(step)} after ${kind}: read-only warnings`).toEqual(
+                    oracleWarnings.warnings,
+                );
                 if (!damaged.registrations) {
                     for (const fixture_ of stores) {
                         for (const root of [project.projectRoot, other.projectRoot]) {
@@ -919,6 +953,45 @@ describe('the registration index changes only how long a lookup takes', () => {
         expect(warnings).toEqual([
             expect.stringContaining(`${foreign.registrationId}.${foreign.generationSha256}.json`),
         ]);
+    });
+
+    it("warns about another project's unreadable registration whether or not the index names it", async () => {
+        const project = await fixture('erden-store-scope-warning-');
+        const other = await otherProject(project);
+        const results = [];
+        for (const index of ['present', 'absent']) {
+            const run = { ...project, storeRoot: join(project.root, index, 'v1') };
+            const runOther = { ...other, storeRoot: run.storeRoot };
+            await fs.mkdir(join(project.root, index), { mode: 0o700 });
+            await Effect.runPromise(makeLocalPackageStore().refreshProjectReference(refreshInput(run)));
+            const registered = await Effect.runPromise(
+                makeLocalPackageStore().refreshProjectReference(refreshInput(runOther)),
+            );
+            // A refresh of this project learns (and, on Linux, indexes) the other project's registration.
+            await Effect.runPromise(makeLocalPackageStore().refreshProjectReference(refreshInput(run)));
+            if (INDEX_WRITTEN && index === 'present') {
+                expect(await readIndex(run)).toContain(indexLine(join(other.projectRoot, 'erden.config.json')));
+            }
+            await overwrite(
+                join(
+                    run.storeRoot,
+                    'registrations',
+                    `${registered.registrationId}.${registered.generationSha256}.json`,
+                ),
+                '{}\n',
+            );
+            if (index === 'absent') {
+                await fs.rm(`${run.storeRoot}.registration-index`, { recursive: true, force: true });
+            }
+            const warned = warningStore();
+            const outcome = await Effect.runPromise(warned.store.refreshProjectReference(refreshInput(run)));
+            results.push({ status: outcome.status, warnings: warned.warnings });
+        }
+        expect(results[0]).toMatchObject({
+            status: 'hit',
+            warnings: [expect.stringContaining('ignoring the unreadable')],
+        });
+        expect(results[1]).toEqual(results[0]);
     });
 
     // Linux only: macOS and Windows file systems usually cannot hold both names.

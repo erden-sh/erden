@@ -1542,6 +1542,81 @@ interface RegistrationOwner {
     readonly pathStyle: 'posix' | 'win32';
     readonly manifestPath: string;
     readonly rootKey: string;
+    /** A file of the ID that decoded, as lstat saw it then; an index line counts only while it is unchanged. */
+    readonly proof?: RegistrationProof;
+}
+
+/**
+ * A registration file that decoded under its ID, by name and identity. Registration files are written once and never
+ * changed in place; any change to one (rewritten, replaced, chmod, another link) changes its ctime or inode, so a file
+ * with this identity still decodes. A forged proof can only skip a read that would have found another readable file
+ * or warned about an unreadable one: it never changes an outcome (see scanProjectRegistrations).
+ */
+/** How many index proofs are checked at once (lstat calls in flight). */
+const REGISTRATION_PROOF_BATCH = 64;
+
+interface RegistrationProof {
+    readonly name: string;
+    readonly dev: string;
+    readonly ino: string;
+    readonly size: string;
+    readonly mode: string;
+    readonly mtimeNs: string;
+    readonly ctimeNs: string;
+}
+
+function registrationProofFor(name: string, stats: BigIntStats): RegistrationProof {
+    return Object.freeze({
+        name,
+        dev: stats.dev.toString(10),
+        ino: stats.ino.toString(10),
+        size: stats.size.toString(10),
+        mode: stats.mode.toString(10),
+        mtimeNs: stats.mtimeNs.toString(10),
+        ctimeNs: stats.ctimeNs.toString(10),
+    });
+}
+
+function registrationProofHolds(proof: RegistrationProof, stats: BigIntStats | null): boolean {
+    return (
+        stats !== null &&
+        stats.isFile() &&
+        !stats.isSymbolicLink() &&
+        stats.dev.toString(10) === proof.dev &&
+        stats.ino.toString(10) === proof.ino &&
+        stats.size.toString(10) === proof.size &&
+        stats.mode.toString(10) === proof.mode &&
+        stats.mtimeNs.toString(10) === proof.mtimeNs &&
+        stats.ctimeNs.toString(10) === proof.ctimeNs
+    );
+}
+
+/** The proof fields of an index line, when they are well formed and name a file of `registrationId`. */
+function registrationProofFromLine(registrationId: string, fields: ReadonlyArray<unknown>): RegistrationProof | null {
+    if (fields.length !== 7 || fields.some((field) => typeof field !== 'string')) {
+        return null;
+    }
+    const [name, dev, ino, size, mode, mtimeNs, ctimeNs] = fields as ReadonlyArray<string>;
+    const match =
+        REGISTRATION_FINAL.exec(name as string) ??
+        REGISTRATION_PRUNE.exec(name as string) ??
+        REGISTRATION_STAGE.exec(name as string);
+    if (
+        match === null ||
+        match[1] !== registrationId ||
+        [dev, ino, size, mode, mtimeNs, ctimeNs].some((v) => !/^[0-9]{1,40}$/u.test(v as string))
+    ) {
+        return null;
+    }
+    return Object.freeze({
+        name: name as string,
+        dev: dev as string,
+        ino: ino as string,
+        size: size as string,
+        mode: mode as string,
+        mtimeNs: mtimeNs as string,
+        ctimeNs: ctimeNs as string,
+    });
 }
 
 /** The owner of `registrationId` when `manifestPath` is its preimage; otherwise null. */
@@ -1629,12 +1704,19 @@ async function readRegistrationIndex(
             } catch {
                 continue;
             }
-            if (!Array.isArray(value) || value.length !== 3 || typeof value[0] !== 'string' || !SHA256.test(value[0])) {
+            if (
+                !Array.isArray(value) ||
+                (value.length !== 3 && value.length !== 10) ||
+                typeof value[0] !== 'string' ||
+                !SHA256.test(value[0])
+            ) {
                 continue;
             }
             const owner = registrationOwnerFor(value[0], value[1], value[2]);
-            if (owner !== null) {
-                owners.set(value[0], owner);
+            const proof = value.length === 10 ? registrationProofFromLine(value[0], value.slice(3)) : null;
+            if (owner !== null && proof !== null) {
+                // The latest proven line of an ID wins; a line without a proof saves no read, so it adds nothing.
+                owners.set(value[0], Object.freeze({ ...owner, proof }));
             }
         }
         return { owners, lines: lines.length, oversized: false };
@@ -1786,9 +1868,23 @@ async function writeRegistrationIndex(
             return;
         }
         const text = entries
-            .map(
-                ([registrationId, owner]) =>
-                    `${JSON.stringify([registrationId, owner.pathStyle, owner.manifestPath])}\n`,
+            .flatMap(([registrationId, owner]) =>
+                owner.proof === undefined
+                    ? []
+                    : [
+                          `${JSON.stringify([
+                              registrationId,
+                              owner.pathStyle,
+                              owner.manifestPath,
+                              owner.proof.name,
+                              owner.proof.dev,
+                              owner.proof.ino,
+                              owner.proof.size,
+                              owner.proof.mode,
+                              owner.proof.mtimeNs,
+                              owner.proof.ctimeNs,
+                          ])}\n`,
+                      ],
             )
             .join('');
         await writeAll(operations, handle, new TextEncoder().encode(text));
@@ -1870,7 +1966,7 @@ async function learnRegistrationOwner(
                     ? registrationOwnerFor(registrationId, marker.pathStyle, marker.manifestPath)
                     : null;
             if (owner !== null) {
-                return owner;
+                return Object.freeze({ ...owner, proof: registrationProofFor(name, read.stats) });
             }
         } catch {
             /* unreadable: try the ID's next file */
@@ -1893,9 +1989,34 @@ async function registrationOwners(
     const index = await readRegistrationIndex(operations, storeRoot);
     const owners = new Map<string, RegistrationOwner>();
     const learned: Array<readonly [string, RegistrationOwner]> = [];
+    // An index line saves the read only while the file it proves is unchanged: then that file still decodes, as the
+    // read would find. Otherwise the ID's files are read, exactly as with no index, so which IDs have an owner (and so
+    // which unreadable files are warned about) never depends on the index. The proofs are checked a batch at a time.
+    const proven = new Set<string>();
+    const candidates = [...groups].filter(([registrationId, names]) => {
+        const proof = index.owners.get(registrationId)?.proof;
+        return proof !== undefined && names.includes(proof.name);
+    });
+    for (let start = 0; start < candidates.length; start += REGISTRATION_PROOF_BATCH) {
+        const batch = candidates.slice(start, start + REGISTRATION_PROOF_BATCH);
+        const holds = await Promise.all(
+            batch.map(async ([registrationId]) => {
+                const proof = index.owners.get(registrationId)?.proof as RegistrationProof;
+                return registrationProofHolds(
+                    proof,
+                    await lstatOrNull(operations, join(registrationsRoot, proof.name)),
+                );
+            }),
+        );
+        for (const [position, [registrationId]] of batch.entries()) {
+            if (holds[position] === true) {
+                proven.add(registrationId);
+            }
+        }
+    }
     for (const [registrationId, names] of groups) {
         const known = index.owners.get(registrationId);
-        if (known !== undefined) {
+        if (known !== undefined && proven.has(registrationId)) {
             owners.set(registrationId, known);
             continue;
         }
@@ -1919,8 +2040,6 @@ interface ProjectRegistrationScan extends RegistrationScan {
     readonly registrationIds: ReadonlyArray<string>;
     /** Every registrations/ entry of those IDs, sorted: compared again at the refresh boundary. */
     readonly names: ReadonlyArray<string>;
-    /** Whether the selected manifest's registration ID already had a known owner (so the writer need not index it). */
-    readonly registrationOwnerKnown: boolean;
     /** Damaged entries ignored because their IDs are not ones this invocation computes (warned about once). */
     readonly ignoredNames: ReadonlyArray<string>;
 }
@@ -2012,6 +2131,7 @@ async function scanProjectRegistrations(
         if (
             !isComputed &&
             group.length > 0 &&
+            !owners.has(registrationId) &&
             (await learnRegistrationOwner(operations, registrationsRoot, registrationId, group)) === null
         ) {
             unconfirmed.add(registrationId);
@@ -2084,7 +2204,6 @@ async function scanProjectRegistrations(
             .filter((registrationId) => !unconfirmed.has(registrationId))
             .sort(compareCodePoints),
         names: names.sort(compareCodePoints),
-        registrationOwnerKnown: owners.has(selectedId),
         ignoredNames: [...ignored].sort(compareCodePoints),
     });
 }
@@ -2271,14 +2390,11 @@ async function terminalRegistrationHead(
         .filter(([registrationId]) => scanned.has(registrationId))
         .flatMap(([, names]) => names)
         .sort(compareCodePoints);
-    // This root's IDs the scan did not read, confirmed by reading one file (an index line alone decides nothing).
+    // This root's IDs the scan did not read: an owner is known only from a file that decodes (read now, or proven
+    // unchanged since it decoded), so an index line alone decides nothing.
     let unscannedOwn = false;
-    for (const [registrationId, names] of groups) {
-        if (
-            !scanned.has(registrationId) &&
-            owners.get(registrationId)?.rootKey === rootKey &&
-            (await learnRegistrationOwner(operations, registrationsRoot, registrationId, names)) !== null
-        ) {
+    for (const [registrationId] of groups) {
+        if (!scanned.has(registrationId) && owners.get(registrationId)?.rootKey === rootKey) {
             unscannedOwn = true;
             break;
         }
@@ -3011,10 +3127,6 @@ async function refreshProjectReferencePromise(
     await assertNoPortableSibling(operations, input.storeRoot, adminStageName, false, 'STORE_REPAIR_REQUIRED');
     await assertNoPortableSibling(operations, input.storeRoot, STORE_ADMIN_MARKER, false, 'STORE_REPAIR_REQUIRED');
     const owner = registrationOwnerFor(registrationId, pathStyle, manifestReal);
-    if (!scan.registrationOwnerKnown && owner !== null) {
-        // So other projects' refreshes need not read this generation to learn whose it is.
-        await writeRegistrationIndex(operations, input.storeRoot, [[registrationId, owner] as const]);
-    }
     let stage: Awaited<ReturnType<typeof writeVerifiedFile>> | undefined;
     let adminStage: Awaited<ReturnType<typeof writeVerifiedFile>> | undefined;
     let admin: RegistrationAdminMarker | undefined;
@@ -3193,6 +3305,14 @@ async function refreshProjectReferencePromise(
             stage.identity,
             true,
         );
+        // So other projects' refreshes need not read this generation to learn whose it is: the final as it is now,
+        // with its stage removed (which changed its ctime).
+        const publishedStats = await lstatOrNull(operations, finalPath);
+        if (owner !== null && publishedStats !== null) {
+            await writeRegistrationIndex(operations, input.storeRoot, [
+                [registrationId, Object.freeze({ ...owner, proof: registrationProofFor(finalName, publishedStats) })],
+            ]);
+        }
         return deepFreeze({
             status: 'registered',
             registrationId,
