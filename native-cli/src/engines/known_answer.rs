@@ -12,6 +12,7 @@ use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
@@ -110,39 +111,97 @@ pub fn fixture(distribution: &Path, answer: &KnownAnswer) -> Option<()> {
     (format!("sha256:{}", hex(&Sha256::digest(&bytes))) == answer.fixture_sha256).then_some(())
 }
 
-/// Spawns `binary` (the platform package's, by its real path) with the request on standard input: it answers the
-/// pinned bytes, with nothing on standard error and exit status 0, in under half the resolver's timeout.
-pub fn passes(package: &Path, binary: &str, answer: &KnownAnswer) -> Option<()> {
-    let binary = fs::canonicalize(package.join(binary)).ok()?;
-    let started = Instant::now();
-    let mut child = Command::new(&binary)
+/// What a bounded run of a child gave: its exit status and everything it wrote.
+pub struct Ran {
+    pub status: std::process::ExitStatus,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+}
+
+/// Runs `command` with `input` on its standard input and waits at most `limit` for it to exit with both output pipes
+/// closed. Past the deadline the child is killed and reaped and the run is None, as is any failure to spawn, write
+/// or read. Each pipe is drained by a thread of its own, so a child that fills one pipe while the front reads the
+/// other cannot stall the run, and a thread left blocked by a grandchild holding a pipe open is not waited for.
+pub fn run_bounded(mut command: Command, input: &[u8], limit: Duration) -> Option<Ran> {
+    let deadline = Instant::now() + limit;
+    let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .ok()?;
     let (stdin, stdout, stderr) = (child.stdin.take(), child.stdout.take(), child.stderr.take());
-    let request = answer.request.as_bytes();
-    let outcome = std::thread::scope(|scope| {
-        let writer = scope.spawn(move || stdin?.write_all(request).ok());
-        let errors = scope.spawn(move || {
-            let mut bytes = Vec::new();
-            stderr?.read_to_end(&mut bytes).ok().map(|_| bytes)
-        });
-        let mut output = Vec::new();
-        let read = stdout?.read_to_end(&mut output).ok();
-        Some((read, output, writer.join().ok()?, errors.join().ok()?))
+    let (sender, receiver) = mpsc::channel::<(u8, Option<Vec<u8>>)>();
+    let input = input.to_vec();
+    let written = sender.clone();
+    std::thread::spawn(move || {
+        let ok = stdin.and_then(|mut pipe| pipe.write_all(&input).ok());
+        let _ = written.send((0, ok.map(|()| Vec::new())));
     });
-    let status = child.wait().ok()?;
-    let (read, output, written, errors) = outcome?;
-    let in_time = started.elapsed() < Duration::from_millis(answer.timeout_milliseconds / 2);
-    (read.is_some()
-        && written.is_some()
-        && errors.is_some_and(|errors| errors.is_empty())
-        && in_time
-        && status.success()
-        && output.len() == answer.response_bytes
-        && format!("sha256:{}", hex(&Sha256::digest(&output))) == answer.response_sha256)
+    for (index, pipe) in [
+        (1u8, stdout.map(|p| Box::new(p) as Box<dyn Read + Send>)),
+        (2u8, stderr.map(|p| Box::new(p) as Box<dyn Read + Send>)),
+    ] {
+        let sender = sender.clone();
+        std::thread::spawn(move || {
+            let bytes = pipe.and_then(|mut pipe| {
+                let mut bytes = Vec::new();
+                pipe.read_to_end(&mut bytes).ok().map(|_| bytes)
+            });
+            let _ = sender.send((index, bytes));
+        });
+    }
+    drop(sender);
+    let mut parts: [Option<Option<Vec<u8>>>; 3] = [None, None, None];
+    let mut finished = || -> Option<()> {
+        while parts.iter().any(Option::is_none) {
+            let remaining = deadline.checked_duration_since(Instant::now())?;
+            let (index, bytes) = receiver.recv_timeout(remaining).ok()?;
+            parts[usize::from(index)] = Some(bytes);
+        }
+        Some(())
+    };
+    let drained = finished();
+    let status = drained.and_then(|()| {
+        loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break Some(status),
+                Ok(None) if Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+                _ => break None,
+            }
+        }
+    });
+    let Some(status) = status else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return None;
+    };
+    let [written, stdout, stderr] = parts;
+    written??;
+    Some(Ran {
+        status,
+        stdout: stdout??,
+        stderr: stderr??,
+    })
+}
+
+/// Spawns `binary` (the platform package's, by its real path) with the request on standard input: it answers the
+/// pinned bytes, with nothing on standard error and exit status 0, within half the resolver's timeout (10 s for the
+/// reasoner, 30 s for SHACL). Past that the engine is killed and the command handed off, so the CLI runs its own test
+/// to its own limit and reports what it finds; the front never reports a failed or slow engine itself.
+pub fn passes(package: &Path, binary: &str, answer: &KnownAnswer) -> Option<()> {
+    let binary = fs::canonicalize(package.join(binary)).ok()?;
+    let ran = run_bounded(
+        Command::new(&binary),
+        answer.request.as_bytes(),
+        Duration::from_millis(answer.timeout_milliseconds / 2),
+    )?;
+    (ran.status.success()
+        && ran.stderr.is_empty()
+        && ran.stdout.len() == answer.response_bytes
+        && format!("sha256:{}", hex(&Sha256::digest(&ran.stdout))) == answer.response_sha256)
         .then_some(())
 }
 
@@ -151,7 +210,39 @@ mod tests {
     use std::fs;
     use std::path::Path;
 
-    use super::{Resolved, resolved_from_release, resolved_from_script};
+    use std::process::Command;
+    use std::time::{Duration, Instant};
+
+    use super::{Resolved, resolved_from_release, resolved_from_script, run_bounded};
+
+    /// An engine that stalls with its pipes open is killed at the deadline, and so is one that closes its pipes and
+    /// keeps running; a prompt one answers.
+    #[test]
+    fn enforces_the_deadline() {
+        let limit = Duration::from_millis(300);
+        for script in [
+            "sleep 3",
+            "exec >&- 2>&-; sleep 3",
+            "cat >/dev/null; sleep 3 & wait",
+        ] {
+            let mut command = Command::new("/bin/sh");
+            command.args(["-c", script]);
+            let started = Instant::now();
+            assert!(
+                run_bounded(command, b"request", limit).is_none(),
+                "{script}"
+            );
+            assert!(started.elapsed() < Duration::from_secs(5), "{script}");
+        }
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", "cat; printf err >&2"]);
+        let ran = run_bounded(command, b"request", Duration::from_secs(10)).unwrap();
+        assert!(ran.status.success());
+        assert_eq!(
+            (ran.stdout.as_slice(), ran.stderr.as_slice()),
+            (&b"request"[..], &b"err"[..])
+        );
+    }
 
     fn package(path: &Path) {
         fs::create_dir_all(path).unwrap();

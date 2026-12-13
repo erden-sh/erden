@@ -64,7 +64,8 @@ mod healthy {
     use std::io::Read;
     use std::os::unix::fs::PermissionsExt;
     use std::path::PathBuf;
-    use std::process::{Command, Stdio};
+    use std::process::Command;
+    use std::time::Duration;
 
     use crate::engines::known_answer::{self, Resolved};
     use crate::generated::doctor::REQUIRED_NODE_VERSION;
@@ -137,12 +138,10 @@ mod healthy {
         if !glibc_x86_64(&header)? {
             return None;
         }
-        let output = Command::new(&node)
-            .arg("--version")
-            .stdin(Stdio::null())
-            .stderr(Stdio::null())
-            .output()
-            .ok()?;
+        let mut command = Command::new(&node);
+        command.arg("--version");
+        // Bounded like the known answers: a node that does not answer promptly is the CLI's to report.
+        let output = known_answer::run_bounded(command, b"", Duration::from_secs(5))?;
         (output.status.success()
             && output.stdout == format!("v{REQUIRED_NODE_VERSION}\n").as_bytes())
         .then_some(())
