@@ -1,6 +1,6 @@
 // native-cli/src/generated/lint.rs: what `erden lint` prints when it finds no manifest to lint
 // (packages/project/src/manifest/discovery.ts and packages/project/src/lint).
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 /** The message of what `call` throws. */
 function thrown(call) {
@@ -17,7 +17,8 @@ export async function render({ repository, load, rustRaw, HEADER }) {
     const project = await load('packages/project/dist/index.js');
     const { Effect } = await load('packages/project/node_modules/effect/dist/index.js');
     // The error the lint service reports for a manifest it cannot find, by running it where there is none.
-    const missing = join('/var/empty', 'erden-native-cli-generator', 'missing');
+    // resolve, as discoverManifest does: on Windows it adds the drive, which join would leave out.
+    const missing = resolve('/var/empty', 'erden-native-cli-generator', 'missing');
     const error = await Effect.runPromise(Effect.flip(project.nodeLintProjectService.lint({ from: missing })));
     const notFound = new contracts.ManifestNotFoundError(missing, contracts.MANIFEST_FILENAMES).message;
     if (!(error instanceof project.LintProjectError) || error.details.length !== 1 || error.details[0] !== notFound) {
