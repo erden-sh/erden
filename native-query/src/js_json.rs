@@ -52,7 +52,11 @@ impl Json {
     /// that is not JSON). An object keeps its keys' first positions; a repeated key takes the last value, as
     /// `JSON.parse` does.
     pub fn parse(text: &str) -> Option<Self> {
-        let mut parser = JsonParser { bytes: text.as_bytes(), text, index: 0 };
+        let mut parser = JsonParser {
+            bytes: text.as_bytes(),
+            text,
+            index: 0,
+        };
         let value = parser.value(0)?;
         parser.blank();
         (parser.index == parser.bytes.len()).then_some(value)
@@ -68,7 +72,11 @@ impl Json {
             Self::Array(items) => format!("[{}]", items.iter().map(Self::compact).collect::<Vec<_>>().join(",")),
             Self::Object(entries) => format!(
                 "{{{}}}",
-                entries.iter().map(|(key, value)| format!("{}:{}", quote(key), value.compact())).collect::<Vec<_>>().join(",")
+                entries
+                    .iter()
+                    .map(|(key, value)| format!("{}:{}", quote(key), value.compact()))
+                    .collect::<Vec<_>>()
+                    .join(",")
             ),
         }
     }
@@ -129,7 +137,11 @@ struct JsonParser<'a> {
 
 impl JsonParser<'_> {
     fn blank(&mut self) {
-        while self.bytes.get(self.index).is_some_and(|byte| matches!(byte, b' ' | b'\t' | b'\n' | b'\r')) {
+        while self
+            .bytes
+            .get(self.index)
+            .is_some_and(|byte| matches!(byte, b' ' | b'\t' | b'\n' | b'\r'))
+        {
             self.index += 1;
         }
     }

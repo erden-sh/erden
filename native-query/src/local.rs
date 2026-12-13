@@ -73,7 +73,10 @@ pub fn refusal(stderr: String, code: &'static str, detail: Option<&str>) -> Answ
     Answer::Failure(Failure {
         stderr,
         code,
-        message: detail.map_or_else(|| "Erden query refused".into(), |detail| format!("Erden query refused: {detail}")),
+        message: detail.map_or_else(
+            || "Erden query refused".into(),
+            |detail| format!("Erden query refused: {detail}"),
+        ),
         rendered: match detail {
             None => format!("Erden query refused [{code}]\n"),
             Some(detail) => format!("Erden query refused [{code}: {}]\n", terminal_text(detail)),
@@ -116,24 +119,40 @@ pub fn check(bytes: &[u8], options: &LocalQueryOptions) -> Option<Result<Checked
     }
     // `new TextDecoder('utf-8', { fatal: true })`: strict, one leading BOM removed.
     let Ok(text) = std::str::from_utf8(bytes) else {
-        return Some(Err(refusal(String::new(), "LOCAL_QUERY_INVALID", Some("the query is not UTF-8"))));
+        return Some(Err(refusal(
+            String::new(),
+            "LOCAL_QUERY_INVALID",
+            Some("the query is not UTF-8"),
+        )));
     };
     let text = text.strip_prefix('\u{feff}').unwrap_or(text).to_owned();
     let scan = scan_sparql_query(&text);
     if scan.form == Some(Form::Update) {
         let detail = "local query runs queries, not SPARQL Update";
-        return Some(Err(refusal(String::new(), "LOCAL_QUERY_UPDATE_FORBIDDEN", Some(detail))));
+        return Some(Err(refusal(
+            String::new(),
+            "LOCAL_QUERY_UPDATE_FORBIDDEN",
+            Some(detail),
+        )));
     }
     if scan.service {
         let detail = "local query never reaches the network (SERVICE)";
-        return Some(Err(refusal(String::new(), "LOCAL_QUERY_SERVICE_FORBIDDEN", Some(detail))));
+        return Some(Err(refusal(
+            String::new(),
+            "LOCAL_QUERY_SERVICE_FORBIDDEN",
+            Some(detail),
+        )));
     }
     let Some(format) = engine_format(options.output, scan.form) else {
         let detail = format!(
             "--{} holds SELECT and ASK answers; CONSTRUCT and DESCRIBE print N-Triples or --json",
             options.output.flag()
         );
-        return Some(Err(refusal(String::new(), "LOCAL_QUERY_FORMAT_UNSUITED", Some(&detail))));
+        return Some(Err(refusal(
+            String::new(),
+            "LOCAL_QUERY_FORMAT_UNSUITED",
+            Some(&detail),
+        )));
     };
     let refused = registry_refusal(&text);
     let mut stderr = String::new();
@@ -146,7 +165,13 @@ pub fn check(bytes: &[u8], options: &LocalQueryOptions) -> Option<Result<Checked
             terminal_text(reason)
         ));
     }
-    Some(Ok(Checked { text, form: scan.form, format, refusal: refused, stderr }))
+    Some(Ok(Checked {
+        text,
+        form: scan.form,
+        format,
+        refusal: refused,
+        stderr,
+    }))
 }
 
 /// The rest of `runLocalQueryCommand`: the project's dataset, the query, and its answer as the CLI prints it.
@@ -158,7 +183,13 @@ pub fn run_query(
     options: &LocalQueryOptions,
     worker: &WorkerCommand,
 ) -> Result<Answer, Refusal> {
-    let Checked { text, form, format, refusal: refused, mut stderr } = checked;
+    let Checked {
+        text,
+        form,
+        format,
+        refusal: refused,
+        mut stderr,
+    } = checked;
     let prepared = prepare(root, dataset)?;
     if prepared.entailed_unavailable {
         let reasons: Vec<String> = prepared
@@ -167,8 +198,16 @@ pub fn run_query(
             .filter(|reason| matches!(reason, Reason::EntailmentUnavailable { .. }))
             .map(reason_text)
             .collect();
-        stderr.push_str(&format!("Erden query has no entailed answer: {}\n{}", reasons.join("; "), label_lines(&prepared)));
-        return Ok(Answer::Output(CommandOutput { stdout: String::new(), stderr, exit: exit::PARTIAL }));
+        stderr.push_str(&format!(
+            "Erden query has no entailed answer: {}\n{}",
+            reasons.join("; "),
+            label_lines(&prepared)
+        ));
+        return Ok(Answer::Output(CommandOutput {
+            stdout: String::new(),
+            stderr,
+            exit: exit::PARTIAL,
+        }));
     }
     let data = &prepared.project.dataset;
     let query = Query {
@@ -177,10 +216,15 @@ pub fn run_query(
         named_graphs: data.named_graphs.clone(),
         format,
     };
-    let outcome = run_batch(worker, &data.nquads, std::slice::from_ref(&query), options.timeout_seconds * 1000)
-        .into_iter()
-        .next()
-        .unwrap_or_else(|| Outcome::Unavailable("the query engine stopped without an answer".into()));
+    let outcome = run_batch(
+        worker,
+        &data.nquads,
+        std::slice::from_ref(&query),
+        options.timeout_seconds * 1000,
+    )
+    .into_iter()
+    .next()
+    .unwrap_or_else(|| Outcome::Unavailable("the query engine stopped without an answer".into()));
     let answer = match outcome {
         Outcome::Complete { text, .. } => text,
         Outcome::QueryError(message) => {
@@ -211,7 +255,11 @@ pub fn run_query(
             }));
         }
     };
-    let code = if prepared.reasons.is_empty() || options.allow_incomplete { exit::ANSWERED } else { exit::PARTIAL };
+    let code = if prepared.reasons.is_empty() || options.allow_incomplete {
+        exit::ANSWERED
+    } else {
+        exit::PARTIAL
+    };
     let stdout = match options.output {
         Output::Json => {
             let result = if format == Format::NTriples {
@@ -245,7 +293,10 @@ pub fn run_query(
                 ),
                 (
                     "query",
-                    Json::object([("form", form), ("sha256", Json::string(crate::engine::seed_hex_bytes(bytes)))]),
+                    Json::object([
+                        ("form", form),
+                        ("sha256", Json::string(crate::engine::seed_hex_bytes(bytes))),
+                    ]),
                 ),
                 ("regime", regime_label(&prepared)),
                 ("completeness", completeness(&prepared.reasons)),
@@ -257,11 +308,16 @@ pub fn run_query(
         }
         Output::Table if format == Format::Json => {
             let results = Json::parse(&answer).ok_or_else(|| Refusal("the answer holds a number".into()))?;
-            let table = render_sparql_table(&results).ok_or_else(|| Refusal("a table this port does not lay out".into()))?;
+            let table =
+                render_sparql_table(&results).ok_or_else(|| Refusal("a table this port does not lay out".into()))?;
             format!("{table}{}", label_lines(&prepared))
         }
         _ => {
-            let mut stdout = if options.output == Output::SparqlJson { terminal_safe_json(&answer) } else { answer.clone() };
+            let mut stdout = if options.output == Output::SparqlJson {
+                terminal_safe_json(&answer)
+            } else {
+                answer.clone()
+            };
             if options.output == Output::SparqlJson && !answer.ends_with('\n') {
                 stdout.push('\n');
             }
@@ -269,7 +325,11 @@ pub fn run_query(
             stdout
         }
     };
-    Ok(Answer::Output(CommandOutput { stdout, stderr, exit: code }))
+    Ok(Answer::Output(CommandOutput {
+        stdout,
+        stderr,
+        exit: code,
+    }))
 }
 
 fn quad_counts(prepared: &PreparedQuery) -> Json {
@@ -334,11 +394,19 @@ fn render_sparql_table(results: &Json) -> Option<String> {
             _ => None,
         };
     }
-    let Some(Json::Object(head)) = field(entries, "head") else { return None };
-    let Some(Json::Array(vars)) = field(head, "vars") else { return None };
+    let Some(Json::Object(head)) = field(entries, "head") else {
+        return None;
+    };
+    let Some(Json::Array(vars)) = field(head, "vars") else {
+        return None;
+    };
     let columns: Vec<String> = vars.iter().map(|name| js_string(name)).collect::<Option<_>>()?;
-    let Some(Json::Object(results)) = field(entries, "results") else { return None };
-    let Some(Json::Array(bindings)) = field(results, "bindings") else { return None };
+    let Some(Json::Object(results)) = field(entries, "results") else {
+        return None;
+    };
+    let Some(Json::Array(bindings)) = field(results, "bindings") else {
+        return None;
+    };
     let mut rows: Vec<Vec<String>> = Vec::with_capacity(bindings.len());
     for binding in bindings {
         let Json::Object(binding) = binding else { return None };
@@ -349,7 +417,11 @@ fn render_sparql_table(results: &Json) -> Option<String> {
         rows.push(row);
     }
     let header: Vec<String> = columns.iter().map(|name| format!("?{name}")).collect();
-    if !header.iter().chain(rows.iter().flatten()).all(|cell| simple_width(cell)) {
+    if !header
+        .iter()
+        .chain(rows.iter().flatten())
+        .all(|cell| simple_width(cell))
+    {
         return None;
     }
     let widths: Vec<usize> = (0..header.len())
@@ -362,8 +434,11 @@ fn render_sparql_table(results: &Json) -> Option<String> {
         })
         .collect();
     let line = |cells: &[String]| -> String {
-        let padded: Vec<String> =
-            cells.iter().enumerate().map(|(column, cell)| format!("{cell:<width$}", width = widths[column])).collect();
+        let padded: Vec<String> = cells
+            .iter()
+            .enumerate()
+            .map(|(column, cell)| format!("{cell:<width$}", width = widths[column]))
+            .collect();
         // `trimEnd()`: JavaScript's white space and line terminators.
         padded
             .join(" | ")
@@ -395,11 +470,15 @@ mod tests {
             // terminalText doubles the backslashes termText's JSON quoting wrote; trimEnd keeps the last separator.
             "?s           | ?label\n<http://e/a> | \"A \\\\\"b\\\\\"\"@en\n_:x1         |\n2 rows\n"
         );
-        assert_eq!(render_sparql_table(&Json::parse(r#"{"head":{},"boolean":false}"#).unwrap()).unwrap(), "false\n");
+        assert_eq!(
+            render_sparql_table(&Json::parse(r#"{"head":{},"boolean":false}"#).unwrap()).unwrap(),
+            "false\n"
+        );
         let empty = Json::parse(r#"{"head":{"vars":[]},"results":{"bindings":[{}]}}"#).unwrap();
         assert_eq!(render_sparql_table(&empty).unwrap(), "1 row\n");
-        let combining = Json::parse(r#"{"head":{"vars":["x"]},"results":{"bindings":[{"x":{"type":"literal","value":"é"}}]}}"#)
-            .unwrap();
+        let combining =
+            Json::parse(r#"{"head":{"vars":["x"]},"results":{"bindings":[{"x":{"type":"literal","value":"é"}}]}}"#)
+                .unwrap();
         assert!(render_sparql_table(&combining).is_none());
     }
 
