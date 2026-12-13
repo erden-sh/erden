@@ -2,6 +2,7 @@
 //! `erden.lock` together under an active transaction marker, and `recover` finishes or rolls back a transaction a
 //! crash left behind.
 
+use crate::commit::Committed;
 use crate::store::error::Descriptor;
 use sha2::{Digest, Sha256};
 
@@ -327,7 +328,13 @@ fn join(root: &str, name: &str) -> String {
 }
 
 /// `removeOwnedFile`.
-fn remove_owned_file(path: &str, expected: &StateFile, maximum: u64, kind: DocumentKind) -> bool {
+fn remove_owned_file(
+    committed: &Committed,
+    path: &str,
+    expected: &StateFile,
+    maximum: u64,
+    kind: DocumentKind,
+) -> bool {
     (|| -> StateOutcome<bool> {
         let captured = read_file(path, maximum, kind)?;
         if !same_owned_snapshot(&expected.identity, &captured.identity)
@@ -338,7 +345,7 @@ fn remove_owned_file(path: &str, expected: &StateFile, maximum: u64, kind: Docum
         if captured.identity != identity(&lstat(path)?)? {
             return Ok(false);
         }
-        std::fs::remove_file(path)?;
+        committed.remove_file(path)?;
         Ok(true)
     })()
     .unwrap_or(false)
@@ -365,6 +372,7 @@ impl Place<'_> {
     /// `removeCreatedPrefix`.
     fn remove_created_prefix(
         &self,
+        committed: &Committed,
         name: &str,
         created: &LockIdentity,
         prefix: &[u8],
@@ -390,7 +398,7 @@ impl Place<'_> {
                 return Ok(false);
             }
             recheck_root(self.snapshot)?;
-            std::fs::remove_file(&path)?;
+            committed.remove_file(&path)?;
             recheck_root(self.snapshot)?;
             Ok(!assert_canonical_entry(self.root, name, false)?)
         })()
@@ -400,13 +408,13 @@ impl Place<'_> {
     /// `writeStage`.
     fn write_stage(
         &self,
+        committed: &Committed,
         name: &str,
         bytes: &[u8],
         final_mode: u32,
         maximum: u64,
         kind: DocumentKind,
     ) -> StateOutcome<StateFile> {
-        use std::os::unix::fs::OpenOptionsExt;
         let path = join(self.root, name);
         recheck_root(self.snapshot)?;
         if assert_canonical_entry(self.root, name, false)? {
@@ -415,12 +423,7 @@ impl Place<'_> {
                 "A dependency transaction reservation already exists",
             ));
         }
-        let file = match std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&path)
-        {
+        let file = match committed.create_new(&path, 0o600) {
             Ok(file) => file,
             Err(error) => {
                 let error = StateFail::from(error);
@@ -444,7 +447,7 @@ impl Place<'_> {
             created = Some(created_identity);
             let mut offset = 0;
             while offset < bytes.len() {
-                let wrote = file.write_some(&bytes[offset..])?;
+                let wrote = file.write_some(committed, &bytes[offset..])?;
                 if wrote == 0 {
                     return Err(StateFail::Other(None));
                 }
@@ -456,7 +459,7 @@ impl Place<'_> {
             tests::after_stage_sync(&path);
             recheck_root(self.snapshot)?;
             // Through the handle: a path-based chmod would follow a symlink swapped in for the stage.
-            file.fchmod(final_mode)?;
+            file.fchmod(committed, final_mode)?;
             recheck_root(self.snapshot)?;
             let written = read_file(&path, maximum, kind)?;
             if written.identity.dev != created_identity.dev
@@ -476,6 +479,7 @@ impl Place<'_> {
             Err(cause) => {
                 let cleaned = created.is_some_and(|created| {
                     self.remove_created_prefix(
+                        committed,
                         name,
                         &created,
                         &bytes[..written_bytes],
@@ -497,6 +501,7 @@ impl Place<'_> {
     /// `linkOwned`.
     fn link_owned(
         &self,
+        committed: &Committed,
         source_name: &str,
         destination_name: &str,
         expected: &StateFile,
@@ -517,7 +522,7 @@ impl Place<'_> {
                 "A dependency transaction source changed before publication",
             ));
         }
-        if let Err(error) = std::fs::hard_link(&source, &destination)
+        if let Err(error) = committed.hard_link(&source, &destination)
             && !matches_owned_file(&destination, expected, maximum, kind)
         {
             let error = StateFail::from(error);
@@ -545,6 +550,7 @@ impl Place<'_> {
     /// `unlinkOwned`.
     fn unlink_owned(
         &self,
+        committed: &Committed,
         name: &str,
         expected: &StateFile,
         maximum: u64,
@@ -552,7 +558,7 @@ impl Place<'_> {
     ) -> StateOutcome<()> {
         recheck_root(self.snapshot)?;
         assert_canonical_entry(self.root, name, true)?;
-        if !remove_owned_file(&join(self.root, name), expected, maximum, kind) {
+        if !remove_owned_file(committed, &join(self.root, name), expected, maximum, kind) {
             return Err(rollback_unsafe(
                 "An authenticated dependency transaction file could not be removed safely",
             ));
@@ -619,6 +625,7 @@ impl Place<'_> {
     /// `restoreOldPair`.
     fn restore_old_pair(
         &self,
+        committed: &Committed,
         marker: &TransactionMarker,
         marker_file: &StateFile,
         names: &TransactionNames,
@@ -636,6 +643,7 @@ impl Place<'_> {
             } else if matches_binding(current, &marker.next_manifest) {
                 guard()?;
                 self.unlink_owned(
+                    committed,
                     &marker.manifest_name,
                     current,
                     MAX_MANIFEST_BYTES,
@@ -658,7 +666,13 @@ impl Place<'_> {
                 // The previous lock remains in place.
             } else if matches_binding(current, &marker.next_lock) {
                 guard()?;
-                self.unlink_owned(LOCK_NAME, current, MAX_LOCK_BYTES, DocumentKind::Lock)?;
+                self.unlink_owned(
+                    committed,
+                    LOCK_NAME,
+                    current,
+                    MAX_LOCK_BYTES,
+                    DocumentKind::Lock,
+                )?;
                 guard()?;
             } else {
                 return Err(rollback_unsafe(
@@ -681,6 +695,7 @@ impl Place<'_> {
             };
             guard()?;
             self.link_owned(
+                committed,
                 &names.manifest_backup,
                 &marker.manifest_name,
                 &backup,
@@ -701,6 +716,7 @@ impl Place<'_> {
             };
             guard()?;
             self.link_owned(
+                committed,
                 &names.lock_backup,
                 LOCK_NAME,
                 &backup,
@@ -784,6 +800,7 @@ impl Place<'_> {
     /// `cleanupTransactionFiles`.
     fn cleanup_transaction_files(
         &self,
+        committed: &Committed,
         marker_file: &StateFile,
         marker: &TransactionMarker,
         names: &TransactionNames,
@@ -828,7 +845,7 @@ impl Place<'_> {
                 ));
             }
             guard()?;
-            self.unlink_owned(name, &file, maximum, kind)?;
+            self.unlink_owned(committed, name, &file, maximum, kind)?;
             guard()?;
         }
         if let Some(stage) =
@@ -843,6 +860,7 @@ impl Place<'_> {
             }
             guard()?;
             self.unlink_owned(
+                committed,
                 &names.marker_stage,
                 &stage,
                 MAX_MARKER_BYTES,
@@ -1031,11 +1049,11 @@ fn verify_restored_revision(revision: &StateRevision) -> StateOutcome<()> {
 
 /// `ProjectDependencyStateService.write`; `token` is the filesystem port's transaction-token source.
 pub fn write_project_dependency_state(
-    _committed: &crate::commit::Committed,
+    committed: &Committed,
     input: &WriteStateInput<'_>,
     token: &mut dyn FnMut() -> String,
 ) -> Result<StateWriteResult, StateError> {
-    write(input, token).map_err(StateFail::into_error)
+    write(committed, input, token).map_err(StateFail::into_error)
 }
 
 /// What the transaction has done so far, for its rollback.
@@ -1051,6 +1069,7 @@ struct WriteProgress {
 }
 
 fn write(
+    committed: &Committed,
     input: &WriteStateInput<'_>,
     token: &mut dyn FnMut() -> String,
 ) -> StateOutcome<StateWriteResult> {
@@ -1080,6 +1099,7 @@ fn write(
     };
     let mut progress = WriteProgress::default();
     let outcome = write_transaction(
+        committed,
         &next,
         &place,
         &token,
@@ -1114,10 +1134,11 @@ fn write(
                 return Ok(true);
             };
             let _ = active_marker;
-            place.restore_old_pair(marker, &active_file, &names)?;
-            place.cleanup_transaction_files(&active_file, marker, &names)?;
+            place.restore_old_pair(committed, marker, &active_file, &names)?;
+            place.cleanup_transaction_files(committed, &active_file, marker, &names)?;
             place.verify_old_pair_before_marker_removal(marker, &active_file)?;
             place.unlink_owned(
+                committed,
                 ACTIVE_MARKER_NAME,
                 &active_file,
                 MAX_MARKER_BYTES,
@@ -1130,7 +1151,7 @@ fn write(
                     return Ok(());
                 };
                 if assert_canonical_entry(&revision.root, name, false)? {
-                    place.unlink_owned(name, file, maximum, kind)?;
+                    place.unlink_owned(committed, name, file, maximum, kind)?;
                 }
                 Ok::<(), StateFail>(())
             };
@@ -1171,6 +1192,7 @@ fn write(
 
 /// The guarded part of `writePromise` (its `try` block).
 fn write_transaction(
+    committed: &Committed,
     next: &NextState<'_>,
     place: &Place<'_>,
     token: &str,
@@ -1181,6 +1203,7 @@ fn write_transaction(
     let revision = next.revision;
     assert_no_residues(&revision.root)?;
     let manifest_stage = place.write_stage(
+        committed,
         &names.manifest_stage,
         &next.manifest_bytes,
         0o644,
@@ -1189,6 +1212,7 @@ fn write_transaction(
     )?;
     progress.manifest_stage = Some(manifest_stage.clone());
     let lock_stage = place.write_stage(
+        committed,
         &names.lock_stage,
         &next.lock_bytes,
         0o644,
@@ -1217,6 +1241,7 @@ fn write_transaction(
     progress.marker = Some(marker.clone());
     let marker_bytes = encode_marker(&marker)?;
     let marker_stage = place.write_stage(
+        committed,
         &names.marker_stage,
         &marker_bytes,
         0o600,
@@ -1226,6 +1251,7 @@ fn write_transaction(
     progress.marker_stage = Some(marker_stage.clone());
     recheck_internal(revision, Some(token))?;
     let marker_file = place.link_owned(
+        committed,
         &names.marker_stage,
         ACTIVE_MARKER_NAME,
         &marker_stage,
@@ -1249,6 +1275,7 @@ fn write_transaction(
     guard()?;
     guard()?;
     place.link_owned(
+        committed,
         &revision.manifest_name,
         &names.manifest_backup,
         &revision.manifest,
@@ -1259,6 +1286,7 @@ fn write_transaction(
     if let Some(lock) = &revision.lock {
         guard()?;
         place.link_owned(
+            committed,
             LOCK_NAME,
             &names.lock_backup,
             lock,
@@ -1271,11 +1299,18 @@ fn write_transaction(
     guard()?;
     if let Some(lock) = &revision.lock {
         guard()?;
-        place.unlink_owned(LOCK_NAME, lock, MAX_LOCK_BYTES, DocumentKind::Lock)?;
+        place.unlink_owned(
+            committed,
+            LOCK_NAME,
+            lock,
+            MAX_LOCK_BYTES,
+            DocumentKind::Lock,
+        )?;
         guard()?;
     }
     guard()?;
     place.link_owned(
+        committed,
         &names.lock_stage,
         LOCK_NAME,
         &lock_stage,
@@ -1286,6 +1321,7 @@ fn write_transaction(
     if manifest_changed {
         guard()?;
         place.unlink_owned(
+            committed,
             &revision.manifest_name,
             &revision.manifest,
             MAX_MANIFEST_BYTES,
@@ -1293,6 +1329,7 @@ fn write_transaction(
         )?;
         guard()?;
         place.link_owned(
+            committed,
             &names.manifest_stage,
             &revision.manifest_name,
             &manifest_stage,
@@ -1314,7 +1351,7 @@ fn write_transaction(
     }
     recheck_root(&revision.root_snapshot)?;
     guard()?;
-    place.cleanup_transaction_files(&marker_file, &marker, names)?;
+    place.cleanup_transaction_files(committed, &marker_file, &marker, names)?;
     let before_manifest = read_file(&manifest_path, MAX_MANIFEST_BYTES, DocumentKind::Manifest)?;
     let before_lock = read_file(&lock_path, MAX_LOCK_BYTES, DocumentKind::Lock)?;
     if !matches_binding(&before_manifest, &marker.next_manifest)
@@ -1326,6 +1363,7 @@ fn write_transaction(
     }
     recheck_root(&revision.root_snapshot)?;
     if let Err(commit_cause) = place.unlink_owned(
+        committed,
         ACTIVE_MARKER_NAME,
         &marker_file,
         MAX_MARKER_BYTES,
@@ -1402,13 +1440,13 @@ fn locate_recovery_root(
 
 /// `ProjectDependencyStateService.recover`.
 pub fn recover_project_dependency_state(
-    _committed: &crate::commit::Committed,
+    committed: &Committed,
     input: &RecoverStateInput,
 ) -> Result<StateInspection, StateError> {
-    recover(input).map_err(StateFail::into_error)
+    recover(committed, input).map_err(StateFail::into_error)
 }
 
-fn recover(input: &RecoverStateInput) -> StateOutcome<StateInspection> {
+fn recover(committed: &Committed, input: &RecoverStateInput) -> StateOutcome<StateInspection> {
     let invalid = || {
         fail(
             StateErrorCode::InvalidInput,
@@ -1502,9 +1540,9 @@ fn recover(input: &RecoverStateInput) -> StateOutcome<StateInspection> {
             .as_ref()
             .is_some_and(|file| matches_binding(file, &marker.next_lock));
     if !complete_new {
-        place.restore_old_pair(&marker, &active_file, &names)?;
+        place.restore_old_pair(committed, &marker, &active_file, &names)?;
     }
-    place.cleanup_transaction_files(&active_file, &marker, &names)?;
+    place.cleanup_transaction_files(committed, &active_file, &marker, &names)?;
     let manifest_path = join(&root, &marker.manifest_name);
     let lock_path = join(&root, LOCK_NAME);
     if complete_new {
@@ -1523,6 +1561,7 @@ fn recover(input: &RecoverStateInput) -> StateOutcome<StateInspection> {
         place.verify_old_pair_before_marker_removal(&marker, &active_file)?;
     }
     if let Err(cause) = place.unlink_owned(
+        committed,
         ACTIVE_MARKER_NAME,
         &active_file,
         MAX_MARKER_BYTES,
@@ -1577,7 +1616,11 @@ fn recover(input: &RecoverStateInput) -> StateOutcome<StateInspection> {
 }
 
 #[cfg(test)]
+#[allow(clippy::disallowed_methods)]
 pub(crate) mod tests {
+    /// The tests write fixtures with the standard library, and pass this token to the APIs that take one.
+    const COMMITTED: crate::commit::Committed = crate::commit::commit();
+
     use std::os::unix::fs::PermissionsExt;
 
     use super::{ManifestWrite, WriteStateInput, write_project_dependency_state};
@@ -1624,7 +1667,7 @@ pub(crate) mod tests {
             std::os::unix::fs::symlink(&target, path).expect("symlink");
         })));
         let result = write_project_dependency_state(
-            &crate::commit::Committed::after_decision(),
+            &COMMITTED,
             &WriteStateInput {
                 revision: &state.revision,
                 manifest: ManifestWrite::Preserve,

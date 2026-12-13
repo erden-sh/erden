@@ -664,6 +664,7 @@ fn install_locked(
     })?;
     let ops = runtime.ops;
     refresh_project_reference(
+        committed,
         &ops,
         &RefreshProjectReferenceInput {
             store_root: store_root.clone(),
@@ -746,13 +747,13 @@ fn install_locked(
                 now_ms: (runtime.now_ms)(),
             };
             if repair {
-                repair_package(&ops, input, &mut effects).map_err(|cause| {
+                repair_package(committed, &ops, input, &mut effects).map_err(|cause| {
                     store_failure("A corrupt locked package could not be repaired safely")
                         .caused_by(cause.chain())
                 })?;
                 repaired.push(digest.clone());
             } else {
-                put_package(&ops, input, &mut effects).map_err(|cause| {
+                put_package(committed, &ops, input, &mut effects).map_err(|cause| {
                     store_failure("A locked package could not be ingested safely")
                         .caused_by(cause.chain())
                 })?;
@@ -770,6 +771,7 @@ fn install_locked(
         }
     }
     let materialized = materialize(
+        committed,
         &ops,
         &MaterializeLockInput {
             store_root,

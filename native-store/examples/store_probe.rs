@@ -3,7 +3,7 @@
 
 use std::io::Read;
 
-use erden_store::commit::Committed;
+use erden_store::commit::{Committed, commit};
 use erden_store::contracts::lock::LockToolchain;
 use erden_store::store::StoreError;
 use erden_store::store::error::Cause;
@@ -13,7 +13,8 @@ use erden_store::store::object::inspect_store_index;
 use serde_json::{Value, json};
 
 /// The probe drives each operation the differential asks for: it has no hand-off to decide.
-const COMMITTED: Committed = Committed::after_decision();
+#[allow(clippy::disallowed_methods)]
+const COMMITTED: Committed = commit();
 
 fn error(error: &StoreError) -> Value {
     json!({ "error": { "code": error.code.as_str(), "message": error.message, "causes": causes(&error.causes) } })
@@ -240,7 +241,7 @@ fn main() {
                 token: &mut next_token,
                 now_ms,
             };
-            match erden_store::store::prune::prune_store(&ops, &input, &mut effects) {
+            match erden_store::store::prune::prune_store(&COMMITTED, &ops, &input, &mut effects) {
                 Ok(result) => {
                     let text = erden_store::store::prune::prune_result_json(&result).stringify();
                     json!({ "ok": serde_json::from_str::<Value>(&text).expect("result JSON") })
@@ -367,7 +368,7 @@ fn main() {
             };
             let input = put_input_of(&request);
             if request["op"] == "put" {
-                match erden_store::store::put::put_package(&ops, input, &mut effects) {
+                match erden_store::store::put::put_package(&COMMITTED, &ops, input, &mut effects) {
                     Ok(value) => json!({ "ok": {
                         "status": value.status,
                         "archiveSha256": value.archive_sha256,
@@ -378,7 +379,8 @@ fn main() {
                     Err(failure) => error(&failure),
                 }
             } else {
-                match erden_store::store::put::repair_package(&ops, input, &mut effects) {
+                match erden_store::store::put::repair_package(&COMMITTED, &ops, input, &mut effects)
+                {
                     Ok(value) => json!({ "ok": {
                         "status": value.status,
                         "cleanup": value.cleanup,
@@ -403,7 +405,12 @@ fn main() {
                 project_root: str_of(&request, "projectRoot").to_owned(),
                 lock: lock_of(&request),
             };
-            match erden_store::store::materialize::materialize(&ops, &input, &mut effects) {
+            match erden_store::store::materialize::materialize(
+                &COMMITTED,
+                &ops,
+                &input,
+                &mut effects,
+            ) {
                 Ok(value) => json!({ "ok": {
                     "status": value.status,
                     "cleanup": value.cleanup,
@@ -433,6 +440,7 @@ fn main() {
                 lock: lock_of(&request),
             };
             match erden_store::store::reference::refresh_project_reference(
+                &COMMITTED,
                 &ops,
                 &input,
                 &mut effects,
@@ -480,9 +488,11 @@ fn main() {
             let project = lock_input(&request);
             let lock = lock_of(&request);
             let token = request["token"].as_str().expect("token").to_owned();
-            match write_project_lock(&WriteProjectLockInput { project, lock }, &mut || {
-                token.clone()
-            }) {
+            match write_project_lock(
+                &COMMITTED,
+                &WriteProjectLockInput { project, lock },
+                &mut || token.clone(),
+            ) {
                 Ok(result) => json!({ "ok": {
                     "status": result.status(),
                     "cleanup": result.cleanup.as_str(),
@@ -679,6 +689,8 @@ fn main() {
                 })
                 .and_then(|inspection| {
                     if let Some(after) = request.get("afterInspect") {
+                        // The differential's own fixture change between the inspection and the write.
+                        #[allow(clippy::disallowed_methods)]
                         std::fs::write(
                             after["path"].as_str().expect("path"),
                             after["text"].as_str().expect("text"),

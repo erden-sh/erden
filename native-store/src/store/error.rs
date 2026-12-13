@@ -129,7 +129,7 @@ impl<T> Syscall<T> for std::io::Result<T> {
     }
 }
 
-/// A file's descriptor operations, each failing with the system call Node.js names in its message ([`Syscall`]). The
+/// A file's descriptor operations (the ones that change it take the commit token), each failing with the system call Node.js names in its message ([`Syscall`]). The
 /// store uses these instead of the standard methods, which native-store's clippy.toml disallows: an untagged failure
 /// would lose Node.js's message.
 #[cfg(unix)]
@@ -137,15 +137,23 @@ pub trait Descriptor {
     /// `filehandle.sync()`.
     fn fsync(&self) -> std::io::Result<()>;
     /// `filehandle.chmod(mode)`.
-    fn fchmod(&self, mode: u32) -> std::io::Result<()>;
+    fn fchmod(&self, committed: &crate::commit::Committed, mode: u32) -> std::io::Result<()>;
     /// `filehandle.stat()`.
     fn fstat(&self) -> std::io::Result<std::fs::Metadata>;
     /// One `filehandle.read()` into `buffer`.
     fn read_some(&self, buffer: &mut [u8]) -> std::io::Result<usize>;
     /// One `filehandle.write()` of `bytes`.
-    fn write_some(&self, bytes: &[u8]) -> std::io::Result<usize>;
+    fn write_some(
+        &self,
+        committed: &crate::commit::Committed,
+        bytes: &[u8],
+    ) -> std::io::Result<usize>;
     /// `filehandle.write()` until every byte of `bytes` is written.
-    fn write_every(&self, bytes: &[u8]) -> std::io::Result<()>;
+    fn write_every(
+        &self,
+        committed: &crate::commit::Committed,
+        bytes: &[u8],
+    ) -> std::io::Result<()>;
 }
 
 #[cfg(unix)]
@@ -155,7 +163,7 @@ impl Descriptor for std::fs::File {
         self.sync_all().syscall("fsync")
     }
 
-    fn fchmod(&self, mode: u32) -> std::io::Result<()> {
+    fn fchmod(&self, _committed: &crate::commit::Committed, mode: u32) -> std::io::Result<()> {
         use std::os::unix::fs::PermissionsExt;
         self.set_permissions(std::fs::Permissions::from_mode(mode))
             .syscall("fchmod")
@@ -169,11 +177,19 @@ impl Descriptor for std::fs::File {
         std::io::Read::read(&mut &*self, buffer).syscall("read")
     }
 
-    fn write_some(&self, bytes: &[u8]) -> std::io::Result<usize> {
+    fn write_some(
+        &self,
+        _committed: &crate::commit::Committed,
+        bytes: &[u8],
+    ) -> std::io::Result<usize> {
         std::io::Write::write(&mut &*self, bytes).syscall("write")
     }
 
-    fn write_every(&self, bytes: &[u8]) -> std::io::Result<()> {
+    fn write_every(
+        &self,
+        _committed: &crate::commit::Committed,
+        bytes: &[u8],
+    ) -> std::io::Result<()> {
         std::io::Write::write_all(&mut &*self, bytes).syscall("write")
     }
 }

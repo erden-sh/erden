@@ -1,6 +1,7 @@
 //! packages/project/src/project-lock: reading the project's `erden.lock` with the root, residue and identity checks
 //! of `ProjectLockService.inspect`.
 
+use crate::commit::Committed;
 use crate::store::error::Descriptor;
 use std::fs::{File, Metadata};
 use std::io;
@@ -577,7 +578,7 @@ fn matches_owned_file(path: &str, expected: &AuthenticatedFile) -> bool {
 }
 
 /// `removeOwnedFile`.
-fn remove_owned_file(path: &str, expected: &AuthenticatedFile) -> bool {
+fn remove_owned_file(committed: &Committed, path: &str, expected: &AuthenticatedFile) -> bool {
     let attempt = || -> LockOutcome<bool> {
         let captured = read_handle(path, expected.bytes.len().max(1) as u64)?;
         if !owned_match(expected, &captured) {
@@ -586,14 +587,19 @@ fn remove_owned_file(path: &str, expected: &AuthenticatedFile) -> bool {
         if identity(&lstat(path)?)? != captured.identity {
             return Ok(false);
         }
-        std::fs::remove_file(path)?;
+        committed.remove_file(path)?;
         Ok(true)
     };
     attempt().unwrap_or(false)
 }
 
 /// `removeCreatedFile`.
-fn remove_created_file(path: &str, created: &LockIdentity, expected_prefix: &[u8]) -> bool {
+fn remove_created_file(
+    committed: &Committed,
+    path: &str,
+    created: &LockIdentity,
+    expected_prefix: &[u8],
+) -> bool {
     let attempt = || -> LockOutcome<bool> {
         let current = lstat(path)?;
         if !same_identity(created, &current) || current.size() != expected_prefix.len() as u64 {
@@ -609,21 +615,15 @@ fn remove_created_file(path: &str, created: &LockIdentity, expected_prefix: &[u8
         if identity(&lstat(path)?)? != captured.identity {
             return Ok(false);
         }
-        std::fs::remove_file(path)?;
+        committed.remove_file(path)?;
         Ok(true)
     };
     attempt().unwrap_or(false)
 }
 
 /// `writeHandle`.
-fn write_handle(path: &str, bytes: &[u8]) -> LockOutcome<AuthenticatedFile> {
-    use std::os::unix::fs::OpenOptionsExt;
-    let mut file = match std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(path)
-    {
+fn write_handle(committed: &Committed, path: &str, bytes: &[u8]) -> LockOutcome<AuthenticatedFile> {
+    let mut file = match committed.create_new(path, 0o600) {
         Ok(file) => file,
         Err(error) => {
             if lstat_or_null(path)?.is_some() {
@@ -652,7 +652,7 @@ fn write_handle(path: &str, bytes: &[u8]) -> LockOutcome<AuthenticatedFile> {
             let wrote = handle
                 .as_mut()
                 .expect("open")
-                .write_some(&bytes[offset..])?;
+                .write_some(committed, &bytes[offset..])?;
             if wrote == 0 {
                 return Err(coded_err(
                     ProjectLockErrorCode::IoFailure,
@@ -667,7 +667,7 @@ fn write_handle(path: &str, bytes: &[u8]) -> LockOutcome<AuthenticatedFile> {
         #[cfg(test)]
         tests::after_stage_sync(path);
         // Through the handle: a path-based chmod would follow a symlink swapped in for the stage.
-        stage.fchmod(0o644)?;
+        stage.fchmod(committed, 0o644)?;
         let written = read_handle(path, bytes.len() as u64)?;
         if created_identity.dev != written.identity.dev
             || created_identity.ino != written.identity.ino
@@ -696,7 +696,7 @@ fn write_handle(path: &str, bytes: &[u8]) -> LockOutcome<AuthenticatedFile> {
                     "A staged lock file was created without authenticated ownership",
                 ));
             };
-            if !remove_created_file(path, &created, &bytes[..written_bytes]) {
+            if !remove_created_file(committed, path, &created, &bytes[..written_bytes]) {
                 return Err(unsafe_rollback(
                     "The staged lock file changed before authenticated cleanup",
                 ));
@@ -707,14 +707,19 @@ fn write_handle(path: &str, bytes: &[u8]) -> LockOutcome<AuthenticatedFile> {
 }
 
 /// `restoreBackup`.
-fn restore_backup(root: &str, backup_path: &str, backup: &AuthenticatedFile) -> LockOutcome<()> {
+fn restore_backup(
+    committed: &Committed,
+    root: &str,
+    backup_path: &str,
+    backup: &AuthenticatedFile,
+) -> LockOutcome<()> {
     let lock_path = posix::join(&[root, LOCK_NAME]);
     if assert_canonical_entry(root, LOCK_NAME, false)? {
         return Err(unsafe_rollback(
             "A foreign erden.lock blocks authenticated restoration",
         ));
     }
-    if std::fs::hard_link(backup_path, &lock_path).is_err()
+    if committed.hard_link(backup_path, &lock_path).is_err()
         && !matches_owned_file(&lock_path, backup)
     {
         return Err(unsafe_rollback(
@@ -726,7 +731,7 @@ fn restore_backup(root: &str, backup_path: &str, backup: &AuthenticatedFile) -> 
             "The restored erden.lock identity is not the authenticated backup",
         ));
     }
-    if !remove_owned_file(backup_path, backup) {
+    if !remove_owned_file(committed, backup_path, backup) {
         return Err(unsafe_rollback(
             "The authenticated backup could not be retired after restoration",
         ));
@@ -752,6 +757,7 @@ impl LockCleanup {
 
 /// `recoverTransactionResidues`.
 fn recover_transaction_residues(
+    committed: &Committed,
     root: &str,
     snapshot: &LockRootSnapshot,
     desired: &[u8],
@@ -822,7 +828,7 @@ fn recover_transaction_residues(
     recheck_root(snapshot)?;
     let mut cleanup_residue = false;
     if let Some((path, stage)) = &stage
-        && !remove_owned_file(path, stage)
+        && !remove_owned_file(committed, path, stage)
     {
         if current.is_some() && matches_owned_file(path, stage) {
             cleanup_residue = true;
@@ -834,8 +840,8 @@ fn recover_transaction_residues(
     }
     if let Some((path, backup)) = &backup {
         if current.is_none() {
-            restore_backup(root, path, backup)?;
-        } else if !remove_owned_file(path, backup) {
+            restore_backup(committed, root, path, backup)?;
+        } else if !remove_owned_file(committed, path, backup) {
             if matches_owned_file(path, backup) {
                 cleanup_residue = true;
             } else {
@@ -868,6 +874,7 @@ fn recover_transaction_residues(
 
 /// `movePreviousToBackup`.
 fn move_previous_to_backup(
+    committed: &Committed,
     root: &str,
     backup_path: &str,
     previous: &AuthenticatedFile,
@@ -883,7 +890,7 @@ fn move_previous_to_backup(
             "A backup target appeared before the lock transaction",
         ));
     }
-    if let Err(error) = std::fs::hard_link(&lock_path, backup_path)
+    if let Err(error) = committed.hard_link(&lock_path, backup_path)
         && !matches_owned_file(backup_path, previous)
     {
         if lstat_or_null(backup_path)?.is_some() {
@@ -899,13 +906,13 @@ fn move_previous_to_backup(
             "The previous lock backup is not identity-bound to erden.lock",
         ));
     }
-    if let Err(error) = std::fs::remove_file(&lock_path) {
+    if let Err(error) = committed.remove_file(&lock_path) {
         let Some(current) = lstat_or_null(&lock_path)? else {
             return read_handle(backup_path, lock_limits::MAX_BYTES as u64);
         };
         if same_identity(&previous.identity, &current)
             && matches_owned_file(backup_path, &linked)
-            && remove_owned_file(backup_path, &linked)
+            && remove_owned_file(committed, backup_path, &linked)
         {
             return Err(error.into());
         }
@@ -918,6 +925,7 @@ fn move_previous_to_backup(
 
 /// `publishStage`: the final file and whether the stage was left behind.
 fn publish_stage(
+    committed: &Committed,
     root: &str,
     stage_path: &str,
     stage: &AuthenticatedFile,
@@ -933,7 +941,7 @@ fn publish_stage(
             "A foreign erden.lock appeared before publication",
         ));
     }
-    if let Err(error) = std::fs::hard_link(stage_path, &lock_path)
+    if let Err(error) = committed.hard_link(stage_path, &lock_path)
         && !matches_owned_file(&lock_path, stage)
     {
         if lstat_or_null(&lock_path)?.is_some() {
@@ -948,7 +956,7 @@ fn publish_stage(
             "The published erden.lock is not the authenticated stage inode",
         ));
     }
-    let cleanup_residue = !remove_owned_file(stage_path, stage);
+    let cleanup_residue = !remove_owned_file(committed, stage_path, stage);
     let final_file = read_handle(&lock_path, stage.bytes.len() as u64)?;
     if !linked_match(stage, &final_file) {
         return Err(unsafe_rollback(
@@ -983,13 +991,15 @@ impl ProjectLockWriteResult {
 
 /// `ProjectLockService.write`; `token` is the filesystem port's transaction-token source.
 pub fn write_project_lock(
+    committed: &Committed,
     input: &WriteProjectLockInput,
     token: &mut dyn FnMut() -> String,
 ) -> Result<ProjectLockWriteResult, ProjectLockError> {
-    write(input, token).map_err(LockFail::into_error)
+    write(committed, input, token).map_err(LockFail::into_error)
 }
 
 fn write(
+    committed: &Committed,
     input: &WriteProjectLockInput,
     token: &mut dyn FnMut() -> String,
 ) -> LockOutcome<ProjectLockWriteResult> {
@@ -1012,7 +1022,7 @@ fn write(
         .collect();
     let (root, snapshot) = snapshot_root(&input.project.project_root)?;
     let lock_path = posix::join(&[root.as_str(), LOCK_NAME]);
-    let recovery_cleanup = recover_transaction_residues(&root, &snapshot, &bytes)?;
+    let recovery_cleanup = recover_transaction_residues(committed, &root, &snapshot, &bytes)?;
     let exact_exists = assert_canonical_entry(&root, LOCK_NAME, false)?;
     let initial_previous = if exact_exists {
         Some(read_handle(&lock_path, lock_limits::MAX_BYTES as u64)?)
@@ -1060,6 +1070,7 @@ fn write(
     }
     let mut state = WriteState::default();
     let result = write_transaction(
+        committed,
         &root,
         &snapshot,
         &bytes,
@@ -1085,18 +1096,20 @@ fn write(
                 LockFail::Coded(error) if error.code == ProjectLockErrorCode::RollbackUnsafe
             );
             if let Some(published) = &state.published {
-                if !remove_owned_file(&lock_path, published) {
+                if !remove_owned_file(committed, &lock_path, published) {
                     unsafe_state = true;
                 }
             } else if let Some(stage) = &state.stage
                 && lstat_or_null(&stage_path)?.is_some()
-                && !remove_owned_file(&stage_path, stage)
+                && !remove_owned_file(committed, &stage_path, stage)
             {
                 unsafe_state = true;
             }
             if let Some(previous) = state.moved_previous.as_ref() {
                 let current = lstat_or_null(&lock_path).ok().flatten();
-                if current.is_some() || restore_backup(&root, &backup_path, previous).is_err() {
+                if current.is_some()
+                    || restore_backup(committed, &root, &backup_path, previous).is_err()
+                {
                     unsafe_state = true;
                 }
             }
@@ -1120,7 +1133,9 @@ struct WriteState {
 }
 
 /// The guarded part of `writePromise` (its `try` block); returns whether cleanup left residue.
+#[allow(clippy::too_many_arguments)]
 fn write_transaction(
+    committed: &Committed,
     root: &str,
     snapshot: &LockRootSnapshot,
     bytes: &[u8],
@@ -1131,7 +1146,7 @@ fn write_transaction(
 ) -> LockOutcome<bool> {
     let lock_path = posix::join(&[root, LOCK_NAME]);
     scan_transaction_residues(root)?;
-    let stage = write_handle(stage_path, bytes)?;
+    let stage = write_handle(committed, stage_path, bytes)?;
     state.stage = Some(stage.clone());
     scan_transaction_residues(root)?;
     if assert_canonical_entry(root, LOCK_NAME, false)? != exact_exists {
@@ -1154,7 +1169,7 @@ fn write_transaction(
         assert_canonical_entry(root, LOCK_NAME, true)?;
     }
     if let Some(initial) = previous {
-        let moved = move_previous_to_backup(root, backup_path, &initial)?;
+        let moved = move_previous_to_backup(committed, root, backup_path, &initial)?;
         state.moved_previous = Some(moved);
     }
     scan_transaction_residues(root)?;
@@ -1177,7 +1192,7 @@ fn write_transaction(
         ));
     }
     scan_transaction_residues(root)?;
-    let (published, mut cleanup_residue) = publish_stage(root, stage_path, &stage)?;
+    let (published, mut cleanup_residue) = publish_stage(committed, root, stage_path, &stage)?;
     state.published = Some(published.clone());
     scan_transaction_residues(root)?;
     assert_canonical_entry(root, LOCK_NAME, true)?;
@@ -1188,7 +1203,7 @@ fn write_transaction(
         ));
     }
     if let Some(moved) = &state.moved_previous
-        && !remove_owned_file(backup_path, moved)
+        && !remove_owned_file(committed, backup_path, moved)
     {
         cleanup_residue = true;
     }
@@ -1204,7 +1219,11 @@ fn write_transaction(
 }
 
 #[cfg(test)]
+#[allow(clippy::disallowed_methods)]
 pub(crate) mod tests {
+    /// The tests write fixtures with the standard library, and pass this token to the APIs that take one.
+    const COMMITTED: crate::commit::Committed = crate::commit::commit();
+
     use std::cell::RefCell;
     use std::os::unix::fs::PermissionsExt;
 
@@ -1276,6 +1295,7 @@ pub(crate) mod tests {
             std::os::unix::fs::symlink(&target, path).expect("symlink");
         })));
         let result = write_project_lock(
+            &COMMITTED,
             &WriteProjectLockInput {
                 project: InspectProjectLockInput {
                     project_root: project.to_string_lossy().into_owned(),

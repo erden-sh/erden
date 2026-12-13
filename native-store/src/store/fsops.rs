@@ -2,6 +2,7 @@
 //! reads and closures. Each keeps the TypeScript's checks and their order, since which check fails first decides the
 //! error a caller reports.
 
+use crate::commit::Committed;
 use crate::store::error::Descriptor;
 use std::collections::HashMap;
 use std::fs::{self, File, Metadata};
@@ -227,7 +228,12 @@ pub fn lstat_or_null(path: &str) -> Outcome<Option<Metadata>> {
 ///
 /// Opening needs read permission, so an entry without it fails here (EACCES) where a path-based chmod would not:
 /// the store never makes an entry unreadable, so only a tampered entry can be one, and that stops the operation.
-pub fn chmod_owned(path: &str, mode: u32, expected: &Identity) -> Outcome<()> {
+pub fn chmod_owned(
+    committed: &Committed,
+    path: &str,
+    mode: u32,
+    expected: &Identity,
+) -> Outcome<()> {
     use std::os::unix::fs::OpenOptionsExt;
     let handle = fs::OpenOptions::new()
         .read(true)
@@ -236,7 +242,7 @@ pub fn chmod_owned(path: &str, mode: u32, expected: &Identity) -> Outcome<()> {
     if !same_identity(expected, &handle.fstat()?) {
         return plain("an owned entry changed before its mode was set");
     }
-    handle.fchmod(mode)?;
+    handle.fchmod(committed, mode)?;
     Ok(())
 }
 
@@ -623,14 +629,18 @@ pub fn same_closure(left: &Closure, right: &Closure) -> bool {
 }
 
 #[cfg(test)]
+#[allow(clippy::disallowed_methods)]
 mod tests {
+    /// The tests write fixtures with the standard library, and pass this token to the APIs that take one.
+    const COMMITTED: crate::commit::Committed = crate::commit::commit();
+
     use super::*;
     use std::os::unix::fs::{PermissionsExt, symlink};
 
     fn scratch(name: &str) -> String {
         let base = std::env::var("TMPDIR").unwrap_or_else(|_| "/tmp".to_owned());
         let path = format!("{base}/erden-store-chmod-{name}-{}", std::process::id());
-        let _ = fs::remove_dir_all(&path);
+        let _ = std::fs::remove_dir_all(&path);
         fs::create_dir_all(&path).expect("scratch");
         path
     }
@@ -650,15 +660,16 @@ mod tests {
         fs::write(&file, b"x").expect("write");
         fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).expect("mode");
         let expected = identity(&lstat(&file).expect("lstat")).expect("identity");
-        chmod_owned(&file, 0o444, &expected).expect("chmod");
+        chmod_owned(&COMMITTED, &file, 0o444, &expected).expect("chmod");
         assert_eq!(mode_of(&file), 0o444);
         chmod_owned(
+            &COMMITTED,
             &root,
             0o700,
             &identity(&lstat(&root).expect("lstat")).expect("identity"),
         )
         .expect("chmod directory");
-        fs::remove_dir_all(&root).expect("cleanup");
+        std::fs::remove_dir_all(&root).expect("cleanup");
     }
 
     #[test]
@@ -676,13 +687,13 @@ mod tests {
             }
             let expected = identity(&lstat(&entry).expect("lstat")).expect("identity");
             // The swap: the entry moves away and a symlink to a file outside takes its name.
-            fs::rename(&entry, format!("{entry}.moved")).expect("move");
+            std::fs::rename(&entry, format!("{entry}.moved")).expect("move");
             symlink(&outside, &entry).expect("symlink");
-            assert!(chmod_owned(&entry, 0o444, &expected).is_err());
+            assert!(chmod_owned(&COMMITTED, &entry, 0o444, &expected).is_err());
             assert_eq!(mode_of(&outside), 0o600);
         }
-        fs::remove_dir_all(&root).expect("cleanup");
-        fs::remove_file(&outside).expect("cleanup");
+        std::fs::remove_dir_all(&root).expect("cleanup");
+        std::fs::remove_file(&outside).expect("cleanup");
     }
 
     #[test]
@@ -691,11 +702,11 @@ mod tests {
         let entry = format!("{root}/directory");
         fs::create_dir(&entry).expect("mkdir");
         let expected = identity(&lstat(&entry).expect("lstat")).expect("identity");
-        fs::rename(&entry, format!("{entry}.moved")).expect("move");
+        std::fs::rename(&entry, format!("{entry}.moved")).expect("move");
         fs::create_dir(&entry).expect("replacement");
         fs::set_permissions(&entry, fs::Permissions::from_mode(0o700)).expect("mode");
-        assert!(chmod_owned(&entry, 0o555, &expected).is_err());
+        assert!(chmod_owned(&COMMITTED, &entry, 0o555, &expected).is_err());
         assert_eq!(mode_of(&entry), 0o700);
-        fs::remove_dir_all(&root).expect("cleanup");
+        std::fs::remove_dir_all(&root).expect("cleanup");
     }
 }

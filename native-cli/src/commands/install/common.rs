@@ -141,10 +141,11 @@ mod native {
     /// chmods, renames or deletes takes. This is the only place the token is made (clippy.toml).
     #[allow(clippy::disallowed_methods)]
     pub fn commit(records: Option<crate::engines::Records>) -> erden_store::commit::Committed {
+        let committed = erden_store::commit::commit();
         if let Some(records) = records {
-            records.keep();
+            records.keep(&committed);
         }
-        erden_store::commit::Committed::after_decision()
+        committed
     }
 
     /// The errors below a native-store failure, as `causesBelow` visits them: at most `MAXIMUM_CAUSE_DEPTH` (8) links,

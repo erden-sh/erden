@@ -4,6 +4,7 @@
 //!
 //! Divergences: there is no `AbortSignal`; the path style is always POSIX (the module is Unix only).
 
+use crate::commit::Committed;
 use std::os::unix::fs::MetadataExt;
 
 use super::admin::{StoreAdminMarker, decode_store_admin_marker};
@@ -120,6 +121,7 @@ fn validate_registration_cleanup<'a>(
 
 /// `removeAuthenticatedFile` with `cleanupSnapshot(read)`.
 fn remove_read(
+    committed: &Committed,
     ops: &Ops,
     path: &str,
     read: &VerifiedRead,
@@ -127,6 +129,7 @@ fn remove_read(
     validate: &dyn Fn(&[u8]) -> Outcome<()>,
 ) -> Outcome<()> {
     remove_authenticated_file(
+        committed,
         ops,
         path,
         &identity(&read.meta)?,
@@ -219,6 +222,7 @@ fn terminal_registration_head(
 
 /// `recoverRegistrationAdmin`: finishes or retires an interrupted registration publication.
 fn recover_registration_admin(
+    committed: &Committed,
     ops: &Ops,
     store_root: &str,
     registrations_root: &str,
@@ -287,6 +291,7 @@ fn recover_registration_admin(
             ));
         }
         remove_read(
+            committed,
             ops,
             &stage_path,
             &stage,
@@ -316,6 +321,7 @@ fn recover_registration_admin(
             ));
         }
         remove_read(
+            committed,
             ops,
             &admin_stage_path,
             &admin_stage,
@@ -338,6 +344,7 @@ fn recover_registration_admin(
         final_read = Some(authenticate_final()?);
     }
     remove_authenticated_file(
+        committed,
         ops,
         &join(store_root, STORE_ADMIN_MARKER),
         &active.inspection.identity,
@@ -360,12 +367,13 @@ fn recover_registration_admin(
 
 /// `refreshProjectReference`. The effects supply the transaction token.
 pub fn refresh_project_reference(
+    committed: &Committed,
     ops: &Ops,
     input: &RefreshProjectReferenceInput,
     effects: &mut Effects<'_>,
 ) -> Result<RefreshProjectReferenceResult, StoreError> {
     let input = exact_reference_input(input)?;
-    refresh(ops, &input, effects).map_err(Fail::into_store_error)
+    refresh(committed, ops, &input, effects).map_err(Fail::into_store_error)
 }
 
 fn realpath(path: &str) -> Outcome<String> {
@@ -373,6 +381,7 @@ fn realpath(path: &str) -> Outcome<String> {
 }
 
 fn refresh(
+    committed: &Committed,
     ops: &Ops,
     input: &RefreshProjectReferenceInput,
     effects: &mut Effects<'_>,
@@ -389,7 +398,7 @@ fn refresh(
     let Some(registration_id) = registration_id_for(PathStyle::Posix, &manifest_real) else {
         return plain("registration id");
     };
-    ensure_directory(ops, store_root, 0o700)?;
+    ensure_directory(committed, ops, store_root, 0o700)?;
     let store_snapshot = snapshot_directory_root(
         ops,
         store_root,
@@ -404,7 +413,7 @@ fn refresh(
         registrations_before.is_some(),
         StoreErrorCode::StoreRootUnavailable,
     )?;
-    ensure_directory(ops, &registrations_root, 0o700)?;
+    ensure_directory(committed, ops, &registrations_root, 0o700)?;
     let registrations_snapshot = snapshot_directory_root(
         ops,
         &registrations_root,
@@ -426,7 +435,7 @@ fn refresh(
             "A store administration stage requires recovery before registration refresh",
         ));
     }
-    recover_registration_admin(ops, store_root, &registrations_root)?;
+    recover_registration_admin(committed, ops, store_root, &registrations_root)?;
     let (recovered, recovered_stages) = scan_admin(store_root)?;
     if recovered.is_some() || !recovered_stages.is_empty() {
         return Err(fail(
@@ -517,7 +526,13 @@ fn refresh(
     let mut admin: Option<(StoreAdminMarker, Vec<u8>)> = None;
     let attempt = (|| -> Outcome<RefreshProjectReferenceResult> {
         let (stage_sha256, stage_identity) = stage
-            .insert(write_verified_file(ops, &stage_path, &bytes, 0o444)?)
+            .insert(write_verified_file(
+                committed,
+                ops,
+                &stage_path,
+                &bytes,
+                0o444,
+            )?)
             .clone();
         let marker_admin = StoreAdminMarker::Registration {
             token: token.clone(),
@@ -531,6 +546,7 @@ fn refresh(
         let (marker_admin, encoded_admin) = admin.insert((marker_admin, encoded_admin)).clone();
         let (_, admin_stage_identity) = admin_stage
             .insert(write_verified_file(
+                committed,
                 ops,
                 &admin_stage_path,
                 &encoded_admin,
@@ -539,7 +555,7 @@ fn refresh(
             .clone();
         recheck_directory_root(store_root, &store_snapshot)?;
         recheck_directory_root(&registrations_root, &registrations_snapshot)?;
-        std::fs::hard_link(&admin_stage_path, join(store_root, STORE_ADMIN_MARKER))?;
+        committed.hard_link(&admin_stage_path, join(store_root, STORE_ADMIN_MARKER))?;
         let published_admin = active_admin(store_root)?.filter(|active| {
             matches!(
                 &active.marker,
@@ -551,7 +567,7 @@ fn refresh(
         let Some(published_admin) = published_admin else {
             return plain("admin publication");
         };
-        std::fs::hard_link(&stage_path, &final_path)?;
+        committed.hard_link(&stage_path, &final_path)?;
         let length = bytes.len() as u64;
         let published = read_file_verified(&final_path, Some(length), length, None)?;
         if published.sha256 != stage_sha256
@@ -575,6 +591,7 @@ fn refresh(
             ));
         }
         remove_read(
+            committed,
             ops,
             &stage_path,
             &stage_cleanup,
@@ -595,6 +612,7 @@ fn refresh(
             ));
         }
         remove_read(
+            committed,
             ops,
             &admin_stage_path,
             &admin_stage_cleanup,
@@ -614,6 +632,7 @@ fn refresh(
             ));
         };
         remove_authenticated_file(
+            committed,
             ops,
             &join(store_root, STORE_ADMIN_MARKER),
             &after_stage.inspection.identity,
@@ -685,6 +704,7 @@ fn refresh(
         && lstat_or_null(&stage_path)?.is_some()
     {
         remove_authenticated_file(
+            committed,
             ops,
             &stage_path,
             stage_identity,
@@ -707,6 +727,7 @@ fn refresh(
             ));
         };
         remove_authenticated_file(
+            committed,
             ops,
             &admin_stage_path,
             admin_identity,

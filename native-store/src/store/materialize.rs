@@ -6,10 +6,11 @@
 //! `ioctl(FICLONE)` on Linux and unsupported elsewhere (Node uses `clonefile` on macOS), so clone counts can differ on
 //! macOS; on Linux they agree, and on a filesystem without reflinks (ext4) both fall through to hardlinks.
 
+use crate::commit::Committed;
 use crate::store::error::Descriptor;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io;
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
 use erden_package_format::contract::GENERATED_MANIFEST_PATH;
 
@@ -112,14 +113,15 @@ fn hardlink_unsupported(error: &io::Error) -> bool {
 /// created exclusively with the source's mode and unlinked again when the copy fails. Node.js reports any failure in
 /// it as `copyfile` with both paths, which `causesBelow` blanks, so its descriptor operations are not tagged.
 #[allow(clippy::disallowed_methods)]
-fn copy_file(source: &str, destination: &str, clone: bool) -> io::Result<()> {
+fn copy_file(
+    committed: &Committed,
+    source: &str,
+    destination: &str,
+    clone: bool,
+) -> io::Result<()> {
     let input = File::open(source)?;
     let mode = input.metadata()?.mode() & 0o7777;
-    let mut output = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(mode)
-        .open(destination)?;
+    let mut output = committed.create_new(destination, mode)?;
     let copied = (|| -> io::Result<()> {
         output.set_permissions(fs::Permissions::from_mode(mode))?;
         if clone {
@@ -130,7 +132,7 @@ fn copy_file(source: &str, destination: &str, clone: bool) -> io::Result<()> {
     })();
     if let Err(error) = copied {
         drop(output);
-        let _ = fs::remove_file(destination);
+        let _ = committed.remove_file(destination);
         return Err(error);
     }
     Ok(())
@@ -164,18 +166,18 @@ fn assert_destination_absent(destination: &str) -> Outcome<()> {
 }
 
 /// `importFile`: clone, else hardlink, else copy.
-fn import_file(source: &str, destination: &str) -> Outcome<Strategy> {
-    match copy_file(source, destination, true) {
+fn import_file(committed: &Committed, source: &str, destination: &str) -> Outcome<Strategy> {
+    match copy_file(committed, source, destination, true) {
         Ok(()) => return Ok(Strategy::Clone),
         Err(error) if !clone_unsupported(&error) => return Err(Fail::Io(error)),
         Err(_) => assert_destination_absent(destination)?,
     }
-    match fs::hard_link(source, destination) {
+    match committed.hard_link(source, destination) {
         Ok(()) => return Ok(Strategy::Hardlink),
         Err(error) if !hardlink_unsupported(&error) => return Err(Fail::Io(error)),
         Err(_) => assert_destination_absent(destination)?,
     }
-    copy_file(source, destination, false)?;
+    copy_file(committed, source, destination, false)?;
     Ok(Strategy::Copy)
 }
 
@@ -203,6 +205,7 @@ fn owned_from_install(verified: &VerifiedInstall) -> OwnedTree {
 
 /// `restoreAuthenticatedBackup`.
 fn restore_authenticated_backup(
+    committed: &Committed,
     ops: &Ops,
     backup_root: &str,
     install_root: &str,
@@ -210,7 +213,10 @@ fn restore_authenticated_backup(
 ) -> Outcome<()> {
     // A failed rename is still a restore when the authenticated install is already in place; the rename's error is
     // then the cause of a failed restore, as in the TypeScript.
-    let rename_error = fs::rename(backup_root, install_root).err().map(Fail::Io);
+    let rename_error = committed
+        .rename(backup_root, install_root)
+        .err()
+        .map(Fail::Io);
     let restored = (|| -> Outcome<()> {
         let restored = verify_install_at(ops, install_root, None)?;
         if !install_matches_owned(&restored, previous) {
@@ -250,6 +256,7 @@ fn transaction_name(name: &str) -> Option<(&'static str, &str)> {
 
 /// `recoverInterruptedMaterialization`.
 fn recover_interrupted_materialization(
+    committed: &Committed,
     ops: &Ops,
     project_root: &str,
     project_snapshot: &RootSnapshot,
@@ -312,6 +319,7 @@ fn recover_interrupted_materialization(
         let backup = verify_install_at(ops, &backup_root, None)?;
         recheck_directory_root(project_root, project_snapshot)?;
         let cleanup = cleanup_of(remove_owned_tree(
+            committed,
             &backup_root,
             &mut owned_from_install(&backup),
             false,
@@ -332,11 +340,12 @@ fn recover_interrupted_materialization(
                 return plain("recovery stage changed");
             }
             recheck_directory_root(project_root, project_snapshot)?;
-            if let Err(error) = fs::rename(stage_root, &install_root)
+            if let Err(error) = committed.rename(stage_root, &install_root)
                 && verify_install_at(ops, &install_root, Some(lock)).is_err()
             {
                 if let Some((backup, backup_root)) = backup_pair {
                     restore_authenticated_backup(
+                        committed,
                         ops,
                         backup_root,
                         &install_root,
@@ -358,6 +367,7 @@ fn recover_interrupted_materialization(
             };
             recheck_directory_root(project_root, project_snapshot)?;
             let cleanup = cleanup_of(remove_owned_tree(
+                committed,
                 backup_root,
                 &mut owned_from_install(backup),
                 false,
@@ -371,6 +381,7 @@ fn recover_interrupted_materialization(
                 if let Some((backup, backup_root)) = backup_pair {
                     recheck_directory_root(project_root, project_snapshot)?;
                     restore_authenticated_backup(
+                        committed,
                         ops,
                         backup_root,
                         &install_root,
@@ -392,7 +403,13 @@ fn recover_interrupted_materialization(
     }
     if let Some((backup, backup_root)) = backup_pair {
         recheck_directory_root(project_root, project_snapshot)?;
-        restore_authenticated_backup(ops, backup_root, &install_root, &owned_from_install(backup))?;
+        restore_authenticated_backup(
+            committed,
+            ops,
+            backup_root,
+            &install_root,
+            &owned_from_install(backup),
+        )?;
         assert_no_portable_sibling(
             project_root,
             ".erden",
@@ -430,6 +447,7 @@ fn sorted_utf16(mut values: Vec<String>) -> Vec<String> {
 
 /// `importPackageTree`.
 fn import_package_tree(
+    committed: &Committed,
     ops: &Ops,
     source_root: &str,
     destination_root: &str,
@@ -438,7 +456,7 @@ fn import_package_tree(
     owned: &mut OwnedTree,
 ) -> Outcome<Strategies> {
     let mut counts = Strategies::default();
-    fs::DirBuilder::new().mode(0o700).create(destination_root)?;
+    committed.create_dir(destination_root, 0o700)?;
     capture_owned_path(
         owned,
         stage_root,
@@ -447,10 +465,7 @@ fn import_package_tree(
     let directories: Vec<String> = implied_directories(&marker.files).into_iter().collect();
     for directory in sorted_utf16(directories.clone()) {
         let physical = safe_join(destination_root, &directory)?;
-        fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(&physical)?;
+        committed.create_dir_all(&physical, 0o700)?;
         let logical = relative_to(stage_root, &physical);
         let parts: Vec<&str> = logical.split('/').collect();
         for index in 1..=parts.len() {
@@ -465,7 +480,7 @@ fn import_package_tree(
     for path in sorted_utf16(files) {
         let source = safe_join(source_root, &path)?;
         let destination = safe_join(destination_root, &path)?;
-        let strategy = import_file(&source, &destination)?;
+        let strategy = import_file(committed, &source, &destination)?;
         capture_owned_path(owned, stage_root, &relative_to(stage_root, &destination))?;
         match strategy {
             Strategy::Clone => counts.clone += 1,
@@ -479,6 +494,7 @@ fn import_package_tree(
                 .find(|file| file.path == path)
                 .map_or(0o644, |file| file.logical_mode);
             chmod_owned_path(
+                committed,
                 owned,
                 stage_root,
                 &relative_to(stage_root, &destination),
@@ -493,6 +509,7 @@ fn import_package_tree(
     for directory in by_length {
         let physical = safe_join(destination_root, &directory)?;
         chmod_owned_path(
+            committed,
             owned,
             stage_root,
             &relative_to(stage_root, &physical),
@@ -500,6 +517,7 @@ fn import_package_tree(
         )?;
     }
     chmod_owned_path(
+        committed,
         owned,
         stage_root,
         &relative_to(stage_root, destination_root),
@@ -516,6 +534,7 @@ fn import_package_tree(
 
 /// `materialize`. The effects supply the transaction token and the clock the stale-stage reclamation reads.
 pub fn materialize(
+    committed: &Committed,
     ops: &Ops,
     input: &MaterializeLockInput,
     effects: &mut Effects<'_>,
@@ -523,10 +542,11 @@ pub fn materialize(
     let lock = decode_lock(&input.lock).map_err(Fail::into_store_error)?;
     let project_root = assert_absolute_root(&input.project_root, "The project root")?;
     let store_root = assert_absolute_root(&input.store_root, "The store root")?;
-    run(ops, &project_root, &store_root, &lock, effects).map_err(Fail::into_store_error)
+    run(committed, ops, &project_root, &store_root, &lock, effects).map_err(Fail::into_store_error)
 }
 
 fn run(
+    committed: &Committed,
     ops: &Ops,
     project_root: &str,
     store_root: &str,
@@ -542,7 +562,13 @@ fn run(
     if lstat_or_null(store_root)?.is_some() {
         assert_store_administration_idle(store_root)?;
     }
-    let (available, objects) = availability(ops, store_root, lock, effects.now_ms, Reclaim::Stale)?;
+    let (available, objects) = availability(
+        ops,
+        store_root,
+        lock,
+        effects.now_ms,
+        Reclaim::Stale(committed),
+    )?;
     if available.status != "available" {
         if !available.busy.is_empty() {
             return Err(store_fail(
@@ -586,7 +612,7 @@ fn run(
         }
     }
     let recovery_cleanup =
-        recover_interrupted_materialization(ops, project_root, &project_snapshot, lock)?;
+        recover_interrupted_materialization(committed, ops, project_root, &project_snapshot, lock)?;
     let (current, read_only_directories) =
         inspect_install_detailed(ops, project_root, lock).map_err(Fail::Store)?;
     // A current install that an earlier release left with read-only directories is rebuilt once, through the same
@@ -643,6 +669,7 @@ fn run(
     };
     let stage_root = join(project_root, &stage_name);
     let stage_identity = reserve_transaction_directory(
+        committed,
         &stage_root,
         StoreErrorCode::InstallRollbackUnsafe,
         "The materialization transaction reservation could not be authenticated",
@@ -651,9 +678,7 @@ fn run(
     let mut totals = Strategies::default();
     let mut previous_backed_up = false;
     let attempt = (|| -> Outcome<MaterializeLockResult> {
-        fs::DirBuilder::new()
-            .mode(0o700)
-            .create(join(&stage_root, LAYERS_DIRECTORY))?;
+        committed.create_dir(join(&stage_root, LAYERS_DIRECTORY), 0o700)?;
         capture_owned_path(&mut owned, &stage_root, LAYERS_DIRECTORY)?;
         let marker = build_install_marker(lock, &objects)?;
         for layer in &marker.layers {
@@ -664,34 +689,38 @@ fn run(
                 return plain("object vanished");
             };
             verify_object_at(ops, &object_root, &layer.archive_sha256, None)?;
-            let counts =
-                import_package_tree(ops, &source, &destination, object, &stage_root, &mut owned)?;
+            let counts = import_package_tree(
+                committed,
+                ops,
+                &source,
+                &destination,
+                object,
+                &stage_root,
+                &mut owned,
+            )?;
             totals.clone += counts.clone;
             totals.hardlink += counts.hardlink;
             totals.copy += counts.copy;
             verify_object_at(ops, &object_root, &layer.archive_sha256, None)?;
         }
         chmod_owned_path(
+            committed,
             &owned,
             &stage_root,
             LAYERS_DIRECTORY,
             INSTALL_DIRECTORY_MODE,
         )?;
         let marker_path = join(&stage_root, INSTALL_MARKER);
-        let handle = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&marker_path)?;
+        let handle = committed.create_new(&marker_path, 0o600)?;
         owned
             .entries
             .insert(INSTALL_MARKER.to_owned(), identity(&handle.fstat()?)?);
-        handle.write_every(&encode_install_marker(&marker)?)?;
+        handle.write_every(committed, &encode_install_marker(&marker)?)?;
         handle.fsync()?;
         // Through the handle: a path-based chmod would follow a symlink swapped in for the marker.
-        handle.fchmod(0o444)?;
+        handle.fchmod(committed, 0o444)?;
         drop(handle);
-        chmod_owned(&stage_root, INSTALL_DIRECTORY_MODE, &owned.root)?;
+        chmod_owned(committed, &stage_root, INSTALL_DIRECTORY_MODE, &owned.root)?;
         recheck_directory_root(project_root, &project_snapshot)?;
         if let Some(snapshot) = &store_snapshot {
             recheck_directory_root(store_root, snapshot)?;
@@ -705,7 +734,7 @@ fn run(
                     "The authenticated previous install changed before the swap",
                 ));
             }
-            if let Err(error) = fs::rename(&install_root, &backup_root) {
+            if let Err(error) = committed.rename(&install_root, &backup_root) {
                 let old_now = lstat_or_null(&install_root)?;
                 let backup_now = lstat_or_null(&backup_root)?;
                 if old_now.is_some()
@@ -722,7 +751,13 @@ fn run(
                         &error,
                     ));
                 }
-                restore_authenticated_backup(ops, &backup_root, &install_root, previous)?;
+                restore_authenticated_backup(
+                    committed,
+                    ops,
+                    &backup_root,
+                    &install_root,
+                    previous,
+                )?;
                 return Err(error);
             }
             previous_backed_up = true;
@@ -734,11 +769,11 @@ fn run(
                 "The materialization stage ownership changed before publication",
             ));
         }
-        let rename_error = fs::rename(&stage_root, &install_root).err();
+        let rename_error = committed.rename(&stage_root, &install_root).err();
         if let Err(error) = verify_install_at(ops, &install_root, Some(lock)) {
             if let Some(published) = lstat_or_null(&install_root)?
                 && (!same_identity(&owned.root, &published)
-                    || !remove_owned_tree(&install_root, &mut owned, false))
+                    || !remove_owned_tree(committed, &install_root, &mut owned, false))
             {
                 return Err(store_fail_caused(
                     StoreErrorCode::InstallRollbackUnsafe,
@@ -755,7 +790,13 @@ fn run(
                         &error,
                     ));
                 }
-                restore_authenticated_backup(ops, &backup_root, &install_root, previous)?;
+                restore_authenticated_backup(
+                    committed,
+                    ops,
+                    &backup_root,
+                    &install_root,
+                    previous,
+                )?;
                 previous_backed_up = false;
             }
             return Err(rename_error.map_or(error, Fail::Io));
@@ -772,6 +813,7 @@ fn run(
         }
         let cleanup = match &previous {
             Some(previous) => cleanup_of(remove_owned_tree(
+                committed,
                 &backup_root,
                 &mut previous.clone(),
                 false,
@@ -794,7 +836,7 @@ fn run(
         && previous_backed_up
         && lstat_or_null(&install_root).ok().flatten().is_none()
     {
-        restore_authenticated_backup(ops, &backup_root, &install_root, previous)?;
+        restore_authenticated_backup(committed, ops, &backup_root, &install_root, previous)?;
     }
     let current_stage = lstat_or_null(&stage_root).ok().flatten();
     if current_stage.is_some_and(|meta| same_identity(&stage_identity, &meta)) {
@@ -803,7 +845,7 @@ fn run(
         {
             return Err(error);
         }
-        if !remove_owned_tree(&stage_root, &mut owned, false) {
+        if !remove_owned_tree(committed, &stage_root, &mut owned, false) {
             return Err(store_fail_caused(
                 StoreErrorCode::InstallRollbackUnsafe,
                 "Materialization failed and left inert transaction residue whose ownership could not be proven",

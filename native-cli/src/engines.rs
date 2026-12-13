@@ -186,8 +186,9 @@ impl Pending {
 pub struct Records(Vec<Pending>);
 
 impl Records {
-    /// Writes the records: call it only once nothing can hand the command off.
-    pub fn keep(self) {
+    /// Writes the records, which takes the commit token: only once nothing can hand the command off
+    /// (`commands::install::common::commit`).
+    pub fn keep(self, _committed: &erden_store::commit::Committed) {
         for pending in self.0 {
             pending.keep();
         }

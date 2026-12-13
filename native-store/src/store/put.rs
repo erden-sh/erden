@@ -5,10 +5,10 @@
 //! Divergences: there is no `AbortSignal`; the extractor's transaction token is drawn from the same injected token
 //! source as the store's (the TypeScript's port has a separate `extractionOperations.token`).
 
+use crate::commit::Committed;
 use crate::store::error::Descriptor;
 use std::cell::RefCell;
 use std::fs::File;
-use std::os::unix::fs::OpenOptionsExt;
 
 use erden_package_format::codec::{PACKAGE_CODEC_LIMITS, SourceChunk, ValidatedArchive};
 use erden_package_format::contract::GENERATED_MANIFEST_PATH;
@@ -141,11 +141,16 @@ fn validate_input(input: &PutPackageInput) -> Result<(String, Expected), StoreEr
 // Extraction with a fixed token
 
 /// The real filesystem with an injected extraction token.
-struct TokenOps {
+/// The extractor's filesystem, which writes the package into the stage: it holds the commit token, so it exists only
+/// once the caller has committed.
+struct TokenOps<'a> {
     token: String,
+    _committed: &'a Committed,
 }
 
-impl ExtractionOps for TokenOps {
+// It forwards the extractor's writes to the package format's own filesystem.
+#[allow(clippy::disallowed_methods)]
+impl ExtractionOps for TokenOps<'_> {
     fn lstat(&self, path: &str) -> std::io::Result<Stat> {
         NodeOps.lstat(path)
     }
@@ -213,7 +218,11 @@ fn archive_chunks(source: ArchiveSource) -> Box<dyn Iterator<Item = SourceChunk>
 }
 
 /// `teeArchive`: every chunk is written to the stage's archive file and hashed before extraction sees it.
-fn tee<'a>(source: ArchiveSource, state: &'a Tee) -> impl Iterator<Item = SourceChunk> + 'a {
+fn tee<'a>(
+    committed: &'a Committed,
+    source: ArchiveSource,
+    state: &'a Tee,
+) -> impl Iterator<Item = SourceChunk> + 'a {
     use sha2::Digest;
     let mut chunks = archive_chunks(source);
     let mut finished = false;
@@ -232,7 +241,7 @@ fn tee<'a>(source: ArchiveSource, state: &'a Tee) -> impl Iterator<Item = Source
                     state
                         .file
                         .borrow()
-                        .write_every(&chunk)
+                        .write_every(committed, &chunk)
                         .map_err(|error| error.to_string())?;
                     if let Some(hash) = state.hash.borrow_mut().as_mut() {
                         hash.update(&chunk);
@@ -306,6 +315,7 @@ fn build_object_marker(
 
 /// `protectExtractedPackage`: each mode through a handle checked against the identity the stage captured.
 fn protect_extracted_package(
+    committed: &Committed,
     stage_root: &str,
     owned: &OwnedTree,
     marker: &StoreObjectMarker,
@@ -317,22 +327,29 @@ fn protect_extracted_package(
         } else {
             0o444
         };
-        chmod_owned_path(owned, stage_root, &logical(&file.path), mode)?;
+        chmod_owned_path(committed, owned, stage_root, &logical(&file.path), mode)?;
     }
-    chmod_owned_path(owned, stage_root, &logical(GENERATED_MANIFEST_PATH), 0o444)?;
+    chmod_owned_path(
+        committed,
+        owned,
+        stage_root,
+        &logical(GENERATED_MANIFEST_PATH),
+        0o444,
+    )?;
     let mut directories: Vec<String> = implied_directories(&marker.files).into_iter().collect();
     // A stable sort by descending depth; the set's order is the TypeScript's insertion order, which only matters
     // between directories of the same depth, where chmod order has no observable effect.
     directories.sort_by_key(|directory| std::cmp::Reverse(directory.split('/').count()));
     for directory in directories {
-        chmod_owned_path(owned, stage_root, &logical(&directory), 0o555)?;
+        chmod_owned_path(committed, owned, stage_root, &logical(&directory), 0o555)?;
     }
-    chmod_owned_path(owned, stage_root, PACKAGE_DIRECTORY, 0o555)
+    chmod_owned_path(committed, owned, stage_root, PACKAGE_DIRECTORY, 0o555)
 }
 
 /// The part of `putPackage` and `repairPackage` that fills a reserved stage: the teed archive, the extracted and
 /// protected package, and the object marker. Records each created path in `owned`.
 fn fill_stage(
+    committed: &Committed,
     stage_root: &str,
     archive: ArchiveSource,
     expected: &Expected,
@@ -342,11 +359,7 @@ fn fill_stage(
 ) -> Outcome<StoreObjectMarker> {
     use sha2::Digest;
     let archive_path = join(stage_root, ARCHIVE_FILE);
-    let file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&archive_path)?;
+    let file = committed.create_new(&archive_path, 0o600)?;
     owned
         .entries
         .insert(ARCHIVE_FILE.to_owned(), identity(&file.fstat()?)?);
@@ -363,18 +376,22 @@ fn fill_stage(
     };
     let extraction_ops = TokenOps {
         token: extraction_token,
+        _committed: committed,
     };
-    let validated =
-        match extract_package_archive_with(tee(archive, &state), &options, &extraction_ops) {
-            Ok(validated) => validated,
-            Err(_) if *state.bound_failure.borrow() => {
-                return Err(store_fail(
-                    StoreErrorCode::StoreInvalidInput,
-                    "The package archive exceeds the closed compressed-byte bound",
-                ));
-            }
-            Err(error) => return Err(foreign(error.code.as_str(), error.message)),
-        };
+    let validated = match extract_package_archive_with(
+        tee(committed, archive, &state),
+        &options,
+        &extraction_ops,
+    ) {
+        Ok(validated) => validated,
+        Err(_) if *state.bound_failure.borrow() => {
+            return Err(store_fail(
+                StoreErrorCode::StoreInvalidInput,
+                "The package archive exceeds the closed compressed-byte bound",
+            ));
+        }
+        Err(error) => return Err(foreign(error.code.as_str(), error.message)),
+    };
     capture_owned_subtree(owned, stage_root, PACKAGE_DIRECTORY)?;
     let Tee { file, digest, .. } = state;
     drop(file);
@@ -397,23 +414,19 @@ fn fill_stage(
         ));
     }
     let marker = build_object_marker(expected, &validated)?;
-    chmod_owned_path(owned, stage_root, ARCHIVE_FILE, 0o444)?;
-    protect_extracted_package(stage_root, owned, &marker)?;
+    chmod_owned_path(committed, owned, stage_root, ARCHIVE_FILE, 0o444)?;
+    protect_extracted_package(committed, stage_root, owned, &marker)?;
     let marker_path = join(stage_root, STORE_MARKER);
-    let handle = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&marker_path)?;
+    let handle = committed.create_new(&marker_path, 0o600)?;
     owned
         .entries
         .insert(STORE_MARKER.to_owned(), identity(&handle.fstat()?)?);
-    handle.write_every(&encode_store_object_marker(&marker)?)?;
+    handle.write_every(committed, &encode_store_object_marker(&marker)?)?;
     handle.fsync()?;
     // Through the handle: a path-based chmod would follow a symlink swapped in for the marker.
-    handle.fchmod(0o444)?;
+    handle.fchmod(committed, 0o444)?;
     drop(handle);
-    chmod_owned(stage_root, 0o555, &owned.root)?;
+    chmod_owned(committed, stage_root, 0o555, &owned.root)?;
     Ok(marker)
 }
 
@@ -422,15 +435,25 @@ fn fill_stage(
 
 /// `putPackage`.
 pub fn put_package(
+    committed: &Committed,
     ops: &Ops,
     input: PutPackageInput,
     effects: &mut Effects<'_>,
 ) -> Result<PutPackageResult, StoreError> {
     let (store_root, expected) = validate_input(&input)?;
-    put(ops, &store_root, &expected, input.archive, effects).map_err(Fail::into_store_error)
+    put(
+        committed,
+        ops,
+        &store_root,
+        &expected,
+        input.archive,
+        effects,
+    )
+    .map_err(Fail::into_store_error)
 }
 
 fn put(
+    committed: &Committed,
     ops: &Ops,
     store_root: &str,
     expected: &Expected,
@@ -438,7 +461,7 @@ fn put(
     effects: &mut Effects<'_>,
 ) -> Outcome<PutPackageResult> {
     let sha = expected.archive_sha256.as_str();
-    ensure_directory(ops, store_root, 0o700)?;
+    ensure_directory(committed, ops, store_root, 0o700)?;
     assert_store_administration_idle(store_root)?;
     let store_snapshot = snapshot_directory_root(
         ops,
@@ -455,15 +478,20 @@ fn put(
         objects_before.is_some(),
         StoreErrorCode::StoreRootUnavailable,
     )?;
-    ensure_directory(ops, &objects_root, 0o700)?;
+    ensure_directory(committed, ops, &objects_root, 0o700)?;
     let objects_snapshot = snapshot_directory_root(
         ops,
         &objects_root,
         StoreErrorCode::StoreRootUnavailable,
         Some(0o700),
     )?;
-    let (inspection, object) =
-        inspect_object(ops, store_root, sha, effects.now_ms, Reclaim::Stale)?;
+    let (inspection, object) = inspect_object(
+        ops,
+        store_root,
+        sha,
+        effects.now_ms,
+        Reclaim::Stale(committed),
+    )?;
     match inspection.status {
         "available" => {
             let Some(object) = object.filter(|object| expected.matches(&object.marker)) else {
@@ -518,6 +546,7 @@ fn put(
     )?;
     let stage_root = join(&objects_root, &stage_name);
     let stage_identity = reserve_transaction_directory(
+        committed,
         &stage_root,
         StoreErrorCode::StoreRollbackUnsafe,
         "The store transaction reservation could not be authenticated",
@@ -526,6 +555,7 @@ fn put(
     let extraction_token = (effects.token)();
     let attempt = (|| -> Outcome<PutPackageResult> {
         let marker = fill_stage(
+            committed,
             &stage_root,
             archive,
             expected,
@@ -549,11 +579,11 @@ fn put(
             ));
         }
         let final_root = object_path(store_root, sha);
-        let rename_error = std::fs::rename(&stage_root, &final_root).err();
+        let rename_error = committed.rename(&stage_root, &final_root).err();
         if let Err(error) = verify_object_at(ops, &final_root, sha, expected.tuple()) {
             let final_meta = lstat_or_null(&final_root)?;
             if final_meta.is_some_and(|meta| same_identity(&owned.root, &meta))
-                && !remove_owned_tree(&final_root, &mut owned, false)
+                && !remove_owned_tree(committed, &final_root, &mut owned, false)
             {
                 return Err(store_fail_caused(
                     StoreErrorCode::StoreRollbackUnsafe,
@@ -585,7 +615,7 @@ fn put(
     };
     let stage_now = lstat_or_null(&stage_root).ok().flatten();
     if stage_now.is_some_and(|meta| same_identity(&stage_identity, &meta))
-        && !remove_owned_tree(&stage_root, &mut owned, false)
+        && !remove_owned_tree(committed, &stage_root, &mut owned, false)
     {
         return Err(store_fail_caused(
             StoreErrorCode::StoreRollbackUnsafe,
@@ -618,7 +648,11 @@ fn repair_sibling(parent: &str, name: &str, allow_exact: bool) -> Outcome<()> {
 }
 
 /// `restoreObjectBackup`.
-fn restore_object_backup(names: &RepairNames<'_>, previous: &OwnedTree) -> Outcome<()> {
+fn restore_object_backup(
+    committed: &Committed,
+    names: &RepairNames<'_>,
+    previous: &OwnedTree,
+) -> Outcome<()> {
     let restored = (|| -> Outcome<()> {
         repair_sibling(names.objects_root, names.backup_name, true)?;
         repair_sibling(names.objects_root, names.archive_sha256, false)?;
@@ -627,7 +661,7 @@ fn restore_object_backup(names: &RepairNames<'_>, previous: &OwnedTree) -> Outco
         }
         repair_sibling(names.objects_root, names.backup_name, true)?;
         repair_sibling(names.objects_root, names.archive_sha256, false)?;
-        let rename_failure = std::fs::rename(names.backup_root, names.final_root).err();
+        let rename_failure = committed.rename(names.backup_root, names.final_root).err();
         if !path_tree_matches_snapshot(names.final_root, previous)? {
             return Err(rename_failure.map_or(Fail::Plain("restore changed"), Fail::Io));
         }
@@ -645,15 +679,25 @@ fn restore_object_backup(names: &RepairNames<'_>, previous: &OwnedTree) -> Outco
 
 /// `repairPackage`.
 pub fn repair_package(
+    committed: &Committed,
     ops: &Ops,
     input: PutPackageInput,
     effects: &mut Effects<'_>,
 ) -> Result<RepairPackageResult, StoreError> {
     let (store_root, expected) = validate_input(&input)?;
-    repair(ops, &store_root, &expected, input.archive, effects).map_err(Fail::into_store_error)
+    repair(
+        committed,
+        ops,
+        &store_root,
+        &expected,
+        input.archive,
+        effects,
+    )
+    .map_err(Fail::into_store_error)
 }
 
 fn repair(
+    committed: &Committed,
     ops: &Ops,
     store_root: &str,
     expected: &Expected,
@@ -675,14 +719,24 @@ fn repair(
         StoreErrorCode::StoreRootUnavailable,
         Some(0o700),
     )?;
-    if has_object_transaction_residue(&objects_root, sha, effects.now_ms, Reclaim::Stale)? {
+    if has_object_transaction_residue(
+        &objects_root,
+        sha,
+        effects.now_ms,
+        Reclaim::Stale(committed),
+    )? {
         return Err(store_fail(
             StoreErrorCode::StoreObjectBusy,
             "The corrupt store object already has transaction residue",
         ));
     }
-    let (inspection, object) =
-        inspect_object(ops, store_root, sha, effects.now_ms, Reclaim::Stale)?;
+    let (inspection, object) = inspect_object(
+        ops,
+        store_root,
+        sha,
+        effects.now_ms,
+        Reclaim::Stale(committed),
+    )?;
     match inspection.status {
         "missing" => {
             return Err(store_fail(
@@ -738,6 +792,7 @@ fn repair(
     repair_sibling(&objects_root, &backup_name, false)?;
     repair_sibling(&objects_root, sha, true)?;
     let stage_identity = reserve_transaction_directory(
+        committed,
         &stage_root,
         StoreErrorCode::StoreRollbackUnsafe,
         "The repair stage reservation could not be authenticated",
@@ -749,6 +804,7 @@ fn repair(
     let attempt = (|| -> Outcome<RepairPackageResult> {
         repair_sibling(&objects_root, &stage_name, true)?;
         let marker = fill_stage(
+            committed,
             &stage_root,
             archive,
             expected,
@@ -782,7 +838,7 @@ fn repair(
         repair_sibling(&objects_root, &stage_name, true)?;
         repair_sibling(&objects_root, &backup_name, false)?;
         repair_sibling(&objects_root, sha, true)?;
-        let backup_rename_failure = std::fs::rename(&final_root, &backup_root).err();
+        let backup_rename_failure = committed.rename(&final_root, &backup_root).err();
         let final_after = lstat_or_null(&final_root)?;
         let backup_after = lstat_or_null(&backup_root)?;
         previous_backed_up = final_after.is_none();
@@ -820,7 +876,7 @@ fn repair(
         repair_sibling(&objects_root, &stage_name, true)?;
         repair_sibling(&objects_root, &backup_name, true)?;
         repair_sibling(&objects_root, sha, false)?;
-        let publication_failure = std::fs::rename(&stage_root, &final_root).err();
+        let publication_failure = committed.rename(&stage_root, &final_root).err();
         let published = (|| -> Outcome<()> {
             verify_object_at(ops, &final_root, sha, expected.tuple())?;
             if !path_tree_matches_snapshot(&final_root, replacement_owned)? {
@@ -831,7 +887,7 @@ fn repair(
         if let Err(error) = published {
             if let Some(current) = lstat_or_null(&final_root)?
                 && (!same_identity(&replacement_owned.root, &current)
-                    || !remove_owned_tree(&final_root, replacement_owned, true))
+                    || !remove_owned_tree(committed, &final_root, replacement_owned, true))
             {
                 return Err(store_fail_caused(
                     StoreErrorCode::StoreRollbackUnsafe,
@@ -839,7 +895,7 @@ fn repair(
                     &error,
                 ));
             }
-            restore_object_backup(&names, &previous)?;
+            restore_object_backup(committed, &names, &previous)?;
             previous_backed_up = false;
             return Err(publication_failure.map_or(error, Fail::Io));
         }
@@ -850,7 +906,7 @@ fn repair(
         let cleanup = match repair_sibling(&objects_root, &backup_name, true) {
             Ok(()) => {
                 let mut quarantined = previous.clone();
-                if remove_owned_tree(&backup_root, &mut quarantined, true) {
+                if remove_owned_tree(committed, &backup_root, &mut quarantined, true) {
                     "clean"
                 } else {
                     "cleanup-residue-retained"
@@ -878,7 +934,8 @@ fn repair(
     if previous_backed_up {
         if let Some(current) = lstat_or_null(&final_root).ok().flatten() {
             let removable = replacement.as_mut().is_some_and(|owned| {
-                same_identity(&owned.root, &current) && remove_owned_tree(&final_root, owned, true)
+                same_identity(&owned.root, &current)
+                    && remove_owned_tree(committed, &final_root, owned, true)
             });
             if !removable {
                 return Err(store_fail_caused(
@@ -888,7 +945,7 @@ fn repair(
                 ));
             }
         }
-        restore_object_backup(&names, &previous)?;
+        restore_object_backup(committed, &names, &previous)?;
     }
     let stage_now = lstat_or_null(&stage_root).ok().flatten();
     let cleanup_owned = replacement.as_mut().unwrap_or(&mut construction);
@@ -900,7 +957,7 @@ fn repair(
                 &name_error,
             ));
         }
-        if !remove_owned_tree(&stage_root, cleanup_owned, false) {
+        if !remove_owned_tree(committed, &stage_root, cleanup_owned, false) {
             return Err(store_fail_caused(
                 StoreErrorCode::StoreRollbackUnsafe,
                 "Repair failed and left inert stage residue whose ownership could not be proven",

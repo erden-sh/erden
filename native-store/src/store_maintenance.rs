@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
+use crate::commit::Committed;
 use crate::contracts::lock::{LockToolchain, LockfileV1, serialize_lockfile_bytes};
 use crate::js::{compare_utf16, sha256_hex, terminal_text};
 use crate::jsonv::{JsonValue, number, object, string, strings};
@@ -789,7 +790,7 @@ fn retired_of(result: &PruneStoreResult) -> Vec<Registration> {
 #[derive(Debug, Clone, Copy)]
 pub enum PruneMode<'a> {
     DryRun,
-    Prune(&'a crate::commit::Committed),
+    Prune(&'a Committed),
 }
 
 /// `StoreMaintenanceService.prune`.
@@ -798,7 +799,12 @@ pub fn store_prune<S: ProjectStateInspector>(
     runtime: &mut StoreMaintenanceRuntime<'_>,
     mode: PruneMode<'_>,
 ) -> Result<StorePruneReport, StoreMaintenanceError> {
-    let dry_run = matches!(mode, PruneMode::DryRun);
+    // Only a prune holds the token: a dry run cannot reach anything that writes.
+    let committed = match mode {
+        PruneMode::DryRun => None,
+        PruneMode::Prune(committed) => Some(committed),
+    };
+    let dry_run = committed.is_none();
     let store_root = default_store_root(runtime)?;
     let blocked = |message: &str| fail(StoreMaintenanceErrorCode::PruneBlocked, message);
     let mut status = run_store_status(states, runtime, &store_root)?;
@@ -808,30 +814,36 @@ pub fn store_prune<S: ProjectStateInspector>(
         archive_sha256s: Vec::new(),
     };
     let ops = runtime.ops;
-    if !dry_run && status.transaction == "idle" && !status.busy_objects.is_empty() {
+    if let Some(committed) = committed
+        && status.transaction == "idle"
+        && !status.busy_objects.is_empty()
+    {
         let now_ms = (runtime.now_ms)();
         let mut effects = Effects {
             token: &mut *runtime.token,
             now_ms,
         };
-        prune_store(&ops, &empty_input, &mut effects).map_err(|cause| {
+        prune_store(committed, &ops, &empty_input, &mut effects).map_err(|cause| {
             blocked("The abandoned package downloads could not be removed safely")
                 .caused_by(cause.chain())
         })?;
         status = run_store_status(states, runtime, &store_root)?;
     }
-    if !dry_run && status.transaction == "busy" {
+    if let Some(committed) = committed
+        && status.transaction == "busy"
+    {
         let now_ms = (runtime.now_ms)();
         let mut effects = Effects {
             token: &mut *runtime.token,
             now_ms,
         };
-        let recovered = prune_store(&ops, &empty_input, &mut effects).map_err(|cause| {
-            blocked(
+        let recovered =
+            prune_store(committed, &ops, &empty_input, &mut effects).map_err(|cause| {
+                blocked(
                 "The interrupted store administration transaction could not be recovered safely",
             )
             .caused_by(cause.chain())
-        })?;
+            })?;
         let after = run_store_status(states, runtime, &store_root)?;
         if after.transaction != "idle" {
             return Err(blocked(
@@ -851,7 +863,10 @@ pub fn store_prune<S: ProjectStateInspector>(
         });
     }
     let planned = prune_report_from_status(&status, dry_run)?;
-    if dry_run || planned.outcome == "nothing-to-prune" {
+    let Some(committed) = committed else {
+        return Ok(planned);
+    };
+    if planned.outcome == "nothing-to-prune" {
         return Ok(planned);
     }
     let input = PruneStoreInput {
@@ -868,7 +883,7 @@ pub fn store_prune<S: ProjectStateInspector>(
         token: &mut *runtime.token,
         now_ms,
     };
-    let result = prune_store(&ops, &input, &mut effects).map_err(|cause| {
+    let result = prune_store(committed, &ops, &input, &mut effects).map_err(|cause| {
         blocked("The authenticated store prune could not complete safely").caused_by(cause.chain())
     })?;
     if result.status != "pruned"

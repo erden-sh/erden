@@ -68,11 +68,17 @@ pub fn capture_owned_path(tree: &mut OwnedTree, root: &str, logical: &str) -> Ou
 }
 
 /// `chmodOwnedPath`: [`chmod_owned`] of a logical path of the tree, against the identity captured for it.
-pub fn chmod_owned_path(tree: &OwnedTree, root: &str, logical: &str, mode: u32) -> Outcome<()> {
+pub fn chmod_owned_path(
+    committed: &Committed,
+    tree: &OwnedTree,
+    root: &str,
+    logical: &str,
+    mode: u32,
+) -> Outcome<()> {
     let Some(expected) = tree.entries.get(logical) else {
         return plain("an owned path has no captured identity");
     };
-    chmod_owned(&safe_join(root, logical)?, mode, expected)
+    chmod_owned(committed, &safe_join(root, logical)?, mode, expected)
 }
 
 /// `captureOwnedSubtree`.
@@ -93,14 +99,16 @@ fn depth(path: &str) -> usize {
 /// `removeOwnedTree`: whether the whole owned tree was removed. Like the TypeScript it reports every failure as
 /// `false`, and forgets each entry it deletes.
 pub fn remove_owned_tree(
+    committed: &Committed,
     root: &str,
     owned: &mut OwnedTree,
     require_mutation_snapshot: bool,
 ) -> bool {
-    remove_owned_tree_inner(root, owned, require_mutation_snapshot).unwrap_or(false)
+    remove_owned_tree_inner(committed, root, owned, require_mutation_snapshot).unwrap_or(false)
 }
 
 fn remove_owned_tree_inner(
+    committed: &Committed,
     root: &str,
     owned: &mut OwnedTree,
     require_snapshot: bool,
@@ -139,12 +147,12 @@ fn remove_owned_tree_inner(
     if !same_identity(&owned.root, &lstat(root)?) {
         return Ok(false);
     }
-    chmod_owned(root, 0o700, &owned.root)?;
+    chmod_owned(committed, root, 0o700, &owned.root)?;
     for (_, entry) in &directories {
         if !same_identity(&entry.identity, &lstat(&entry.path)?) {
             return Ok(false);
         }
-        chmod_owned(&entry.path, 0o700, &entry.identity)?;
+        chmod_owned(committed, &entry.path, 0o700, &entry.identity)?;
     }
     let mut ordered: Vec<(&String, &ClosureEntry)> = actual.iter().collect();
     ordered.sort_by(|(left_path, left), (right_path, right)| {
@@ -164,16 +172,16 @@ fn remove_owned_tree_inner(
             return Ok(false);
         }
         if entry.identity.kind == Kind::File {
-            std::fs::remove_file(&entry.path)?;
+            committed.remove_file(&entry.path)?;
         } else {
-            std::fs::remove_dir(&entry.path)?;
+            committed.remove_dir(&entry.path)?;
         }
         owned.entries.remove(path);
     }
     if !same_identity(&owned.root, &lstat(root)?) || !read_directory(root)?.is_empty() {
         return Ok(false);
     }
-    std::fs::remove_dir(root)?;
+    committed.remove_dir(root)?;
     Ok(true)
 }
 
@@ -231,12 +239,12 @@ pub fn capture_bounded_owned_tree(root: &str) -> Outcome<OwnedTree> {
 
 /// `reserveTransactionDirectory`.
 pub fn reserve_transaction_directory(
+    committed: &Committed,
     path: &str,
     code: StoreErrorCode,
     message: &str,
 ) -> Outcome<Identity> {
-    use std::os::unix::fs::DirBuilderExt;
-    if let Err(error) = std::fs::DirBuilder::new().mode(0o700).create(path) {
+    if let Err(error) = committed.create_dir(path, 0o700) {
         let error = Fail::Io(error);
         return match lstat_or_null(path) {
             Err(_) | Ok(Some(_)) => Err(store_fail_caused(code, message, &error)),
@@ -269,10 +277,10 @@ pub fn assert_store_administration_idle(store_root: &str) -> Outcome<()> {
 // Object inspection
 
 /// Whether an object inspection may reclaim the stale stages it finds (the TypeScript always does), or only reads.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Reclaim {
-    /// `hasObjectTransactionResidue`: a stage older than ten minutes is deleted first.
-    Stale,
+#[derive(Debug, Clone, Copy)]
+pub enum Reclaim<'a> {
+    /// `hasObjectTransactionResidue`: a stage older than ten minutes is deleted first, which takes the commit token.
+    Stale(&'a Committed),
     /// Nothing is written: every stage or backup, stale or not, counts as residue (busy, where the object is missing).
     Never,
 }
@@ -283,10 +291,10 @@ pub fn has_object_transaction_residue(
     objects_root: &str,
     archive_sha256: &str,
     now_ms: i128,
-    reclaim: Reclaim,
+    reclaim: Reclaim<'_>,
 ) -> Outcome<bool> {
-    if reclaim == Reclaim::Stale {
-        reclaim_stale_object_stages(objects_root, Some(archive_sha256), now_ms)?;
+    if let Reclaim::Stale(committed) = reclaim {
+        reclaim_stale_object_stages(committed, objects_root, Some(archive_sha256), now_ms)?;
     }
     let exact_stage = format!(".{archive_sha256}.stage-");
     let exact_backup = format!(".{archive_sha256}.backup-");
@@ -349,7 +357,7 @@ pub fn inspect_object(
     store_root: &str,
     archive_sha256: &str,
     now_ms: i128,
-    reclaim: Reclaim,
+    reclaim: Reclaim<'_>,
 ) -> Outcome<(PackageInspection, Option<VerifiedObject>)> {
     if !is_sha256_hex(archive_sha256) {
         return Err(store_fail(
@@ -433,7 +441,7 @@ pub fn inspect_object(
 /// `inspectPackage`. `now_ms` is the clock the stale-stage reclamation reads; reclaiming deletes, so it takes the
 /// commit token.
 pub fn inspect_package(
-    _committed: &Committed,
+    committed: &Committed,
     ops: &Ops,
     store_root: &str,
     archive_sha256: &str,
@@ -450,8 +458,13 @@ pub fn inspect_package(
                 Some(0o700),
             )?),
         };
-        let (inspection, _) =
-            inspect_object(ops, &store_root, archive_sha256, now_ms, Reclaim::Stale)?;
+        let (inspection, _) = inspect_object(
+            ops,
+            &store_root,
+            archive_sha256,
+            now_ms,
+            Reclaim::Stale(committed),
+        )?;
         if let Some(snapshot) = &snapshot {
             recheck_directory_root(&store_root, snapshot)?;
         }
@@ -478,7 +491,7 @@ pub(crate) fn availability(
     store_root: &str,
     lock: &LockfileV1,
     now_ms: i128,
-    reclaim: Reclaim,
+    reclaim: Reclaim<'_>,
 ) -> Outcome<(LockAvailability, HashMap<String, StoreObjectMarker>)> {
     let root_meta = lstat_or_null(store_root)?;
     let store_snapshot = match root_meta {
@@ -584,13 +597,13 @@ pub(crate) fn decode_lock(lock: &LockfileV1) -> Outcome<LockfileV1> {
 /// `verifyLockAvailability`. `now_ms` is the clock the stale-stage reclamation reads; reclaiming deletes, so it takes
 /// the commit token.
 pub fn verify_lock_availability(
-    _committed: &Committed,
+    committed: &Committed,
     ops: &Ops,
     store_root: &str,
     lock: &LockfileV1,
     now_ms: i128,
 ) -> Result<LockAvailability, StoreError> {
-    lock_availability(ops, store_root, lock, now_ms, Reclaim::Stale)
+    lock_availability(ops, store_root, lock, now_ms, Reclaim::Stale(committed))
 }
 
 /// `verifyLockAvailability` without writing anything: a stale stage is not reclaimed. A residue counts only where its
@@ -608,7 +621,7 @@ fn lock_availability(
     store_root: &str,
     lock: &LockfileV1,
     now_ms: i128,
-    reclaim: Reclaim,
+    reclaim: Reclaim<'_>,
 ) -> Result<LockAvailability, StoreError> {
     let lock = decode_lock(lock).map_err(Fail::into_store_error)?;
     let store_root = assert_absolute_root(store_root, "The store root")?;

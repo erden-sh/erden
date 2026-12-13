@@ -1,10 +1,10 @@
 //! `pruneStore` (store/operation.ts): plan, publish the administration marker, quarantine and delete, and resume an
 //! interrupted prune from its marker. Each step re-proves the filesystem against the authenticated plan.
 
+use crate::commit::Committed;
 use crate::store::error::Descriptor;
 use std::collections::{BTreeSet, HashMap};
-use std::fs::OpenOptions;
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::MetadataExt;
 
 use super::admin::{
     DirectoryIdentity, FileIdentity, ObjectPlanEntry, PruneBasis, RegistrationPlanEntry,
@@ -192,7 +192,9 @@ pub(crate) fn admin_bytes(marker: &StoreAdminMarker) -> Outcome<Vec<u8>> {
 // File transactions
 
 /// `removeAuthenticatedFile`.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn remove_authenticated_file(
+    committed: &Committed,
     ops: &Ops,
     path: &str,
     expected_identity: &Identity,
@@ -233,7 +235,7 @@ pub(crate) fn remove_authenticated_file(
         ));
     }
     recheck_directory_root(&parent, &parent_snapshot)?;
-    if let Err(error) = std::fs::remove_file(path)
+    if let Err(error) = committed.remove_file(path)
         && lstat_or_null(path)?.is_some()
     {
         return Err(Fail::Io(error));
@@ -269,6 +271,7 @@ pub(crate) fn validate_admin_cleanup(
 
 /// `writeVerifiedFile`: the published file's digest and identity.
 pub fn write_verified_file(
+    committed: &Committed,
     ops: &Ops,
     path: &str,
     bytes: &[u8],
@@ -285,17 +288,13 @@ pub fn write_verified_file(
     assert_no_portable_sibling(&parent, &name, false, StoreErrorCode::StoreRepairRequired)?;
     let mut created: Option<Identity> = None;
     let attempt = (|| -> Outcome<(String, Identity)> {
-        let file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(path)?;
+        let file = committed.create_new(path, 0o600)?;
         created = Some(identity(&file.fstat()?)?);
-        file.write_every(bytes)?;
+        file.write_every(committed, bytes)?;
         file.fsync()?;
         recheck_directory_root(&parent, &parent_snapshot)?;
         // Through the handle: a path-based chmod would follow a symlink swapped in for the file.
-        file.fchmod(mode)?;
+        file.fchmod(committed, mode)?;
         drop(file);
         recheck_directory_root(&parent, &parent_snapshot)?;
         let read = read_file_verified(
@@ -349,7 +348,7 @@ pub fn write_verified_file(
             return plain("created file content changed");
         }
         recheck_directory_root(&parent, &parent_snapshot)?;
-        if let Err(error) = std::fs::remove_file(path)
+        if let Err(error) = committed.remove_file(path)
             && lstat_or_null(path)?.is_some()
         {
             return Err(Fail::Io(error));
@@ -368,14 +367,16 @@ pub fn write_verified_file(
 }
 
 /// `ensureDirectory`.
-pub fn ensure_directory(ops: &Ops, path: &str, mode: u32) -> Outcome<Identity> {
+pub fn ensure_directory(
+    committed: &Committed,
+    ops: &Ops,
+    path: &str,
+    mode: u32,
+) -> Outcome<Identity> {
     assert_no_symlink_ancestors(&posix::dirname(path))?;
     if lstat_or_null(path)?.is_none() {
-        std::fs::DirBuilder::new()
-            .recursive(true)
-            .mode(mode)
-            .create(path)?;
-        chmod_owned(path, mode, &identity(&lstat(path)?)?)?;
+        committed.create_dir_all(path, mode)?;
+        chmod_owned(committed, path, mode, &identity(&lstat(path)?)?)?;
     }
     let meta = lstat(path)?;
     if !is_plain_dir(&meta) || !ops.mode_matches(&meta, mode) {
@@ -386,8 +387,6 @@ pub fn ensure_directory(ops: &Ops, path: &str, mode: u32) -> Outcome<Identity> {
     }
     identity(&meta)
 }
-
-use std::os::unix::fs::DirBuilderExt;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Stale object stages
@@ -422,7 +421,7 @@ fn newest_stage_change(root: &str) -> Outcome<Option<i128>> {
     Ok(Some(newest))
 }
 
-fn remove_stage_tree(root: &str) -> Outcome<()> {
+fn remove_stage_tree(committed: &Committed, root: &str) -> Outcome<()> {
     let mut pending = vec![root.to_owned()];
     while let Some(path) = pending.pop() {
         let meta = lstat(&path)?;
@@ -433,6 +432,7 @@ fn remove_stage_tree(root: &str) -> Outcome<()> {
             ));
         }
         chmod_owned(
+            committed,
             &path,
             if meta.is_dir() { 0o700 } else { 0o600 },
             &identity(&meta)?,
@@ -443,7 +443,7 @@ fn remove_stage_tree(root: &str) -> Outcome<()> {
             }
         }
     }
-    match std::fs::remove_dir_all(root) {
+    match committed.remove_dir_all(root) {
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(Fail::Io(error)),
         _ => Ok(()),
     }
@@ -451,6 +451,7 @@ fn remove_stage_tree(root: &str) -> Outcome<()> {
 
 /// `reclaimStaleObjectStages`: the count removed.
 pub fn reclaim_stale_object_stages(
+    committed: &Committed,
     objects_root: &str,
     archive_sha256: Option<&str>,
     now_ms: i128,
@@ -478,7 +479,7 @@ pub fn reclaim_stale_object_stages(
         if now_ms - newest < STALE_OBJECT_STAGE_MILLISECONDS {
             continue;
         }
-        match remove_stage_tree(&path) {
+        match remove_stage_tree(committed, &path) {
             Ok(()) => {}
             Err(error) if error.is_not_found() => continue,
             Err(error) => return Err(error),
@@ -781,6 +782,7 @@ fn reprove_registration_plan(
 
 /// `renamePlannedEntry`.
 fn rename_planned_entry(
+    committed: &Committed,
     source: &str,
     quarantine: &str,
     verify: &dyn Fn(&str) -> Outcome<()>,
@@ -795,7 +797,7 @@ fn rename_planned_entry(
         return Ok(());
     }
     verify(source)?;
-    if let Err(error) = std::fs::rename(source, quarantine) {
+    if let Err(error) = committed.rename(source, quarantine) {
         let source_after = lstat_or_null(source)?;
         let quarantine_after = lstat_or_null(quarantine)?;
         if source_after.is_some() || quarantine_after.is_none() {
@@ -878,7 +880,12 @@ fn depth(path: &str) -> usize {
 }
 
 /// `removePlannedObject`.
-fn remove_planned_object(ops: &Ops, quarantine: &str, entry: &ObjectPlanEntry) -> Outcome<()> {
+fn remove_planned_object(
+    committed: &Committed,
+    ops: &Ops,
+    quarantine: &str,
+    entry: &ObjectPlanEntry,
+) -> Outcome<()> {
     let Some(root) = lstat_or_null(quarantine)? else {
         return Ok(());
     };
@@ -928,13 +935,13 @@ fn remove_planned_object(ops: &Ops, quarantine: &str, entry: &ObjectPlanEntry) -
         }
     }
     if actual.is_empty() {
-        std::fs::remove_dir(quarantine)?;
+        committed.remove_dir(quarantine)?;
         return Ok(());
     }
     if root.mode().to_string() != entry.identity.mode && !ops.mode_matches(&root, 0o700) {
         return Err(interrupted("A prune quarantine root mode changed"));
     }
-    chmod_owned(quarantine, 0o700, &identity(&root)?)?;
+    chmod_owned(committed, quarantine, 0o700, &identity(&root)?)?;
     let mut directories: Vec<(&String, &ClosureEntry)> = actual
         .iter()
         .filter(|(_, item)| item.identity.kind == Kind::Directory)
@@ -945,7 +952,7 @@ fn remove_planned_object(ops: &Ops, quarantine: &str, entry: &ObjectPlanEntry) -
             .then_with(|| compare_utf16(left, right))
     });
     for (_, item) in &directories {
-        chmod_owned(&item.path, 0o700, &item.identity)?;
+        chmod_owned(committed, &item.path, 0o700, &item.identity)?;
     }
     let mut files: Vec<(&String, &ClosureEntry)> = actual
         .iter()
@@ -964,7 +971,7 @@ fn remove_planned_object(ops: &Ops, quarantine: &str, entry: &ObjectPlanEntry) -
         {
             return Err(interrupted("A prune file changed before deletion"));
         }
-        std::fs::remove_file(&item.path)?;
+        committed.remove_file(&item.path)?;
     }
     directories.sort_by(|(left, _), (right, _)| {
         depth(right)
@@ -976,7 +983,7 @@ fn remove_planned_object(ops: &Ops, quarantine: &str, entry: &ObjectPlanEntry) -
         if !meta.is_dir() || !read_directory(&item.path)?.is_empty() {
             return Err(interrupted("A prune directory is not empty at deletion"));
         }
-        std::fs::remove_dir(&item.path)?;
+        committed.remove_dir(&item.path)?;
     }
     let marker_path = join(quarantine, "object.json");
     if lstat_or_null(&marker_path)?.is_some() {
@@ -991,7 +998,7 @@ fn remove_planned_object(ops: &Ops, quarantine: &str, entry: &ObjectPlanEntry) -
         {
             return Err(interrupted("The prune ownership sentinel changed"));
         }
-        std::fs::remove_file(&marker_path)?;
+        committed.remove_file(&marker_path)?;
     }
     let last = lstat(quarantine)?;
     if last.dev().to_string() != entry.identity.dev
@@ -1002,12 +1009,17 @@ fn remove_planned_object(ops: &Ops, quarantine: &str, entry: &ObjectPlanEntry) -
             "The prune quarantine root is not authenticated and empty",
         ));
     }
-    std::fs::remove_dir(quarantine)?;
+    committed.remove_dir(quarantine)?;
     Ok(())
 }
 
 /// `executePruneMarker`.
-fn execute_prune_marker(ops: &Ops, store_root: &str, marker: &StoreAdminMarker) -> Outcome<()> {
+fn execute_prune_marker(
+    committed: &Committed,
+    ops: &Ops,
+    store_root: &str,
+    marker: &StoreAdminMarker,
+) -> Outcome<()> {
     let plan = plan_of(marker).ok_or(Fail::Plain("not a prune marker"))?;
     let objects_root = join(store_root, "objects");
     let registrations_root = join(store_root, REGISTRATIONS_DIRECTORY);
@@ -1038,6 +1050,7 @@ fn execute_prune_marker(ops: &Ops, store_root: &str, marker: &StoreAdminMarker) 
         reprove_registration_plan(&registrations_root, entry)?;
         assert_prune_progress(store_root, &plan)?;
         rename_planned_entry(
+            committed,
             &join(&registrations_root, &entry.source_name),
             &join(&registrations_root, &entry.quarantine_name),
             &|path: &str| {
@@ -1062,7 +1075,7 @@ fn execute_prune_marker(ops: &Ops, store_root: &str, marker: &StoreAdminMarker) 
                 ));
             }
         } else {
-            rename_planned_entry(&source, &quarantine, &|path: &str| {
+            rename_planned_entry(committed, &source, &quarantine, &|path: &str| {
                 verify_object_plan_root(path, entry)
             })?;
         }
@@ -1073,12 +1086,17 @@ fn execute_prune_marker(ops: &Ops, store_root: &str, marker: &StoreAdminMarker) 
         let quarantine = join(&registrations_root, &entry.quarantine_name);
         if lstat_or_null(&quarantine)?.is_some() {
             verify_registration_plan_file(&quarantine, entry, true)?;
-            std::fs::remove_file(&quarantine)?;
+            committed.remove_file(&quarantine)?;
         }
         assert_prune_progress(store_root, &plan)?;
     }
     for entry in plan.objects {
-        remove_planned_object(ops, &join(&objects_root, &entry.quarantine_name), entry)?;
+        remove_planned_object(
+            committed,
+            ops,
+            &join(&objects_root, &entry.quarantine_name),
+            entry,
+        )?;
         assert_prune_progress(store_root, &plan)?;
     }
     for entry in plan.registrations {
@@ -1107,6 +1125,7 @@ fn execute_prune_marker(ops: &Ops, store_root: &str, marker: &StoreAdminMarker) 
         }
         let stage_identity = identity(&stage.meta)?;
         remove_authenticated_file(
+            committed,
             ops,
             &stage_path,
             &stage_identity,
@@ -1131,6 +1150,7 @@ fn execute_prune_marker(ops: &Ops, store_root: &str, marker: &StoreAdminMarker) 
         ));
     };
     remove_authenticated_file(
+        committed,
         ops,
         &join(store_root, STORE_ADMIN_MARKER),
         &fixed.inspection.identity,
@@ -1261,15 +1281,17 @@ fn closure_plan(verified: &VerifiedObject) -> Outcome<Vec<super::admin::ClosureE
 
 /// `pruneStore`.
 pub fn prune_store(
+    committed: &Committed,
     ops: &Ops,
     input: &PruneStoreInput,
     effects: &mut Effects<'_>,
 ) -> Result<PruneStoreResult, StoreError> {
     let store_root = exact_prune_input(input)?;
-    prune(ops, &store_root, input, effects).map_err(Fail::into_store_error)
+    prune(committed, ops, &store_root, input, effects).map_err(Fail::into_store_error)
 }
 
 fn prune(
+    committed: &Committed,
     ops: &Ops,
     store_root: &str,
     input: &PruneStoreInput,
@@ -1297,7 +1319,7 @@ fn prune(
     if let Some(active) = &active
         && active.marker.kind() == "prune"
     {
-        return match execute_prune_marker(ops, store_root, &active.marker) {
+        return match execute_prune_marker(committed, ops, store_root, &active.marker) {
             Ok(()) => Ok(result_of(&active.marker, None)),
             Err(cause) => Err(interrupted(
                 "The interrupted store prune could not be completed safely",
@@ -1310,15 +1332,15 @@ fn prune(
             "Another store administration transaction is active",
         ));
     }
-    reclaim_stale_object_stages(&objects_root, None, effects.now_ms)?;
+    reclaim_stale_object_stages(committed, &objects_root, None, effects.now_ms)?;
     if nothing {
         return Ok(hit());
     }
     if lstat_or_null(&objects_root)?.is_none() {
-        ensure_directory(ops, &objects_root, 0o700)?;
+        ensure_directory(committed, ops, &objects_root, 0o700)?;
     }
     if lstat_or_null(&registrations_root)?.is_none() {
-        ensure_directory(ops, &registrations_root, 0o700)?;
+        ensure_directory(committed, ops, &registrations_root, 0o700)?;
     }
     let objects_snapshot = snapshot_directory_root(
         ops,
@@ -1495,11 +1517,17 @@ fn prune(
     )?;
     let mut stage: Option<(String, Identity)> = None;
     let attempt = (|| -> Outcome<()> {
-        stage = Some(write_verified_file(ops, &stage_path, &bytes, 0o444)?);
+        stage = Some(write_verified_file(
+            committed,
+            ops,
+            &stage_path,
+            &bytes,
+            0o444,
+        )?);
         recheck_directory_root(store_root, &store_snapshot)?;
         recheck_directory_root(&objects_root, &objects_snapshot)?;
         recheck_directory_root(&registrations_root, &registrations_snapshot)?;
-        std::fs::hard_link(&stage_path, join(store_root, STORE_ADMIN_MARKER))?;
+        committed.hard_link(&stage_path, join(store_root, STORE_ADMIN_MARKER))?;
         let active = active_admin(store_root)?;
         let (stage_sha256, stage_identity) = stage.as_ref().expect("a written stage");
         let Some(active) = active.filter(|active| {
@@ -1511,7 +1539,7 @@ fn prune(
         }) else {
             return plain("prune marker publication");
         };
-        execute_prune_marker(ops, store_root, &active.marker)
+        execute_prune_marker(committed, ops, store_root, &active.marker)
     })();
     let Err(cause) = attempt else {
         return Ok(result_of(&marker, Some(logical_bytes)));
@@ -1541,6 +1569,7 @@ fn prune(
     {
         let validate = validate_admin_cleanup(&marker);
         remove_authenticated_file(
+            committed,
             ops,
             &stage_path,
             stage_identity,

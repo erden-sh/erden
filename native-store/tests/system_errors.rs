@@ -7,7 +7,12 @@
 
 use std::fs::{File, OpenOptions};
 
+use erden_store::commit::{Committed, commit};
 use erden_store::store::error::{Cause, Descriptor};
+
+/// The probes write on purpose.
+#[allow(clippy::disallowed_methods)]
+const COMMITTED: Committed = commit();
 
 fn golden(name: &str) -> String {
     let text = std::fs::read_to_string(concat!(
@@ -23,6 +28,8 @@ fn cause_of<T: std::fmt::Debug>(result: std::io::Result<T>) -> Cause {
     Cause::io(&result.expect_err("the operation fails"))
 }
 
+/// Opens an existing device for writing: the probe writes nothing that persists.
+#[allow(clippy::disallowed_methods)]
 fn write_only(path: &str) -> File {
     OpenOptions::new().write(true).open(path).expect(path)
 }
@@ -33,7 +40,7 @@ fn descriptor_failures_have_node_messages() {
     let fsync = cause_of(read_only.fsync());
     assert_eq!(fsync.code, "EINVAL");
     assert_eq!(fsync.message, golden("fsync"));
-    let write = cause_of(read_only.write_every(b"x"));
+    let write = cause_of(read_only.write_every(&COMMITTED, b"x"));
     assert_eq!(write.code, "EBADF");
     assert_eq!(write.message, golden("write"));
     let read = cause_of(write_only("/dev/null").read_some(&mut [0u8; 1]));
@@ -41,8 +48,10 @@ fn descriptor_failures_have_node_messages() {
     assert_eq!(read.message, golden("read"));
     // The dependency-state and lock stages write with `write_some`, the store's files with `write_every`.
     for result in [
-        write_only("/dev/full").write_some(b"x").map(|_| ()),
-        write_only("/dev/full").write_every(b"x"),
+        write_only("/dev/full")
+            .write_some(&COMMITTED, b"x")
+            .map(|_| ()),
+        write_only("/dev/full").write_every(&COMMITTED, b"x"),
     ] {
         let enospc = cause_of(result);
         assert_eq!(enospc.code, "ENOSPC");
