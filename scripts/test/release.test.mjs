@@ -647,7 +647,7 @@ test('CC-BY passes for data-only packages, CC-BY-SA when redistributed, and kept
         writeFileSync(join(data, 'lists', 'index.js'), 'module.exports = [];\n');
         assert.throws(
             notices,
-            /data 1\.0\.0: cc-by-on-code: CC-BY-4\.0 is for data, and this component is code: it ships lists\/index\.js, which is not a data file/u,
+            /data 1\.0\.0: cc-by-on-code: CC-BY-4\.0 is not selected for code: it ships lists\/index\.js, which is not a data file/u,
         );
         // CC0-1.0 is a software license too, so the same package passes under it; CC-BY-SA, redistributed, passes as
         // well (incorporated, it would need a copyleftExceptions entry).
@@ -866,7 +866,7 @@ test('CC-BY passes for data-only packages, CC-BY-SA when redistributed, and kept
         // With code in the package, AND with a content-only license is refused and OR falls back to the code license.
         writeFileSync(join(data, 'index.js'), 'module.exports = [];\n');
         manifest('CC-BY-4.0 AND MIT');
-        assert.throws(notices, /data 1\.0\.0: cc-by-on-code: CC-BY-4\.0 is for data, and this component is code/u);
+        assert.throws(notices, /data 1\.0\.0: cc-by-on-code: CC-BY-4\.0 is not selected for code/u);
         manifest('CC-BY-4.0 OR MIT');
         assert.match(notices(), /- data 1\.0\.0: declared `CC-BY-4\.0 OR MIT`; selected `MIT`/u);
         rmSync(join(data, 'index.js'));

@@ -1,6 +1,6 @@
 {
     "spdxLicenseList": {
-        "description": "The SPDX license list the Creative Commons identifiers are taken from, jurisdiction ports included (CC-BY-3.0-DE, CC-BY-SA-2.1-JP): classes.permissive.ccBy and classes.conditional.ccBySa are exactly its CC-BY-<version>[-<jurisdiction>] and CC-BY-SA-* identifiers, so an identifier the list does not have is in no class and is refused. Pinned to the spdx-license-ids version pnpm-lock.yaml locks; the tests check both lists against it.",
+        "description": "The SPDX license list the Creative Commons and weak copyleft identifiers are taken from, jurisdiction ports included (CC-BY-3.0-DE, CC-BY-SA-2.1-JP): classes.permissive.ccBy, classes.conditional.ccBySa and classes.conditional.identifiers are exactly its CC-BY-<version>[-<jurisdiction>], CC-BY-SA-* and LGPL-*, MPL-* and CDDL-* identifiers, so an identifier the list does not have is in no class and is refused. Pinned to the spdx-license-ids version pnpm-lock.yaml locks; the tests check both lists against it.",
         "package": "spdx-license-ids",
         "version": "3.0.24"
     },
@@ -8,7 +8,7 @@
     "description": "Erden's third-party IP policy: the license classes the owner approved on 2026-12-13, and the entries that change how one pinned component is judged. Every license check of what Erden ships uses this file through release/third-party-ip/licenses.mjs: the CLI archive's npm notices (release/lib/notices.mjs), the native front's notices (native-cli/qualification/generate-notices.mjs), PORTED.json, and the evaluator of a built archive (release/third-party-ip/evaluate.mjs). It never applies to the licenses of the packages and layers users publish. A component is incorporated when it is linked, bundled, embedded or ported into what we ship, and redistributed only when its published files ship byte for byte as separate files with its notice.",
     "classes": {
         "permissive": {
-            "description": "Owner, 2026-12-13: attribution only. Allowed incorporated and redistributed, with the notice shipped. CC-BY-* is for data: a code component (a crate, or an npm package that contributes code) under CC-BY needs a ccByOnCode entry, since CC licenses are not designed for software and grant no patent rights.",
+            "description": "Owner, 2026-12-13: attribution only. Allowed incorporated and redistributed, with the notice shipped. CC-BY-* is permissive, with the notice; but code should carry a software license, so CC-BY is never selected for code (a crate, or an npm package that contributes code): only data may be selected under it. A ccByOnCode entry, the owner's approval, is the only exception, and never applies to ported code.",
             "identifiers": [
                 "0BSD",
                 "Apache-2.0",
@@ -42,8 +42,21 @@
         },
         "conditional": {
             "description": "Owner, 2026-12-13: weak or file-level copyleft and share-alike content. Redistributed (verbatim and separate): allowed. Incorporated: only as an unselected alternative, or through a copyleftExceptions entry; never for ported code.",
-            "identifiers": [],
-            "patterns": ["^LGPL-", "^MPL-", "^CDDL-"],
+            "identifiers": [
+                "CDDL-1.0",
+                "CDDL-1.1",
+                "LGPL-2.0-only",
+                "LGPL-2.0-or-later",
+                "LGPL-2.1-only",
+                "LGPL-2.1-or-later",
+                "LGPL-3.0-only",
+                "LGPL-3.0-or-later",
+                "MPL-1.0",
+                "MPL-1.1",
+                "MPL-2.0",
+                "MPL-2.0-no-copyleft-exception"
+            ],
+            "patterns": [],
             "ccBySa": [
                 "CC-BY-SA-1.0",
                 "CC-BY-SA-2.0",

@@ -4,8 +4,8 @@
 // of the package: incorporated when the bundle holds its code, redistributed otherwise. A banned, unknown or
 // unlicensed package fails the build, and so does one with no license file unless release/license-policy.json names
 // it (`withoutLicenseFile`) with the file that covers it. License and NOTICE files are copied byte for byte and named by
-// their SHA-256 digest, as in the engines' notices. A CC-BY license is for data: a package under one must be data-only
-// (`dataOnlyProblems`) or have a ccByOnCode entry. The evaluator of the built tree (release/third-party-ip/evaluate.mjs)
+// their SHA-256 digest, as in the engines' notices. Code should carry a software license, so CC-BY is never selected for
+// code: a package under one must be data-only (`dataOnlyProblems`), unless a ccByOnCode entry approves it. The evaluator of the built tree (release/third-party-ip/evaluate.mjs)
 // checks the same rules against the archive itself.
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';

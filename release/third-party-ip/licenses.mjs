@@ -258,8 +258,15 @@ export function judgeLicense(expression, policy, options = {}) {
         } else if (kind === 'unknown') {
             rules.push('license-unknown');
             reasons.push(`${license} is in no class of the policy`);
+        } else if (kind === 'alternativeOnly' && options.ported === true) {
+            // Ported code takes nothing that awaits the owner's class, not even as an unselected alternative.
+            rules.push('license-unknown');
+            reasons.push(`${license} awaits the owner's class, and ported code takes no unclassified license`);
         }
-        if (leaf.exception !== undefined) {
+        if (leaf.exception !== undefined && options.ported === true) {
+            rules.push('license-unknown');
+            reasons.push(`ported code takes no license exception, not ${leaf.license} WITH ${leaf.exception}`);
+        } else if (leaf.exception !== undefined) {
             const exceptionKind = exceptionClass(leaf.exception, policy);
             if (exceptionKind === 'banned') {
                 rules.push('license-banned');
@@ -302,11 +309,15 @@ export function judgeLicense(expression, policy, options = {}) {
         }
         if (kind === 'permissive') {
             if (isCcBy(license) && options.data !== true) {
-                const entry = options.ccByOnCode?.(license);
+                // Code should carry a software license, so CC-BY is never selected for code; a ccByOnCode entry (the
+                // owner's approval) is the only exception, and ported code never takes one.
+                const entry = options.ported === true ? undefined : options.ccByOnCode?.(license);
                 if (entry === undefined) {
                     rules.push('cc-by-on-code');
                     const why = (options.codeReasons ?? []).length > 0 ? `: ${options.codeReasons.join('; ')}` : '';
-                    reasons.push(`${license} is for data, and this component is code${why} (no ccByOnCode entry)`);
+                    reasons.push(
+                        `${license} is not selected for code${why}: code should carry a software license, so CC-BY is never selected for code`,
+                    );
                     return [];
                 }
                 return [{ licenses: [selected], conditional: false, via: [`ccByOnCode ${entry.component}`] }];

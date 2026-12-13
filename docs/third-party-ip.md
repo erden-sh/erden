@@ -39,11 +39,15 @@ The classes (owner-approved framework, 2026-12-13):
   (`MIT OR Apache-2.0 OR MulanPSL-2.0` selects MIT). `allowedExceptions` holds the `WITH` exceptions that may be
   selected: LLVM-exception. Both come from the native front's policy on main before 2026-12-13, and every report lists
   them under `awaitingClassification` until the owner puts each in a class.
-- The Creative Commons identifiers, jurisdiction ports included (CC-BY-3.0-DE, CC-BY-SA-2.1-JP), are listed
-  exactly as the pinned SPDX license list (spdx-license-ids, the version pnpm-lock.yaml locks) has them: an
-  identifier it does not have is in no class and refused.
-- CC-BY is for data. A code component (a crate, or an npm package that contributes code) under CC-BY needs a
-  `ccByOnCode` entry.
+- The Creative Commons identifiers, jurisdiction ports included (CC-BY-3.0-DE, CC-BY-SA-2.1-JP), and the LGPL, MPL
+  and CDDL ones are listed exactly as the pinned SPDX license list (spdx-license-ids, the version pnpm-lock.yaml
+  locks) has them: an identifier it does not have (`MPL-999.0`, `CC-BY-SA-9.0`) is in no class and refused.
+- CC-BY is permissive, with the notice, but code should carry a software license, so CC-BY is never selected for
+  code (a crate, or an npm package that contributes code). A `ccByOnCode` entry, the owner's approval, is the only
+  exception, and never for ported code.
+- Ported code (PORTED.json, checked by native-cli/qualification/ported.mjs with the same module) is incorporated, and
+  stricter: no copyleft exception, no ccByOnCode entry, no `WITH` exception, and no identifier awaiting a class, even
+  as an unselected alternative.
 - Among the allowed choices, a choice without a conditional license wins, then fewer licenses, then the order of
   `preferred`.
 

@@ -78,7 +78,7 @@ test('the banned class is the closed list the owner approved, in any case and an
     ]);
 });
 
-test('the Creative Commons identifiers are those of the pinned SPDX license list, jurisdiction ports included', () => {
+test('the Creative Commons and weak copyleft identifiers are those of the pinned SPDX license list', () => {
     const policy = loadPolicy();
     const { package: name, version } = policy.spdxLicenseList;
     assert.match(
@@ -99,6 +99,10 @@ test('the Creative Commons identifiers are those of the pinned SPDX license list
         policy.classes.conditional.ccBySa,
         list.filter((id) => /^CC-BY-SA-/u.test(id)),
     );
+    assert.deepEqual(
+        policy.classes.conditional.identifiers,
+        list.filter((id) => /^(?:LGPL|MPL|CDDL)-/u.test(id)),
+    );
     for (const [id, expected] of [
         ['CC-BY-3.0-DE', 'permissive'],
         ['CC-BY-3.0-IGO', 'permissive'],
@@ -107,6 +111,9 @@ test('the Creative Commons identifiers are those of the pinned SPDX license list
         ['CC-BY-3.0-XX', 'unknown'],
         ['CC-BY-SA-9.0', 'unknown'],
         ['CC-BY-NC-SA-2.0-FR', 'banned'],
+        ['MPL-2.0-no-copyleft-exception', 'conditional'],
+        ['MPL-999.0', 'unknown'],
+        ['LGPL-made-up', 'unknown'],
     ]) {
         assert.equal(licenseClass(id, policy), expected, id);
     }
