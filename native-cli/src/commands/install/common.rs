@@ -130,9 +130,9 @@ mod native {
     }
 
     /// The rest of `CurrentToolchain.inspect`: the bundled engines are where and what the CLI expects (src/engines.rs).
-    /// It records its verifications in the state directory, as the CLI does, so a command calls it only after every
-    /// check that could still hand off, and hands off only if it fails (the Node.js CLI then fails the same way).
-    pub fn verify_engines() -> Option<()> {
+    /// It writes nothing: a command calls it once every other check that could hand off has passed, hands off only if
+    /// it fails (the Node.js CLI then fails the same way), and keeps the records (`Records::keep`) once it answers.
+    pub fn verify_engines() -> Option<crate::engines::Records> {
         crate::engines::verified()
     }
 

@@ -121,7 +121,7 @@ fn native(arguments: &StoreArguments) -> Option<super::Answer> {
     let status = store_status(&states, &runtime).ok()?;
     if arguments.command == "status" {
         if toolchain_used.get() {
-            verify_engines()?;
+            verify_engines()?.keep();
         }
         let mut answer = Answer::stdout(if arguments.json {
             encode_store_status_report(&status)
@@ -137,7 +137,7 @@ fn native(arguments: &StoreArguments) -> Option<super::Answer> {
         // Read-only too: the plan, from a status of its own.
         let report = store_prune(&states, &mut runtime, true).ok()?;
         if toolchain_used.get() {
-            verify_engines()?;
+            verify_engines()?.keep();
         }
         return Some(Answer::stdout(if arguments.json {
             encode_store_prune_report(&report)
@@ -151,8 +151,11 @@ fn native(arguments: &StoreArguments) -> Option<super::Answer> {
         && status.busy_registrations.is_empty()
         && status.busy_objects.is_empty()
         && status.corrupt_objects.is_empty();
-    if !takes_as_is || (toolchain_used.get() && verify_engines().is_none()) {
+    if !takes_as_is {
         return None;
+    }
+    if toolchain_used.get() {
+        verify_engines()?.keep();
     }
     // From here the prune writes, and finishes as the CLI would: the CLI writes the warning before it starts, then the
     // report or the failure.

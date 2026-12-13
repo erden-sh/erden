@@ -49,7 +49,8 @@ fn native(identifier: &str, config: Option<&str>, json: bool) -> Option<super::A
     };
     let report = project_path(&options, &move || Some(toolchain.clone()), &Ops::default()).ok()?;
     // The path inspected the toolchain: the CLI verifies the engines then.
-    verify_engines()?;
+    // Nothing hands the command off from here: the verification records may be written.
+    verify_engines()?.keep();
     Some(super::Answer::stdout(if json {
         encode_project_path_report(&report)
     } else {

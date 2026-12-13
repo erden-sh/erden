@@ -135,7 +135,8 @@ fn native(arguments: &InstallArguments) -> Option<super::Answer> {
         return None;
     }
     // The CLI inspected the toolchain: the engines must be the pinned ones, as it verifies them.
-    verify_engines()?;
+    // Nothing hands the command off from here: the verification records may be written.
+    verify_engines()?.keep();
 
     // From here the install writes, and finishes as the CLI would. The registry is never asked: every package is in
     // the store.
