@@ -19,7 +19,7 @@
 // Usage: node native-cli/qualification/generate-notices.mjs [--offline]
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
@@ -76,6 +76,14 @@ function licenseFilesOf(item) {
             break;
         }
         directory = parent;
+    }
+    // Some crates (Oxigraph's) publish no license file in the package. Their texts are kept under
+    // `licenses/<name>@<version>/`, taken from the repository at the commit the package's `.cargo_vcs_info.json` names.
+    const kept = join(qualification, 'licenses', `${item.name}@${item.version}`);
+    if (found.length === 0 && existsSync(kept)) {
+        for (const name of readdirSync(kept)) {
+            found.push(join(kept, name));
+        }
     }
     return [...new Set(found)].sort();
 }
