@@ -1,53 +1,156 @@
 {
     "description": "Shared test vectors for selectLicenses under the release policy (release/license-policy.json, npm packages, release/lib/notices.mjs) and the native front's (native-cli/qualification/license-policy.json, crates, native-cli/qualification/generate-notices.mjs). Each vector names an expression, whether the component is data-only, and per policy either the selected licenses or a pattern of the refusal. Native components are crates, never data-only, so their vectors are evaluated as generate-notices.mjs calls selectLicenses, with no inspection.",
     "vectors": [
-        { "expression": "MIT", "release": ["MIT"], "native": ["MIT"] },
-        { "expression": "MIT OR Apache-2.0", "release": ["MIT"], "native": ["MIT"] },
-        { "expression": "Apache-2.0 OR MIT", "release": ["MIT"], "native": ["MIT"] },
-        { "expression": "MIT OR LGPL-2.1-or-later", "release": ["MIT"], "native": ["MIT"] },
-        { "expression": "LGPL-2.1-or-later OR MIT", "release": ["MIT"], "native": ["MIT"] },
+        {
+            "expression": "MIT",
+            "release": ["MIT"],
+            "native": ["MIT"]
+        },
+        {
+            "expression": "MIT OR Apache-2.0",
+            "release": ["MIT"],
+            "native": ["MIT"]
+        },
+        {
+            "expression": "Apache-2.0 OR MIT",
+            "release": ["MIT"],
+            "native": ["MIT"]
+        },
+        {
+            "expression": "MIT OR LGPL-2.1-or-later",
+            "release": ["MIT"],
+            "native": ["MIT"]
+        },
+        {
+            "expression": "LGPL-2.1-or-later OR MIT",
+            "release": ["MIT"],
+            "native": ["MIT"]
+        },
         {
             "expression": "LGPL-2.1-or-later",
-            "release": { "error": "Unknown license LGPL-2\\.1-or-later" },
-            "native": { "error": "LGPL-2\\.1-or-later is permitted only as an alternative that is not selected" }
+            "release": {
+                "error": "Unknown license LGPL-2\\.1-or-later"
+            },
+            "native": {
+                "error": "LGPL-2\\.1-or-later is permitted only as an alternative that is not selected"
+            }
         },
         {
             "expression": "GPL-3.0-only AND MIT",
-            "release": { "error": "has no allowed choice: .*Denied license GPL-3\\.0-only" },
-            "native": { "error": "has no allowed choice: .*Denied license GPL-3\\.0-only" }
+            "release": {
+                "error": "has no allowed choice: .*Denied license GPL-3\\.0-only"
+            },
+            "native": {
+                "error": "has no allowed choice: .*Denied license GPL-3\\.0-only"
+            }
         },
-        { "expression": "MIT OR GPL-3.0-only", "release": ["MIT"], "native": ["MIT"] },
+        {
+            "expression": "MIT OR GPL-3.0-only",
+            "release": ["MIT"],
+            "native": ["MIT"]
+        },
         {
             "expression": "(MIT OR Apache-2.0) AND Unicode-3.0",
             "release": ["MIT", "Unicode-3.0"],
             "native": ["MIT", "Unicode-3.0"]
         },
-        { "expression": "Apache-2.0 OR BSL-1.0", "release": ["Apache-2.0"], "native": ["Apache-2.0"] },
+        {
+            "expression": "Apache-2.0 OR BSL-1.0",
+            "release": ["Apache-2.0"],
+            "native": ["Apache-2.0"]
+        },
+        {
+            "expression": "MIT-0",
+            "release": ["MIT-0"],
+            "native": ["MIT-0"]
+        },
+        {
+            "expression": "BSL-1.0",
+            "release": ["BSL-1.0"],
+            "native": ["BSL-1.0"]
+        },
+        {
+            "expression": "Unlicense",
+            "release": ["Unlicense"],
+            "native": ["Unlicense"]
+        },
+        {
+            "expression": "Unlicense OR MIT",
+            "release": ["MIT"],
+            "native": ["MIT"]
+        },
+        {
+            "expression": "MulanPSL-2.0",
+            "release": {
+                "error": "Unknown license MulanPSL-2\\.0"
+            },
+            "native": {
+                "error": "MulanPSL-2\\.0 is permitted only as an alternative that is not selected"
+            }
+        },
         {
             "expression": "MIT/Apache-2.0",
-            "release": { "error": "does not parse and has no approved selection" },
+            "release": {
+                "error": "does not parse and has no approved selection"
+            },
             "native": ["MIT"]
         },
         {
             "expression": "CC-BY-4.0",
-            "release": { "error": "CC-BY-4\\.0 is allowed for data only" },
-            "native": { "error": "CC-BY-4\\.0 is allowed for data only" }
+            "release": {
+                "error": "CC-BY-4\\.0 is allowed for data only"
+            },
+            "native": {
+                "error": "CC-BY-4\\.0 is allowed for data only"
+            }
         },
-        { "expression": "CC-BY-4.0", "dataOnly": true, "release": ["CC-BY-4.0"] },
-        { "expression": "CC-BY-4.0 AND MIT", "dataOnly": true, "release": ["CC-BY-4.0", "MIT"] },
-        { "expression": "CC-BY-4.0 OR MIT", "dataOnly": true, "release": ["MIT"] },
-        { "expression": "CC-BY-4.0 OR CC-BY-SA-4.0", "dataOnly": true, "release": ["CC-BY-4.0"] },
-        { "expression": "MIT OR CC-BY-NC-4.0", "release": ["MIT"], "native": ["MIT"] },
+        {
+            "expression": "CC-BY-4.0",
+            "dataOnly": true,
+            "release": ["CC-BY-4.0"]
+        },
+        {
+            "expression": "CC-BY-4.0 AND MIT",
+            "dataOnly": true,
+            "release": ["CC-BY-4.0", "MIT"]
+        },
+        {
+            "expression": "CC-BY-4.0 OR MIT",
+            "dataOnly": true,
+            "release": ["MIT"]
+        },
+        {
+            "expression": "CC-BY-4.0 OR CC-BY-SA-4.0",
+            "dataOnly": true,
+            "release": ["CC-BY-4.0"]
+        },
+        {
+            "expression": "MIT OR CC-BY-NC-4.0",
+            "release": ["MIT"],
+            "native": ["MIT"]
+        },
         {
             "expression": "CC-BY-NC-4.0",
             "dataOnly": true,
-            "release": { "error": "Unknown license CC-BY-NC-4\\.0" }
+            "release": {
+                "error": "Unknown license CC-BY-NC-4\\.0"
+            }
         },
         {
             "expression": "CC-BY-4.0 WITH LLVM-exception",
             "dataOnly": true,
-            "release": { "error": "Unknown license exception LLVM-exception" }
+            "release": {
+                "error": "Unknown license exception LLVM-exception"
+            }
         },
-        { "expression": "MIT AND", "release": { "error": "does not parse" }, "native": { "error": "does not parse" } }
+        {
+            "expression": "MIT AND",
+            "release": {
+                "error": "does not parse"
+            },
+            "native": {
+                "error": "does not parse"
+            }
+        }
     ]
 }

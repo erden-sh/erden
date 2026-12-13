@@ -1,16 +1,19 @@
 {
     "schemaVersion": 1,
-    "description": "The license policy of the CLI archive's npm dependencies (release/lib/notices.mjs, with the reasoner's policy code). Code is under allowedIdentifiers; content-only licenses (content) are accepted only for data-only packages. A package whose license is not allowed, or that ships no license file and is not listed under withoutLicenseFile, fails the build.",
+    "description": "The license policy of the CLI archive's npm dependencies (release/lib/notices.mjs, with the reasoner's policy code). Code is under allowedIdentifiers (MIT, Apache-2.0 and licenses as permissive or more); content-only licenses (content) are accepted only for data-only packages. A package whose license is not allowed, or that ships no license file and is not listed under withoutLicenseFile, fails the build.",
     "allowedIdentifiers": [
         "0BSD",
         "Apache-2.0",
         "BSD-2-Clause",
         "BSD-3-Clause",
+        "BSL-1.0",
         "CC0-1.0",
         "CDLA-Permissive-2.0",
         "ISC",
         "MIT",
+        "MIT-0",
         "Unicode-3.0",
+        "Unlicense",
         "Zlib"
     ],
     "alternativeOnlyIdentifiers": [],
@@ -24,7 +27,10 @@
         "Zlib",
         "Unicode-3.0",
         "CDLA-Permissive-2.0",
-        "CC0-1.0"
+        "CC0-1.0",
+        "MIT-0",
+        "BSL-1.0",
+        "Unlicense"
     ],
     "deniedIdentifiers": [
         "AGPL-1.0-only",
