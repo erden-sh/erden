@@ -4,13 +4,15 @@
 
 #![allow(clippy::collapsible_if)]
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
-use crate::canonical::{canonical, canonical_sha256, cmp_utf16, sha256_hex, sha256_prefixed};
+use crate::canonical::{
+    Utf16, canonical, canonical_sha256, cmp_utf16, sha256_hex, sha256_prefixed,
+};
 use crate::prov::{self, Prov};
 use crate::turtle::{Object, RDF_TYPE, Triple, graph_hash, ntriples, parse};
 
@@ -241,7 +243,7 @@ fn try_slice_reuse(
     if index.reasoner_pin != REASONER_PIN || index.shacl_pin != SHACL_PIN {
         return None;
     }
-    if index.question_sha != sha256_hex(&project.question)
+    if index.question_sha != bundle_sha(&project.question_files)
         || index.manifest_sha != sha256_hex(&project.manifest)
         || index.lock_sha != sha256_hex(&project.lock)
     {
@@ -278,7 +280,7 @@ fn try_slice_reuse(
             .iter()
             .find(|file| &file.name == name)?;
         let text = utf8(&file.bytes, &file.name).ok()?;
-        let triples = parse_named(&file.name, text, &mut blanks).ok()?;
+        let triples = parse_named(&file.name, text, &project.canonical_iri, &mut blanks).ok()?;
         if triples
             .iter()
             .any(|triple| is_blank(&triple.subject) || is_blank(&triple.object))
@@ -304,8 +306,16 @@ fn try_slice_reuse(
     let rewritten = request.replace(&index.source_digest, &new_source);
     let new_input = sha256_prefixed(rewritten.as_bytes());
     let new_request = format!("request:{}", new_input.trim_start_matches("sha256:"));
-    let cached = crate::tier::stored_output(dir, prov_dir, REASONER_PIN, SHACL_PIN)?;
+    let cached = crate::tier::stored_output(dir, prov_dir, REASONER_PIN, SHACL_PIN, None)?;
     let mut stdout = String::from_utf8(cached.stdout).ok()?;
+    // The first use of an undeclared annotation property is a line and column, which an edit
+    // that leaves the statements alone can still move.
+    if stdout.contains("\"undeclaredAnnotationProperties\"")
+        || stdout.contains("\"unreasoned\"")
+        || stdout.contains("\"consistency\":\"inconsistent\"")
+    {
+        return None;
+    }
     if !stdout.contains(&index.input_digest) || !stdout.contains(&index.request_id) {
         return None;
     }
@@ -415,7 +425,18 @@ pub fn check(dir: &Path) -> Result<Output, Refusal> {
 /// not parse. Tier 2 parses a file only after its bytes change, and reuses every entailment when
 /// the normalized graph is unchanged. Tier 3 runs the dependency cone only for a non-empty
 /// graph delta. Missing or unusable dependency info recomputes from scratch.
+/// Check the project in `dir`. Afterwards the stored report is this check's or there is none:
+/// a report that is not stored, or a refusal, removes the earlier one, so no later check can
+/// replay a report that was not made from the files it sees.
 pub fn check_in(dir: &Path, prov_dir: &Path) -> Result<Output, Refusal> {
+    let checked = check_unguarded(dir, prov_dir);
+    if checked.is_err() {
+        crate::tier::forget_stamp(dir, prov_dir);
+    }
+    checked
+}
+
+fn check_unguarded(dir: &Path, prov_dir: &Path) -> Result<Output, Refusal> {
     ph("start");
     if let Some(cached) = crate::tier::tier1_meta(dir, prov_dir, REASONER_PIN, SHACL_PIN) {
         prov::write_trace(prov_dir, &cached.iri, "tier=1 signal=meta");
@@ -443,6 +464,9 @@ pub fn check_in(dir: &Path, prov_dir: &Path) -> Result<Output, Refusal> {
     discard(loaded);
     ph("build_report_total");
     let failed = report["outcome"] == "failed";
+    let has_citations = report["stages"]["citations"]["details"]["citations"]
+        .as_array()
+        .is_some_and(|items| !items.is_empty());
     // The report as report.ts writes it: JavaScript objects rebuilt from sorted keys.
     let stdout = format!("{}\n", crate::canonical::canonical_js(&report)).into_bytes();
     let stderr = if failed {
@@ -456,7 +480,13 @@ pub fn check_in(dir: &Path, prov_dir: &Path) -> Result<Output, Refusal> {
         code: if failed { 1 } else { 0 },
     };
     ph("canonical_out");
-    remember(dir, prov_dir, &project, &output);
+    // A citation's state depends on files and git, not only on the project's bytes.
+    if has_citations {
+        // Not stored, and no earlier report may stand in for this one.
+        crate::tier::forget_stamp(dir, prov_dir);
+    } else {
+        remember(dir, prov_dir, &project, &output);
+    }
     ph("remember");
     discard((report, project));
     ph_dump();
@@ -473,14 +503,22 @@ fn tier1_bytes(
     let same = prov.value["ontologySha"].as_str()
         == Some(bundle_sha(&project.ontology_files).as_str())
         && prov.value["shapesSha"].as_str() == Some(bundle_sha(&project.shapes_files).as_str())
-        && prov.value["questionSha"].as_str() == Some(sha256_hex(&project.question).as_str())
+        && prov.value["questionSha"].as_str() == Some(bundle_sha(&project.question_files).as_str())
         && prov.value["manifestSha"].as_str() == Some(sha256_hex(&project.manifest).as_str())
         && prov.value["lockSha"].as_str() == Some(sha256_hex(&project.lock).as_str())
         && prov.value["canonicalIri"] == project.canonical_iri;
     if !same {
         return None;
     }
-    let cached = crate::tier::stored_output(dir, prov_dir, REASONER_PIN, SHACL_PIN)?;
+    // The stored report must be the one made from these bytes: the dependency state can be
+    // newer than the stored report, which a report that is not stored leaves behind.
+    let cached = crate::tier::stored_output(
+        dir,
+        prov_dir,
+        REASONER_PIN,
+        SHACL_PIN,
+        Some(&content_digest(project)),
+    )?;
     Some(Output {
         stdout: cached.stdout,
         stderr: cached.stderr,
@@ -488,24 +526,47 @@ fn tier1_bytes(
     })
 }
 
+/// A digest of every input byte a stored report depends on.
+fn content_digest(project: &Project) -> String {
+    sha256_hex(
+        format!(
+            "{}\n{}\n{}\n{}\n{}\n{}",
+            project.canonical_iri,
+            bundle_sha(&project.ontology_files),
+            bundle_sha(&project.shapes_files),
+            bundle_sha(&project.question_files),
+            sha256_hex(&project.manifest),
+            sha256_hex(&project.lock),
+        )
+        .as_bytes(),
+    )
+}
+
 fn remember(dir: &Path, prov_dir: &Path, project: &Project, output: &Output) {
-    let mut owned_names = vec![
-        "erden.config.json".to_owned(),
-        "erden.lock".to_owned(),
-        project.question_name.clone(),
-    ];
+    let mut owned_names = vec!["erden.config.json".to_owned(), "erden.lock".to_owned()];
     for file in project
-        .ontology_files
+        .question_files
         .iter()
+        .chain(project.ontology_files.iter())
         .chain(project.shapes_files.iter())
     {
         owned_names.push(file.name.clone());
     }
+    // A local layer is every Turtle file its directory lists, so the directory is an input too:
+    // adding, removing or renaming a file changes its metadata, and the stored report is not
+    // replayed. (Every other input is named by the manifest; citations are never stored.)
+    let mut layer_dirs: Vec<String> = project.ontology_files[..project.layer_files]
+        .iter()
+        .filter_map(|file| file.name.rsplit_once('/').map(|(dir, _)| dir.to_owned()))
+        .collect();
+    layer_dirs.dedup();
+    owned_names.extend(layer_dirs);
     let names: Vec<&str> = owned_names.iter().map(String::as_str).collect();
     crate::tier::save_stamp(&crate::tier::StampWrite {
         dir,
         prov_dir,
         iri: &project.canonical_iri,
+        content: &content_digest(project),
         names: &names,
         reasoner_pin: REASONER_PIN,
         shacl_pin: SHACL_PIN,
@@ -547,20 +608,23 @@ impl InputFile {
 struct Project {
     canonical_iri: String,
     alias: String,
-    title: String,
+    /// The manifest title, or null when it has none.
+    title: Value,
     owned: Vec<String>,
-    ontology_name: String,
-    shapes_name: String,
-    question_name: String,
-    /// The sole ontology file when the manifest lists one. Multi-file projects leave this empty
-    /// and use `ontology_files`.
-    ontology: Vec<u8>,
-    shapes: Vec<u8>,
     ontology_files: Vec<InputFile>,
     shapes_files: Vec<InputFile>,
-    question: Vec<u8>,
+    /// Competency question files in manifest order: none, one, or several.
+    question_files: Vec<InputFile>,
     manifest: Vec<u8>,
     lock: Vec<u8>,
+    /// The project's absolute directory, as the check resolves paths against it.
+    root: String,
+    /// The manifest's citation roots by name, resolved to absolute paths.
+    citation_roots: BTreeMap<String, String>,
+    /// How many ontology files come from local layers rather than the manifest's sources.
+    layer_files: usize,
+    /// `outsideProfile: report`: statements outside the profile are listed, not refused.
+    outside_report: bool,
 }
 
 fn ontology_source_digest(project: &Project) -> String {
@@ -603,28 +667,64 @@ fn load(dir: &Path) -> Result<Project, Refusal> {
     if value
         .get("dependencies")
         .is_some_and(|item| item != &json!({}))
-        || value.get("outsideProfile").is_some()
         || value
-            .get("citationRoots")
-            .is_some_and(|item| item != &json!({}))
+            .get("outsideProfile")
+            .is_some_and(|item| item != "report")
     {
         return Err(Refusal::closed(
-            "this gate does not check dependencies, citation roots, or outsideProfile",
+            "this gate does not check dependencies, or an outsideProfile other than report",
         ));
+    }
+    let outside_report = value.get("outsideProfile").is_some();
+    let root = std::env::current_dir()
+        .map_err(|_| Refusal::closed("the working directory is not readable"))?
+        .join(dir);
+    let root = crate::citations::resolve("/", &root.to_string_lossy());
+    let mut citation_roots = BTreeMap::new();
+    match value.get("citationRoots") {
+        None => {}
+        Some(Value::Object(map)) => {
+            for (name, path) in map {
+                let Some(path) = path.as_str() else {
+                    return Err(Refusal::closed("a citation root is not a string"));
+                };
+                if path.is_empty()
+                    || path.contains('\\')
+                    || path.contains('\u{0}')
+                    || js_trim(path) != path
+                    || name.is_empty()
+                    || js_trim(name) != name
+                {
+                    return Err(Refusal::closed("this gate reads plain citation roots"));
+                }
+                citation_roots.insert(name.clone(), crate::citations::resolve(&root, path));
+            }
+        }
+        Some(_) => return Err(Refusal::closed("citationRoots is not an object")),
     }
     let canonical_iri = text_field(&value, "canonicalIri")?;
     let alias = text_field(&value, "alias")?;
-    let title = text_field(&value, "title")?;
+    let title = match value.get("title") {
+        None => Value::Null,
+        Some(Value::String(title)) => Value::String(title.clone()),
+        Some(_) => return Err(Refusal::closed("the manifest title is not a string")),
+    };
     let owned = string_array(value.get("ownedIriPrefixes").unwrap_or(&json!([])))?;
     let sources = value
         .get("sources")
         .ok_or_else(|| Refusal::closed("the manifest has no sources"))?;
     let ontology_names = many_ontology(sources)?;
     let shapes_names = many_files(sources, "shapes", ".ttl")?;
-    let question_name = one_file(sources, "competencyQuestions", ".rq")?;
+    let question_names = many_files(sources, "competencyQuestions", ".rq")?;
     let lock_text = utf8(&lock, "erden.lock")?;
     check_lock(lock_text, &canonical_iri, &alias)?;
     let mut ontology_files = local_layer_files(dir, lock_text)?;
+    let layer_files = ontology_files.len();
+    if layer_files > 0 && outside_report {
+        return Err(Refusal::closed(
+            "this gate does not check local layers in outsideProfile report mode",
+        ));
+    }
     ontology_files.extend(read_inputs(dir, &ontology_names)?);
     if ontology_files.is_empty() || ontology_files.len() > 256 {
         return Err(Refusal::closed(
@@ -632,31 +732,21 @@ fn load(dir: &Path) -> Result<Project, Refusal> {
         ));
     }
     let shapes_files = read_inputs(dir, &shapes_names)?;
-    let ontology = if ontology_files.len() == 1 {
-        ontology_files[0].bytes.clone()
-    } else {
-        Vec::new()
-    };
-    let shapes = if shapes_files.len() == 1 {
-        shapes_files[0].bytes.clone()
-    } else {
-        Vec::new()
-    };
+    let question_files = read_inputs(dir, &question_names)?;
     Ok(Project {
         canonical_iri,
         alias,
         title,
         owned,
-        ontology_name: ontology_names[0].clone(),
-        shapes_name: shapes_names[0].clone(),
-        ontology,
-        shapes,
         ontology_files,
         shapes_files,
-        question: read_bytes(&dir.join(&question_name))?,
-        question_name,
+        question_files,
         manifest,
         lock,
+        root,
+        citation_roots,
+        layer_files,
+        outside_report,
     })
 }
 
@@ -738,17 +828,23 @@ fn build_report(
     prov_dir: &Path,
 ) -> Result<Value, Refusal> {
     let clock = std::time::Instant::now();
+    // Questions are read first: one the gate cannot answer is refused before any parse or reasoning.
+    let prepared = prepare_questions(project)?;
     let ontology_sha = bundle_sha(&project.ontology_files);
     let shapes_sha = bundle_sha(&project.shapes_files);
-    let question_sha = sha256_hex(&project.question);
+    let question_sha = bundle_sha(&project.question_files);
     let manifest_sha = sha256_hex(&project.manifest);
     let lock_sha = sha256_hex(&project.lock);
     let ontology_bytes_same =
         prov.and_then(|saved| saved.value["ontologySha"].as_str()) == Some(ontology_sha.as_str());
     let shapes_bytes_same =
         prov.and_then(|saved| saved.value["shapesSha"].as_str()) == Some(shapes_sha.as_str());
+    // The check labels an ontology's blank nodes per source, apart from n3's process-wide counter
+    // that numbers the shapes' blank nodes in the report: the ontology does not advance it.
+    let mut ontology_blanks = 0u32;
+    let loaded_ontology =
+        load_ontology_files(project, prov, ontology_bytes_same, &mut ontology_blanks)?;
     let mut blanks = 0u32;
-    let loaded_ontology = load_ontology_files(project, prov, ontology_bytes_same, &mut blanks)?;
     ph("p_load_files");
     let ontology = loaded_ontology.triples;
     let ontology_files = loaded_ontology.files;
@@ -784,8 +880,35 @@ fn build_report(
         // preflight then a load. Several files preflight in order, then load in order.
         parsed
     };
+    // The constructs the engine cannot run refuse the SHACL step, as the check does; the rest of
+    // the check still runs and reports.
+    let unsupported = {
+        let texts: Vec<(&str, &str)> = project
+            .shapes_files
+            .iter()
+            .map(|file| Ok((file.name.as_str(), utf8(&file.bytes, &file.name)?)))
+            .collect::<Result<_, Refusal>>()?;
+        crate::shacl_support::report(&shapes, &texts).map_err(Refusal::closed)?
+    };
+    // Decided from the shapes alone, so a project refused here does not pay for reasoning first.
+    if unsupported.is_none() {
+        if let Some(what) = crate::shacl_support::beyond_core(&shapes) {
+            return Err(Refusal::closed(format!(
+                "this gate does not report shapes with {what} as the check does"
+            )));
+        }
+    }
+    if unsupported.is_none() && reported_shapes(&shapes)
+        .iter()
+        .any(|shape| target_class(&shapes, shape).is_none())
+    {
+        return Err(Refusal::closed("a reported shape has no class target"));
+    }
     let kinds = property_kinds(ontology.iter())?;
     ph("p_kinds");
+    let (undeclared, mut warnings) =
+        undeclared_section(project, &ontology, &ontology_files, &kinds)?;
+    let unreasoned = unreasoned_section(project, &ontology, &ontology_files)?;
     let asserted_counts = occurrences(ontology.iter());
     let changed =
         prov.map(|saved| Changed::of(saved, &ontology, &ontology_files, &loaded_unchanged));
@@ -817,9 +940,14 @@ fn build_report(
     // A stored id names the semantic axiom under the stored property kinds. If the kinds moved,
     // every id is recomputed, as a full run would.
     let kinds_same = edit.as_ref().is_some_and(|edit| edit.kinds_same);
+    // The id of a statement about a restriction names the restriction too, which a statement
+    // keeps across an edit of the restriction: with blank nodes, every id is recomputed.
+    let has_blank = ontology
+        .iter()
+        .any(|triple| is_blank(&triple.subject) || is_blank(&triple.object));
     let stored_ids = changed
         .as_ref()
-        .filter(|_| kinds_same)
+        .filter(|_| kinds_same && !has_blank)
         .map(|changed| changed.ids(&ontology, &loaded_ids));
     ph("a_stored_ids");
     let set = axiom_set(project, &ontology, &kinds, stored_ids.as_deref())?;
@@ -846,6 +974,20 @@ fn build_report(
         });
     }
     ph("br_reasoner");
+    if inconsistent(&answer) {
+        return inconsistent_report(&Inconsistent {
+            project,
+            answer: &answer,
+            set: &set,
+            ontology: &ontology,
+            files: &ontology_files,
+            graph: &graph,
+            prepared: &prepared,
+            undeclared,
+            unreasoned,
+            warnings,
+        });
+    }
     let reason_us = reason_at.elapsed().as_micros();
     let _ = reason_us;
     let (deleted, added, had_asserted) = match &edit {
@@ -900,22 +1042,76 @@ fn build_report(
     let focuses_recheck: usize = reuse.values().map(|saved| saved.recheck.len()).sum();
     ph("br_reuse");
     let shacl_at = std::time::Instant::now();
-    let shacl = validate_shacl(project, &shapes, &data, &focus, &reuse)?;
+    let shacl = if project.shapes_files.is_empty() {
+        None
+    } else if let Some(unsupported) = &unsupported {
+        Some(Section {
+            conforms: false,
+            value: json!({
+                "conforms": false,
+                "counts": {"violation": 0, "warning": 0, "info": 0},
+                "findings": [],
+                "shapes": [],
+                "selfTest": [],
+                "sourceDigests": shape_source_digests(project),
+                "unsupported": unsupported,
+            }),
+        })
+    } else {
+        Some(validate_shacl(project, &shapes, &data, &focus, &reuse)?)
+    };
     let shacl_us = shacl_at.elapsed().as_micros();
     ph("br_shacl");
-    let questions = competency(project, ontology)?;
+    let questions = competency(project, &prepared, &data, asserted_len);
     ph("br_competency");
-    let (borrowed, domain) = core(&data, &project.owned);
+    let (mut borrowed, mut domain) = core(&data, &project.owned);
+    if project.outside_report {
+        // A project in report mode asks no statement to declare its borrowed terms, and no
+        // property to have a domain and a range: the check covers refuse-mode sources only.
+        borrowed.value["used"] = json!([]);
+        borrowed.value["missing"] = json!([]);
+        borrowed.value["conforms"] = json!(true);
+        borrowed.conforms = true;
+        domain.value = json!({"conforms": true, "findings": [], "properties": []});
+        domain.conforms = true;
+    }
     ph("br_core");
+    let source_path = "https://erden.sh/o/erden/evidence#sourcePath";
+    if project.layer_files > 0 && ontology.iter().any(|triple| triple.predicate == source_path) {
+        return Err(Refusal::closed(
+            "this gate does not check citations in a project with local layers",
+        ));
+    }
+    let citations = crate::citations::validate(ontology, &data, &project.citation_roots);
+    warnings.extend(citations.warnings.iter().cloned());
+    let unsatisfiable = unsatisfiable_values(&answer, "root:ontology:0000", project);
+    for item in &unsatisfiable {
+        warnings.push(json!({
+            "stage": "reasoning",
+            "code": "unsatisfiable-class",
+            "message": format!("{} is unsatisfiable", item["classIri"].as_str().unwrap_or("")),
+        }));
+    }
+    // The report's warnings are ordered by stage, code and message.
+    warnings.sort_by(|left, right| {
+        let key = |item: &Value| {
+            format!(
+                "{}\u{0}{}\u{0}{}",
+                item["stage"].as_str().unwrap_or(""),
+                item["code"].as_str().unwrap_or(""),
+                item["message"].as_str().unwrap_or("")
+            )
+        };
+        cmp_utf16(&key(left), &key(right))
+    });
     let source_id = "root:ontology:0000";
-    let content = sha256_prefixed(&project.ontology);
     let inferred_values = inferred_values(&answer, source_id, project)?;
     ph("br_inferred_values");
     let input_axiom_count = set.axioms.len() as u64;
-    let shacl_failed = !shacl.conforms;
-    let questions_failed = !questions.conforms;
+    let shacl_failed = shacl.as_ref().is_some_and(|section| !section.conforms);
+    let questions_failed = questions.as_ref().is_some_and(|section| !section.conforms);
     let core_failed = !borrowed.conforms || !domain.conforms;
-    let passed = !shacl_failed && !questions_failed && !core_failed;
+    let passed = !shacl_failed && !questions_failed && !core_failed && citations.conforms;
     let owner = owner_value(project);
     let tool = json!({
         "adapterDigest": answer["tool"]["adapterDigest"],
@@ -939,12 +1135,12 @@ fn build_report(
             "file": "erden.config.json",
             "canonicalIri": project.canonical_iri,
             "alias": project.alias,
-            "title": project.title,
+            "title": project.title.clone(),
         },
         "sources": {
             "selectors": selectors(project),
             "files": files(project, &graph),
-            "citationRoots": [],
+            "citationRoots": citation_roots(project),
         },
         "reasoning": {
             "protocolVersion": 1,
@@ -957,7 +1153,8 @@ fn build_report(
             "tool": tool,
             "diagnostics": [],
             "inferred": Value::Null,
-            "unsatisfiableClasses": [],
+            "unsatisfiableClasses": unsatisfiable,
+            "lemmas": lemma_values(&answer),
             "completeness": COMPLETENESS,
             "inferredStatementCount": inferred_count,
             "materializedStatementCount": materialized,
@@ -975,7 +1172,7 @@ fn build_report(
                 "failureCodes": [],
                 "ontologyFiles": project.ontology_files.len(),
                 "shapeFiles": project.shapes_files.len(),
-                "competencyQuestionFiles": 1,
+                "competencyQuestionFiles": project.question_files.len(),
             },
             "reasoning": {"status": "passed", "failureCodes": []},
             "core": {
@@ -985,28 +1182,52 @@ fn build_report(
                 "propertyDomainRange": domain.value,
             },
             "shacl": {
-                "status": if shacl_failed { "failed" } else { "passed" },
-                "failureCodes": if shacl_failed { json!(["shacl-conformance"]) } else { json!([]) },
-                "details": shacl.value,
+                "status": stage_status(shacl.is_some(), shacl_failed),
+                "failureCodes": if !shacl_failed {
+                    json!([])
+                } else if unsupported.is_some() {
+                    json!(["shacl-unsupported-construct"])
+                } else {
+                    json!(["shacl-conformance"])
+                },
+                "details": shacl.as_ref().map_or(Value::Null, |section| section.value.clone()),
             },
             "competencyQuestions": {
-                "status": if questions_failed { "failed" } else { "passed" },
+                "status": stage_status(questions.is_some(), questions_failed),
                 "failureCodes": if questions_failed { json!(["competency-question-conformance"]) } else { json!([]) },
-                "details": questions.value,
+                "details": questions.map_or(Value::Null, |section| section.value),
             },
             "citations": {
-                "status": "passed",
-                "failureCodes": [],
-                "details": {"conforms": true, "warnings": 0, "citations": []},
+                "status": if citations.conforms { "passed" } else { "failed" },
+                "failureCodes": if citations.conforms { json!([]) } else { json!(["citation-conformance"]) },
+                "details": citations.details,
             },
         },
-        "warnings": [],
+        "warnings": warnings,
         "outcome": if passed { "passed" } else { "failed" },
     });
-    // Moved in rather than serialized from a reference by `json!` (a copy of every item).
     let mut report = report;
+    if let Some(section) = unreasoned {
+        report["unreasoned"] = section;
+    }
+    if project.outside_report {
+        report["manifest"]["outsideProfile"] = json!("report");
+    }
+    // The check lists lemmas only when there are some.
+    if report["reasoning"]["lemmas"]
+        .as_array()
+        .is_some_and(Vec::is_empty)
+    {
+        if let Some(reasoning) = report["reasoning"].as_object_mut() {
+            reasoning.remove("lemmas");
+        }
+    }
+    if let Some(items) = undeclared {
+        report["undeclaredAnnotationProperties"] = items;
+    }
+    // Moved in rather than serialized from a reference by `json!` (a copy of every item).
     report["reasoning"]["inferred"] = inferred_values;
-    let _ = (owner, content);
+    let _ = owner;
     let fallback = reasoner_fallback(reasoner_mode, prov.is_some(), &deleted, &added);
     let trace = format!(
         "tier={tier} reasoner={reasoner_mode} parse_us={parse_us} ontology_parsed={ontology_parsed} closure_us={closure_us} classify_us={classify_us} shacl_us={shacl_us} asserted_del={} asserted_add={} inferences_retract={retract} inferences_keep={keep} inferences_rereduce={rereduce} inferences_unknown={unknown} shapes_fresh={shapes_fresh} shapes_reused={shapes_reused} focuses_recheck={focuses_recheck} fallback={fallback}",
@@ -1018,7 +1239,10 @@ fn build_report(
     }
     prov::write_trace(prov_dir, &project.canonical_iri, &trace);
     ph("br_report_json");
-    let shape_state = shape_records(&shacl, &shapes, &focus);
+    let shape_state = shacl
+        .as_ref()
+        .map(|section| shape_records(section, &shapes, &focus))
+        .unwrap_or_default();
     ph("br_records");
     let unchanged = if edit.as_ref().is_some_and(|edit| edit.kinds_same) {
         loaded_unchanged
@@ -1136,6 +1360,16 @@ fn discard<T>(value: T) {
     }
 }
 
+fn stage_status(ran: bool, failed: bool) -> &'static str {
+    if !ran {
+        "skipped"
+    } else if failed {
+        "failed"
+    } else {
+        "passed"
+    }
+}
+
 struct Section {
     conforms: bool,
     value: Value,
@@ -1166,16 +1400,10 @@ fn shape_source_digests(project: &Project) -> Value {
 }
 
 fn selectors(project: &Project) -> Value {
-    if project.ontology_files.len() == 1 && project.shapes_files.len() == 1 {
-        return json!([
-            {"id": "root:competency-questions-selector:0000", "stage": "competency-questions", "kind": "file", "selector": project.question_name},
-            {"id": "root:ontology-selector:0000", "stage": "ontology", "kind": "file", "selector": project.ontology_name},
-            {"id": "root:shapes-selector:0000", "stage": "shapes", "kind": "file", "selector": project.shapes_name},
-        ]);
+    let mut items = Vec::new();
+    for (index, file) in project.question_files.iter().enumerate() {
+        items.push(json!({"id": format!("root:competency-questions-selector:{index:04}"), "stage": "competency-questions", "kind": "file", "selector": file.name}));
     }
-    let mut items = vec![
-        json!({"id": "root:competency-questions-selector:0000", "stage": "competency-questions", "kind": "file", "selector": project.question_name}),
-    ];
     for (index, file) in project.ontology_files.iter().enumerate() {
         items.push(json!({"id": format!("root:ontology-selector:{index:04}"), "stage": "ontology", "kind": "file", "selector": file.name}));
     }
@@ -1185,60 +1413,70 @@ fn selectors(project: &Project) -> Value {
     Value::Array(items)
 }
 
+/// The report's `sources.citationRoots`: each root by name, with its path relative to the project,
+/// or a placeholder when it is the project itself or lies outside it.
+fn citation_roots(project: &Project) -> Value {
+    let mut names: Vec<&String> = project.citation_roots.keys().collect();
+    names.sort_by(|left, right| cmp_utf16(left, right));
+    Value::Array(
+        names
+            .into_iter()
+            .enumerate()
+            .map(|(index, name)| {
+                json!({
+                    "name": name,
+                    "selector": crate::citations::portable_relative(
+                        &project.root,
+                        &project.citation_roots[name],
+                        &format!("external/citation-root/{index:04}"),
+                    ),
+                })
+            })
+            .collect(),
+    )
+}
+
 fn files(project: &Project, graph: &str) -> Value {
-    if project.ontology_files.len() != 1 || project.shapes_files.len() != 1 {
-        let mut items = vec![json!({
+    let mut items = Vec::new();
+    for (index, file) in project.question_files.iter().enumerate() {
+        items.push(json!({
             "stage": "competency-questions",
-            "id": "root:competency-questions:0000",
-            "file": project.question_name,
-            "contentDigest": sha256_prefixed(&project.question),
-        })];
-        for (index, file) in project.ontology_files.iter().enumerate() {
-            let (media, parser) = ontology_format(&file.name);
-            items.push(json!({
-                "stage": "ontology",
-                "id": format!("root:ontology:{index:04}"),
-                "file": file.name,
-                "contentDigest": file.digest(),
-                "mediaType": media,
-                "parser": parser,
-                "graphHash": graph,
-            }));
-        }
-        for (index, file) in project.shapes_files.iter().enumerate() {
-            items.push(json!({
-                "stage": "shapes",
-                "id": format!("root:shapes:{index:04}"),
-                "file": file.name,
-                "contentDigest": file.digest(),
-            }));
-        }
-        return Value::Array(items);
+            "id": format!("root:competency-questions:{index:04}"),
+            "file": file.name,
+            "contentDigest": file.digest(),
+        }));
     }
-    let (media, parser) = ontology_format(&project.ontology_name);
-    json!([
-        {
-            "stage": "competency-questions",
-            "id": "root:competency-questions:0000",
-            "file": project.question_name,
-            "contentDigest": sha256_prefixed(&project.question),
-        },
-        {
+    for (index, file) in project.ontology_files.iter().enumerate() {
+        let (media, parser) = ontology_format(&file.name);
+        items.push(json!({
             "stage": "ontology",
-            "id": "root:ontology:0000",
-            "file": project.ontology_name,
-            "contentDigest": sha256_prefixed(&project.ontology),
+            "id": format!("root:ontology:{index:04}"),
+            "file": file.name,
+            "contentDigest": file.digest(),
             "mediaType": media,
             "parser": parser,
             "graphHash": graph,
-        },
-        {
+        }));
+    }
+    for (index, file) in project.shapes_files.iter().enumerate() {
+        items.push(json!({
             "stage": "shapes",
-            "id": "root:shapes:0000",
-            "file": project.shapes_name,
-            "contentDigest": sha256_prefixed(&project.shapes),
-        },
-    ])
+            "id": format!("root:shapes:{index:04}"),
+            "file": file.name,
+            "contentDigest": file.digest(),
+        }));
+    }
+    // The legacy report sorts its files by stage, then path, then id.
+    let key = |item: &Value| {
+        format!(
+            "{}\u{0}{}\u{0}{}",
+            item["stage"].as_str().unwrap_or_default(),
+            item["file"].as_str().unwrap_or_default(),
+            item["id"].as_str().unwrap_or_default(),
+        )
+    };
+    items.sort_by(|left, right| cmp_utf16(&key(left), &key(right)));
+    Value::Array(items)
 }
 
 struct AxiomSet {
@@ -1295,8 +1533,40 @@ fn axiom_set(
     let source_digest = ontology_source_digest(project);
     let mut axioms = Vec::with_capacity(triples.len());
     let mut ids_in_order = Vec::with_capacity(triples.len());
+    let restrictions = if triples
+        .iter()
+        .any(|triple| is_blank(&triple.subject) || is_blank(&triple.object))
+    {
+        crate::axiom::restrictions(triples, kinds).map_err(Refusal::closed)?
+    } else {
+        HashMap::new()
+    };
     for (position, triple) in triples.iter().enumerate() {
-        let axiom = crate::axiom::Axiom::of(triple, kinds).map_err(Refusal::closed)?;
+        if project.outside_report && crate::axiom::reported(triple).is_some() {
+            // Listed in the unreasoned section and kept out of the request.
+            ids_in_order.push(String::new());
+            continue;
+        }
+        let restricted = match (&triple.subject, &triple.object) {
+            // A restriction's own statements are read with the axiom that uses it.
+            (Object::Blank(_), _) => {
+                ids_in_order.push(String::new());
+                continue;
+            }
+            (_, Object::Blank(label)) => Some(
+                crate::axiom::Axiom::restricted(triple, &restrictions[label])
+                    .map_err(Refusal::closed)?,
+            ),
+            _ => None,
+        };
+        let Some(axiom) = (match restricted {
+            Some(axiom) => Some(axiom),
+            None => crate::axiom::Axiom::of(triple, kinds).map_err(Refusal::closed)?,
+        }) else {
+            // Accepted outside the request: no axiom, and an empty id where the slice stores one.
+            ids_in_order.push(String::new());
+            continue;
+        };
         let id =
             if let Some(stored) = stored_ids.and_then(|ids| ids.get(position).copied().flatten()) {
                 (*stored).to_owned()
@@ -1559,6 +1829,28 @@ fn classify(set: &AxiomSet) -> Result<Value, Refusal> {
     let bytes = erden_reasoner::run(wire.as_bytes()).map_err(Refusal::closed)?;
     let answer: Value = serde_json::from_slice(&bytes)
         .map_err(|_| Refusal::closed("the reasoner answer is not JSON"))?;
+    if inconsistent(&answer) {
+        let mut checked = answer.clone();
+        checked["result"]["consistency"] = json!("consistent");
+        let empty = |key: &str| {
+            answer["result"][key]
+                .as_array()
+                .is_none_or(|items| items.is_empty())
+        };
+        if !answer_usable(&checked, set) {
+            return Err(Refusal::integrity(
+                "the in-process reasoner is not the qualified calculus",
+            ));
+        }
+        // Diagnostics cite axioms by their ids, which are content ids already; an inference or a
+        // lemma would need the check's renaming first.
+        if !empty("inferred") || !empty("lemmas") {
+            return Err(Refusal::closed(
+                "this gate does not report an inconsistency proved through inferences",
+            ));
+        }
+        return Ok(answer);
+    }
     if answer["result"]["outcome"] != "decided" || answer["result"]["consistency"] != "consistent" {
         return Err(Refusal::closed(format!(
             "the reasoner did not decide a consistent ontology ({})",
@@ -1570,7 +1862,14 @@ fn classify(set: &AxiomSet) -> Result<Value, Refusal> {
             "the in-process reasoner is not the qualified calculus",
         ));
     }
+    let mut answer = answer;
+    crate::closure::stable_ids(&mut answer).map_err(Refusal::closed)?;
     Ok(answer)
+}
+
+/// The reasoner decided that the ontology contradicts itself.
+fn inconsistent(answer: &Value) -> bool {
+    answer["result"]["outcome"] == "decided" && answer["result"]["consistency"] == "inconsistent"
 }
 
 fn maintained_answer(set: &AxiomSet, hierarchy: &str, statements: Vec<Value>) -> Value {
@@ -1736,7 +2035,9 @@ impl<'a> Changed<'a> {
         let mut balance: HashMap<&Triple, i64> = HashMap::new();
         let hierarchy = |triple: &Triple| {
             crate::axiom::Axiom::of(triple, kinds)
-                .map(|axiom| matches!(axiom.kind(), "Declaration" | "SubClassOf"))
+                .map(|axiom| {
+                    axiom.is_some_and(|axiom| matches!(axiom.kind(), "Declaration" | "SubClassOf"))
+                })
         };
         for item in &self.old {
             if hierarchy(&item.triple).ok()? {
@@ -1884,7 +2185,12 @@ fn axiom_id_sets(prov: Option<&Prov>, set: &AxiomSet) -> IdDelta {
             known: false,
         };
     }
-    let new: HashSet<&str> = set.ids_in_order.iter().map(String::as_str).collect();
+    let new: HashSet<&str> = set
+        .ids_in_order
+        .iter()
+        .map(String::as_str)
+        .filter(|id| !id.is_empty())
+        .collect();
     IdDelta {
         deleted: old.difference(&new).map(|id| (*id).to_owned()).collect(),
         added: new.difference(&old).map(|id| (*id).to_owned()).collect(),
@@ -2446,7 +2752,13 @@ fn load_ontology_files<'a>(
                 .and_then(|map| map.get(&file.name))
                 .and_then(Value::as_str)
                 == Some(file.sha.as_str());
-        if same_bytes && let Some(stored) = by_file.get(file.name.as_str()) {
+        // A file with blank nodes is parsed again: its stored labels come from an earlier parse.
+        let stored = by_file.get(file.name.as_str()).filter(|stored| {
+            !stored.iter().any(|item| {
+                is_blank(&item.triple.subject) || is_blank(&item.triple.object)
+            })
+        });
+        if same_bytes && let Some(stored) = stored {
             for item in stored {
                 triples.push(item.triple.clone());
                 files.push(file.name.as_str());
@@ -2457,15 +2769,7 @@ fn load_ontology_files<'a>(
         }
         parsed_files += 1;
         let text = utf8(&file.bytes, &file.name)?;
-        let parsed = parse_named(&file.name, text, blanks)?;
-        if parsed
-            .iter()
-            .any(|triple| is_blank(&triple.subject) || is_blank(&triple.object))
-        {
-            return Err(Refusal::closed(
-                "this gate does not reason over blank nodes in the ontology",
-            ));
-        }
+        let parsed = parse_named(&file.name, text, &project.canonical_iri, blanks)?;
         for triple in parsed {
             triples.push(triple);
             files.push(file.name.as_str());
@@ -2481,11 +2785,24 @@ fn load_ontology_files<'a>(
     })
 }
 
-fn parse_named(name: &str, text: &str, blanks: &mut u32) -> Result<Vec<Triple>, Refusal> {
+/// One ontology file's statements. Relative IRIs in Turtle resolve against the project's canonical
+/// IRI, the base the check parses its sources with.
+fn parse_named(
+    name: &str,
+    text: &str,
+    base: &str,
+    blanks: &mut u32,
+) -> Result<Vec<Triple>, Refusal> {
     let parsed = if name.ends_with(".rdf") || name.ends_with(".owl") {
         crate::rdfxml::parse(text, blanks)
     } else if name.ends_with(".ttl") {
-        parse(text, blanks)
+        crate::turtle::parse_with(
+            text,
+            crate::turtle::Options {
+                base: Some(base),
+                labels: crate::turtle::Labels::Counter(blanks),
+            },
+        )
     } else {
         return Err(Refusal::closed(
             "this gate reads .ttl, .rdf, and .owl ontology files",
@@ -2700,6 +3017,353 @@ fn inferred_triples(answer: &Value) -> Result<Vec<Triple>, Refusal> {
         });
     }
     Ok(triples)
+}
+
+struct Inconsistent<'a> {
+    project: &'a Project,
+    answer: &'a Value,
+    set: &'a AxiomSet,
+    ontology: &'a [Triple],
+    files: &'a [&'a str],
+    graph: &'a str,
+    prepared: &'a [Question],
+    undeclared: Option<Value>,
+    unreasoned: Option<Value>,
+    warnings: Vec<Value>,
+}
+
+/// The check's report for an ontology the reasoner proved inconsistent: the reasoner's
+/// diagnostics, located at the statements of their axioms, the later stages not run, and the
+/// competency questions run over the asserted statements as advice.
+fn inconsistent_report(input: &Inconsistent<'_>) -> Result<Value, Refusal> {
+    const CAUSE: &str = "global-inconsistency";
+    let project = input.project;
+    let answer = input.answer;
+    let diagnostics = located_diagnostics(input)?;
+    let mut warnings = input.warnings.clone();
+    for item in answer["result"]["diagnostics"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+    {
+        if item["severity"] == "warning" {
+            warnings.push(json!({
+                "stage": "reasoning",
+                "code": item["code"],
+                "message": item["message"],
+            }));
+        }
+    }
+    let mut by_key: BTreeMap<String, Value> = BTreeMap::new();
+    for item in warnings {
+        let key = format!(
+            "{}\u{0}{}\u{0}{}",
+            item["stage"].as_str().unwrap_or(""),
+            item["code"].as_str().unwrap_or(""),
+            item["message"].as_str().unwrap_or("")
+        );
+        by_key.insert(key, item);
+    }
+    let mut warnings: Vec<(String, Value)> = by_key.into_iter().collect();
+    warnings.sort_by(|left, right| cmp_utf16(&left.0, &right.0));
+    let warnings: Vec<Value> = warnings.into_iter().map(|(_, value)| value).collect();
+    let tool = json!({
+        "adapterDigest": answer["tool"]["adapterDigest"],
+        "calculusDigest": answer["tool"]["calculusDigest"],
+        "executableDigest": REASONER_PIN,
+        "name": "erden-reasoner",
+        "version": REASONER_VERSION,
+    });
+    let not_run = json!({"status": "not-run", "failureCodes": [], "details": null});
+    let mut report = json!({
+        "schema": "erden.check-report/v1",
+        "manifest": {
+            "schemaVersion": 1,
+            "file": "erden.config.json",
+            "canonicalIri": project.canonical_iri,
+            "alias": project.alias,
+            "title": project.title.clone(),
+        },
+        "sources": {
+            "selectors": selectors(project),
+            "files": files(project, input.graph),
+            "citationRoots": citation_roots(project),
+        },
+        "reasoning": {
+            "protocolVersion": 1,
+            "outcome": "decided",
+            "negativeOutcome": Value::Null,
+            "consistency": "inconsistent",
+            "requestId": input.set.request_id,
+            "inputDigest": answer["inputDigest"],
+            "profile": {"id": PROFILE_ID, "digest": PROFILE_DIGEST},
+            "tool": tool,
+            "diagnostics": diagnostics,
+            "inferred": [],
+            "unsatisfiableClasses": [],
+            "inferredStatementCount": 0,
+            "materializedStatementCount": 0,
+            "limits": {
+                "maxWallTimeMs": MAX_WALL_MS,
+                "maxInputAxioms": MAX_AXIOMS,
+                "maxInferences": MAX_INFERENCES,
+                "maxRequestBytes": MAX_REQUEST_BYTES,
+            },
+            "inputAxiomCount": input.set.axioms.len(),
+        },
+        "stages": {
+            "sources": {
+                "status": "passed",
+                "failureCodes": [],
+                "ontologyFiles": project.ontology_files.len(),
+                "shapeFiles": project.shapes_files.len(),
+                "competencyQuestionFiles": project.question_files.len(),
+            },
+            "reasoning": {"status": "failed", "failureCodes": [CAUSE]},
+            "core": {"status": "not-run", "failureCodes": [], "borrowedTerms": null, "propertyDomainRange": null},
+            "shacl": not_run,
+            "competencyQuestions": not_run,
+            "citations": not_run,
+        },
+        "warnings": warnings,
+        "outcome": "failed",
+    });
+    if let Some(section) = competency(project, input.prepared, input.ontology, input.ontology.len()) {
+        let mut value = section.value;
+        if let Some(questions) = value["questions"].as_array_mut() {
+            for (question, prepared) in questions.iter_mut().zip(input.prepared) {
+                if !prepared.asserted {
+                    question["regime"] = json!("asserted");
+                    question["entailmentUnavailable"] = json!(CAUSE);
+                }
+            }
+        }
+        value["regime"] = json!("asserted");
+        value["entailmentUnavailable"] = json!(CAUSE);
+        report["advisoryCompetencyQuestions"] = value;
+    }
+    if let Some(items) = &input.undeclared {
+        report["undeclaredAnnotationProperties"] = items.clone();
+    }
+    if let Some(section) = &input.unreasoned {
+        report["unreasoned"] = section.clone();
+    }
+    if project.outside_report {
+        report["manifest"]["outsideProfile"] = json!("report");
+    }
+    Ok(report)
+}
+
+/// The reasoner's diagnostics as the report lists them, each with the positions of the statements
+/// its axioms were read from: per statement, the first file in code-point order that asserts it.
+fn located_diagnostics(input: &Inconsistent<'_>) -> Result<Vec<Value>, Refusal> {
+    let items = input.answer["result"]["diagnostics"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    // axiom id -> statement key -> files asserting it
+    let mut roots: HashMap<&str, BTreeMap<String, BTreeSet<Utf16<&str>>>> = HashMap::new();
+    for ((triple, id), file) in input
+        .ontology
+        .iter()
+        .zip(&input.set.ids_in_order)
+        .zip(input.files)
+    {
+        if !id.is_empty() {
+            roots.entry(id.as_str())
+                .or_default()
+                .entry(quad_key(triple))
+                .or_default()
+                .insert(Utf16(file));
+        }
+    }
+    let mut located: HashMap<&str, HashMap<String, crate::turtle::Position>> = HashMap::new();
+    let mut by_key: BTreeMap<String, Value> = BTreeMap::new();
+    for item in items {
+        let mut ids: Vec<String> = item["axiomIds"]
+            .as_array()
+            .map(|list| {
+                list.iter()
+                    .filter_map(|id| id.as_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default();
+        ids.sort_by(|left, right| cmp_utf16(left, right));
+        ids.dedup();
+        let mut locations: Vec<(String, u32, u32)> = Vec::new();
+        for id in &ids {
+            let Some(statements) = roots.get(id.as_str()) else {
+                continue;
+            };
+            for (key, files) in statements {
+                // The first file in the check's order.
+                let Some(Utf16(chosen)) = files.iter().next().copied() else {
+                    continue;
+                };
+                if !located.contains_key(chosen) {
+                    let file = input
+                        .project
+                        .ontology_files
+                        .iter()
+                        .find(|file| file.name == chosen)
+                        .ok_or_else(|| Refusal::closed("a diagnostic's file is not loaded"))?;
+                    if !file.name.ends_with(".ttl") {
+                        return Err(Refusal::closed(
+                            "this gate locates reasoner diagnostics in Turtle only",
+                        ));
+                    }
+                    let text = utf8(&file.bytes, &file.name)?;
+                    let statements = crate::turtle::locate(
+                        text,
+                        crate::turtle::Options {
+                            base: Some(&input.project.canonical_iri),
+                            labels: crate::turtle::Labels::Source(""),
+                        },
+                    )
+                    .map_err(|error| Refusal::closed(error.message))?;
+                    let mut positions = HashMap::new();
+                    for (triple, position) in statements {
+                        positions.entry(quad_key(&triple)).or_insert(position);
+                    }
+                    located.insert(chosen, positions);
+                }
+                if let Some(position) = located[chosen].get(key) {
+                    locations.push((chosen.to_owned(), position.line, position.column));
+                }
+            }
+        }
+        locations.sort_by(|left, right| {
+            cmp_utf16(&left.0, &right.0)
+                .then(left.1.cmp(&right.1))
+                .then(left.2.cmp(&right.2))
+        });
+        locations.dedup();
+        let severity = item["severity"].as_str().unwrap_or("");
+        let code = item["code"].as_str().unwrap_or("");
+        let message = item["message"].as_str().unwrap_or("");
+        let mut value = json!({
+            "severity": severity,
+            "code": code,
+            "message": message,
+            "axiomIds": ids,
+        });
+        if !locations.is_empty() {
+            value["locations"] = Value::Array(
+                locations
+                    .into_iter()
+                    .map(|(file, line, column)| json!({"file": file, "line": line, "column": column}))
+                    .collect(),
+            );
+        }
+        let key = format!(
+            "{severity}\u{0}{code}\u{0}{message}\u{0}{}",
+            serde_json::to_string(&value["axiomIds"]).unwrap_or_default()
+        );
+        by_key.insert(key, value);
+    }
+    let mut entries: Vec<(String, Value)> = by_key.into_iter().collect();
+    entries.sort_by(|left, right| cmp_utf16(&left.0, &right.0));
+    Ok(entries.into_iter().map(|(_, value)| value).collect())
+}
+
+/// The report's lemmas, ordered by id: the proof steps over class expressions a Horn answer cites.
+fn lemma_values(answer: &Value) -> Value {
+    let mut lemmas: Vec<Value> = answer["result"]["lemmas"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+        .iter()
+        .map(|lemma| {
+            let mut premises: Vec<String> = lemma["premiseIds"]
+                .as_array()
+                .map(|list| {
+                    list.iter()
+                        .filter_map(|id| id.as_str().map(str::to_owned))
+                        .collect()
+                })
+                .unwrap_or_default();
+            premises.sort_by(|left, right| cmp_utf16(left, right));
+            premises.dedup();
+            json!({
+                "id": lemma["id"],
+                "rule": lemma["rule"],
+                "premiseIds": premises,
+                "conclusion": lemma["conclusion"],
+                "justificationDigest": lemma["justificationDigest"],
+            })
+        })
+        .collect();
+    lemmas.sort_by(|left, right| {
+        cmp_utf16(
+            left["id"].as_str().unwrap_or(""),
+            right["id"].as_str().unwrap_or(""),
+        )
+    });
+    Value::Array(lemmas)
+}
+
+/// The report's unsatisfiable classes: premises sorted and unique, one entry per distinct value,
+/// ordered by the check's key.
+fn unsatisfiable_values(answer: &Value, source_id: &str, project: &Project) -> Vec<Value> {
+    let mut by_key: BTreeMap<String, Value> = BTreeMap::new();
+    for item in answer["result"]["unsatisfiableClasses"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+    {
+        let mut premises: Vec<String> = item["premiseIds"]
+            .as_array()
+            .map(|list| {
+                list.iter()
+                    .filter_map(|id| id.as_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default();
+        premises.sort_by(|left, right| cmp_utf16(left, right));
+        premises.dedup();
+        let sources: Vec<&str> = if premises.is_empty() { vec![] } else { vec![source_id] };
+        let owners = if premises.is_empty() { json!([]) } else { json!([owner_value(project)]) };
+        let class = item["classIri"].as_str().unwrap_or("");
+        let digest = item["justificationDigest"].as_str().unwrap_or("");
+        let key = format!(
+            "{class}\u{0}{digest}\u{0}{}\u{0}{}\u{0}{}",
+            serde_json::to_string(&premises).unwrap_or_default(),
+            serde_json::to_string(&sources).unwrap_or_default(),
+            canonical_js(&owners),
+        );
+        by_key.insert(
+            key,
+            json!({
+                "classIri": class,
+                "premiseIds": premises,
+                "contributingSourceIds": sources,
+                "contributingOwners": owners,
+                "justificationDigest": digest,
+            }),
+        );
+    }
+    let mut entries: Vec<(String, Value)> = by_key.into_iter().collect();
+    entries.sort_by(|left, right| cmp_utf16(&left.0, &right.0));
+    entries.into_iter().map(|(_, value)| value).collect()
+}
+
+/// `JSON.stringify` of an owner list as the check builds it: role, canonicalIri, ownedIriPrefixes.
+fn canonical_js(owners: &Value) -> String {
+    let items: Vec<String> = owners
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+        .iter()
+        .map(|owner| {
+            format!(
+                "{{\"role\":{},\"canonicalIri\":{},\"ownedIriPrefixes\":{}}}",
+                serde_json::to_string(&owner["role"]).unwrap_or_default(),
+                serde_json::to_string(&owner["canonicalIri"]).unwrap_or_default(),
+                serde_json::to_string(&owner["ownedIriPrefixes"]).unwrap_or_default(),
+            )
+        })
+        .collect();
+    format!("[{}]", items.join(","))
 }
 
 fn inferred_values(answer: &Value, source_id: &str, project: &Project) -> Result<Value, Refusal> {
@@ -3264,7 +3928,7 @@ fn finding(
         "shape": shape,
         "shapeSourceIds": ["root:shapes:0000"],
         "shapeOwners": [owner_value(project)],
-        "value": Value::Null,
+        "value": finding_value(&result["value"])?,
         "component": result["sourceConstraintComponent"],
         "sourceShape": source,
     }))
@@ -3313,146 +3977,747 @@ fn result_path(value: &Value) -> String {
     String::new()
 }
 
+/// The check's quad key of a statement (`quadKey`): each term with its UTF-16 length, a literal
+/// as the JSON of its value, language, datatype and direction, and the default graph.
+pub(crate) fn quad_key(triple: &Triple) -> String {
+    fn term(out: &mut String, term: &Object) {
+        match term {
+            Object::Iri(iri) => out.push_str(&format!("N{}:{iri}", utf16_len(iri))),
+            Object::Blank(label) => out.push_str(&format!("B{}:{label}", utf16_len(label))),
+            Object::Literal {
+                lexical,
+                datatype,
+                language,
+            } => {
+                out.push('L');
+                out.push_str(
+                    &serde_json::to_string(&json!([
+                        lexical,
+                        language.as_deref().unwrap_or(""),
+                        datatype,
+                        ""
+                    ]))
+                    .unwrap_or_default(),
+                );
+            }
+        }
+    }
+    let mut key = String::new();
+    term(&mut key, &triple.subject);
+    key.push('|');
+    term(&mut key, &Object::Iri(triple.predicate.clone()));
+    key.push('|');
+    term(&mut key, &triple.object);
+    key.push_str("|D");
+    key
+}
+
+fn utf16_len(text: &str) -> usize {
+    text.encode_utf16().count()
+}
+
+/// The check's `undeclaredAnnotationProperties` section and its warnings: each undeclared
+/// predicate read as an annotation property, with its count of distinct statements, the files
+/// that assert them, and where its first statement in quad-key order is written.
+/// An IRI as the check's explanations write it: compacted in the OWL, RDFS, RDF and XSD
+/// namespaces, else in angle brackets.
+fn explained_iri(value: &str) -> String {
+    for (namespace, prefix) in [(OWL, "owl:"), (RDFS, "rdfs:"), (RDF, "rdf:"), (XSD, "xsd:")] {
+        if let Some(rest) = value.strip_prefix(namespace) {
+            return format!("{prefix}{rest}");
+        }
+    }
+    format!("<{value}>")
+}
+
+/// A term as the check's explanations write it, or None where the gate would not match it.
+fn explained_term(term: &Object) -> Option<String> {
+    match term {
+        Object::Iri(iri) => Some(explained_iri(iri)),
+        Object::Blank(_) => None,
+        Object::Literal {
+            lexical,
+            datatype,
+            language,
+        } => {
+            let units: Vec<u16> = lexical.encode_utf16().collect();
+            let shown = if units.len() > 80 {
+                let cut = &units[..79];
+                if (0xD800..=0xDBFF).contains(&cut[78]) {
+                    return None;
+                }
+                format!("{}…", String::from_utf16(cut).ok()?)
+            } else {
+                lexical.clone()
+            };
+            let quoted = serde_json::to_string(&shown).ok()?;
+            Some(match language {
+                Some(language) => format!("{quoted}@{language}"),
+                None if datatype == "http://www.w3.org/2001/XMLSchema#string" => quoted,
+                None => format!("{quoted}^^{}", explained_iri(datatype)),
+            })
+        }
+    }
+}
+
+/// The report's `unreasoned` section in `outsideProfile: report` mode: the statements the check
+/// listed instead of reasoning over, grouped by construct, with up to 20 located examples each,
+/// and the imports, satisfied when they name the project or one of its version IRIs.
+fn unreasoned_section(
+    project: &Project,
+    triples: &[Triple],
+    files: &[&str],
+) -> Result<Option<Value>, Refusal> {
+    const OWL_ONTOLOGY: &str = "http://www.w3.org/2002/07/owl#Ontology";
+    const OWL_VERSION_IRI: &str = "http://www.w3.org/2002/07/owl#versionIRI";
+    if !project.outside_report {
+        return Ok(None);
+    }
+    // statement key -> (triple, group, construct, files)
+    // In the check's order: the first 20 of a group are its examples.
+    let mut findings: BTreeMap<Utf16<String>, (&Triple, &str, &str, BTreeSet<Utf16<&str>>)> =
+        BTreeMap::new();
+    for (triple, file) in triples.iter().zip(files) {
+        if let Some((group, construct)) = crate::axiom::reported(triple) {
+            findings
+                .entry(Utf16(quad_key(triple)))
+                .or_insert_with(|| (triple, group, construct, BTreeSet::new()))
+                .3
+                .insert(Utf16(file));
+        }
+    }
+    if findings.is_empty() {
+        return Ok(None);
+    }
+    let ontologies: HashSet<&str> = triples
+        .iter()
+        .filter(|triple| {
+            triple.predicate == RDF_TYPE && matches!(&triple.object, Object::Iri(iri) if iri == OWL_ONTOLOGY)
+        })
+        .filter_map(|triple| match &triple.subject {
+            Object::Iri(iri) => Some(iri.as_str()),
+            _ => None,
+        })
+        .collect();
+    let mut closure: HashSet<&str> = HashSet::from([project.canonical_iri.as_str()]);
+    for triple in triples {
+        if triple.predicate == OWL_VERSION_IRI
+            && matches!(&triple.subject, Object::Iri(iri) if *iri == project.canonical_iri)
+        {
+            if let Object::Iri(iri) = &triple.object {
+                closure.insert(iri);
+            }
+        }
+    }
+    let mut located: HashMap<&str, HashMap<String, crate::turtle::Position>> = HashMap::new();
+    let mut groups: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+    let mut imports: Vec<(String, Value)> = Vec::new();
+    fn sorted_files<'f>(set: &BTreeSet<Utf16<&'f str>>) -> Vec<&'f str> {
+        set.iter().map(|Utf16(file)| *file).collect()
+    }
+    for (Utf16(key), (triple, group, construct, asserting)) in &findings {
+        let subject = term_iri(&triple.subject).unwrap_or_default();
+        let object = explained_term(&triple.object)
+            .ok_or_else(|| Refusal::closed("this gate does not explain this unreasoned statement"))?;
+        let (owl, description) = if *construct == "owl:imports" {
+            ("Import", format!("Import({object})"))
+        } else if *construct == "owl:sameAs" || *construct == "owl:differentFrom" {
+            let name = if *construct == "owl:sameAs" {
+                "SameIndividual"
+            } else {
+                "DifferentIndividuals"
+            };
+            (name, format!("{name}({} {object})", explained_iri(subject)))
+        } else if ontologies.contains(subject) {
+            (
+                "Annotation",
+                format!(
+                    "Ontology({} Annotation({} {object}))",
+                    explained_iri(subject),
+                    explained_iri(&triple.predicate)
+                ),
+            )
+        } else {
+            (
+                "AnnotationAssertion",
+                format!(
+                    "AnnotationAssertion({} {} {object})",
+                    explained_iri(&triple.predicate),
+                    explained_iri(subject)
+                ),
+            )
+        };
+        if description.encode_utf16().count() > 600 {
+            return Err(Refusal::closed("this gate does not shorten long explanations"));
+        }
+        let names = sorted_files(asserting);
+        let mut example = json!({
+            "subject": subject,
+            "predicate": triple.predicate,
+            "object": term_iri(&triple.object),
+            "statementCount": 1,
+            "files": names,
+            "owlConstruct": owl,
+            "description": description,
+        });
+        let examples = groups.entry(format!("{group}\u{0}{construct}")).or_default();
+        if examples.len() < 20 {
+            let chosen = asserting.iter().next().map_or("", |Utf16(file)| *file);
+            if !located.contains_key(chosen) {
+                let file = project
+                    .ontology_files
+                    .iter()
+                    .find(|file| file.name == chosen)
+                    .ok_or_else(|| Refusal::closed("an unreasoned statement's file is not loaded"))?;
+                if !file.name.ends_with(".ttl") {
+                    return Err(Refusal::closed(
+                        "this gate locates unreasoned statements in Turtle only",
+                    ));
+                }
+                let text = utf8(&file.bytes, &file.name)?;
+                let statements = crate::turtle::locate(
+                    text,
+                    crate::turtle::Options {
+                        base: Some(&project.canonical_iri),
+                        labels: crate::turtle::Labels::Source(""),
+                    },
+                )
+                .map_err(|error| Refusal::closed(error.message))?;
+                let mut positions = HashMap::new();
+                for (triple, position) in statements {
+                    positions.entry(quad_key(&triple)).or_insert(position);
+                }
+                located.insert(chosen, positions);
+            }
+            if let Some(position) = located[chosen].get(key) {
+                example["location"] =
+                    json!({"file": chosen, "line": position.line, "column": position.column});
+            }
+        }
+        examples.push(example);
+        if *construct == "owl:imports" {
+            let iri = term_iri(&triple.object).unwrap_or_default();
+            imports.push((
+                format!("{iri}\u{0}{subject}"),
+                json!({
+                    "ontology": subject,
+                    "iri": iri,
+                    "status": if closure.contains(iri) { "satisfied" } else { "unresolved" },
+                    "files": names,
+                }),
+            ));
+        }
+    }
+    let mut grouped: Vec<(String, Vec<Value>)> = groups.into_iter().collect();
+    grouped.sort_by(|left, right| cmp_utf16(&left.0, &right.0));
+    let mut total = 0;
+    let constructs: Vec<Value> = grouped
+        .into_iter()
+        .map(|(key, mut examples)| {
+            let (group, construct) = key.split_once('\u{0}').unwrap_or_default();
+            let count = examples.len();
+            total += count;
+            let mut owl: BTreeMap<String, usize> = BTreeMap::new();
+            for example in &examples {
+                *owl.entry(example["owlConstruct"].as_str().unwrap_or("").to_owned())
+                    .or_default() += 1;
+            }
+            let mut owl: Vec<(String, usize)> = owl.into_iter().collect();
+            owl.sort_by(|left, right| cmp_utf16(&left.0, &right.0));
+            examples.truncate(20);
+            json!({
+                "group": group,
+                "construct": construct,
+                "findingCount": count,
+                "statementCount": count,
+                "owlConstructs": owl
+                    .into_iter()
+                    .map(|(name, count)| json!({"name": name, "findingCount": count}))
+                    .collect::<Vec<_>>(),
+                "examples": examples,
+            })
+        })
+        .collect();
+    imports.sort_by(|left, right| cmp_utf16(&left.0, &right.0));
+    Ok(Some(json!({
+        "rules": {
+            "id": "erden.profile-partition/v3",
+            "digest": "sha256:390c9ced0e674b3ffa57f316418ea383569a68e367e75aa57391bcef38062783",
+        },
+        "note": "The consequences of these statements were not checked.",
+        "findingCount": total,
+        "statementCount": total,
+        "constructs": constructs,
+        "imports": imports.into_iter().map(|(_, value)| value).collect::<Vec<_>>(),
+    })))
+}
+
+fn undeclared_section(
+    project: &Project,
+    triples: &[Triple],
+    files: &[&str],
+    kinds: &HashMap<String, String>,
+) -> Result<(Option<Value>, Vec<Value>), Refusal> {
+    // property -> statement key -> files asserting it
+    let mut uses: BTreeMap<Utf16<&str>, BTreeMap<Utf16<String>, BTreeSet<Utf16<&str>>>> =
+        BTreeMap::new();
+    for (triple, file) in triples.iter().zip(files) {
+        if crate::axiom::undeclared(triple, kinds) {
+            uses.entry(Utf16(triple.predicate.as_str()))
+                .or_default()
+                .entry(Utf16(quad_key(triple)))
+                .or_default()
+                .insert(Utf16(file));
+        }
+    }
+    if uses.is_empty() {
+        return Ok((None, Vec::new()));
+    }
+    let mut located: HashMap<&str, HashMap<String, crate::turtle::Position>> = HashMap::new();
+    let mut items = Vec::new();
+    let mut warnings = Vec::new();
+    for (Utf16(property), statements) in &uses {
+        let mut all: Vec<Utf16<&str>> = statements.values().flatten().copied().collect();
+        all.sort();
+        all.dedup();
+        let (Utf16(first_key), first_files) = statements.iter().next().expect("one statement");
+        // The check's order; the files that assert the first statement, the preferred one first.
+        let preferred = all.first().copied();
+        let all: Vec<&str> = all.iter().map(|Utf16(file)| *file).collect();
+        let chosen = preferred
+            .filter(|file| first_files.contains(file))
+            .or_else(|| first_files.iter().next().copied())
+            .map(|Utf16(file)| file)
+            .ok_or_else(|| Refusal::closed("an undeclared statement has no file"))?;
+        if !located.contains_key(chosen) {
+            let file = project
+                .ontology_files
+                .iter()
+                .find(|file| file.name == chosen)
+                .ok_or_else(|| Refusal::closed("an undeclared statement's file is not loaded"))?;
+            if !file.name.ends_with(".ttl") {
+                return Err(Refusal::closed(
+                    "this gate locates undeclared annotation properties in Turtle only",
+                ));
+            }
+            let text = utf8(&file.bytes, &file.name)?;
+            let statements = crate::turtle::locate(
+                text,
+                crate::turtle::Options {
+                    base: Some(&project.canonical_iri),
+                    labels: crate::turtle::Labels::Source(""),
+                },
+            )
+            .map_err(|error| Refusal::closed(error.message))?;
+            let mut positions = HashMap::new();
+            for (triple, position) in statements {
+                positions.entry(quad_key(&triple)).or_insert(position);
+            }
+            located.insert(chosen, positions);
+        }
+        let position = located[chosen]
+            .get(first_key)
+            .copied()
+            .ok_or_else(|| Refusal::closed("an undeclared statement has no position"))?;
+        let count = statements.len();
+        let at = format!("{chosen}:{}:{}", position.line, position.column);
+        warnings.push(json!({
+            "stage": "reasoning",
+            "code": "undeclared-annotation-property",
+            "message": format!(
+                "{property} is used in {count} statement{} without a declaration, so it is read as an annotation property and not reasoned over (first use at {at}); declare it to make this explicit",
+                if count == 1 { "" } else { "s" }
+            ),
+        }));
+        items.push(json!({
+            "property": property,
+            "statementCount": count,
+            "files": all,
+            "firstUse": {"file": chosen, "line": position.line, "column": position.column},
+        }));
+    }
+    Ok((Some(Value::Array(items)), warnings))
+}
+
+/// The order the check's report gives findings: severity, focus, path, shape and message, then
+/// value, component and source shape. The source ids and owners are the same for every finding here.
 fn finding_key(value: &Value) -> String {
     format!(
-        "{}\u{0}{}\u{0}{}\u{0}{}",
+        "{}\u{0}{}\u{0}{}\u{0}{}\u{0}{}\u{0}\u{0}{}\u{0}{}\u{0}{}",
         value["severity"].as_str().unwrap_or(""),
         value["focus"].as_str().unwrap_or(""),
         value["path"].as_str().unwrap_or(""),
+        value["shape"].as_str().unwrap_or(""),
         value["message"].as_str().unwrap_or(""),
+        value["value"].as_str().unwrap_or(""),
+        value["component"].as_str().unwrap_or(""),
+        value["sourceShape"].as_str().unwrap_or(""),
     )
+}
+
+/// A finding's value node as the check writes it (`shaclTermText`): `<iri>`, or a literal in quotes
+/// with `"`, `\\`, LF and CR escaped and its language or non-string datatype. A blank value node
+/// is labeled by the engine's own parse, which this gate does not reproduce, so it refuses.
+fn finding_value(term: &Value) -> Result<Value, Refusal> {
+    if term.is_null() {
+        return Ok(Value::Null);
+    }
+    let text = term["value"].as_str().unwrap_or("");
+    match term["termType"].as_str() {
+        Some("NamedNode") => Ok(Value::String(format!("<{text}>"))),
+        Some("Literal") => {
+            let mut escaped = String::with_capacity(text.len() + 2);
+            escaped.push('"');
+            for character in text.chars() {
+                match character {
+                    '\n' => escaped.push_str("\\n"),
+                    '\r' => escaped.push_str("\\r"),
+                    '"' | '\\' => {
+                        escaped.push('\\');
+                        escaped.push(character);
+                    }
+                    other => escaped.push(other),
+                }
+            }
+            escaped.push('"');
+            let language = term["language"].as_str().unwrap_or("");
+            let datatype = term["datatype"].as_str().unwrap_or("");
+            if !language.is_empty() {
+                escaped.push('@');
+                escaped.push_str(language);
+            } else if !datatype.is_empty() && datatype != "http://www.w3.org/2001/XMLSchema#string" {
+                escaped.push_str("^^<");
+                escaped.push_str(datatype);
+                escaped.push('>');
+            }
+            Ok(Value::String(escaped))
+        }
+        _ => Err(Refusal::closed(
+            "this gate does not report a blank value node of a shape result",
+        )),
+    }
 }
 
 fn local_name(iri: &str) -> String {
     iri.rsplit(['#', '/']).next().unwrap_or(iri).to_owned()
 }
 
-fn competency(project: &Project, ontology: &[Triple]) -> Result<Section, Refusal> {
-    let text = utf8(&project.question, &project.question_name)?;
-    let ask = metadata(text, "ask").is_some();
-    let expect = metadata(text, "expect");
-    let from = metadata(text, "from").is_some();
-    let regime = metadata(text, "regime").unwrap_or_else(|| "entailed".to_owned());
-    if !ask || expect.is_none() || !from || (regime != "asserted" && regime != "entailed") {
-        return Err(Refusal::closed(
-            "this gate reads competency questions with @ask, @expect and @from",
-        ));
+/// One competency question read before reasoning: its metadata, as the legacy check parses it,
+/// and the class its single `?x a <C>` pattern asks for. A question the gate cannot answer is
+/// refused here, so a refused project does not pay for reasoning first.
+struct Question {
+    file: String,
+    class: String,
+    expect: Option<String>,
+    rows: Option<(&'static str, u64)>,
+    closes: Option<String>,
+    expected_to_fail: bool,
+    asserted: bool,
+    diagnostics: Vec<Value>,
+}
+
+fn prepare_questions(project: &Project) -> Result<Vec<Question>, Refusal> {
+    let mut questions = Vec::with_capacity(project.question_files.len());
+    for file in &project.question_files {
+        let text = utf8(&file.bytes, &file.name)?;
+        let ask = metadata(text, "ask");
+        let expect = metadata(text, "expect");
+        let from = metadata(text, "from");
+        let status = metadata(text, "status");
+        let closes = metadata(text, "closes");
+        let regime = metadata(text, "regime");
+        let rows = match expect.as_deref() {
+            Some(value) => parse_rows(value)?,
+            None => None,
+        };
+        let mut diagnostics = Vec::new();
+        if ask.is_none() {
+            diagnostics.push(json!({"code": "missing-ask", "message": "Missing # @ask metadata."}));
+        }
+        match &expect {
+            None => diagnostics
+                .push(json!({"code": "missing-expect", "message": "Missing # @expect metadata."})),
+            Some(value) if rows.is_none() => diagnostics.push(json!({
+                "code": "invalid-expectation",
+                "message": format!("Unparseable @expect: {value}"),
+            })),
+            Some(_) => {}
+        }
+        if from.is_none() {
+            diagnostics
+                .push(json!({"code": "missing-from", "message": "Missing # @from metadata."}));
+        }
+        let expected_to_fail = status
+            .as_deref()
+            .is_some_and(|value| value.to_lowercase().contains("expected to fail"));
+        if expected_to_fail && closes.is_none() {
+            diagnostics.push(json!({
+                "code": "missing-closes",
+                "message": "An expected-to-fail question must name # @closes.",
+            }));
+        }
+        if let Some(value) = &regime
+            && value != "asserted"
+            && value != "entailed"
+        {
+            diagnostics.push(json!({
+                "code": "invalid-regime",
+                "message": format!("Unknown @regime: {value} (asserted or entailed)"),
+            }));
+        }
+        if text.contains("{{") {
+            return Err(Refusal::closed(
+                "this gate does not render competency question placeholders",
+            ));
+        }
+        let class = type_pattern(text)?;
+        questions.push(Question {
+            file: file.name.clone(),
+            class,
+            expect,
+            rows,
+            closes,
+            expected_to_fail,
+            asserted: regime.as_deref().map(str::trim) == Some("asserted"),
+            diagnostics,
+        });
     }
-    let expect = expect.unwrap_or_default();
-    let (operator, count) = parse_rows(&expect)?;
-    let pattern = type_pattern(text)?;
-    let rows = if regime == "asserted" {
-        count_type(ontology, &pattern)
-    } else {
-        return Err(Refusal::closed(
-            "this gate answers asserted competency questions only",
-        ));
-    };
-    let ok = match operator {
-        "==" => rows == count,
-        ">=" => rows >= count,
-        "<=" => rows <= count,
-        ">" => rows > count,
-        "<" => rows < count,
-        _ => return Err(Refusal::closed("unsupported @expect operator")),
-    };
-    let mut question = json!({
-        "id": "root:competency-questions:0000",
-        "owner": owner_value(project),
-        "file": project.question_name,
-        "execution": "executed",
-        "rows": rows,
-        "ok": ok,
-        "expectedToFail": false,
-        "closes": Value::Null,
-        "blocking": !ok,
-        "reason": format!("{rows} rows, expected {operator} {count}"),
-        "metadataDiagnostics": [],
-    });
-    if regime == "asserted" {
-        question
-            .as_object_mut()
-            .expect("question object")
-            .insert("regime".into(), json!("asserted"));
+    Ok(questions)
+}
+
+/// The competency-question section, or None when the project has no questions (the stage is
+/// skipped). `data` is the asserted triples followed by the inferred ones; `asserted_len` marks
+/// where the asserted part ends.
+fn competency(
+    project: &Project,
+    questions: &[Question],
+    data: &[Triple],
+    asserted_len: usize,
+) -> Option<Section> {
+    if questions.is_empty() {
+        return None;
     }
-    Ok(Section {
-        conforms: ok,
+    let mut values = Vec::with_capacity(questions.len());
+    let mut conforms = true;
+    for (index, question) in questions.iter().enumerate() {
+        let graph = if question.asserted {
+            &data[..asserted_len]
+        } else {
+            data
+        };
+        let rows = count_type(graph, &question.class);
+        let (ok, reason) = match question.rows {
+            Some((operator, count)) => {
+                let ok = match operator {
+                    "==" => rows == count,
+                    ">=" => rows >= count,
+                    "<=" => rows <= count,
+                    ">" => rows > count,
+                    _ => rows < count,
+                };
+                (ok, format!("{rows} rows, expected {operator} {count}"))
+            }
+            None => (
+                false,
+                format!(
+                    "unparseable @expect: {}",
+                    question.expect.as_deref().unwrap_or("<missing>")
+                ),
+            ),
+        };
+        let metadata_blocks = !question.diagnostics.is_empty();
+        let documented =
+            question.expected_to_fail && !ok && question.closes.is_some() && !metadata_blocks;
+        let blocking = metadata_blocks || (!ok && !documented);
+        conforms &= !blocking;
+        let mut diagnostics = question.diagnostics.clone();
+        diagnostics.sort_by(|left, right| {
+            cmp_utf16(
+                left["code"].as_str().unwrap_or_default(),
+                right["code"].as_str().unwrap_or_default(),
+            )
+        });
+        let mut value = json!({
+            "id": format!("root:competency-questions:{index:04}"),
+            "owner": owner_value(project),
+            "file": question.file,
+            "execution": "executed",
+            "rows": rows,
+            "ok": ok,
+            "expectedToFail": question.expected_to_fail,
+            "closes": question.closes,
+            "blocking": blocking,
+            "reason": reason,
+            "metadataDiagnostics": diagnostics,
+        });
+        if question.asserted {
+            value
+                .as_object_mut()
+                .expect("question object")
+                .insert("regime".into(), json!("asserted"));
+        }
+        values.push(value);
+    }
+    Some(Section {
+        conforms,
         value: json!({
-            "conforms": ok,
-            "executed": 1,
+            "conforms": conforms,
+            "executed": questions.len(),
             "dormant": 0,
-            "questions": [question],
+            "questions": values,
         }),
     })
 }
 
+/// `# @tag` metadata as the legacy check reads it: the first line that starts with the marker,
+/// trimmed, plus continuation lines (`#` and ten or more whitespace characters).
 fn metadata(text: &str, tag: &str) -> Option<String> {
     let marker = format!("# @{tag}");
-    for line in text.lines() {
-        if let Some(rest) = line.trim().strip_prefix(&marker) {
-            return Some(rest.trim().to_owned());
+    let lines: Vec<&str> = split_lines(text);
+    let index = lines.iter().position(|line| line.starts_with(&marker))?;
+    let mut value = js_trim(&lines[index][marker.len()..]).to_owned();
+    for line in &lines[index + 1..] {
+        let Some(rest) = line.strip_prefix('#') else {
+            break;
+        };
+        let spaces = rest.chars().take_while(|c| js_space(*c)).count();
+        if spaces < 10 {
+            break;
         }
+        value.push(' ');
+        value.push_str(rest.trim_start_matches(js_space));
     }
-    None
+    Some(value)
 }
 
-fn parse_rows(expect: &str) -> Result<(&'static str, u64), Refusal> {
-    let rest = expect
-        .trim()
-        .strip_prefix("rows")
-        .ok_or_else(|| Refusal::closed("this gate reads @expect rows only"))?
-        .trim();
-    let operators = ["==", ">=", "<=", ">", "<"];
-    for operator in operators {
-        if let Some(count) = rest.strip_prefix(operator) {
-            let count = count
-                .trim()
-                .parse::<u64>()
-                .map_err(|_| Refusal::closed("a row expectation needs a whole number"))?;
-            return Ok((operator, count));
-        }
-    }
-    Err(Refusal::closed("a row expectation needs a comparison"))
+/// `text.split(/\r?\n/u)`.
+fn split_lines(text: &str) -> Vec<&str> {
+    text.split('\n')
+        .map(|line| line.strip_suffix('\r').unwrap_or(line))
+        .collect()
 }
 
-fn type_pattern(text: &str) -> Result<String, Refusal> {
-    let mut body = String::new();
-    for line in text.lines() {
-        let trimmed = line.trim();
-        if trimmed.starts_with('#') {
-            continue;
-        }
-        body.push_str(trimmed);
-        body.push(' ');
-    }
-    let start = body
-        .find('{')
-        .ok_or_else(|| Refusal::closed("the competency question has no pattern"))?;
-    let end = body
-        .find('}')
-        .ok_or_else(|| Refusal::closed("the competency question has no pattern"))?;
-    let pattern = body[start + 1..end].trim();
-    let mut parts = pattern.split_whitespace();
-    let subject = parts.next().unwrap_or("");
-    let predicate = parts.next().unwrap_or("");
-    let object = parts.next().unwrap_or("");
-    if parts.next().is_some()
-        || !subject.starts_with('?')
-        || predicate != "a"
-        || !object.starts_with('<')
-        || !object.ends_with('>')
-    {
+/// JavaScript's `\s` and `trim` whitespace.
+fn js_space(c: char) -> bool {
+    matches!(
+        c,
+        '\t' | '\n' | '\u{0B}' | '\u{0C}' | '\r' | ' ' | '\u{A0}' | '\u{1680}' | '\u{2000}'
+            ..='\u{200A}'
+                | '\u{2028}'
+                | '\u{2029}'
+                | '\u{202F}'
+                | '\u{205F}'
+                | '\u{3000}'
+                | '\u{FEFF}'
+    )
+}
+
+fn js_trim(text: &str) -> &str {
+    text.trim_matches(js_space)
+}
+
+/// `rows <op> <n>` as `/^rows\s*(==|>=|<=|>|<)\s*(\d+)$/u` reads it, or None when it does not
+/// match. A file expectation (`results` or `contains`) is refused: the gate does not compare
+/// result files.
+fn parse_rows(expect: &str) -> Result<Option<(&'static str, u64)>, Refusal> {
+    let text = js_trim(expect);
+    let file = text
+        .strip_prefix("results")
+        .or_else(|| text.strip_prefix("contains"));
+    if file.is_some_and(|rest| rest.starts_with(js_space)) {
         return Err(Refusal::closed(
-            "this gate answers one `?var a <iri>` competency question",
+            "this gate does not compare expected-results files",
         ));
     }
-    Ok(object[1..object.len() - 1].to_owned())
+    let Some(rest) = text.strip_prefix("rows") else {
+        return Ok(None);
+    };
+    let rest = rest.trim_start_matches(js_space);
+    for operator in ["==", ">=", "<=", ">", "<"] {
+        if let Some(count) = rest.strip_prefix(operator) {
+            let count = count.trim_start_matches(js_space);
+            if count.is_empty() || !count.bytes().all(|byte| byte.is_ascii_digit()) {
+                return Ok(None);
+            }
+            let value = count
+                .parse::<u64>()
+                .ok()
+                .filter(|value| *value <= (1 << 53))
+                .ok_or_else(|| Refusal::closed("a row expectation beyond 2^53"))?;
+            return Ok(Some((operator, value)));
+        }
+    }
+    Ok(None)
 }
 
+/// The class of a question `SELECT [DISTINCT|REDUCED] (?v|*) [WHERE] { ?v a C [.] }`, read with
+/// the check's own SPARQL parser (spargebra, as oxigraph 0.5.9 builds it): a query the check
+/// rejects is refused, and of the queries it accepts only this shape is answered here, judged on
+/// the parsed algebra, so prefixes, IRIs, escapes and whitespace mean what they mean to the check.
+fn type_pattern(text: &str) -> Result<String, Refusal> {
+    use spargebra::algebra::GraphPattern;
+    use spargebra::term::{NamedNodePattern, TermPattern};
+    let refuse = || Refusal::closed("this gate answers one `?var a <iri>` competency question");
+    // The parser descends recursively without a depth limit, and a question this gate answers
+    // nests one group: deep brackets are refused before they can overflow the stack. Brackets in
+    // IRIs, strings and comments count too, which only refuses more.
+    let mut depth = 0usize;
+    for byte in text.bytes() {
+        match byte {
+            b'(' | b'[' | b'{' => {
+                depth += 1;
+                if depth > 32 {
+                    return Err(refuse());
+                }
+            }
+            b')' | b']' | b'}' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    let query = spargebra::SparqlParser::new()
+        .parse_query(text)
+        .map_err(|_| Refusal::closed("the competency question is not SPARQL the check parses"))?;
+    let spargebra::Query::Select {
+        dataset: None,
+        pattern,
+        base_iri: None,
+    } = query
+    else {
+        return Err(refuse());
+    };
+    let pattern = match pattern {
+        GraphPattern::Distinct { inner } | GraphPattern::Reduced { inner } => *inner,
+        pattern => pattern,
+    };
+    let GraphPattern::Project { inner, variables } = pattern else {
+        return Err(refuse());
+    };
+    let GraphPattern::Bgp { patterns } = *inner else {
+        return Err(refuse());
+    };
+    let [triple] = patterns.as_slice() else {
+        return Err(refuse());
+    };
+    match (&triple.subject, &triple.predicate, &triple.object) {
+        (
+            TermPattern::Variable(subject),
+            NamedNodePattern::NamedNode(predicate),
+            TermPattern::NamedNode(class),
+        ) if predicate.as_str() == RDF_TYPE && variables.as_slice() == [subject.clone()] => {
+            Ok(class.as_str().to_owned())
+        }
+        _ => Err(refuse()),
+    }
+}
+
+/// Rows of `?x a <class>` over `triples`: one per distinct statement, as a SPARQL store holds
+/// each statement once.
 fn count_type(triples: &[Triple], class: &str) -> u64 {
+    let mut seen: HashSet<&Triple> = HashSet::new();
     triples
         .iter()
         .filter(|triple| triple.predicate == RDF_TYPE && term_iri(&triple.object) == Some(class))
+        .filter(|triple| seen.insert(triple))
         .count() as u64
 }
 
@@ -3484,16 +4749,6 @@ fn string_array(value: &Value) -> Result<Vec<String>, Refusal> {
                 .ok_or_else(|| Refusal::closed("a manifest list holds a non-string"))
         })
         .collect()
-}
-
-fn one_file(sources: &Value, key: &str, extension: &str) -> Result<String, Refusal> {
-    let items = many_files(sources, key, extension)?;
-    let [name] = items.as_slice() else {
-        return Err(Refusal::closed(format!(
-            "this gate reads exactly one {key} file"
-        )));
-    };
-    Ok(name.clone())
 }
 
 fn many_ontology(sources: &Value) -> Result<Vec<String>, Refusal> {
@@ -3565,9 +4820,9 @@ fn local_layer_files(dir: &Path, lock: &str) -> Result<Vec<InputFile>, Refusal> 
 
 fn many_files(sources: &Value, key: &str, extension: &str) -> Result<Vec<String>, Refusal> {
     let items = string_array(sources.get(key).unwrap_or(&json!([])))?;
-    if items.is_empty() || items.len() > 256 {
+    if items.len() > 256 {
         return Err(Refusal::closed(format!(
-            "this gate reads 1 to 256 {key} files"
+            "this gate reads at most 256 {key} files"
         )));
     }
     for name in &items {
@@ -4717,6 +5972,116 @@ mod tests {
         check_in(project, &scratch.join(format!("cold-{label}"))).expect(label)
     }
 
+    /// Every warm check gives the report a cold check gives, through edits of the citations, of
+    /// the cited file alone, and into and out of an inconsistency: a report that is not stored
+    /// leaves no earlier report to replay.
+    #[test]
+    fn unstored_reports_leave_no_stale_replay() {
+        let root = repo_root().expect("qualified engines");
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let scratch = std::env::temp_dir().join(format!("erden-gate-stale-{stamp}"));
+        let project = scratch.join("project");
+        let prov = scratch.join("prov");
+        let fixture = root.join("native-gate/fixtures/projects/annotations");
+        fs::create_dir_all(&project).unwrap();
+        for name in ["erden.config.json", "erden.lock", "ontology.ttl", "shapes.ttl", "question.rq"] {
+            fs::copy(fixture.join(name), project.join(name)).unwrap();
+        }
+        let ontology = fs::read_to_string(project.join("ontology.ttl")).unwrap();
+        let manifest = fs::read_to_string(project.join("erden.config.json")).unwrap();
+        let mut cold_count = 0;
+        let mut step = |label: &str, code: i32| {
+            let warm = check_in(&project, &prov).expect(label);
+            cold_count += 1;
+            let cold = check_in(&project, &scratch.join(format!("cold-{cold_count}")))
+                .expect(label);
+            assert_output_eq(&warm, &cold);
+            assert_eq!(warm.code, code, "{label}");
+        };
+        step("passing, no citations", 0);
+        step("passing, unchanged", 0);
+        let cited = format!(
+            "{ontology}\n@prefix ev: <https://erden.sh/o/erden/evidence#> .\n\
+             ev:sourcePath a owl:AnnotationProperty .\n\
+             gate:readme ev:sourcePath \"docs/a.md\" .\n"
+        );
+        fs::write(project.join("ontology.ttl"), &cited).unwrap();
+        fs::write(
+            project.join("erden.config.json"),
+            manifest.replacen("{", "{\"citationRoots\": {\"default\": \".\"},", 1),
+        )
+        .unwrap();
+        step("a citation of a missing file", 1);
+        step("the same, checked again", 1);
+        fs::create_dir_all(project.join("docs")).unwrap();
+        fs::write(project.join("docs/a.md"), "alpha\n").unwrap();
+        step("the cited file created", 0);
+        fs::write(project.join("docs/a.md"), "beta\n").unwrap();
+        step("the cited file edited", 0);
+        fs::remove_file(project.join("docs/a.md")).unwrap();
+        step("the cited file removed", 1);
+        fs::write(project.join("ontology.ttl"), &ontology).unwrap();
+        fs::write(project.join("erden.config.json"), &manifest).unwrap();
+        step("the citation removed", 0);
+        step("the citation removed, checked again", 0);
+        fs::write(
+            project.join("ontology.ttl"),
+            format!("{ontology}\ngate:Module owl:disjointWith gate:Function .\ngate:auth a gate:Function .\n"),
+        )
+        .unwrap();
+        step("inconsistent", 1);
+        fs::write(project.join("ontology.ttl"), &ontology).unwrap();
+        step("consistent again", 0);
+        fs::remove_dir_all(&scratch).unwrap();
+    }
+
+    /// A local layer is what its directory lists: adding, removing or renaming a file in it
+    /// changes the report, and a warm check must give the cold check's report each time.
+    #[test]
+    fn layer_listing_changes_are_never_replayed() {
+        let root = repo_root().expect("qualified engines");
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let scratch = std::env::temp_dir().join(format!("erden-gate-layers-{stamp}"));
+        let project = scratch.join("project");
+        let prov = scratch.join("prov");
+        copy_fixture(&root.join("bench/latency/fixtures/pass"), &project);
+        let lock = fs::read_to_string(project.join("erden.lock")).unwrap();
+        fs::write(project.join("erden.lock"), format!("{lock}localLayers:\n  - dir: layer\n")).unwrap();
+        let layer = project.join("layer");
+        fs::create_dir_all(&layer).unwrap();
+        let head = "@prefix gate: <https://example.invalid/erden/latency-gate/pass#> .\n";
+        fs::write(layer.join("a.ttl"), format!("{head}gate:Layered a gate:Function ; gate:functionName \"layered\" .\n")).unwrap();
+        let mut cold_count = 0;
+        let mut step = |label: &str, code: i32| {
+            let warm = check_in(&project, &prov).expect(label);
+            cold_count += 1;
+            let cold = check_in(&project, &scratch.join(format!("cold-{cold_count}")))
+                .expect(label);
+            assert_output_eq(&warm, &cold);
+            assert_eq!(warm.code, code, "{label}");
+        };
+        step("one layer file", 0);
+        step("one layer file, checked again", 0);
+        fs::write(layer.join("b.ttl"), format!("{head}gate:bare a gate:Module .\n")).unwrap();
+        step("a layer file with a module missing its properties", 1);
+        step("the same, checked again", 1);
+        fs::remove_file(layer.join("b.ttl")).unwrap();
+        step("the failing file removed", 0);
+        fs::write(layer.join("b.ttl"), format!("{head}gate:bare a gate:Module .\n")).unwrap();
+        step("the failing file back", 1);
+        fs::rename(layer.join("b.ttl"), layer.join("b.txt")).unwrap();
+        step("the failing file renamed out of the listing", 0);
+        fs::rename(layer.join("b.txt"), layer.join("c.ttl")).unwrap();
+        step("renamed back into the listing", 1);
+        fs::remove_dir_all(&scratch).unwrap();
+    }
+
     fn copy_fixture(from: &Path, to: &Path) {
         fs::create_dir_all(to).unwrap();
         for name in [
@@ -4865,5 +6230,511 @@ mod engine_args {
         .expect("swapped refused");
         assert_eq!(error.kind, RefusalKind::Integrity);
         let _ = fs::remove_dir_all(&scratch);
+    }
+}
+
+/// Arbitrary and mutated inputs for every reader of project text: a panic aborts the release
+/// build (`panic = "abort"`), so the CLI could not fall back to the full check. Each reader must
+/// answer or refuse. `ERDEN_GATE_FUZZ_ITERATIONS` runs longer (default 3000 per reader).
+#[cfg(test)]
+mod fuzz {
+    use std::fs;
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+    use std::path::Path;
+
+    use super::{InputFile, Project, check_lock, prepare_questions, repo_root, type_pattern};
+
+    /// xorshift64*: deterministic, so a failure reproduces from its seed.
+    struct Rng(u64);
+
+    impl Rng {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 >> 12;
+            self.0 ^= self.0 << 25;
+            self.0 ^= self.0 >> 27;
+            self.0.wrapping_mul(0x2545_F491_4F6C_DD1D)
+        }
+
+        fn below(&mut self, bound: usize) -> usize {
+            if bound == 0 { 0 } else { (self.next() % bound as u64) as usize }
+        }
+    }
+
+    const PIECES: &[&str] = &[
+        "<", ">", "\"", "\"\"\"", "'", "'''", "\\", "\\u", "\\U0001F600", "#", "@", "^^", "_:",
+        ":", ".", ";", ",", "[", "]", "(", ")", "{", "}", "?x", "a", "é", "€", "𐍈", "\n", "\r",
+        "\t", " ", "\u{feff}", "\0", "@prefix", "PREFIX", "@base", "<http://", "true", "1.5e",
+        "# @expect rows == ", "# @ask ", "SELECT", "WHERE", "<rdf:", "<?xml", "</", "/>", "=\"",
+        "&amp;", "&#x", "localLayers:", "  - dir: ",
+    ];
+
+    fn mutate(rng: &mut Rng, seed: &str) -> String {
+        let mut text: Vec<char> = seed.chars().collect();
+        for _ in 0..=rng.below(6) {
+            match rng.below(5) {
+                0 => {
+                    let at = rng.below(text.len() + 1);
+                    text.truncate(at);
+                }
+                1 => {
+                    let at = rng.below(text.len() + 1);
+                    let piece: Vec<char> = PIECES[rng.below(PIECES.len())].chars().collect();
+                    text.splice(at..at, piece);
+                }
+                2 if !text.is_empty() => {
+                    let from = rng.below(text.len());
+                    let to = (from + rng.below(16)).min(text.len());
+                    text.drain(from..to);
+                }
+                3 => {
+                    let at = rng.below(text.len() + 1);
+                    let c = char::from_u32(rng.below(0x11_0000) as u32).unwrap_or('\u{fffd}');
+                    text.insert(at, c);
+                }
+                _ if !text.is_empty() => {
+                    let from = rng.below(text.len());
+                    let to = (from + rng.below(64)).min(text.len());
+                    let copy: Vec<char> = text[from..to].to_vec();
+                    let at = rng.below(text.len() + 1);
+                    text.splice(at..at, copy);
+                }
+                _ => {}
+            }
+        }
+        text.into_iter().collect()
+    }
+
+    fn seeds(root: &Path, extensions: &[&str]) -> Vec<String> {
+        let mut found = Vec::new();
+        let mut pending = vec![
+            root.join("native-gate/fixtures"),
+            root.join("bench/latency/fixtures"),
+            root.join("examples"),
+        ];
+        while let Some(dir) = pending.pop() {
+            let Ok(entries) = fs::read_dir(&dir) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    pending.push(path);
+                } else if extensions
+                    .iter()
+                    .any(|extension| path.extension().is_some_and(|found| found == *extension))
+                    && let Ok(text) = fs::read_to_string(&path)
+                {
+                    found.push(text);
+                }
+            }
+        }
+        found.sort();
+        found.push(String::new());
+        found
+    }
+
+    fn iterations() -> usize {
+        std::env::var("ERDEN_GATE_FUZZ_ITERATIONS")
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(3000)
+    }
+
+    /// Run `reader` on mutated seeds; panic with the reproducing input when it panics.
+    fn run(name: &str, seeds: &[String], reader: impl Fn(&str)) {
+        let mut rng = Rng(0x9E37_79B9_7F4A_7C15 ^ name.len() as u64);
+        let quiet = std::panic::take_hook();
+        std::panic::set_hook(Box::new(|_| {}));
+        let mut failure = None;
+        for round in 0..iterations() {
+            let input = if round % 10 == 9 {
+                (0..rng.below(64))
+                    .map(|_| PIECES[rng.below(PIECES.len())])
+                    .collect::<String>()
+            } else {
+                let pick = rng.below(seeds.len());
+                mutate(&mut rng, &seeds[pick])
+            };
+            if catch_unwind(AssertUnwindSafe(|| reader(&input))).is_err() {
+                failure = Some(input);
+                break;
+            }
+        }
+        std::panic::set_hook(quiet);
+        if let Some(input) = failure {
+            panic!("{name} panicked on {input:?}");
+        }
+    }
+
+    fn project_with_question(text: &str) -> Project {
+        Project {
+            canonical_iri: "https://example.invalid/fuzz".to_owned(),
+            alias: "@example/fuzz".to_owned(),
+            title: serde_json::Value::Null,
+            owned: vec!["https://example.invalid/fuzz#".to_owned()],
+            ontology_files: Vec::new(),
+            shapes_files: Vec::new(),
+            question_files: vec![InputFile {
+                name: "question.rq".to_owned(),
+                bytes: text.as_bytes().to_vec(),
+                sha: String::new(),
+            }],
+            manifest: Vec::new(),
+            lock: Vec::new(),
+            root: "/var/empty/fuzz".to_owned(),
+            citation_roots: std::collections::BTreeMap::new(),
+            layer_files: 0,
+            outside_report: false,
+        }
+    }
+
+    #[test]
+    fn question_readers_never_panic() {
+        let root = repo_root().expect("repo root");
+        let seeds = seeds(&root, &["rq"]);
+        run("type_pattern", &seeds, |text| {
+            let _ = type_pattern(text);
+        });
+        run("prepare_questions", &seeds, |text| {
+            let _ = prepare_questions(&project_with_question(text));
+        });
+        // The lone `<` and the cut-off IRI ending in a multibyte character that once panicked.
+        assert!(type_pattern("SELECT ?x WHERE { ?x a <").is_err());
+        assert!(type_pattern("SELECT ?x WHERE { ?x a <http://example.invalid/é").is_err());
+        // Syntax errors to the check: a prefix name that starts with a digit, a form feed.
+        assert!(
+            type_pattern("PREFIX 1: <https://example.invalid/> SELECT ?x WHERE { ?x a 1:Absent }")
+                .is_err()
+        );
+        assert!(type_pattern("SELECT\u{c}?x WHERE { ?x a <urn:C> . }").is_err());
+        assert_eq!(
+            type_pattern("PREFIX ex: <https://example.invalid/> SELECT DISTINCT * { ?x a ex:C }")
+                .ok()
+                .as_deref(),
+            Some("https://example.invalid/C")
+        );
+    }
+
+    /// The gate's parser and the check's (oxigraph, run by node as the check runs it) accept and
+    /// reject the same questions: edge cases of prefix names, local names, variables, IRIs and
+    /// whitespace, and mutated fixture questions. So the gate never passes a query the check
+    /// rejects as a query error, and every question the gate reads as a type pattern, the check
+    /// parses.
+    #[test]
+    fn questions_the_gate_reads_the_check_parses() {
+        let root = repo_root().expect("repo root");
+        let prefixes = [
+            "", "a", "A1", "ex", "1", "1a", "_a", "a_b", "a-b", "a-", "-a", "a.b", "é", "%41",
+        ];
+        let locals = [
+            "", "a", "1", "1a", "_a", "a.b", "a.", ".a", "-a", "a-", "a_b", "%41", "a%2", "é",
+            "a:b", "a\\-b", "a~b", "a#b", "Absent",
+        ];
+        let iris = [
+            "https://example.invalid/",
+            "https://example.invalid/#",
+            "https://example.invalid/a#b#c",
+            "urn:x",
+            "1urn:x",
+            "a+b.c-d:x",
+            "/rel:x",
+            "rel",
+            "http://h:80/",
+            "http://h:x/",
+            "http://u@h/",
+            "http://[::1]/",
+            "http://h/%zz",
+            "http://h/%4",
+            "http://h/%41",
+            "http://h/a b",
+            "http://h/é",
+            "http://h/a|b",
+            "http://h/a^b",
+            "http://h/a`b",
+            "http://h/a\\b",
+            "http://h/a{b",
+            "mailto:a@b",
+            "http:",
+            "http://",
+            "http:///x",
+            "x:",
+            "http://h:/",
+            "tag:a,b:c",
+            "http://h/~a!$&'()*+,;=:@",
+            "http://h/a?b?c",
+            "http://h/a#b?c",
+        ];
+        let variables = ["?x", "$x", "?1", "?_", "?a_b", "?é", "?a-b", "?", "?x.", "?\u{10000}", "?\u{fffd}"];
+        let mut candidates: Vec<String> = Vec::new();
+        for prefix in prefixes {
+            for local in locals {
+                for iri in iris {
+                    candidates.push(format!(
+                        "PREFIX {prefix}: <{iri}>\nSELECT ?x WHERE {{ ?x a {prefix}:{local} }}\n"
+                    ));
+                }
+            }
+        }
+        for iri in iris {
+            for variable in variables {
+                candidates.push(format!("SELECT {variable} WHERE {{ {variable} a <{iri}> . }}"));
+                candidates.push(format!(
+                    "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\n\
+                     select distinct * {{ {variable} rdf:type <{iri}> }}"
+                ));
+            }
+        }
+        for space in [
+            " ", "\t", "\n", "\r", "\r\n", "\u{b}", "\u{c}", "\u{a0}", "\u{85}", "\u{2028}",
+            "\u{3000}", "\u{feff}", "#c\n", "#c\r",
+        ] {
+            candidates.push(format!(
+                "SELECT{space}?x{space}WHERE{space}{{{space}?x{space}a{space}<urn:C>{space}.{space}}}"
+            ));
+            candidates.push(format!("PREFIX{space}ex:{space}<urn:x:>{space}SELECT * {{ ?x a ex:C }}"));
+        }
+        for text in ["\u{10000}", "\u{fffd}", "\u{ffff}", "\u{e000}", "\u{d7ff}", "\u{effff}"] {
+            candidates.push(format!("SELECT ?x WHERE {{ ?x a <https://example.invalid/{text}> }}"));
+            candidates.push(format!(
+                "PREFIX ex: <https://example.invalid/> SELECT ?x WHERE {{ ?x a ex:{text} }}"
+            ));
+            candidates.push(format!("PREFIX {text}: <urn:x:> SELECT ?x WHERE {{ ?x a {text}:C }}"));
+        }
+        let seeds = seeds(&root, &["rq"]);
+        let mut rng = Rng(0x51A7_C0DE);
+        for _ in 0..iterations() * 5 {
+            let pick = rng.below(seeds.len());
+            candidates.push(mutate(&mut rng, &seeds[pick]));
+        }
+        let read = candidates
+            .iter()
+            .filter(|text| type_pattern(text).is_ok())
+            .count();
+        assert!(read > 100, "too few questions read: {read}");
+        let accepted = &candidates;
+        let script = r#"
+            const { Store } = await import('oxigraph');
+            const queries = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
+            const store = new Store();
+            const verdicts = queries.map((query) => {
+                try {
+                    store.query(query, { results_format: 'application/sparql-results+json' });
+                    return null;
+                } catch (error) {
+                    return String(error);
+                }
+            });
+            process.stdout.write(JSON.stringify(verdicts));
+        "#;
+        let mut child = std::process::Command::new("node")
+            .args(["--input-type=commonjs", "-e"])
+            .arg(format!("(async () => {{ {script} }})().catch((e) => {{ console.error(e); process.exit(2); }});"))
+            .current_dir(root.join("packages/ontology"))
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .expect("node runs the check's query parser");
+        {
+            use std::io::Write as _;
+            let mut stdin = child.stdin.take().expect("stdin");
+            stdin
+                .write_all(serde_json::to_string(&accepted).unwrap().as_bytes())
+                .unwrap();
+        }
+        let output = child.wait_with_output().expect("node");
+        assert!(output.status.success(), "node failed");
+        let verdicts: Vec<Option<String>> = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(verdicts.len(), accepted.len());
+        let differ: Vec<String> = accepted
+            .iter()
+            .zip(&verdicts)
+            .filter_map(|(query, verdict)| {
+                let gate = spargebra::SparqlParser::new().parse_query(query).is_ok();
+                if gate == verdict.is_none() {
+                    return None;
+                }
+                assert!(
+                    verdict.is_none() || type_pattern(query).is_err(),
+                    "the gate reads a query the check rejects: {query:?}"
+                );
+                Some(format!("{query:?}: gate {gate}, check {verdict:?}"))
+            })
+            .collect();
+        assert!(differ.is_empty(), "the parsers disagree:\n{}", differ.join("\n"));
+    }
+
+    #[test]
+    fn turtle_readers_never_panic() {
+        let root = repo_root().expect("repo root");
+        let seeds = seeds(&root, &["ttl"]);
+        run("turtle::parse_with", &seeds, |text| {
+            let mut blanks = 0;
+            let _ = crate::turtle::parse_with(
+                text,
+                crate::turtle::Options {
+                    base: Some("https://example.invalid/fuzz"),
+                    labels: crate::turtle::Labels::Counter(&mut blanks),
+                },
+            );
+        });
+        run("turtle::locate", &seeds, |text| {
+            let _ = crate::turtle::locate(
+                text,
+                crate::turtle::Options {
+                    base: Some("https://example.invalid/fuzz"),
+                    labels: crate::turtle::Labels::Source(""),
+                },
+            );
+        });
+        run("graph_hash", &seeds, |text| {
+            if let Ok(triples) = crate::turtle::parse(text, &mut 0) {
+                let _ = crate::turtle::graph_hash(&triples);
+                let _ = crate::shacl_support::find(&triples);
+            }
+        });
+    }
+
+    #[test]
+    fn rdfxml_and_lock_readers_never_panic() {
+        let root = repo_root().expect("repo root");
+        let mut xml = seeds(&root, &["rdf", "owl"]);
+        xml.push(
+            r##"<?xml version="1.0"?>
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+         xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+         xmlns:owl="http://www.w3.org/2002/07/owl#" xml:base="https://example.invalid/fuzz">
+  <owl:Class rdf:about="#A"><rdfs:subClassOf rdf:resource="#B"/>
+    <rdfs:label xml:lang="en">A &amp; b</rdfs:label></owl:Class>
+  <rdf:Description rdf:nodeID="n1"><rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#string">x</rdfs:comment></rdf:Description>
+  <owl:Class rdf:ID="C"><owl:equivalentClass rdf:parseType="Resource"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Restriction"/></owl:equivalentClass></owl:Class>
+</rdf:RDF>
+"##
+            .to_owned(),
+        );
+        run("rdfxml::parse", &xml, |text| {
+            let _ = crate::rdfxml::parse(text, &mut 0);
+        });
+        let locks = seeds(&root, &["lock"]);
+        run("check_lock", &locks, |text| {
+            let _ = check_lock(text, "https://example.invalid/fuzz", "@example/fuzz");
+        });
+    }
+}
+
+/// Nesting a million levels deep, for every reader and the whole check: each must refuse, not
+/// overflow its stack (a release build aborts on that, whatever the panic strategy). The fuzz
+/// tests do not build such inputs, so they are built here. Test threads have 2 MiB of stack, a
+/// quarter of the binary's main thread.
+#[cfg(test)]
+mod deep {
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    use super::{check_in, repo_root, type_pattern};
+
+    const DEPTH: usize = 1_000_000;
+
+    fn turtle_cases(depth: usize) -> Vec<(&'static str, String)> {
+        vec![
+            (
+                "property lists as objects",
+                format!("<urn:s> <urn:p> {}<urn:o>{} .\n", "[ <urn:p> ".repeat(depth), " ]".repeat(depth)),
+            ),
+            (
+                "collections",
+                format!("<urn:s> <urn:p> {}{} .\n", "( ".repeat(depth), ")".repeat(depth)),
+            ),
+            (
+                "property lists as subjects",
+                format!("{}<urn:o>{} <urn:p> <urn:o> .\n", "[ <urn:p> ".repeat(depth), " ]".repeat(depth)),
+            ),
+            (
+                "property lists in collections",
+                format!("<urn:s> <urn:p> {}<urn:o>{} .\n", "( [ <urn:p> ".repeat(depth), " ] )".repeat(depth)),
+            ),
+        ]
+    }
+
+    #[test]
+    fn the_turtle_reader_refuses_deep_nesting() {
+        for (name, text) in turtle_cases(DEPTH) {
+            assert!(crate::turtle::parse(&text, &mut 0).is_err(), "{name}");
+            let options = crate::turtle::Options {
+                base: None,
+                labels: crate::turtle::Labels::Located("p_"),
+            };
+            assert!(crate::turtle::locate(&text, options).is_err(), "{name}");
+        }
+        // Up to the limit, the reader reads, within a test thread's stack.
+        // (A property list in a collection is two levels.)
+        let depth = crate::turtle::MAX_NESTING as usize / 2;
+        for (name, text) in turtle_cases(depth) {
+            let triples = crate::turtle::parse(&text, &mut 0).unwrap_or_else(|error| {
+                panic!("{name} at depth {depth}: {}", error.message)
+            });
+            let _ = crate::turtle::graph_hash(&triples);
+            let _ = crate::shacl_support::find(&triples);
+        }
+    }
+
+    #[test]
+    fn the_question_reader_refuses_deep_nesting() {
+        for open in ["{", "(", "["] {
+            let close = match open {
+                "{" => "}",
+                "(" => ")",
+                _ => "]",
+            };
+            let text = format!(
+                "SELECT ?x WHERE {} ?x a <urn:C> {}",
+                open.repeat(DEPTH),
+                close.repeat(DEPTH)
+            );
+            assert!(type_pattern(&text).is_err(), "{open}");
+        }
+        let filter = format!(
+            "SELECT ?x WHERE {{ ?x a <urn:C> FILTER({}1{}) }}",
+            "(".repeat(DEPTH),
+            ")".repeat(DEPTH)
+        );
+        assert!(type_pattern(&filter).is_err());
+    }
+
+    /// The whole check on a project whose ontology, shapes or question nests a million deep.
+    #[test]
+    fn the_check_refuses_deeply_nested_projects() {
+        let root = repo_root().expect("qualified engines");
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let scratch = std::env::temp_dir().join(format!("erden-gate-deep-{stamp}"));
+        let deep_turtle = format!(
+            "\n<urn:s> <urn:p> {}<urn:o>{} .\n",
+            "[ <urn:p> ".repeat(DEPTH),
+            " ]".repeat(DEPTH)
+        );
+        for (index, file) in ["ontology.ttl", "shapes.ttl", "question.rq"].iter().enumerate() {
+            let project = scratch.join(format!("p{index}"));
+            fs::create_dir_all(&project).unwrap();
+            for name in ["erden.config.json", "erden.lock", "ontology.ttl", "shapes.ttl", "question.rq"] {
+                fs::copy(root.join("bench/latency/fixtures/pass").join(name), project.join(name))
+                    .unwrap();
+            }
+            let path = project.join(file);
+            let mut text = fs::read_to_string(&path).unwrap();
+            if *file == "question.rq" {
+                text = text.replacen("WHERE {", &format!("WHERE {}", "{".repeat(DEPTH)), 1);
+                text.push_str(&"}".repeat(DEPTH));
+            } else {
+                text.push_str(&deep_turtle);
+            }
+            fs::write(&path, text).unwrap();
+            assert!(
+                check_in(&project, &scratch.join(format!("prov{index}"))).is_err(),
+                "{file}"
+            );
+        }
+        fs::remove_dir_all(&scratch).unwrap();
     }
 }

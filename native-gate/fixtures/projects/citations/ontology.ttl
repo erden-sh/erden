@@ -1,0 +1,32 @@
+@prefix demo: <https://example.invalid/erden/demo#> .
+@prefix ev: <https://erden.sh/o/erden/evidence#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix prov: <http://www.w3.org/ns/prov#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+<https://example.invalid/erden/demo> a owl:Ontology .
+
+demo:Artifact a owl:Class .
+demo:PublishedArtifact a owl:Class ;
+  rdfs:subClassOf demo:Artifact .
+
+ev:sourcePath a owl:AnnotationProperty .
+ev:sourceRoot a owl:AnnotationProperty .
+ev:atCommit a owl:AnnotationProperty .
+ev:inRepository a owl:AnnotationProperty .
+prov:wasGeneratedBy a owl:ObjectProperty .
+
+demo:example a demo:PublishedArtifact ;
+  prov:wasGeneratedBy demo:readmeObservation .
+
+demo:readmeObservation ev:sourcePath "docs/a.md" .
+demo:missingObservation ev:sourcePath "docs/none.md" .
+demo:unsafeObservation ev:sourcePath "../outside.md" .
+demo:ambiguousObservation ev:sourcePath "docs/a.md" ; ev:sourceRoot "default" , "docs" .
+demo:namedObservation ev:sourcePath "a.md" ; ev:sourceRoot "docs" .
+demo:other prov:wasGeneratedBy demo:namedObservation , demo:missingObservation .
+demo:twinObservation ev:sourcePath "docs/a.md" , "docs/a.md"@en .
+
+# Observations ordered by UTF-16 code units, as the check orders them: U+10000 sorts before U+FF21.
+<https://example.invalid/obs/Ａ> ev:sourcePath "../bad" .
+<https://example.invalid/obs/𐀀> ev:sourcePath "../bad" .

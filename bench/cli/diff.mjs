@@ -8,6 +8,8 @@
 //                           [--only <name>]...   (repeatable, one exact case name each)
 //                           [--area <name>]...   (repeatable, one case file of bench/cli/cases each, without .mjs)
 //                           [--list]             (print the selected cases, one JSON line each, and run nothing)
+//                           [--scratch <dir>]    (the scratch directory; default a fresh one under TMPDIR per run)
+//                           [--keep-scratch]     (leave the scratch directory in place at exit)
 //
 // The cases are in bench/cli/cases/<area>.mjs, one file per command or area, each exporting `CASES` (run as below)
 // and/or `SESSION_CASES` (run from a release layout, below). Every .mjs file there is read, in name order; a case name
@@ -26,6 +28,9 @@
 // records how it was started, and the engine packages under `lib/node_modules`) against bench/cli/session-reference.mjs,
 // the Node.js CLI with the session of a release install. Their telemetry.json, queue, update check and background job
 // arguments are compared with the install ID, durations and times masked. No case sends anything over the network.
+// They run with telemetry and the update notice on (the opt-outs the other cases get are removed); a case's `env` turns
+// them off. A case with `notices`, one boolean per run, also requires the Node.js side to show the update notice in
+// exactly those runs, so that a case cannot pass because neither side showed it.
 import { spawnSync } from 'node:child_process';
 import {
     appendFileSync,
@@ -35,6 +40,7 @@ import {
     existsSync,
     lstatSync,
     mkdirSync,
+    mkdtempSync,
     readFileSync,
     readdirSync,
     rmSync,
@@ -58,7 +64,9 @@ const { values } = parseArgs({
         // Repeatable: one case file of bench/cli/cases each, by name without .mjs.
         area: { type: 'string', multiple: true },
         list: { type: 'boolean', default: false },
-        scratch: { type: 'string', default: join(process.env.TMPDIR ?? '/tmp', 'erden-front-diff') },
+        // Default: a fresh directory per run, so that parallel runs do not share one.
+        scratch: { type: 'string' },
+        'keep-scratch': { type: 'boolean', default: false },
     },
 });
 
@@ -66,8 +74,9 @@ const { values } = parseArgs({
  * The cases, from every bench/cli/cases/*.mjs, each with its `area` (the file name without .mjs). A case of `CASES`:
  * `fixture` is copied as the project (null: an empty project directory); `prepare` edits it; `cwd` is relative to the
  * scratch root (default `project`); `repeat` runs the command that many times in the same root and compares every run;
- * `prewarm` first runs the command once with the other implementation; `engines` and `records` are for the engine
- * verification cases (`side` below); `expect` is whether the front answers it itself (`native`) or runs the Node.js CLI
+ * `prewarm` first runs the command once with the other implementation; `restamp` first runs it once with the same
+ * implementation, then edits the report the native gate stored for it (`restamp` below); `engines` and `records` are
+ * for the engine verification cases (`side` below); `expect` is whether the front answers it itself (`native`) or runs the Node.js CLI
  * (`node`). A case of `SESSION_CASES` runs `runs` in sequence from a release layout (the session cases below).
  */
 const CASE_DIRECTORY = join(REPO, 'bench/cli/cases');
@@ -143,9 +152,22 @@ for (const path of [values.front, GATE, BIN]) {
         throw new Error(`${path} does not exist; build it first`);
     }
 }
-const SCRATCH = resolve(values.scratch);
-rmSync(SCRATCH, { recursive: true, force: true });
-mkdirSync(SCRATCH, { recursive: true });
+let SCRATCH;
+if (values.scratch === undefined) {
+    SCRATCH = mkdtempSync(join(process.env.TMPDIR ?? '/tmp', 'erden-front-diff-'));
+} else {
+    SCRATCH = resolve(values.scratch);
+    rmSync(SCRATCH, { recursive: true, force: true });
+    mkdirSync(SCRATCH, { recursive: true });
+}
+// Removed at exit, a failed run's too, unless --keep-scratch.
+process.on('exit', () => {
+    if (values['keep-scratch']) {
+        console.log(`scratch kept at ${SCRATCH}`);
+    } else {
+        rmSync(SCRATCH, { recursive: true, force: true });
+    }
+});
 const MARKER = join(SCRATCH, 'node-ran.cjs');
 writeFileSync(
     MARKER,
@@ -299,7 +321,11 @@ function pastCtime(packages, scratch) {
     throw new Error('the file clock did not advance');
 }
 
-function run(argv, args, { env, cwd }) {
+function run(argv, args, { env, cwd, tty = false }) {
+    if (tty) {
+        // script(1) gives the command a pseudo-terminal for both streams, so they arrive merged on standard output.
+        return run(['script', '-qec', [...argv, ...args].map(shellQuote).join(' '), '/dev/null'], [], { env, cwd });
+    }
     const child = spawnSync(argv[0], [...argv.slice(1), ...args], { env, cwd, encoding: 'buffer' });
     return { status: child.status, signal: child.signal, stdout: child.stdout, stderr: child.stderr };
 }
@@ -322,6 +348,49 @@ function compare(label, left, right, failures) {
     }
 }
 
+/** JSON with every object's keys sorted, as the native gate writes its state. */
+function sortedJson(value) {
+    if (Array.isArray(value)) {
+        return `[${value.map(sortedJson).join(',')}]`;
+    }
+    if (value !== null && typeof value === 'object') {
+        return `{${Object.keys(value)
+            .sort()
+            .map((key) => `${JSON.stringify(key)}:${sortedJson(value[key])}`)
+            .join(',')}}`;
+    }
+    return JSON.stringify(value);
+}
+
+/**
+ * Edits the reports the native gate stored under `cache` (native-gate/src/tier.rs: a stamp is the SHA-256 of its body,
+ * then the body, a header line and the stored stdout and stderr) with `edit({ stdout, code })`, which changes the
+ * report text or exit code in place, and writes each stamp back with a valid digest: the gate replays the edited
+ * report as its own.
+ */
+function restamp(cache, edit) {
+    const directory = join(cache, 'erden-native-gate/v1/prov');
+    const stamps = readdirSync(directory).filter((name) => name.endsWith('.stamp'));
+    if (stamps.length === 0) {
+        throw new Error(`no stored report under ${directory}`);
+    }
+    for (const name of stamps) {
+        const path = join(directory, name);
+        const text = readFileSync(path, 'utf8');
+        const body = text.slice(text.indexOf('\n') + 1);
+        const header = JSON.parse(body.slice(0, body.indexOf('\n')));
+        const outputs = Buffer.from(body.slice(body.indexOf('\n') + 1), 'utf8');
+        const stored = {
+            stdout: outputs.subarray(0, header.stdoutLen).toString('utf8'),
+            code: header.code,
+        };
+        const stderr = outputs.subarray(header.stdoutLen).toString('utf8');
+        edit(stored);
+        const rewritten = `${sortedJson({ ...header, code: stored.code, stdoutLen: Buffer.byteLength(stored.stdout) })}\n${stored.stdout}${stderr}`;
+        writeFileSync(path, `${sha256(rewritten)}\n${rewritten}`);
+    }
+}
+
 /** One implementation's runs of a case in a fresh root: the outputs, the files, and whether Node.js started. */
 function side(testCase, argv, other, root) {
     const project = makeRoot(root, testCase.fixture === undefined ? 'pass' : testCase.fixture);
@@ -330,6 +399,11 @@ function side(testCase, argv, other, root) {
     const cwd = join(root, testCase.cwd ?? 'project');
     if (testCase.prewarm) {
         run(other, testCase.args, { env, cwd });
+        rmSync(env.ERDEN_DIFF_MARK, { force: true });
+    }
+    if (testCase.restamp !== undefined) {
+        run(argv, testCase.args, { env, cwd });
+        restamp(env.XDG_CACHE_HOME, testCase.restamp);
         rmSync(env.ERDEN_DIFF_MARK, { force: true });
     }
     // An engine case runs the command once first on both sides, then changes the front's engines or records.
@@ -350,7 +424,7 @@ function side(testCase, argv, other, root) {
     }
     const runs = [];
     for (let index = 0; index < (testCase.repeat ?? 1); index += 1) {
-        runs.push(run(argv, testCase.args, { env, cwd }));
+        runs.push(run(argv, testCase.args, { env, cwd, tty: testCase.tty }));
     }
     if (records !== undefined) {
         records.after = recordInodes(root);
@@ -462,6 +536,8 @@ function waitFor(path, milliseconds) {
 }
 
 const RECORD_WAIT_MS = 3000;
+/** Text of the update notice (`updateNotice` in apps/cli/src/updates.ts). */
+const UPDATE_NOTICE = ' is available (you have ';
 for (const testCase of selectedSessions) {
     const outcomes = {};
     for (const [label, makeArgv] of [
@@ -482,6 +558,7 @@ for (const testCase of selectedSessions) {
         };
         delete env.DO_NOT_TRACK;
         delete env.ERDEN_TELEMETRY_DISABLED;
+        delete env.ERDEN_NO_UPDATE_NOTIFIER;
         delete env.ERDEN_NODE_CLI;
         Object.assign(env, testCase.env ?? {});
         const state = join(scratchRoot, 'config/erden');
@@ -544,6 +621,16 @@ for (const testCase of selectedSessions) {
             caseFailures.push(`${testCase.name}: ${key} differ\n  node : ${left}\n  front: ${right}`);
         }
     }
+    if (testCase.notices !== undefined) {
+        const shown = outcomes.node.results.map((result) =>
+            `${result.stdout.toString('utf8')}${result.stderr.toString('utf8')}`.includes(UPDATE_NOTICE),
+        );
+        if (JSON.stringify(shown) !== JSON.stringify(testCase.notices)) {
+            caseFailures.push(
+                `${testCase.name}: the Node.js CLI showed the update notice in runs ${JSON.stringify(shown)}, expected ${JSON.stringify(testCase.notices)}`,
+            );
+        }
+    }
     const jobCount = outcomes.front.jobs.split('\n').filter((line) => line.startsWith('{')).length;
     lines.push(
         `${settle(testCase, caseFailures)}\tsession, ${String(jobCount)} job(s)\texit ${String(outcomes.node.results.at(-1).status)}\t${testCase.name}`,
@@ -560,4 +647,3 @@ if (failures.length > 0) {
     console.log(`\n${failures.join('\n\n')}`);
     process.exitCode = 1;
 }
-rmSync(SCRATCH, { recursive: true, force: true });

@@ -1,0 +1,22 @@
+[package]
+name = "erden-package-format"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "A port of @erden/package-format: the deterministic .erdenpkg codec, its ignore rules and its safe extractor"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+icu_normalizer = "=2.4.0"
+regex = "=1.13.2"
+sha2 = "=0.10.9"
+url = "=2.5.8"
+
+[target.'cfg(unix)'.dependencies]
+libc = "=0.2.191"
+
+[dev-dependencies]
+serde_json = "=1.0.145"

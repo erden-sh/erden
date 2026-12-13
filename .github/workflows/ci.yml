@@ -116,6 +116,8 @@ jobs:
               env:
                   RUSTFLAGS: '--cfg getrandom_backend="custom"'
                   RUSTDOCFLAGS: '--cfg getrandom_backend="custom"'
+            - run: cargo test --release --locked
+              working-directory: native-package-format
 
     distribution-windows:
         # actions: read lets build-from-source.mjs fetch the minted engine binary when this runner image builds other
