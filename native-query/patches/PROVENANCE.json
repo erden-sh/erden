@@ -1,0 +1,25 @@
+{
+    "comment": "Where native-query/patches came from. spareval is the published crates.io release 0.2.6, as in the Oxigraph repository at the commit its .cargo_vcs_info.json names, with one correctness fix marked \"Erden\" in src/expression.rs (README.md here says why) and the authors field of Cargo.toml reduced to the name. LICENSE-APACHE and LICENSE-MIT here are the repository's own texts at that commit, which the crate's README.md links to as ../LICENSE-*; the crate is MIT OR Apache-2.0. scripts/test/front.test.mjs checks every sha256 here.",
+    "repository": "https://github.com/oxigraph/oxigraph",
+    "commit": "45e892308368d8b2c271d06dc04de17dfb6de80f",
+    "crates": {
+        "spareval@0.2.6": {
+            "pathInVcs": "lib/spareval",
+            "path": "spareval",
+            "license": "MIT OR Apache-2.0",
+            "unchanged": {
+                "README.md": "9bc7306cf57bdcca4b6677cda8f1fa5a070e15d48db824fdb110995fb2cb2303"
+            }
+        }
+    },
+    "files": {
+        "LICENSE-APACHE": {
+            "url": "https://raw.githubusercontent.com/oxigraph/oxigraph/45e892308368d8b2c271d06dc04de17dfb6de80f/LICENSE-APACHE",
+            "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+        },
+        "LICENSE-MIT": {
+            "url": "https://raw.githubusercontent.com/oxigraph/oxigraph/45e892308368d8b2c271d06dc04de17dfb6de80f/LICENSE-MIT",
+            "sha256": "1f4f6736adc52ebfda18bb84947e0ef492bd86a408c0e83872efb75ed5e02838"
+        }
+    }
+}

@@ -20,7 +20,7 @@
         "sortSideEffects": false
     },
     "ignorePatterns": [
-        "native-query/vendor/**",
+        "native-query/patches/spareval/**",
         ".agents/**",
         ".claude/**",
         "**/build/**",

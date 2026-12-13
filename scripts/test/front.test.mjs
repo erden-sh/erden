@@ -331,11 +331,11 @@ test('no Cargo configuration reaches a front build for any release target', () =
     }
 });
 
-// The crates native-query vendors (license-policy.json `vendored`): the Oxigraph license texts their READMEs link to
-// ship beside them with the source, as native-query/vendor/PROVENANCE.json records them, and the gate front's notices
-// and SBOM carry each as the published crate it was copied from, marked as a modified copy.
-test('vendored crates keep their license texts and reach the gate front notices', () => {
-    const vendor = join(root, 'native-query', 'vendor');
+// The crates native-query keeps patched (license-policy.json `vendored`, native-query/patches): the Oxigraph license
+// texts their READMEs link to ship beside them with the source, as native-query/patches/PROVENANCE.json records them,
+// and the gate front's notices and SBOM carry each as the published crate it was copied from, marked as a modified copy.
+test('patched crates keep their license texts and reach the gate front notices', () => {
+    const vendor = join(root, 'native-query', 'patches');
     const provenance = JSON.parse(readFileSync(join(vendor, 'PROVENANCE.json'), 'utf8'));
     for (const [name, file] of Object.entries(provenance.files)) {
         assert.equal(sha256(readFileSync(join(vendor, name))), `sha256:${file.sha256}`, name);

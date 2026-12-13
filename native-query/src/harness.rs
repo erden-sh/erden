@@ -7,8 +7,10 @@
 //! - Engine cases: batches through `runLocalQueries` (timeouts, traps, errors, entropy across queries) against
 //!   [`crate::worker::run_batch`].
 //!
-//! Every case is compared byte for byte, unordered ones included (no ORDER BY, or ties under it): the native build
-//! answers in the WebAssembly build's order (vendor/spareval/src/wasm_order.rs).
+//! A case is compared byte for byte, except an answer whose order SPARQL leaves open (no ORDER BY, or ties under it:
+//! the sweep, and the CLI cases with `"order": "unordered"`). Such an answer may come in another order than the
+//! golden's (native-query/DIVERGENCES.md 1), so it is compared by [`canonical`] form: the same header and the same
+//! multiset of rows. One that matches only so is reported as `reordered`, which passes.
 
 use std::fmt::Write as _;
 use std::fs;
@@ -86,7 +88,116 @@ pub fn terminal_safe_json(text: &str) -> String {
 
 enum Verdict {
     Exact,
+    /// The same answer in another order: an unordered answer whose canonical form matches.
+    Reordered,
     Differs(String),
+}
+
+/// JSON with every object's keys sorted by their UTF-8 bytes, whatever serde_json's map keeps.
+fn sorted_json(value: &Value) -> String {
+    match value {
+        Value::Object(map) => {
+            let mut keys: Vec<&String> = map.keys().collect();
+            keys.sort();
+            let fields: Vec<String> = keys
+                .into_iter()
+                .map(|key| format!("{}:{}", Value::String(key.clone()), sorted_json(&map[key])))
+                .collect();
+            format!("{{{}}}", fields.join(","))
+        }
+        Value::Array(items) => format!(
+            "[{}]",
+            items.iter().map(sorted_json).collect::<Vec<_>>().join(",")
+        ),
+        other => other.to_string(),
+    }
+}
+
+/// The CSV records of `text`: split at CRLF outside quoted fields.
+fn csv_records(text: &str) -> Vec<&str> {
+    let mut records = Vec::new();
+    let mut quoted = false;
+    let mut start = 0;
+    let bytes = text.as_bytes();
+    let mut index = 0;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'"' => quoted = !quoted,
+            b'\r' if !quoted && bytes.get(index + 1) == Some(&b'\n') => {
+                records.push(&text[start..index]);
+                index += 1;
+                start = index + 1;
+            }
+            _ => {}
+        }
+        index += 1;
+    }
+    if start < text.len() {
+        records.push(&text[start..]);
+    }
+    records
+}
+
+/// The canonical form of an unordered answer: its header, then its rows sorted by their UTF-8 bytes, one per line.
+/// SPARQL JSON results: the head, then each binding, as JSON with sorted keys (a boolean answer is kept as it is). CSV
+/// and TSV: the header record, then the other records. N-Triples: the lines. scripts/canonical.mjs computes the same
+/// form for the digests of large sweep answers.
+pub fn canonical(text: &str, format: Format) -> String {
+    let (header, mut rows): (String, Vec<String>) = match format {
+        Format::Json => match serde_json::from_str::<Value>(text) {
+            Ok(value) if value.get("results").is_some() => (
+                sorted_json(&value["head"]),
+                value["results"]["bindings"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(sorted_json)
+                    .collect(),
+            ),
+            _ => return text.to_owned(),
+        },
+        Format::Csv | Format::Tsv => {
+            let records = if format == Format::Csv {
+                csv_records(text)
+            } else {
+                text.split_terminator('\n').collect()
+            };
+            let mut records = records.into_iter().map(str::to_owned);
+            (records.next().unwrap_or_default(), records.collect())
+        }
+        Format::NTriples => (
+            String::new(),
+            text.split_terminator('\n').map(str::to_owned).collect(),
+        ),
+    };
+    rows.sort();
+    let mut out = header;
+    for row in rows {
+        out.push('\n');
+        out.push_str(&row);
+    }
+    out
+}
+
+fn sha256_hex(text: &str) -> String {
+    sha2::Sha256::digest(text.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// An answer whose order is open: byte for byte, or else by canonical form.
+fn compare_unordered(expected: &str, actual: &str, format: Format) -> Verdict {
+    match compare_text(expected, actual) {
+        Verdict::Differs(detail) => {
+            if canonical(expected, format) == canonical(actual, format) {
+                Verdict::Reordered
+            } else {
+                Verdict::Differs(format!("not the same rows in any order; {detail}"))
+            }
+        }
+        verdict => verdict,
+    }
 }
 
 fn compare_text(expected: &str, actual: &str) -> Verdict {
@@ -169,6 +280,7 @@ struct Tally {
     text: String,
     known: usize,
     exact: usize,
+    reordered: usize,
     failed: usize,
 }
 
@@ -178,6 +290,10 @@ impl Tally {
             Verdict::Exact => {
                 self.exact += 1;
                 let _ = writeln!(self.text, "exact     {name}");
+            }
+            Verdict::Reordered => {
+                self.reordered += 1;
+                let _ = writeln!(self.text, "reordered {name}");
             }
             Verdict::Differs(detail) => {
                 self.failed += 1;
@@ -194,6 +310,7 @@ pub fn run(goldens: &Path, worker: &WorkerCommand) -> Report {
         text: String::new(),
         known: 0,
         exact: 0,
+        reordered: 0,
         failed: 0,
     };
     if let Err(error) = run_cases(&corpus, goldens, worker, &mut tally) {
@@ -202,8 +319,8 @@ pub fn run(goldens: &Path, worker: &WorkerCommand) -> Report {
     }
     let _ = writeln!(
         tally.text,
-        "{} exact, {} known divergences, {} differ",
-        tally.exact, tally.known, tally.failed
+        "{} exact, {} reordered, {} known divergences, {} differ",
+        tally.exact, tally.reordered, tally.known, tally.failed
     );
     Report {
         passed: tally.failed == 0,
@@ -327,6 +444,7 @@ fn run_cases(
                 .get(string(case, "project"))
                 .ok_or_else(|| format!("{name}: unknown project"))?;
             let text = query_text(corpus, case)?;
+            let unordered = string(case, "order") == "unordered";
             for output in case
                 .get("outputs")
                 .and_then(Value::as_array)
@@ -357,6 +475,13 @@ fn run_cases(
                 )
                 .remove(0);
                 let stdout = string(&golden, "stdout");
+                let compare = |expected: &str, actual: &str| {
+                    if unordered {
+                        compare_unordered(expected, actual, format)
+                    } else {
+                        compare_text(expected, actual)
+                    }
+                };
                 let verdict = match (&outcome, golden.get("exit").and_then(Value::as_i64)) {
                     (Outcome::Complete { text, .. }, Some(0)) => match output {
                         "sparql-json" => {
@@ -365,14 +490,14 @@ fn run_cases(
                                 native.push('\n');
                             }
                             // Ordering is compared on the engine's text; the transform only escapes characters.
-                            compare_text(stdout, &native)
+                            compare(stdout, &native)
                         }
                         "json" => {
                             let envelope: Value =
                                 serde_json::from_str(stdout).map_err(|error| error.to_string())?;
-                            compare_text(string(&envelope["result"], "ntriples"), text)
+                            compare(string(&envelope["result"], "ntriples"), text)
                         }
-                        _ => compare_text(stdout, text),
+                        _ => compare(stdout, text),
                     },
                     (outcome, exit) => {
                         Verdict::Differs(format!("native {outcome:?}, Node.js exit {exit:?}"))
@@ -382,7 +507,8 @@ fn run_cases(
             }
         }
 
-        // The sweep: generated queries with no ORDER BY over whole projects, in one batch per project, byte for byte.
+        // The sweep: generated queries with no ORDER BY over whole projects, in one batch per project, each compared as
+        // an unordered answer.
         for name in manifest
             .get("sweep")
             .and_then(Value::as_array)
@@ -409,27 +535,29 @@ fn run_cases(
                         .ok_or_else(|| format!("sweep {name}: format"))?,
                 });
             }
+            let formats: Vec<Format> = queries.iter().map(|query| query.format).collect();
             // The sweep is about answers and their order, not time: a generous budget, so a slow (debug) build under
             // load does not turn an answer into a time limit.
             let outcomes = run_batch(worker, &project.nquads, &queries, 600_000);
-            for (index, (outcome, case)) in outcomes.iter().zip(&cases).enumerate() {
+            for (index, ((outcome, case), format)) in
+                outcomes.iter().zip(&cases).zip(&formats).enumerate()
+            {
                 let expected = &case["result"];
                 let verdict = match (outcome, string(expected, "outcome")) {
                     (Outcome::Complete { text, .. }, "complete") => {
-                        match expected.get("textSha256") {
-                            // A large answer's golden is its SHA-256 (scripts/capture.mjs).
+                        match expected.get("canonicalSha256") {
+                            // A large answer's golden is the SHA-256 of its canonical form (scripts/capture.mjs).
                             Some(digest) => {
-                                let actual = sha2::Sha256::digest(text.as_bytes())
-                                    .iter()
-                                    .map(|byte| format!("{byte:02x}"))
-                                    .collect::<String>();
+                                let actual = sha256_hex(&canonical(text, *format));
                                 if digest.as_str() == Some(actual.as_str()) {
                                     Verdict::Exact
                                 } else {
-                                    Verdict::Differs(format!("SHA-256 {actual}, expected {digest}"))
+                                    Verdict::Differs(format!(
+                                        "canonical SHA-256 {actual}, expected {digest}"
+                                    ))
                                 }
                             }
-                            None => compare_text(string(expected, "text"), text),
+                            None => compare_unordered(string(expected, "text"), text, *format),
                         }
                     }
                     _ if outcome_value(outcome) == *expected => Verdict::Exact,
@@ -552,4 +680,52 @@ fn run_cases(
     })();
     let _ = fs::remove_dir_all(&scratch_root);
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn reordered(expected: &str, actual: &str, format: Format) -> bool {
+        matches!(
+            compare_unordered(expected, actual, format),
+            Verdict::Reordered
+        )
+    }
+
+    #[test]
+    fn an_unordered_answer_matches_in_any_order_and_only_with_the_same_rows() {
+        let json = r#"{"head":{"vars":["s","n"]},"results":{"bindings":[{"s":{"type":"uri","value":"a"},"n":{"type":"literal","value":"1"}},{"n":{"type":"literal","value":"2"},"s":{"type":"uri","value":"b"}}]}}"#;
+        let swapped = r#"{"head":{"vars":["s","n"]},"results":{"bindings":[{"s":{"type":"uri","value":"b"},"n":{"type":"literal","value":"2"}},{"s":{"type":"uri","value":"a"},"n":{"type":"literal","value":"1"}}]}}"#;
+        assert!(reordered(json, swapped, Format::Json));
+        assert!(!reordered(json, &swapped.replace("\"2\"", "\"3\""), Format::Json));
+        // The head is compared exactly.
+        assert!(!reordered(
+            json,
+            &swapped.replace(r#"["s","n"]"#, r#"["n","s"]"#),
+            Format::Json
+        ));
+        assert!(matches!(
+            compare_unordered(json, json, Format::Json),
+            Verdict::Exact
+        ));
+
+        assert!(reordered("s,n\r\na,1\r\nb,2\r\n", "s,n\r\nb,2\r\na,1\r\n", Format::Csv));
+        // A quoted field may hold a line break; it stays in its record.
+        assert!(reordered(
+            "s\r\n\"x\r\ny\"\r\nz\r\n",
+            "s\r\nz\r\n\"x\r\ny\"\r\n",
+            Format::Csv
+        ));
+        assert!(!reordered("s,n\r\na,1\r\nb,2\r\n", "s,n\r\na,1\r\na,1\r\n", Format::Csv));
+        // The header is not a row.
+        assert!(!reordered("s\r\na\r\nb\r\n", "a\r\ns\r\nb\r\n", Format::Csv));
+        assert!(reordered("?s\n<a>\n<b>\n", "?s\n<b>\n<a>\n", Format::Tsv));
+        assert!(reordered(
+            "<a> <p> <b> .\n<b> <p> <c> .\n",
+            "<b> <p> <c> .\n<a> <p> <b> .\n",
+            Format::NTriples
+        ));
+        assert!(!reordered("<a> <p> <b> .\n", "<a> <p> <c> .\n", Format::NTriples));
+    }
 }

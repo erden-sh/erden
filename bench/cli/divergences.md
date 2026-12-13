@@ -13,5 +13,12 @@ case that is identical, or a heading that names no case, fails it. Keep the list
 What differs, and why. Agreed in <PR or issue>. Removed when <condition>.
 -->
 
-There are no deliberate divergences. Where the native query engine differs from the Node.js CLI's outside every case,
-and why: native-query/DIVERGENCES.md.
+## query datetime duration sums csv
+
+The native engine binds every `dateTime + dayTimeDuration` sum, in either operand order, with the value XPath Functions
+3.1 defines (op:add-dayTimeDuration-to-dateTime); the Node.js CLI's WebAssembly Oxigraph leaves some of them unbound,
+because its optimizer swaps the operands of `+` and its evaluator has no case for the swapped sum. A correctness fix in
+native-query/patches/spareval, not a compatibility choice (native-query/DIVERGENCES.md 3). Agreed by the owner,
+2026-12-13. Removed never: the Node.js baseline is frozen with the bug.
+
+Where the native query engine differs from the Node.js CLI's outside every case, and why: native-query/DIVERGENCES.md.
