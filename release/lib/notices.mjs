@@ -6,7 +6,7 @@
 // CC-BY-4.0) passes only if it is data-only (`dataOnlyProblems`).
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { extname, join, relative } from 'node:path';
+import nodePath, { extname, join, relative } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
 import { selectLicenses } from '../../reasoner/qualification/license-policy.mjs';
@@ -117,20 +117,26 @@ function dataContentProblem(name, bytes) {
     return undefined;
 }
 
+/** The path of `child` relative to the package at `directory`, `/`-separated whatever the platform's separator. */
+export function packagePath(directory, child, paths = nodePath) {
+    return paths.relative(directory, child).split(paths.sep).join('/');
+}
+
 /**
  * Why the package at `directory` (with `manifest`, its package.json) is not data-only, or nothing when it is. A
  * data-only package ships only regular, non-executable files whose extension is one of `DATA_FILE_EXTENSIONS` (or that
  * have no extension and are named like a license, notice or readme), each valid UTF-8 text with no NUL byte and no
  * executable magic, each .json parsing as JSON; no `node_modules` directory anywhere in it; and a package.json with
  * only `DATA_ONLY_PACKAGE_FIELDS`, whose `main` and `exports` name only data files. `policy.dataOnlyScripts` may name,
- * for one `name@version`, the exact `scripts` it ships that npm never runs for an installed dependency.
+ * for one `name@version`, the exact `scripts` it ships that npm never runs for an installed dependency. Every name it
+ * reports is package-relative and `/`-separated on every platform (`paths` is the path module, replaceable in tests).
  */
-export function dataOnlyProblems(directory, manifest, policy = {}) {
+export function dataOnlyProblems(directory, manifest, policy = {}, paths = nodePath) {
     const problems = [];
     function visit(path) {
         for (const entry of readdirSync(path, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
             const child = join(path, entry.name);
-            const name = relative(directory, child);
+            const name = packagePath(directory, child, paths);
             if (entry.isDirectory()) {
                 if (entry.name === 'node_modules') {
                     problems.push(`it has a node_modules directory, ${name}`);

@@ -13,7 +13,7 @@ import {
 } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, posix, resolve, win32 } from 'node:path';
 import { test } from 'node:test';
 
 import { selectLicenses } from '../../reasoner/qualification/license-policy.mjs';
@@ -28,7 +28,13 @@ import {
 } from '../../release/lib/archive.mjs';
 import { SIDECAR_URL_MODULES, sidecarPackages } from '../../release/lib/bundle.mjs';
 import { normalizeDeployedWorkspace, prepareLockedDeployment } from '../../release/lib/deploy.mjs';
-import { dataOnlyProblems, declaredLicense, keptLicenseFiles, writeNpmNotices } from '../../release/lib/notices.mjs';
+import {
+    dataOnlyProblems,
+    declaredLicense,
+    keptLicenseFiles,
+    packagePath,
+    writeNpmNotices,
+} from '../../release/lib/notices.mjs';
 import { RELEASE_PLATFORMS, archiveName, assertPinned, hostPlatform, sha256 } from '../../release/lib/platforms.mjs';
 import { pruneDeployedTree } from '../../release/lib/prune.mjs';
 import { removeAuthenticodeSignature } from '../../release/lib/sea.mjs';
@@ -885,6 +891,26 @@ test('content-only licenses pass only for data-only packages, and kept texts sta
             () => keptLicenseFiles('spdx-exceptions@2.5.0', kept),
             /not the ones licenses\/kept\/PROVENANCE\.json lists/u,
         );
+    } finally {
+        rmSync(directory, { recursive: true, force: true });
+    }
+});
+
+test('data-only problems name package paths with / on every platform', () => {
+    assert.equal(packagePath('C:\\pkg', 'C:\\pkg\\lists\\index.js', win32), 'lists/index.js');
+    assert.equal(packagePath('/pkg', '/pkg/lists/index.js', posix), 'lists/index.js');
+    const directory = temporary('win32-walk');
+    try {
+        mkdirSync(join(directory, 'lists', 'deep'), { recursive: true });
+        writeFileSync(join(directory, 'lists', 'deep', 'index.js'), 'module.exports = 1;\n');
+        mkdirSync(join(directory, 'assets', 'node_modules'), { recursive: true });
+        // The walker as it runs on Windows: relative paths come back with backslashes.
+        const windowsLike = { relative: (from, to) => posix.relative(from, to).replaceAll('/', '\\'), sep: '\\' };
+        const problems = dataOnlyProblems(directory, { name: 'data', version: '1.0.0' }, {}, windowsLike);
+        assert.deepEqual(problems, [
+            'it has a node_modules directory, assets/node_modules',
+            'it ships lists/deep/index.js, which is not a data file',
+        ]);
     } finally {
         rmSync(directory, { recursive: true, force: true });
     }
