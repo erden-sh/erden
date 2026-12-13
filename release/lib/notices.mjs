@@ -42,7 +42,7 @@ export const DATA_ONLY_PACKAGE_FIELDS = Object.freeze([
     'repository',
     'version',
 ]);
-const ENTRY_FIELDS = ['main', 'exports'];
+const ENTRY_FIELDS = ['main', 'module', 'browser', 'exports', 'imports'];
 /** The leading bytes of executable formats, refused in a data file whatever its name. */
 const EXECUTABLE_MAGIC = [
     ['WebAssembly', [0x00, 0x61, 0x73, 0x6d]],
@@ -69,6 +69,27 @@ function entryTargets(value) {
         return Object.values(value).flatMap(entryTargets);
     }
     return [];
+}
+
+/**
+ * Why the entry point `target` of the package at `directory` could load code, or undefined when it names a .json file
+ * in the package that parses as JSON (the only file Node.js loads as data: any other extension, an extensionless name
+ * or a directory, through its index, is loaded as code).
+ */
+function entryProblem(directory, target) {
+    if (extname(target) !== '.json' || target.includes('*')) {
+        return 'which is not a .json file';
+    }
+    const path = join(directory, target);
+    if (relative(directory, path).startsWith('..') || !existsSync(path) || !lstatSync(path).isFile()) {
+        return 'which is not a file in the package';
+    }
+    try {
+        JSON.parse(readFileSync(path, 'utf8'));
+    } catch {
+        return 'which is not JSON';
+    }
+    return undefined;
 }
 
 /** Why the bytes of the data file `name` are not data: executable magic, not UTF-8, a NUL byte, or JSON that does not parse. */
@@ -145,8 +166,9 @@ export function dataOnlyProblems(directory, manifest, policy = {}) {
     }
     for (const field of ENTRY_FIELDS) {
         for (const target of entryTargets(manifest[field])) {
-            if (!DATA_FILE_EXTENSIONS.includes(extname(target).toLowerCase())) {
-                problems.push(`its package.json ${field} names ${target}, which is not a data file`);
+            const problem = entryProblem(directory, target);
+            if (problem !== undefined) {
+                problems.push(`its package.json ${field} names ${target}, ${problem}`);
             }
         }
     }
@@ -306,14 +328,15 @@ export function writeNpmNotices(nodeModules, out, policy, ownScope = '@erden/') 
             continue;
         }
         const component = `${manifest.name} ${String(manifest.version)}`;
-        if (seen.has(component)) {
-            continue;
-        }
+        // Every copy is checked; only the notice is written once per name and version.
         const declared = declaredLicense(manifest);
         const selected = selectLicenses(declared, policy, component, {
             codeIn: () => dataOnlyProblems(directory, manifest, policy),
         });
         const files = licenseFiles(directory, manifest, nodeModules, policy, component);
+        if (seen.has(component)) {
+            continue;
+        }
         const references = files.map(({ name, path }) => {
             const bytes = readFileSync(path);
             const digest = sha256(bytes);

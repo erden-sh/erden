@@ -16,6 +16,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 
+import { selectLicenses } from '../../reasoner/qualification/license-policy.mjs';
 import { MUSL_BUILD_IMAGE } from '../../release/build-musl-archive.mjs';
 import {
     collectEntries,
@@ -642,7 +643,7 @@ test('content-only licenses pass only for data-only packages, and kept texts sta
         assert.match(notices(), /- data 1\.0\.0: declared `CC0-1\.0`/u);
         rmSync(join(data, 'lists', 'index.js'));
         for (const [extra, problem] of [
-            [{ main: 'index.js' }, /its package\.json main names index\.js, which is not a data file/u],
+            [{ main: 'index.js' }, /its package\.json main names index\.js, which is not a \.json file/u],
             [{ bin: { data: 'index.json' } }, /its package\.json has bin, which a data-only package may not have/u],
             [
                 { exports: { '.': { require: './index.cjs', default: './index.json' } } },
@@ -676,6 +677,65 @@ test('content-only licenses pass only for data-only packages, and kept texts sta
             rmSync(join(data, name));
         }
         assert.match(notices(), /- data 1\.0\.0: declared `CC-BY-4\.0`/u);
+
+        // Every entry point must name a .json file in the package that parses: Node.js loads anything else as code.
+        writeFileSync(join(data, 'index.txt'), 'module.exports = 42;\n');
+        writeFileSync(join(data, 'notes.md'), '# notes\n');
+        writeFileSync(join(data, 'README'), 'data\n');
+        writeFileSync(join(data, 'broken.json.txt'), '{\n');
+        for (const [extra, problem] of [
+            [{ main: 'index.txt' }, /main names index\.txt, which is not a \.json file/u],
+            [{ main: 'notes.md' }, /main names notes\.md, which is not a \.json file/u],
+            [{ main: 'README' }, /main names README, which is not a \.json file/u],
+            [{ main: 'lists' }, /main names lists, which is not a \.json file/u],
+            [{ main: 'missing.json' }, /main names missing\.json, which is not a file in the package/u],
+            [{ main: '../index.json' }, /main names \.\.\/index\.json, which is not a file in the package/u],
+            [{ exports: './index.txt' }, /exports names \.\/index\.txt, which is not a \.json file/u],
+            [
+                { exports: { '.': { node: { default: './lists' } } } },
+                /exports names \.\/lists, which is not a \.json file/u,
+            ],
+            [
+                { exports: { './*': './lists/*.json' } },
+                /exports names \.\/lists\/\*\.json, which is not a \.json file/u,
+            ],
+        ]) {
+            manifest('CC-BY-4.0', extra);
+            assert.throws(notices, problem, JSON.stringify(extra));
+        }
+        manifest('CC-BY-4.0', { exports: { '.': './index.json', './more': { default: './lists/more.json' } } });
+        assert.match(notices(), /- data 1\.0\.0: declared `CC-BY-4\.0`/u);
+        for (const name of ['index.txt', 'notes.md', 'README', 'broken.json.txt']) {
+            rmSync(join(data, name));
+        }
+        manifest('CC-BY-4.0');
+
+        // Every physical copy of a name and version is checked, though its notice is written once.
+        const copy = join(data, 'assets', 'node_modules', 'data');
+        mkdirSync(copy, { recursive: true });
+        manifest('MIT');
+        cpSync(join(data, 'package.json'), join(copy, 'package.json'));
+        writeFileSync(join(copy, 'LICENSE'), 'MIT text\n');
+        assert.equal((notices().match(/- data 1\.0\.0/gu) ?? []).length, 1);
+        manifest('CC-BY-4.0');
+        cpSync(join(data, 'package.json'), join(copy, 'package.json'));
+        cpSync(join(data, 'index.json'), join(copy, 'index.json'));
+        writeFileSync(join(copy, 'index.js'), 'module.exports = 1;\n');
+        rmSync(join(data, 'assets'), { recursive: true });
+        mkdirSync(join(modules, 'other', 'node_modules'), { recursive: true });
+        writeFileSync(
+            join(modules, 'other', 'package.json'),
+            JSON.stringify({ name: 'other', version: '1.0.0', license: 'MIT' }),
+        );
+        writeFileSync(join(modules, 'other', 'LICENSE'), 'MIT text\n');
+        mkdirSync(join(modules, 'other', 'node_modules', 'data'), { recursive: true });
+        for (const file of ['package.json', 'index.json', 'LICENSE']) {
+            cpSync(join(data, file), join(modules, 'other', 'node_modules', 'data', file));
+        }
+        assert.match(notices(), /- data 1\.0\.0: declared `CC-BY-4\.0`/u);
+        writeFileSync(join(modules, 'other', 'node_modules', 'data', 'index.js'), 'module.exports = 1;\n');
+        assert.throws(notices, /data 1\.0\.0 is not data-only: it ships index\.js, which is not a data file/u);
+        rmSync(join(modules, 'other'), { recursive: true });
 
         // Contents, not names, decide what is data: executable formats, binary bytes and broken JSON are refused.
         for (const [name, bytes, problem] of [
@@ -746,7 +806,7 @@ test('content-only licenses pass only for data-only packages, and kept texts sta
                 'CC-BY-NC-4.0 OR CC-BY-ND-4.0',
                 /has no allowed choice: data 1\.0\.0 \(Unknown license CC-BY-NC-4\.0: data 1\.0\.0; Unknown license CC-BY-ND-4\.0/u,
             ],
-            ['MIT AND', /License expression does not parse: MIT AND: data 1\.0\.0/u],
+            ['MIT AND', /License expression does not parse and has no approved selection: MIT AND: data 1\.0\.0/u],
         ]) {
             manifest(license);
             assert.throws(notices, problem, license);
@@ -793,6 +853,45 @@ test('content-only licenses pass only for data-only packages, and kept texts sta
         );
     } finally {
         rmSync(directory, { recursive: true, force: true });
+    }
+});
+
+test('license selection vectors hold under the release and the native front policies', () => {
+    const vectors = JSON.parse(readFileSync(join(root, 'release/license-selection-vectors.json'), 'utf8')).vectors;
+    const policies = {
+        release: JSON.parse(readFileSync(join(root, 'release/license-policy.json'), 'utf8')),
+        native: JSON.parse(readFileSync(join(root, 'native-cli/qualification/license-policy.json'), 'utf8')),
+    };
+    let checked = 0;
+    for (const vector of vectors) {
+        for (const [name, policy] of Object.entries(policies)) {
+            const expected = vector[name];
+            if (expected === undefined) {
+                continue;
+            }
+            // The release passes an inspection of the package; the native front's generate-notices.mjs passes none.
+            function select() {
+                if (name === 'native') {
+                    return selectLicenses(vector.expression, policy, 'component');
+                }
+                return selectLicenses(vector.expression, policy, 'component', {
+                    codeIn: () => (vector.dataOnly === true ? [] : ['it ships index.js, which is not a data file']),
+                });
+            }
+            if (Array.isArray(expected)) {
+                assert.deepEqual(select(), expected, `${name}: ${vector.expression}`);
+            } else {
+                assert.throws(select, new RegExp(expected.error, 'u'), `${name}: ${vector.expression}`);
+            }
+            checked += 1;
+        }
+    }
+    assert.ok(checked >= 30);
+    // Every expression a policy lists selects, when evaluated, what it lists.
+    for (const [name, policy] of Object.entries(policies)) {
+        for (const [expression, listed] of Object.entries(policy.selections)) {
+            assert.deepEqual(selectLicenses(expression, policy, 'listed'), listed, `${name}: ${expression}`);
+        }
     }
 });
 

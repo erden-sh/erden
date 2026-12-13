@@ -91,10 +91,30 @@ export function parseLicenseExpression(expression) {
   return tree !== undefined && position === list.length ? tree : undefined;
 }
 
-function compareChoices(left, right) {
-  const key = (choice) => [choice.contentOnly ? 1 : 0, choice.licenses.length, choice.licenses.join('\n')];
+/**
+ * Whether `identifier` may appear in an expression only as an alternative that is not selected
+ * (`policy.alternativeOnlyIdentifiers`), such as LGPL-2.1-or-later in `MIT OR LGPL-2.1-or-later`.
+ */
+export function isAlternativeOnlyLicense(identifier, policy) {
+  return (policy.alternativeOnlyIdentifiers ?? []).includes(identifier);
+}
+
+/** The order of choices: code before content-only, fewer licenses, then `policy.preferredIdentifiers`, then by name. */
+function compareChoices(left, right, policy) {
+  const preferred = policy.preferredIdentifiers ?? [];
+  const rank = (license) => {
+    const index = preferred.indexOf(license);
+    return index === -1 ? preferred.length : index;
+  };
+  const ranked = (choice) =>
+    [...choice.licenses].sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : a > b ? 1 : 0));
+  const key = (choice) => [
+    choice.contentOnly ? 1 : 0,
+    choice.licenses.length,
+    ...ranked(choice).flatMap((license) => [rank(license), license]),
+  ];
   const [a, b] = [key(left), key(right)];
-  for (let index = 0; index < a.length; index += 1) {
+  for (let index = 0; index < Math.max(a.length, b.length); index += 1) {
     if (a[index] !== b[index]) {
       return a[index] < b[index] ? -1 : 1;
     }
@@ -135,6 +155,10 @@ function choices(node, policy, component, dataOnly, reasons) {
     return [];
   }
   const selected = node.exception === undefined ? license : `${license} WITH ${node.exception}`;
+  if (isAlternativeOnlyLicense(license, policy)) {
+    reasons.push(`License ${license} is permitted only as an alternative that is not selected: ${component}`);
+    return [];
+  }
   if (policy.allowedIdentifiers.includes(license)) {
     return [{ licenses: [selected], contentOnly: false }];
   }
@@ -153,13 +177,16 @@ function choices(node, policy, component, dataOnly, reasons) {
 }
 
 /**
- * The licenses selected for a component under `policy`. An expression the policy lists under `selections` selects what
- * it lists, after every identifier in it is checked (the only rule of a policy with no `content` set). Under a policy
- * with a `content` set, any other expression is evaluated: OR is satisfied by any allowed branch, AND only when every
- * part is, and the selection is the first allowed choice, preferring code licenses over content-only ones, then fewer
- * licenses, then the lowest by name. A content-only license (allowed for data only) is usable only by a data-only
- * component: `options.codeIn()` returns why the component is not data-only (no reasons when it is), and a caller that
- * cannot tell passes none, so such a license is refused.
+ * The licenses selected for a component under `policy`. Under a policy with no `content` set (the engines'), the
+ * expression must be listed under `selections`, every identifier in it allowed, and it selects what is listed. Under a
+ * policy with a `content` set (the release's and the native front's), an expression is parsed and evaluated: OR is
+ * satisfied by any allowed branch, AND only when every part is; identifiers in `alternativeOnlyIdentifiers` may appear
+ * only in a branch that is not selected; and the selection is the first allowed choice, preferring code licenses over
+ * content-only ones, then fewer licenses, then `preferredIdentifiers` in order, then by name. An expression that does
+ * not parse (such as Cargo's legacy `MIT/Apache-2.0`) selects what `selections` lists; one that parses and is also
+ * listed must select what is listed, or the policy contradicts itself. A content-only license (allowed for data only)
+ * is usable only by a data-only component: `options.codeIn()` returns why the component is not data-only (no reasons
+ * when it is), and a caller that cannot tell passes none, so such a license is refused.
  */
 export function selectLicenses(expression, policy, component, options = {}) {
   if (typeof expression !== 'string' || expression.length === 0) {
@@ -171,7 +198,8 @@ export function selectLicenses(expression, policy, component, options = {}) {
     return problems;
   };
   const listed = policy.selections[expression];
-  if (listed !== undefined || policy.content === undefined) {
+  const tree = policy.content === undefined ? undefined : parseLicenseExpression(expression);
+  if (tree === undefined) {
     for (const identifier of licenseIdentifiers(expression)) {
       if (policy.deniedIdentifiers.includes(identifier)) {
         throw new Error(`Denied license ${identifier}: ${component}`);
@@ -181,16 +209,16 @@ export function selectLicenses(expression, policy, component, options = {}) {
       }
     }
     if (!Array.isArray(listed) || listed.length === 0) {
-      throw new Error(`License expression has no approved selection: ${expression}`);
+      throw new Error(
+        policy.content === undefined
+          ? `License expression has no approved selection: ${expression}`
+          : `License expression does not parse and has no approved selection: ${expression}: ${component}`,
+      );
     }
     return listed;
   }
-  const tree = parseLicenseExpression(expression);
-  if (tree === undefined) {
-    throw new Error(`License expression does not parse: ${expression}: ${component}`);
-  }
   const reasons = [];
-  const allowed = choices(tree, policy, component, dataOnly, reasons).sort(compareChoices);
+  const allowed = choices(tree, policy, component, dataOnly, reasons).sort((a, b) => compareChoices(a, b, policy));
   if (allowed.length === 0) {
     if (tree.license !== undefined && reasons.length === 1) {
       throw new Error(reasons[0]);
@@ -199,5 +227,11 @@ export function selectLicenses(expression, policy, component, options = {}) {
       `License expression ${expression} has no allowed choice: ${component} (${[...new Set(reasons)].join('; ')})`,
     );
   }
-  return allowed[0].licenses;
+  const selected = allowed[0].licenses;
+  if (listed !== undefined && [...listed].sort().join('\n') !== [...selected].sort().join('\n')) {
+    throw new Error(
+      `The policy lists ${listed.join(', ')} for ${expression}, and evaluating it selects ${selected.join(', ')}`,
+    );
+  }
+  return listed ?? selected;
 }
