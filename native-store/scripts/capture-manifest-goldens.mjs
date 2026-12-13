@@ -26,6 +26,16 @@ process.chdir('/');
 const realCwd = process.cwd;
 process.cwd = () => CWD;
 
+// The repository audit's email rule (scripts/audit-open-tree.mjs): a flip that spells a non-example address is skipped.
+const EMAIL =
+    /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){0,8}\.[A-Za-z]{2,24}(?![A-Za-z])/gu;
+const ANONYMOUS_EMAIL =
+    /^(?:no-?reply@.+|.+@users\.noreply\.github\.com|.+@(?:[a-z0-9-]+\.)*(?:example(?:\.com|\.org|\.net)?|invalid|test|localhost))$/iu;
+
+function namesEmail(text) {
+    return [...text.matchAll(EMAIL)].some(([hit]) => !ANONYMOUS_EMAIL.test(hit));
+}
+
 function utf8(value) {
     return Buffer.from(value, 'utf8').toString('utf8');
 }
@@ -1165,7 +1175,11 @@ function yamlCases() {
         for (let flip = 0; flip < flips; flip += 1) {
             chars[next() % chars.length] = alphabet[next() % alphabet.length];
         }
-        cases.push(parseCase(`yaml-flip/${index}`, index % 2 ? file : fileYml, chars.join('')));
+        const flipped = chars.join('');
+        if (namesEmail(flipped)) {
+            continue;
+        }
+        cases.push(parseCase(`yaml-flip/${index}`, index % 2 ? file : fileYml, flipped));
     }
     for (const [name, path] of [
         ['explicit-yaml', '/p/manifest.yaml'],
