@@ -1,0 +1,7 @@
+# @ask Are there boats?
+# @expect rows >= 1
+# @from requirements.md#boats
+# @status EXPECTED TO FAIL until boats are modeled
+# @closes #12
+PREFIX q: <https://example.invalid/erden/query-corpus/questions#>
+SELECT ?boat WHERE { ?boat a q:Boat }

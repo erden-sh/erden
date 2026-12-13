@@ -1,0 +1,1 @@
+SELECT * WHERE { SERVICE <https://example.invalid/sparql> { ?s ?p ?o } }

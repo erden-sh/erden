@@ -1,0 +1,4 @@
+# @ask Where is the file?
+# @expect results expected/absent.json
+# @from requirements.md#absent
+SELECT ?x WHERE { ?x ?p ?o } LIMIT 1

@@ -10,6 +10,7 @@ import {
     type ReasonedOntology,
     type ReasonerLimits,
 } from '@erden/ontology';
+import { REASONER_PROFILE_ID, REASONER_PROFILE_SHA256 } from '@erden/reasoner-protocol';
 
 /**
  * The last inferences of a project, keyed by a digest of everything reasoning reads: the reasoner and the exact
@@ -58,8 +59,16 @@ export interface UnavailableCacheEntry {
 
 export type EntailmentCacheEntry = EntailedCacheEntry | UnavailableCacheEntry;
 
+/** The reasoner a cached entry must come from: the current toolchain's (`LockToolchain['reasoner']`). */
+export interface EntailmentCacheReasoner {
+    readonly version: string;
+    /** The calculus digest's hex. */
+    readonly sha256: string;
+}
+
 export interface EntailmentCachePort {
-    readonly readEntailed: (key: string) => EntailedCacheEntry | null;
+    /** An entry for `key` written by `reasoner` under the current reasoner profile, or null. */
+    readonly readEntailed: (key: string, reasoner: EntailmentCacheReasoner) => EntailedCacheEntry | null;
     readonly readUnavailable: (key: string, limits: ReasonerLimits) => UnavailableCacheEntry | null;
     /** Never throws: a cache that cannot be written is a cache miss next time. */
     readonly write: (entry: EntailmentCacheEntry) => void;
@@ -112,7 +121,17 @@ function isText(value: unknown): value is string {
     return typeof value === 'string' && value.length > 0;
 }
 
-function decodeEntailed(value: unknown, key: string): EntailedCacheEntry | null {
+const QUALIFIED_DIGEST = /^sha256:[0-9a-f]{64}$/u;
+
+/** The bundled reasoner's name, as its responses and the doctor report name it. */
+const REASONER_NAME = 'erden-reasoner';
+
+/**
+ * An entry is served only with the provenance the current run would give it: the current reasoner (name, version,
+ * calculus digest) and profile, and digests of the right shape. The key already binds the entry to the exact sources
+ * and the reasoner identity; the provenance is checked as well, because it is printed and reported as the answer's.
+ */
+function decodeEntailed(value: unknown, key: string, expected: EntailmentCacheReasoner): EntailedCacheEntry | null {
     const entry = value as Partial<Record<keyof EntailedCacheEntry, unknown>> | null;
     if (
         entry === null ||
@@ -124,8 +143,10 @@ function decodeEntailed(value: unknown, key: string): EntailedCacheEntry | null 
         entry.ntriplesSha256 !== sha256(entry.ntriples) ||
         !Number.isSafeInteger(entry.statementCount) ||
         !Number.isSafeInteger(entry.outsideProfileStatements) ||
-        !isText(entry.inputDigest) ||
-        !isText(entry.certificateDigest)
+        typeof entry.inputDigest !== 'string' ||
+        !QUALIFIED_DIGEST.test(entry.inputDigest) ||
+        typeof entry.certificateDigest !== 'string' ||
+        !QUALIFIED_DIGEST.test(entry.certificateDigest)
     ) {
         return null;
     }
@@ -134,13 +155,13 @@ function decodeEntailed(value: unknown, key: string): EntailedCacheEntry | null 
     if (
         typeof reasoner !== 'object' ||
         reasoner === null ||
-        !isText(reasoner.name) ||
-        !isText(reasoner.version) ||
-        !isText(reasoner.calculusDigest) ||
+        reasoner.name !== REASONER_NAME ||
+        reasoner.version !== expected.version ||
+        reasoner.calculusDigest !== `sha256:${expected.sha256}` ||
         typeof profile !== 'object' ||
         profile === null ||
-        !isText(profile.id) ||
-        !isText(profile.digest)
+        profile.id !== REASONER_PROFILE_ID ||
+        profile.digest !== REASONER_PROFILE_SHA256
     ) {
         return null;
     }
@@ -149,11 +170,11 @@ function decodeEntailed(value: unknown, key: string): EntailedCacheEntry | null 
         key,
         outcome: 'entailed',
         reasoner: Object.freeze({
-            name: reasoner.name,
-            version: reasoner.version,
-            calculusDigest: reasoner.calculusDigest,
+            name: REASONER_NAME,
+            version: expected.version,
+            calculusDigest: `sha256:${expected.sha256}`,
         }),
-        profile: Object.freeze({ id: profile.id, digest: profile.digest }),
+        profile: Object.freeze({ id: REASONER_PROFILE_ID, digest: REASONER_PROFILE_SHA256 }),
         inputDigest: entry.inputDigest,
         certificateDigest: entry.certificateDigest,
         outsideProfileStatements: entry.outsideProfileStatements as number,
@@ -236,7 +257,8 @@ export function makeNodeEntailmentCache(directory: string | undefined): Entailme
         return disabledEntailmentCache;
     }
     return Object.freeze({
-        readEntailed: (key: string) => decodeEntailed(readJson(join(directory, fileName({ key }))), key),
+        readEntailed: (key: string, reasoner: EntailmentCacheReasoner) =>
+            decodeEntailed(readJson(join(directory, fileName({ key }))), key, reasoner),
         readUnavailable: (key: string, limits: ReasonerLimits) =>
             decodeUnavailable(readJson(join(directory, fileName({ key }, limits))), key, limits),
         write: (entry: EntailmentCacheEntry) => {

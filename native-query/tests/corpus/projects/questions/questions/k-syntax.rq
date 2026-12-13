@@ -1,0 +1,4 @@
+# @ask Broken?
+# @expect rows == 0
+# @from requirements.md#broken
+SELEC ?x WHERE { ?x ?p ?o }

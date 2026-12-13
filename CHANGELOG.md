@@ -146,6 +146,11 @@ Changes to the `erden` CLI that a user or a script can see. Each release's notes
 
 ### Fixed
 
+- **`erden query` serves cached inferences only from the current reasoner and profile.** An entry of the entailment
+  cache is now used only when the reasoner name, version and calculus digest, and the profile id and digest it records
+  are the current toolchain's, and its input and certificate digests are SHA-256 digests. Any other entry is a miss:
+  the query reasons again and replaces it. Before, any non-empty provenance was accepted and printed as the answer's.
+
 - **`erden query` works in the installed CLI.** In 0.3.0's release archives every local query (`--file`, `--stdin`,
   `--questions`, either regime) stopped with `LOCAL_QUERY_ENGINE_UNAVAILABLE` ("the query engine stopped without an
   answer"). `erden check`, which runs competency questions in the CLI's own thread, was not affected. The query

@@ -1,0 +1,550 @@
+{
+    "projects": ["pass", "features", "multi", "blanks", "bad-iri"],
+    "cli": [
+        {
+            "name": "pass-question",
+            "project": "pass",
+            "query": "queries/pass-question.rq",
+            "outputs": ["sparql-json", "csv", "tsv"],
+            "order": "exact"
+        },
+        {
+            "name": "pass-all-unordered",
+            "project": "pass",
+            "query": "queries/all-unordered.rq",
+            "outputs": ["sparql-json", "csv", "tsv"],
+            "order": "unordered"
+        },
+        {
+            "name": "pass-all-ordered",
+            "project": "pass",
+            "query": "queries/all-ordered.rq",
+            "outputs": ["sparql-json", "csv", "tsv"],
+            "order": "exact"
+        },
+        {
+            "name": "pass-ask",
+            "project": "pass",
+            "query": "queries/ask.rq",
+            "outputs": ["sparql-json", "csv", "tsv"],
+            "order": "exact"
+        },
+        {
+            "name": "pass-ask-false",
+            "project": "pass",
+            "query": "queries/ask-false.rq",
+            "outputs": ["sparql-json", "csv", "tsv"],
+            "order": "exact"
+        },
+        {
+            "name": "pass-construct",
+            "project": "pass",
+            "query": "queries/construct.rq",
+            "outputs": ["json"],
+            "order": "unordered"
+        },
+        {
+            "name": "pass-describe",
+            "project": "pass",
+            "query": "queries/describe.rq",
+            "outputs": ["json"],
+            "order": "unordered"
+        },
+        {
+            "name": "pass-group-unordered",
+            "project": "pass",
+            "query": "queries/group-unordered.rq",
+            "outputs": ["sparql-json", "csv", "tsv"],
+            "order": "unordered"
+        },
+        {
+            "name": "pass-group-ordered",
+            "project": "pass",
+            "query": "queries/group-ordered.rq",
+            "outputs": ["sparql-json", "csv", "tsv"],
+            "order": "exact"
+        },
+        {
+            "name": "pass-graphs",
+            "project": "pass",
+            "query": "queries/graphs.rq",
+            "outputs": ["sparql-json", "csv", "tsv"],
+            "order": "exact"
+        },
+        {
+            "name": "pass-paths",
+            "project": "pass",
+            "query": "queries/paths.rq",
+            "outputs": ["sparql-json", "csv", "tsv"],
+            "order": "exact"
+        },
+        {
+            "name": "pass-optional",
+            "project": "pass",
+            "query": "queries/optional.rq",
+            "outputs": ["sparql-json", "csv", "tsv"],
+            "order": "exact"
+        },
+        {
+            "name": "pass-union-join",
+            "project": "pass",
+            "query": "queries/union-join.rq",
+            "outputs": ["sparql-json", "csv", "tsv"],
+            "order": "unordered"
+        },
+        {
+            "name": "pass-union-join-ties",
+            "project": "pass",
+            "query": "queries/union-join-ties.rq",
+            "outputs": ["sparql-json", "csv", "tsv"],
+            "order": "unordered"
+        },
+        {
+            "name": "pass-minus-values-exists",
+            "project": "pass",
+            "query": "queries/minus-values-exists.rq",
+            "outputs": ["sparql-json", "csv", "tsv"],
+            "order": "exact"
+        },
+        {
+            "name": "pass-group-concat",
+            "project": "pass",
+            "query": "queries/group-concat.rq",
+            "outputs": ["sparql-json", "csv", "tsv"],
+            "order": "unordered"
+        },
+        {
+            "name": "pass-distinct-limit",
+            "project": "pass",
+            "query": "queries/distinct-limit.rq",
+            "outputs": ["sparql-json", "csv", "tsv"],
+            "order": "exact"
+        },
+        {
+            "name": "pass-functions",
+            "project": "pass",
+            "query": "queries/functions.rq",
+            "outputs": ["sparql-json", "csv", "tsv"],
+            "order": "exact"
+        },
+        {
+            "name": "pass-triple-term",
+            "project": "pass",
+            "query": "queries/triple-term.rq",
+            "outputs": ["sparql-json", "csv", "tsv"],
+            "order": "exact"
+        },
+        {
+            "name": "features-all-ordered",
+            "project": "features",
+            "query": "queries/all-ordered.rq",
+            "outputs": ["sparql-json", "csv", "tsv"],
+            "order": "exact"
+        },
+        {
+            "name": "features-literals",
+            "project": "features",
+            "query": "queries/literals.rq",
+            "outputs": ["sparql-json", "csv", "tsv"],
+            "order": "exact"
+        },
+        {
+            "name": "features-blank-labels",
+            "project": "features",
+            "query": "queries/blank-labels.rq",
+            "outputs": ["sparql-json", "csv", "tsv"],
+            "order": "exact"
+        },
+        {
+            "name": "features-construct",
+            "project": "features",
+            "query": "queries/construct.rq",
+            "outputs": ["json"],
+            "order": "unordered"
+        },
+        {
+            "name": "features-construct-bnodes",
+            "project": "features",
+            "query": "queries/construct-bnodes.rq",
+            "outputs": ["json"],
+            "order": "unordered"
+        },
+        {
+            "name": "features-graph-quads",
+            "project": "features",
+            "query": "queries/graph-quads.rq",
+            "outputs": ["sparql-json", "csv", "tsv"],
+            "order": "exact"
+        },
+        {
+            "name": "multi-graphs",
+            "project": "multi",
+            "query": "queries/graphs.rq",
+            "outputs": ["sparql-json", "csv", "tsv"],
+            "order": "exact"
+        },
+        {
+            "name": "multi-graph-quads",
+            "project": "multi",
+            "query": "queries/graph-quads.rq",
+            "outputs": ["sparql-json", "csv", "tsv"],
+            "order": "exact"
+        },
+        {
+            "name": "multi-source-graph",
+            "project": "multi",
+            "query": "queries/source-graph.rq",
+            "outputs": ["sparql-json", "csv", "tsv"],
+            "order": "exact"
+        },
+        {
+            "name": "multi-from-graph",
+            "project": "multi",
+            "query": "queries/from-graph.rq",
+            "outputs": ["sparql-json", "csv", "tsv"],
+            "order": "exact"
+        },
+        {
+            "name": "multi-blank-labels",
+            "project": "multi",
+            "query": "queries/blank-labels.rq",
+            "outputs": ["sparql-json", "csv", "tsv"],
+            "order": "exact"
+        },
+        {
+            "name": "blanks-many",
+            "project": "blanks",
+            "query": "queries/many-blanks.rq",
+            "outputs": ["sparql-json", "csv", "tsv"],
+            "order": "exact"
+        },
+        {
+            "name": "blanks-code-unit-order",
+            "project": "blanks",
+            "query": "queries/code-unit-order.rq",
+            "outputs": ["sparql-json", "csv", "tsv"],
+            "order": "exact"
+        },
+        {
+            "name": "blanks-count",
+            "project": "blanks",
+            "query": "queries/count-blanks.rq",
+            "outputs": ["sparql-json", "csv", "tsv"],
+            "order": "exact"
+        }
+    ],
+    "engine": [
+        {
+            "name": "traps",
+            "milliseconds": 60000,
+            "queries": [
+                {
+                    "format": "csv",
+                    "order": "exact",
+                    "query": "queries/all-unordered.rq"
+                },
+                {
+                    "format": "csv",
+                    "order": "exact",
+                    "generate": {
+                        "kind": "groups",
+                        "depth": 200000
+                    }
+                },
+                {
+                    "format": "csv",
+                    "order": "exact",
+                    "query": "queries/all-unordered.rq"
+                },
+                {
+                    "format": "csv",
+                    "order": "exact",
+                    "query": "queries/all-unordered.rq"
+                },
+                {
+                    "format": "csv",
+                    "order": "exact",
+                    "text": "SELEC"
+                },
+                {
+                    "format": "json",
+                    "order": "exact",
+                    "generate": {
+                        "kind": "parens",
+                        "depth": 200000
+                    }
+                }
+            ],
+            "dataset": "datasets/tiny.nq",
+            "defaultGraph": ["urn:erden:release-query:v1:graph:declared"],
+            "namedGraphs": ["urn:erden:release-query:v1:graph:declared"]
+        },
+        {
+            "name": "moderate-depth",
+            "milliseconds": 60000,
+            "queries": [
+                {
+                    "format": "json",
+                    "order": "exact",
+                    "generate": {
+                        "kind": "groups",
+                        "depth": 100
+                    }
+                },
+                {
+                    "format": "json",
+                    "order": "exact",
+                    "generate": {
+                        "kind": "parens",
+                        "depth": 100
+                    }
+                }
+            ],
+            "dataset": "datasets/tiny.nq",
+            "defaultGraph": ["urn:erden:release-query:v1:graph:declared"],
+            "namedGraphs": ["urn:erden:release-query:v1:graph:declared"]
+        },
+        {
+            "name": "entropy",
+            "project": "features",
+            "milliseconds": 60000,
+            "queries": [
+                {
+                    "format": "json",
+                    "order": "exact",
+                    "query": "queries/entropy.rq"
+                },
+                {
+                    "format": "json",
+                    "order": "exact",
+                    "query": "queries/entropy.rq"
+                },
+                {
+                    "format": "ntriples",
+                    "order": "unordered",
+                    "query": "queries/construct-anonymous.rq"
+                },
+                {
+                    "format": "csv",
+                    "order": "exact",
+                    "query": "queries/entropy.rq"
+                },
+                {
+                    "format": "tsv",
+                    "order": "exact",
+                    "query": "queries/entropy.rq"
+                }
+            ]
+        },
+        {
+            "name": "errors",
+            "project": "pass",
+            "milliseconds": 60000,
+            "queries": [
+                {
+                    "format": "json",
+                    "order": "exact",
+                    "query": "queries/service.rq"
+                },
+                {
+                    "format": "json",
+                    "order": "exact",
+                    "query": "queries/construct.rq"
+                },
+                {
+                    "format": "ntriples",
+                    "order": "exact",
+                    "query": "queries/all-ordered.rq"
+                },
+                {
+                    "format": "ntriples",
+                    "order": "exact",
+                    "query": "queries/ask.rq"
+                },
+                {
+                    "format": "json",
+                    "order": "exact",
+                    "query": "queries/rebind.rq"
+                },
+                {
+                    "format": "json",
+                    "order": "exact",
+                    "text": "SELECT * WHERE { ?s ?p ?o"
+                },
+                {
+                    "format": "json",
+                    "order": "exact",
+                    "text": "SELECT (xsd:integer(\"x\") AS ?x) WHERE {}"
+                },
+                {
+                    "format": "csv",
+                    "order": "exact",
+                    "query": "queries/construct.rq"
+                },
+                {
+                    "format": "json",
+                    "order": "exact",
+                    "query": "queries/pass-question.rq"
+                }
+            ]
+        },
+        {
+            "name": "geosparql",
+            "project": "pass",
+            "milliseconds": 60000,
+            "queries": [
+                {
+                    "format": "json",
+                    "order": "exact",
+                    "query": "queries/geosparql.rq"
+                },
+                {
+                    "format": "csv",
+                    "order": "exact",
+                    "query": "queries/geosparql.rq"
+                }
+            ]
+        },
+        {
+            "name": "timeout",
+            "project": "blanks",
+            "milliseconds": 10000,
+            "queries": [
+                {
+                    "format": "json",
+                    "order": "exact",
+                    "query": "queries/heavy.rq"
+                },
+                {
+                    "format": "json",
+                    "order": "exact",
+                    "query": "queries/count-blanks.rq"
+                }
+            ]
+        },
+        {
+            "name": "load-failure",
+            "project": "bad-iri",
+            "milliseconds": 60000,
+            "queries": [
+                {
+                    "format": "json",
+                    "order": "exact",
+                    "query": "queries/all-ordered.rq"
+                },
+                {
+                    "format": "csv",
+                    "order": "exact",
+                    "query": "queries/ask.rq"
+                }
+            ]
+        },
+        {
+            "name": "datetime-arithmetic",
+            "project": "pass",
+            "milliseconds": 60000,
+            "queries": [
+                {
+                    "format": "json",
+                    "order": "exact",
+                    "query": "queries/datetime-arithmetic.rq"
+                }
+            ]
+        }
+    ],
+    "entailment": [
+        {
+            "name": "pass-default",
+            "project": "pass",
+            "regime": "default"
+        },
+        {
+            "name": "pass-entailed",
+            "project": "pass",
+            "regime": "entailed"
+        },
+        {
+            "name": "pass-asserted",
+            "project": "pass",
+            "regime": "asserted"
+        },
+        {
+            "name": "multi-default",
+            "project": "multi",
+            "regime": "default"
+        },
+        {
+            "name": "blanks-default",
+            "project": "entail-blanks",
+            "regime": "default"
+        },
+        {
+            "name": "report-default",
+            "project": "entail-report",
+            "regime": "default"
+        },
+        {
+            "name": "refused-entailed",
+            "project": "entail-refused",
+            "regime": "entailed"
+        },
+        {
+            "name": "inconsistent-default",
+            "project": "entail-inconsistent",
+            "regime": "default"
+        },
+        {
+            "name": "inconsistent-entailed",
+            "project": "entail-inconsistent",
+            "regime": "entailed"
+        }
+    ],
+    "questions": [
+        {
+            "name": "all-table",
+            "project": "questions",
+            "args": []
+        },
+        {
+            "name": "all-json",
+            "project": "questions",
+            "args": ["--json"]
+        },
+        {
+            "name": "asserted-json",
+            "project": "questions",
+            "args": ["--json", "--regime", "asserted"]
+        },
+        {
+            "name": "entailed-json",
+            "project": "questions",
+            "args": ["--json", "--regime", "entailed"]
+        },
+        {
+            "name": "selected-json",
+            "project": "questions",
+            "args": ["--json"],
+            "selection": ["root:competency-questions:0000:b-rows-entailed.rq", "questions/c-results-json.rq"]
+        },
+        {
+            "name": "allow-incomplete-table",
+            "project": "questions",
+            "args": ["--allow-incomplete", "--regime", "asserted"]
+        },
+        {
+            "name": "only-asserted-json",
+            "project": "questions-asserted",
+            "args": ["--json"]
+        },
+        {
+            "name": "only-asserted-table",
+            "project": "questions-asserted",
+            "args": []
+        },
+        {
+            "name": "report-json",
+            "project": "entail-report",
+            "args": ["--json"]
+        }
+    ]
+}

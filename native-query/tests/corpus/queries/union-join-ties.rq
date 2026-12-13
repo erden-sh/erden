@@ -1,0 +1,2 @@
+PREFIX gate: <https://example.invalid/erden/latency-gate/pass#>
+SELECT * WHERE { { ?s a ?t } UNION { ?s gate:functionName ?t } ?s ?p ?o } ORDER BY ?s

@@ -1,0 +1,7 @@
+# @ask Do the classes include the car?
+# @expect contains expected/classes.tsv
+# @from requirements.md#classes
+PREFIX q: <https://example.invalid/erden/query-corpus/questions#>
+PREFIX owl: <http://www.w3.org/2002/07/owl#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+SELECT ?class ?label WHERE { ?class a owl:Class ; rdfs:label ?label }

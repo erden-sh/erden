@@ -1,0 +1,6 @@
+# @ask What does the graph say about cars?
+# @expect rows == 4
+# @from requirements.md#construct
+# @regime asserted
+PREFIX q: <https://example.invalid/erden/query-corpus/questions#>
+CONSTRUCT { ?car a q:Car ; q:name ?name } WHERE { ?car a q:Car ; q:name ?name }

@@ -1,0 +1,28 @@
+{
+    "results": [
+        {
+            "outcome": "complete",
+            "text": "s,p,o\r\nhttps://example.invalid/s,https://example.invalid/p,https://example.invalid/o\r\n"
+        },
+        {
+            "outcome": "unavailable",
+            "message": "memory access out of bounds"
+        },
+        {
+            "outcome": "unavailable",
+            "message": "the query engine stopped without an answer"
+        },
+        {
+            "outcome": "complete",
+            "text": "s,p,o\r\nhttps://example.invalid/s,https://example.invalid/p,https://example.invalid/o\r\n"
+        },
+        {
+            "outcome": "query-error",
+            "message": "error at 1:6: expected [_]"
+        },
+        {
+            "outcome": "unavailable",
+            "message": "memory access out of bounds"
+        }
+    ]
+}

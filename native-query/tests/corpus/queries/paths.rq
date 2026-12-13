@@ -1,0 +1,2 @@
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+SELECT ?c ?super WHERE { ?c rdfs:subClassOf* ?super . ?c a <http://www.w3.org/2002/07/owl#Class> } ORDER BY ?c ?super

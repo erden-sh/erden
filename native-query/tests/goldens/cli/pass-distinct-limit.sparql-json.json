@@ -1,0 +1,4 @@
+{
+    "exit": 0,
+    "stdout": "{\"head\":{\"vars\":[\"p\"]},\"results\":{\"bindings\":[{\"p\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/latency-gate/pass#functionName\"}},{\"p\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/latency-gate/pass#declares\"}},{\"p\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/latency-gate/pass#calls\"}},{\"p\":{\"type\":\"uri\",\"value\":\"http://www.w3.org/2000/01/rdf-schema#subClassOf\"}},{\"p\":{\"type\":\"uri\",\"value\":\"http://www.w3.org/2000/01/rdf-schema#range\"}}]}}\n"
+}

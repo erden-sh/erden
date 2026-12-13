@@ -1,0 +1,4 @@
+{
+    "exit": 0,
+    "stdout": "s,o\r\n_:fe008feb3a6d7f78c9632f62c45fcd2e,from nt\r\nhttps://example.invalid/erden/query-corpus/multi#a,nt literal\r\nhttps://example.invalid/erden/query-corpus/multi#shared,same in two sources\r\nhttps://example.invalid/erden/query-corpus/multi#two,on one line\r\nhttps://example.invalid/erden/query-corpus/multi#typed,3\r\n"
+}

@@ -1,0 +1,11 @@
+{
+    "schemaVersion": 1,
+    "canonicalIri": "https://example.invalid/erden/query-corpus/questions",
+    "alias": "@example/query-corpus-questions",
+    "ownedIriPrefixes": ["https://example.invalid/erden/query-corpus/questions#"],
+    "title": "Query corpus: competency questions of every kind",
+    "sources": {
+        "ontology": ["ontology.ttl"],
+        "competencyQuestions": ["questions"]
+    }
+}
