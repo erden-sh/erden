@@ -1,0 +1,13 @@
+{
+    "schemaVersion": 1,
+    "canonicalIri": "https://example.invalid/erden/latency-gate/pass",
+    "alias": "@example/latency-gate-pass",
+    "ownedIriPrefixes": ["https://example.invalid/erden/latency-gate/pass#"],
+    "title": "Latency gate, restrictions",
+    "description": "someValuesFrom and allValuesFrom restrictions written as blank nodes, under, equivalent to and disjoint with named classes; the reasoner's answer cites lemmas.",
+    "sources": {
+        "ontology": ["ontology.ttl"],
+        "competencyQuestions": ["question.rq"],
+        "shapes": ["shapes.ttl"]
+    }
+}

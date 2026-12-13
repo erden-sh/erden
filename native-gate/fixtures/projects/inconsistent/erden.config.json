@@ -1,0 +1,13 @@
+{
+    "schemaVersion": 1,
+    "canonicalIri": "https://example.invalid/erden/latency-gate/pass",
+    "alias": "@example/latency-gate-pass",
+    "ownedIriPrefixes": ["https://example.invalid/erden/latency-gate/pass#"],
+    "title": "Latency gate, inconsistent",
+    "description": "An individual asserted in two disjoint classes, alongside undeclared annotation properties: the reasoner proves the ontology inconsistent and the check reports where.",
+    "sources": {
+        "ontology": ["ontology.ttl"],
+        "competencyQuestions": ["question.rq"],
+        "shapes": ["shapes.ttl"]
+    }
+}

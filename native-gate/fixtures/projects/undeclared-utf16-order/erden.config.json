@@ -1,0 +1,13 @@
+{
+    "schemaVersion": 1,
+    "canonicalIri": "https://example.invalid/erden/latency-gate/pass",
+    "alias": "@example/latency-gate-pass",
+    "ownedIriPrefixes": ["https://example.invalid/erden/latency-gate/pass#"],
+    "title": "Latency gate, conforming code graph",
+    "description": "Undeclared predicates whose IRIs end in U+FF21 and U+10000: the check orders them by UTF-16 code units, so the astral one comes first.",
+    "sources": {
+        "ontology": ["ontology.ttl"],
+        "competencyQuestions": ["question.rq"],
+        "shapes": ["shapes.ttl"]
+    }
+}

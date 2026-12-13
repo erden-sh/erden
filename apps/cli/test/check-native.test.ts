@@ -1,6 +1,7 @@
-import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -28,6 +29,8 @@ import { CLI_EXIT, runCli, type CliNativeGateRuntime, type CliRuntime } from '..
 import { errorDocument } from './own-lines.js';
 
 const FIXTURES = fileURLToPath(new URL('../../../bench/latency/fixtures/', import.meta.url));
+/** Projects beyond the latency fixtures, each of which the native gate must answer as the legacy check does. */
+const COVERAGE = fileURLToPath(new URL('../../../native-gate/fixtures/projects/', import.meta.url));
 const BUILT_GATE = fileURLToPath(new URL('../../../native-gate/target/release/erden-gate', import.meta.url));
 /** The gate's compiled-in pins cover this runtime only. */
 const GATE_RUNTIME = nativeGateRuntimeKey() === NATIVE_GATE_RUNTIME;
@@ -173,13 +176,37 @@ describe('the check path erden check reports for telemetry', () => {
  * Renumbers the n3 parser's blank-node labels (`n3-N`) in order of first appearance. The parser's counter is per
  * process, so a second check in one process gives the same nodes higher labels.
  */
-function blankLabels(text: string): string {
-    const labels = new Map<string, string>();
-    return text.replace(/\bn3-\d+\b/gu, (label) => {
-        const known = labels.get(label) ?? `n3-blank-${String(labels.size)}`;
-        labels.set(label, known);
-        return known;
-    });
+/**
+ * The n3 module the legacy check parses with. Its blank-node counter is process-wide, and this
+ * test runs many legacy checks in one process.
+ */
+const N3 = (await import(
+    pathToFileURL(createRequire(new URL('../../../packages/ontology/package.json', import.meta.url)).resolve('n3')).href
+)) as { readonly DataFactory: { blankNode(): { readonly value: string } } };
+
+/** The label n3's next unnamed blank node takes: the count a fresh process would have started from. */
+function blankCounter(): number {
+    return Number(N3.DataFactory.blankNode().value.slice('n3-'.length)) + 1;
+}
+
+/**
+ * Run the legacy check as a fresh process would: its report's n3 blank labels are shifted back by
+ * the counter's value when the check began, exactly, so the result is the bytes a separate
+ * process writes (the bench and the golden files compare those).
+ */
+async function runLegacy(argv: ReadonlyArray<string>, captured: Captured): Promise<number> {
+    const offset = blankCounter();
+    const code = await runCli([...argv], captured.runtime);
+    for (const [index, text] of captured.stdout.entries()) {
+        captured.stdout[index] = text.replace(/\bn3-(\d+)\b/gu, (_, value: string) => {
+            const fresh = Number(value) - offset;
+            if (fresh < 0) {
+                throw new Error(`blank label n3-${value} predates the legacy check`);
+            }
+            return `n3-${String(fresh)}`;
+        });
+    }
+    return code;
 }
 
 const ABSENT = '/nonexistent/erden-gate';
@@ -347,7 +374,7 @@ describe('erden check and the nativeGate future flag', () => {
                 const direct = capture(root, { ERDEN_NATIVE_GATE: BUILT_GATE });
                 const expected = name === 'pass' ? CLI_EXIT.success : CLI_EXIT.semanticFailure;
                 const argv = ['check', 'project', '--offline', '--json'];
-                expect(await runCli(argv, legacy.runtime)).toBe(expected);
+                expect(await runLegacy(argv, legacy)).toBe(expected);
                 expect(await runCli(argv, native.runtime)).toBe(expected);
                 expect(await runCli(argv, byDefault.runtime)).toBe(expected);
                 expect(await runCli(['check-native', ...argv.slice(1)], direct.runtime)).toBe(expected);
@@ -357,11 +384,9 @@ describe('erden check and the nativeGate future flag', () => {
                 expect(legacy.gateRuns).toEqual([]);
                 for (const run of [native, byDefault, direct]) {
                     // Both paths use one id scheme (content-addressed axiom and inference ids), so the reports are
-                    // equal as bytes, ids, digests and order included, with no field masked. Only blank-node labels
-                    // are renumbered: the legacy parser numbers them per process, and this test runs both checks in
-                    // one (in separate processes they are equal too: the bench and the golden files show it).
+                    // equal as bytes, ids, digests, order and blank labels included, with no field masked.
                     expect(run.stdout).toHaveLength(1);
-                    expect(run.stdout.map(blankLabels)).toEqual(legacy.stdout.map(blankLabels));
+                    expect(run.stdout).toEqual(legacy.stdout);
                     // The same standard error as the legacy check: nothing on a pass, the CHECK_FAILED line otherwise.
                     // Only `command` is masked: it names the subcommand that ran.
                     expect(
@@ -371,14 +396,47 @@ describe('erden check and the nativeGate future flag', () => {
             });
         }
 
+        /** The legacy check and check-native on `<root>/project`: the same exit code, report bytes and error line. */
+        async function expectSameReport(root: string): Promise<void> {
+            const legacy = capture(root, LEGACY);
+            const direct = capture(root, { ERDEN_NATIVE_GATE: BUILT_GATE });
+            const argv = ['check', 'project', '--offline', '--json'];
+            const code = await runLegacy(argv, legacy);
+            expect(await runCli(['check-native', ...argv.slice(1)], direct.runtime)).toBe(code);
+            expect(direct.gateRuns).toEqual([BUILT_GATE]);
+            expect(direct.stdout).toHaveLength(1);
+            expect(direct.stdout).toEqual(legacy.stdout);
+            expect(direct.stderr.map((text) => text.replace('"command":"check-native"', '"command":"check"'))).toEqual(
+                legacy.stderr,
+            );
+        }
+
+        it('writes the legacy report for a new erden init project, byte for byte', async () => {
+            const root = scratch();
+            const init = capture(root, {});
+            expect(await runCli(['init', 'project', '--json'], init.runtime)).toBe(CLI_EXIT.success);
+            await expectSameReport(root);
+        });
+
+        for (const name of readdirSync(COVERAGE).sort()) {
+            it(`writes the legacy report for the ${name} coverage fixture, byte for byte`, async () => {
+                const root = scratch();
+                cpSync(join(COVERAGE, name), join(root, 'project'), { recursive: true });
+                for (const file of ['erden.config.json', 'erden.lock']) {
+                    chmodSync(join(root, 'project', file), 0o644);
+                }
+                await expectSameReport(root);
+            });
+        }
+
         it('renders the native report as text without --json', async () => {
             const root = project('fail');
             const legacy = capture(root, LEGACY);
             const direct = capture(root, { ERDEN_NATIVE_GATE: BUILT_GATE });
-            expect(await runCli(['check', 'project'], legacy.runtime)).toBe(CLI_EXIT.semanticFailure);
+            expect(await runLegacy(['check', 'project'], legacy)).toBe(CLI_EXIT.semanticFailure);
             expect(await runCli(['check-native', 'project'], direct.runtime)).toBe(CLI_EXIT.semanticFailure);
             expect(direct.stdout.join('')).toContain('FAILED');
-            expect(direct.stdout.map(blankLabels)).toEqual(legacy.stdout.map(blankLabels));
+            expect(direct.stdout).toEqual(legacy.stdout);
         });
     });
 });

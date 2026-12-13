@@ -1,0 +1,6 @@
+# @ask     Which functions
+#             span two lines?
+# @expect  some rows
+# @from    nowhere
+# @regime  magic
+SELECT ?f WHERE { ?f a <https://example.invalid/erden/latency-gate/pass#Function> }

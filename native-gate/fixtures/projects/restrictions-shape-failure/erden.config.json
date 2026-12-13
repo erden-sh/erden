@@ -1,0 +1,13 @@
+{
+    "schemaVersion": 1,
+    "canonicalIri": "https://example.invalid/erden/latency-gate/pass",
+    "alias": "@example/latency-gate-pass",
+    "ownedIriPrefixes": ["https://example.invalid/erden/latency-gate/pass#"],
+    "title": "Latency gate, restrictions with a shape failure",
+    "description": "Blank-node restrictions in the ontology and a SHACL failure on a blank property shape: the report numbers the shapes' blank nodes apart from the ontology's.",
+    "sources": {
+        "ontology": ["ontology.ttl"],
+        "competencyQuestions": ["question.rq"],
+        "shapes": ["shapes.ttl"]
+    }
+}

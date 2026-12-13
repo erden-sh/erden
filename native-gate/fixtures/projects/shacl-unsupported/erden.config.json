@@ -1,0 +1,16 @@
+{
+    "schemaVersion": 1,
+    "canonicalIri": "https://example.invalid/erden/demo",
+    "alias": "@example/erden-demo",
+    "ownedIriPrefixes": ["https://example.invalid/erden/demo#"],
+    "title": "Erden inference and validation demo",
+    "description": "A shapes file with constructs the bundled SHACL engine cannot run: owl:imports, sh:js in an anonymous property shape, an anonymous component with a SHACL-JS validator, and sh:entailment. The SHACL step is refused and every statement is listed with its position.",
+    "sources": {
+        "ontology": ["ontology.ttl"],
+        "shapes": ["shapes.ttl"],
+        "competencyQuestions": ["artifact.rq"]
+    },
+    "citationRoots": {
+        "default": "."
+    }
+}
