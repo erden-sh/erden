@@ -5,6 +5,7 @@
 //! every table is used by a command the front answers yet: they are there for the ports.
 #![allow(dead_code)]
 
+pub mod completions;
 pub mod engines;
 pub mod flags;
 pub mod help;
