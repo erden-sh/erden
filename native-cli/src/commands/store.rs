@@ -83,7 +83,6 @@ fn native(arguments: &StoreArguments) -> Option<super::Answer> {
     use super::Answer;
     use super::install::common::{
         causes_of, commit, cwd, default_store_root, failure, now_ms, pinned_toolchain, store_environment, token,
-        verify_engines,
     };
     use crate::contracts::exit;
     use crate::generated::store::STORE_PRUNE_REACQUISITION_WARNING;
@@ -105,7 +104,7 @@ fn native(arguments: &StoreArguments) -> Option<super::Answer> {
     let records: std::cell::RefCell<Option<crate::engines::Records>> = std::cell::RefCell::new(None);
     let toolchain_fn = || {
         let ok = verified.get().unwrap_or_else(|| {
-            let verification = verify_engines();
+            let verification = crate::engines::toolchain().map(|toolchain| toolchain.records);
             let ok = verification.is_some();
             *records.borrow_mut() = verification;
             verified.set(Some(ok));

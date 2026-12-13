@@ -1,5 +1,6 @@
 // The `doctor` cases (native-cli/src/commands/doctor.rs). The front answers the healthy report of this checkout's
 // pinned engines itself; its usage errors on every platform.
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { alterInPlace } from '../helpers.mjs';
@@ -14,6 +15,19 @@ export const CASES = [
         args: ['doctor'],
         env: { ERDEN_REASONER_BIN: '/var/empty/erden-reasoner' },
         expect: 'native',
+    },
+    // A `node` on PATH the front cannot vouch for (a script running the same Node.js): it hands off after verifying
+    // the engines, and must not have written its verification records.
+    {
+        name: 'doctor with a script for node on PATH',
+        args: ['doctor'],
+        env: { PATH: `bin:${process.env.PATH ?? '/usr/bin:/bin'}` },
+        prepare: (project) => {
+            mkdirSync(join(project, 'bin'));
+            writeFileSync(join(project, 'bin/node'), `#!/bin/sh\nexec '${process.execPath}' "$@"\n`);
+            chmodSync(join(project, 'bin/node'), 0o755);
+        },
+        expect: 'node',
     },
     { name: 'doctor --json twice', args: ['doctor', '--json', '--json'], expect: 'native' },
     { name: 'doctor unknown flag', args: ['doctor', '--verbose'], expect: 'native' },

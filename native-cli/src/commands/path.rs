@@ -35,7 +35,7 @@ fn native(identifier: &str, config: Option<&str>, json: bool) -> Option<super::A
     };
     use erden_store::store::fsops::Ops;
 
-    use super::install::common::{commit, cwd, pinned_toolchain, selection, verify_engines};
+    use super::install::common::{commit, cwd, pinned_toolchain, selection};
 
     let toolchain = pinned_toolchain();
     let cwd = cwd()?;
@@ -48,7 +48,7 @@ fn native(identifier: &str, config: Option<&str>, json: bool) -> Option<super::A
         tools_version: Some(crate::CLI_VERSION.to_owned()),
     };
     // The CLI's path inspects the toolchain (and so verifies the engines) before it reads the project.
-    let records = verify_engines()?;
+    let records = crate::engines::toolchain()?.records;
     let report = project_path(&options, &move || Some(toolchain.clone()), &Ops::default()).ok()?;
     let _committed = commit(Some(records));
     Some(super::Answer::stdout(if json {

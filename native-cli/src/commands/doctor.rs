@@ -69,8 +69,8 @@ mod healthy {
 
     use crate::engines::known_answer::{self, Resolved};
     use crate::generated::doctor::REQUIRED_NODE_VERSION;
-    use crate::generated::engines::{REASONER_PACKAGE, SHACL_PACKAGE};
-    use crate::generated::known_answers::{REASONER_KNOWN_ANSWER, SHACL_KNOWN_ANSWER};
+    use crate::generated::engines::SHACL_PACKAGE;
+    use crate::generated::known_answers::SHACL_KNOWN_ANSWER;
     use crate::node::Located;
 
     /// The doctor report would be the healthy one; None when anything is not as it says.
@@ -79,29 +79,24 @@ mod healthy {
         let Located::Script(_) = crate::node::located()? else {
             return None;
         };
-        let Resolved {
-            reasoner_distribution,
-            shacl_distribution,
-            reasoner_package,
-            shacl_package,
-        } = known_answer::resolved()?;
-        known_answer::fixture(&reasoner_distribution, &REASONER_KNOWN_ANSWER)?;
-        known_answer::fixture(&shacl_distribution, &SHACL_KNOWN_ANSWER)?;
         std::thread::scope(|scope| {
             let node = scope.spawn(node_is_required);
-            let engines = crate::engines::verified().and_then(|()| {
-                let reasoner = scope.spawn(|| {
-                    known_answer::passes(
-                        &reasoner_package,
-                        REASONER_PACKAGE.binary,
-                        &REASONER_KNOWN_ANSWER,
-                    )
-                });
-                let shacl =
-                    known_answer::passes(&shacl_package, SHACL_PACKAGE.binary, &SHACL_KNOWN_ANSWER);
-                reasoner.join().ok().flatten().and(shacl)
+            // The reasoner as the CLI's toolchain inspection checks it (src/engines.rs), then the SHACL engine's own
+            // known answer, which the doctor also runs.
+            let engines = crate::engines::toolchain().and_then(|toolchain| {
+                let Resolved {
+                    shacl_distribution,
+                    shacl_package,
+                    ..
+                } = &toolchain.resolved;
+                known_answer::fixture(shacl_distribution, &SHACL_KNOWN_ANSWER)?;
+                known_answer::passes(shacl_package, SHACL_PACKAGE.binary, &SHACL_KNOWN_ANSWER)?;
+                Some(toolchain.records)
             });
-            node.join().ok().flatten().and(engines)
+            let records = node.join().ok().flatten().and(engines)?;
+            // Every check passed: the front answers, so the verification records may be written.
+            crate::commands::install::common::commit(Some(records));
+            Some(())
         })
     }
 

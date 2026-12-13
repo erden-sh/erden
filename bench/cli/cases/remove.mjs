@@ -2,6 +2,7 @@
 import {
     alterShacl,
     installReplacedByFile,
+    knownAnswerCases,
     readOnlyProject,
     removeShacl,
     staleStage,
@@ -61,4 +62,6 @@ export const CASES = [
         ),
         frontEngines: removeShacl,
     },
+    // The toolchain's known-answer self-test fails (helpers.mjs `knownAnswerCases`): the front hands off.
+    ...knownAnswerCases((variant) => stored(`remove, ${variant}`, 'installed', ['remove', '@example/a'], 'node')),
 ];

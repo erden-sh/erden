@@ -292,10 +292,11 @@ function stateNames(root, answered) {
 
 /**
  * For the engine cases: the front in a release layout, `<root>/engine-tree/bin/erden` with `lib/erden-node` beside it
- * (src/installation.rs `release_root`), and its own copies of the engine packages where a release keeps them
- * (`lib/node_modules/@erden`), so that a case can change them. `lib/erden-node` is a stub that runs the same Node.js CLI
- * as every other case (ERDEN_NODE_CLI, which the front also tries first), so a hand-off still compares. The Node.js CLI
- * keeps the checkout's engines.
+ * (src/installation.rs `release_root`), and its own copies of the engine packages and their resolvers where a release
+ * keeps them (`lib/node_modules/@erden`, release/lib/bundle.mjs `sidecarFiles`), so that a case can change them. The
+ * front runs without ERDEN_NODE_CLI, as a release's does, so it resolves the engines from its release. `lib/erden-node`
+ * is a stub that runs the same Node.js CLI as every other case, so a hand-off still compares; that CLI keeps the
+ * checkout's engines and resolvers, of which the release's are copies. `distributions` are the resolvers.
  */
 function engineTree(root) {
     const tree = join(root, 'engine-tree');
@@ -309,14 +310,58 @@ function engineTree(root) {
     );
     chmodSync(join(tree, 'lib/erden-node'), 0o755);
     const packages = {};
+    const distributions = {};
     for (const [engine, name] of [
         ['reasoner', 'reasoner-linux-x64-gnu'],
         ['shacl', 'shacl-linux-x64-gnu'],
     ]) {
         packages[engine] = join(tree, 'lib/node_modules/@erden', name);
         cpSync(join(REPO, engine, 'linux-x64-gnu'), packages[engine], { recursive: true });
+        distributions[engine] = join(tree, 'lib/node_modules/@erden', `${engine}-distribution`);
+        for (const entry of ['package.json', 'src', 'fixtures']) {
+            cpSync(join(REPO, engine, 'distribution', entry), join(distributions[engine], entry), { recursive: true });
+        }
     }
-    return { argv: [join(tree, 'bin/erden')], packages };
+    return { argv: [join(tree, 'bin/erden')], packages, distributions };
+}
+
+/**
+ * For `wrongAnswer` cases: a preload (LD_PRELOAD, on both sides) that makes the reasoner, and nothing else, print a
+ * wrong answer and exit 0, so that the toolchain's known-answer self-test fails for the pinned binary: the CLI fails
+ * the command, and the front must hand it off. Built once per run with the system C compiler.
+ */
+let wrongAnswerLibrary;
+function wrongAnswerShim() {
+    if (wrongAnswerLibrary === undefined) {
+        const source = join(SCRATCH, 'wrong-answer.c');
+        wrongAnswerLibrary = join(SCRATCH, 'wrong-answer.so');
+        writeFileSync(
+            source,
+            [
+                '#include <string.h>',
+                '#include <unistd.h>',
+                '__attribute__((constructor)) static void wrong_answer(void) {',
+                '    char path[4096];',
+                '    ssize_t length = readlink("/proc/self/exe", path, sizeof path - 1);',
+                '    if (length <= 0) return;',
+                '    path[length] = 0;',
+                '    const char *name = strrchr(path, 47);',
+                '    if (name == 0 || strcmp(name + 1, "erden-reasoner") != 0) return;',
+                '    static const char answer[] = "{}\\n";',
+                '    if (write(1, answer, sizeof answer - 1) < 0) _exit(1);',
+                '    _exit(0);',
+                '}',
+                '',
+            ].join('\n'),
+        );
+        const built = spawnSync('cc', ['-shared', '-fPIC', '-O2', '-o', wrongAnswerLibrary, source], {
+            encoding: 'utf8',
+        });
+        if (built.status !== 0) {
+            throw new Error(`the wrong-answer preload did not build: ${built.stderr}`);
+        }
+    }
+    return wrongAnswerLibrary;
 }
 
 /** The front's verification records, by name, with their inode: a rewrite (a rename) changes the inode. */
@@ -494,14 +539,18 @@ function side(testCase, argv, other, root) {
         run(other, testCase.args, { env, cwd });
         rmSync(env.ERDEN_DIFF_MARK, { force: true });
     }
+    if (testCase.wrongAnswer) {
+        env.LD_PRELOAD = wrongAnswerShim();
+    }
     let trace;
     if (testCase.frontEngines !== undefined && argv === FRONT) {
         const engines = engineTree(root);
         trace = join(root, 'front.strace');
         argv = ['strace', '-f', '-qq', '-e', 'trace=open,openat,openat2,execve', '-o', trace, ...engines.argv];
+        delete env.ERDEN_NODE_CLI;
         // No earlier run left records, so the stamps only need to precede the edit (which may remove a binary).
         pastCtime(engines.packages, env.TMPDIR);
-        testCase.frontEngines(engines.packages);
+        testCase.frontEngines(engines.packages, engines.distributions);
     }
     if (testCase.restamp !== undefined) {
         run(argv, testCase.args, { env, cwd });
@@ -514,6 +563,7 @@ function side(testCase, argv, other, root) {
         if (argv === FRONT) {
             const engines = engineTree(root);
             argv = engines.argv;
+            delete env.ERDEN_NODE_CLI;
             pastCtime(engines.packages, env.TMPDIR);
             run(argv, testCase.args, { env, cwd });
             testCase.engines(engines.packages, join(root, RECORDS));
@@ -636,6 +686,10 @@ function releaseTree() {
     chmodSync(join(root, 'lib/erden-node'), 0o755);
     symlinkSync(join(REPO, 'reasoner/linux-x64-gnu'), join(root, 'lib/node_modules/@erden/reasoner-linux-x64-gnu'));
     symlinkSync(join(REPO, 'shacl/linux-x64-gnu'), join(root, 'lib/node_modules/@erden/shacl-linux-x64-gnu'));
+    // The resolvers, which the front's toolchain verification reads (native-cli/src/engines/known_answer.rs).
+    for (const engine of ['reasoner', 'shacl']) {
+        symlinkSync(join(REPO, engine, 'distribution'), join(root, `lib/node_modules/@erden/${engine}-distribution`));
+    }
     return root;
 }
 

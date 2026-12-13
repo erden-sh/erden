@@ -73,13 +73,9 @@ fn main() {
     let Outcome::Answered(answer) = commands::dispatch(&arguments) else {
         std::process::exit(node::run(&arguments));
     };
-    // The command is the front's: the session starts before its output, as the CLI's starts before the command, and
-    // ends after it. The arguments are UTF-8 here (dispatch hands any other to the Node.js CLI).
-    let texts: Vec<String> = arguments
-        .iter()
-        .map(|argument| argument.to_string_lossy().into_owned())
-        .collect();
-    let session = session::begin(&texts, CLI_VERSION);
+    // The command is the front's: the session starts before its output, as the CLI's starts before the command (a
+    // command that writes before it returns has started it already, src/session.rs `begin_once`), and ends after it.
+    let session = session::started();
     let code = write(&answer);
     session.finish(
         code,

@@ -1,5 +1,5 @@
 // The `path` cases (native-cli/src/commands/path.rs). The store-backed projects are bench/cli/store-fixture.mjs's.
-import { alterShacl, storeFixture } from '../helpers.mjs';
+import { alterShacl, knownAnswerCases, storeFixture } from '../helpers.mjs';
 
 function stored(name, scenario, args, expect) {
     return { name, fixture: null, prepare: storeFixture(scenario), args, expect };
@@ -22,4 +22,6 @@ export const CASES = [
     stored('path, stale lock', 'stale-lock', ['path', '@example/a'], 'node'),
     // One engine verifies and the other does not: the front hands off having written no verification record.
     { ...stored('path, one engine altered', 'installed', ['path', '@example/a'], 'node'), frontEngines: alterShacl },
+    // The toolchain's known-answer self-test fails (helpers.mjs `knownAnswerCases`): the front hands off.
+    ...knownAnswerCases((variant) => stored(`path, ${variant}`, 'installed', ['path', '@example/a'], 'node')),
 ];

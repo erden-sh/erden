@@ -375,8 +375,39 @@ fn install_method(executable: &Path, version: &str) -> Method {
     .0
 }
 
+/// The session of this run, once [`begin_once`] has started it.
+static STARTED: std::sync::Mutex<Option<Session>> = std::sync::Mutex::new(None);
+
+/// Starts the session of a run the front answers, once: the CLI's `runCommand` begins it before the command runs, so
+/// its first-run notice comes before anything the command writes. A command calls it (through
+/// `commands::install::common::commit`) where it decides to answer, before it writes to standard error; `main` calls
+/// it for every other answer, before writing the answer. The arguments are the process's, UTF-8 here (dispatch hands
+/// any other run to the Node.js CLI).
+pub fn begin_once() {
+    let mut started = STARTED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if started.is_none() {
+        let arguments: Vec<String> = std::env::args_os()
+            .skip(1)
+            .map(|argument| argument.to_string_lossy().into_owned())
+            .collect();
+        *started = Some(begin(&arguments, crate::CLI_VERSION));
+    }
+}
+
+/// The session [`begin_once`] started, starting it now if nothing has yet.
+pub fn started() -> Session {
+    begin_once();
+    STARTED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take()
+        .expect("begin_once starts the session")
+}
+
 /// `beginSession`: decides telemetry for this run and shows the first-run notice.
-pub fn begin(arguments: &[String], version: &'static str) -> Session {
+fn begin(arguments: &[String], version: &'static str) -> Session {
     let command = command_name(arguments);
     let directory = crate::dirs::state_directory();
     let method = std::env::current_exe()

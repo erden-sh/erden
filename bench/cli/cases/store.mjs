@@ -1,5 +1,12 @@
 // The `store` cases (native-cli/src/commands/store.rs). The store-backed projects are bench/cli/store-fixture.mjs's.
-import { alterShacl, readOnlyObjects, readOnlyRegistrations, staleStage, storeFixture } from '../helpers.mjs';
+import {
+    alterShacl,
+    knownAnswerCases,
+    readOnlyObjects,
+    readOnlyRegistrations,
+    staleStage,
+    storeFixture,
+} from '../helpers.mjs';
 
 function stored(name, scenario, args, expect, extra = {}, then = undefined) {
     return { name, fixture: null, prepare: storeFixture(scenario, then), args, expect, ...extra };
@@ -88,4 +95,9 @@ export const CASES = [
         ),
         frontEngines: alterShacl,
     },
+    // The toolchain's known-answer self-test fails (helpers.mjs `knownAnswerCases`): the front hands off once the
+    // status inspects a registered project.
+    ...knownAnswerCases((variant) =>
+        stored(`store prune, ${variant}`, 'dependency-dropped', ['store', 'prune'], 'node'),
+    ),
 ];

@@ -4,6 +4,14 @@
 
 export const SESSION_CASES = [
     { name: 'session first run (notice)', runs: [['--version']] },
+    // A first run of a command the front answers that writes to standard error: the notice comes first, as the CLI's
+    // session begins before the command runs (store prune writes its warning before it starts).
+    { name: 'session first run, store prune', runs: [['store', 'prune']] },
+    { name: 'session first run, store usage error', runs: [['store']] },
+    { name: 'session first run, install usage error', runs: [['install', '--force']] },
+    { name: 'session first run, remove usage error', runs: [['remove']] },
+    { name: 'session first run, path usage error', runs: [['path']] },
+    { name: 'session first run, doctor usage error', runs: [['doctor', '--verbose']] },
     { name: 'session second run (event, job)', runs: [['--version'], ['help']] },
     { name: 'session check (event, job)', runs: [['--version'], ['check-native', '--json']] },
     // Answered by the native gate on both sides: the queued event names checkPath native, byte for byte.

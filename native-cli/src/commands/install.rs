@@ -100,7 +100,7 @@ fn native(arguments: &InstallArguments) -> Option<super::Answer> {
 
     use self::common::{
         causes_of, commit, cwd, default_store_root, failure, installed_closure_takes, now_ms, pinned_toolchain,
-        selection, token, verify_engines,
+        selection, token,
     };
 
     let toolchain = pinned_toolchain();
@@ -112,7 +112,7 @@ fn native(arguments: &InstallArguments) -> Option<super::Answer> {
     // The decide phase reads only: every check that can hand the run off comes before `commit`. The engines come first,
     // as the CLI's `CurrentToolchain.inspect` does: when they are not the pinned ones, the CLI fails without reading the
     // project, and the front hands off without having read it either.
-    let records = verify_engines()?;
+    let records = crate::engines::toolchain()?.records;
     let state = inspect_project_dependency_state(&InspectStateInput {
         from: from.clone(),
         explicit_path: manifest_path.clone(),

@@ -19,10 +19,11 @@
 //! (`Records::keep`), never before a hand-off. The erden-gate executable's pin cache (`pins/`) keys on path, size
 //! and mtime only and writes in place, so it is not reused here.
 //!
-//! The reasoner resolver also runs a known-answer self-test (a spawn of the reasoner) when the CLI inspects the
-//! toolchain for the lock. For a pinned binary that answer is itself pinned byte for byte, so once size and digest
-//! match it cannot fail except where the binary cannot run at all (a noexec mount, a missing loader). The front does
-//! not spawn it.
+//! Every command that needs the engines asks [`toolchain`], the one verification the front has: the CLI's
+//! `CurrentToolchain.inspect` (packages/contracts/src/lock/toolchain.ts), which also reads the reasoner resolver's
+//! known-answer fixture and runs its self-test (a spawn of the reasoner, src/engines/known_answer.rs). A missing or
+//! altered fixture, a wrong answer or a run past the deadline fails it, as it fails the CLI's, and the command hands
+//! off.
 
 use std::fs::{self, File};
 use std::io::{Read, Write};
@@ -39,7 +40,7 @@ use crate::session;
 pub mod known_answer;
 
 /// The reasoner and SHACL engine package directories the front holds to its pins, as [`verified`] finds them.
-pub fn packages() -> Option<[PathBuf; 2]> {
+fn packages() -> Option<[PathBuf; 2]> {
     engine_packages()
 }
 
@@ -295,9 +296,36 @@ fn records_directory() -> Option<PathBuf> {
     crate::dirs::state_directory().map(|state| state.join("engines"))
 }
 
+/// The toolchain [`toolchain`] verified: the resolvers and engine packages the Node.js CLI would load, and the
+/// records to keep once the command answers.
+pub struct Toolchain {
+    pub resolved: known_answer::Resolved,
+    pub records: Records,
+}
+
+/// `CurrentToolchain.inspect`, the CLI's toolchain inspection, with all of its checks: the resolvers and engine
+/// packages the Node.js CLI would load are the front's (`known_answer::resolved`); the reasoner resolver's known-answer
+/// fixture is the pinned one; both engines are the pinned binaries ([`verified`]); and the reasoner gives its pinned
+/// answer within its deadline (`known_answer::passes`). None when anything is not so: the CLI would then fail or the
+/// front cannot tell, and the command hands off. It writes nothing (the records are the caller's to keep once it
+/// answers), and it reads nothing of a project, so a command calls it before it reads one, where the CLI inspects the
+/// toolchain. This is the front's only engine verification: every command that needs the engines calls it.
+pub fn toolchain() -> Option<Toolchain> {
+    use crate::generated::known_answers::REASONER_KNOWN_ANSWER;
+    let resolved = known_answer::resolved()?;
+    known_answer::fixture(&resolved.reasoner_distribution, &REASONER_KNOWN_ANSWER)?;
+    let records = verified()?;
+    known_answer::passes(
+        &resolved.reasoner_package,
+        REASONER_PACKAGE.binary,
+        &REASONER_KNOWN_ANSWER,
+    )?;
+    Some(Toolchain { resolved, records })
+}
+
 /// Both engines are where the CLI would find them and are the pinned binaries; None when either is not. Nothing is
-/// written: the records to write are returned, for the caller to keep once it answers.
-pub fn verified() -> Option<Records> {
+/// written: the records to write are returned, for the caller to keep once it answers. Only [`toolchain`] calls it.
+fn verified() -> Option<Records> {
     let [reasoner, shacl] = engine_packages()?;
     let records = records_directory();
     let records = records.as_deref();

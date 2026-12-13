@@ -62,6 +62,32 @@ export function alterInPlace(path) {
 }
 
 export const FLAG = { ERDEN_FUTURE_FLAGS: 'nativeGate' };
+
+/** The reasoner resolver's known-answer request in a front's release (`distributions` from diff.mjs `engineTree`). */
+function knownAnswerFixture(distributions) {
+    return join(distributions.reasoner, 'fixtures/known-answer.request.json');
+}
+
+/**
+ * The toolchain's known-answer self-test failing for the front (native-cli/src/engines.rs `toolchain`), as variants of
+ * `base(variant)`, a case the front would otherwise answer: the reasoner resolver's fixture missing or altered in the
+ * front's release (the CLI keeps the checkout's, so it answers what the front hands it), and the reasoner giving a
+ * wrong answer (`wrongAnswer` in diff.mjs, on both sides, so the CLI fails its self-test too). The front hands off
+ * each, before it reads the project.
+ */
+export function knownAnswerCases(base) {
+    return [
+        {
+            ...base('reasoner known-answer fixture missing'),
+            frontEngines: (_packages, distributions) => rmSync(knownAnswerFixture(distributions)),
+        },
+        {
+            ...base('reasoner known-answer fixture altered'),
+            frontEngines: (_packages, distributions) => alterInPlace(knownAnswerFixture(distributions)),
+        },
+        { ...base('reasoner gives a wrong known answer'), frontEngines: () => {}, wrongAnswer: true },
+    ];
+}
 export const FLAG_OFF = { ERDEN_FUTURE_FLAGS: 'nativeGate=false' };
 
 /**

@@ -3,6 +3,7 @@
 import {
     alterShacl,
     installReplacedByFile,
+    knownAnswerCases,
     readOnlyProject,
     removeShacl,
     staleStage,
@@ -116,5 +117,9 @@ export const CASES = [
         'node',
         { frontEngines: removeShacl },
         staleStage,
+    ),
+    // The toolchain's known-answer self-test fails (helpers.mjs `knownAnswerCases`): the front hands off.
+    ...knownAnswerCases((variant) =>
+        stored(`install --offline, ${variant}`, 'installed', ['install', '--offline'], 'node'),
     ),
 ];

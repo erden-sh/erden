@@ -125,11 +125,11 @@ pub fn run(arguments: &CheckArguments) -> Option<Answer> {
         .config
         .as_deref()
         .map(|config| paths::resolve(&cwd, config));
-    // Hashing the engines is most of a check's time on a CPU without SHA extensions (about 50 ms for both on a laptop
-    // from 2017) when no recorded verification matches (src/engines.rs): it runs beside the project inspection, which
-    // only reads, and both finish before the gate starts.
+    // The toolchain verification (src/engines.rs), with its hashes and the reasoner's known answer, is most of a
+    // check's time when no recorded verification matches: it runs beside the project inspection, which only reads, and
+    // both finish before the gate starts.
     let (root, engines) = std::thread::scope(|scope| {
-        let engines = scope.spawn(engines::verified);
+        let engines = scope.spawn(engines::toolchain);
         let root = inspect::native_gate_project(&from, explicit.as_deref());
         (root, engines.join().ok().flatten())
     });
@@ -139,7 +139,7 @@ pub fn run(arguments: &CheckArguments) -> Option<Answer> {
         return None;
     }
     let root = project.root;
-    let records = engines?;
+    let records = engines?.records;
     let answer = gate(arguments, &root)?;
     // The front answers: only now may the engine verification records be written (src/engines.rs).
     crate::commands::install::common::commit(Some(records));

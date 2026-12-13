@@ -114,8 +114,8 @@ mod native {
     use crate::generated::store::{REASONER_SHA256, REASONER_VERSION, VALIDATOR_SHA256, VALIDATOR_VERSION};
 
     /// The lock toolchain `CurrentToolchain.inspect` gives when the bundled engines are the pinned ones: the generated
-    /// one. It reads nothing, so the read-only checks that decide between answering and handing off can use it; the
-    /// engines themselves are verified by [`verify_engines`], once the command has committed to answering.
+    /// one. It reads nothing; the engines themselves are verified by `crate::engines::toolchain`, which a command calls
+    /// first, before it reads the project (the records it returns go to [`commit`] once the command answers).
     pub fn pinned_toolchain() -> LockToolchain {
         LockToolchain {
             validator: LockToolRequirement {
@@ -129,18 +129,14 @@ mod native {
         }
     }
 
-    /// The rest of `CurrentToolchain.inspect`: the bundled engines are where and what the CLI expects (src/engines.rs).
-    /// It writes nothing, so it belongs to a command's decide phase: the command hands off if it fails (the Node.js CLI
-    /// then fails the same way), and passes the records to [`commit`] once it has decided to answer.
-    pub fn verify_engines() -> Option<crate::engines::Records> {
-        crate::engines::verified()
-    }
-
     /// The end of a command's decide phase, which only reads and may still hand the run off: from here the command
     /// answers. It writes the engine verification records, and gives the token every native-store API that writes,
     /// chmods, renames or deletes takes. This is the only place the token is made (clippy.toml).
     #[allow(clippy::disallowed_methods)]
     pub fn commit(records: Option<crate::engines::Records>) -> erden_store::commit::Committed {
+        // The CLI starts the session (and shows its first-run notice) before the command runs: before anything the
+        // command writes from here.
+        crate::session::begin_once();
         let committed = erden_store::commit::commit();
         if let Some(records) = records {
             records.keep(&committed);
