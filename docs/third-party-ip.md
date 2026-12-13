@@ -130,10 +130,15 @@ Anything else fails (`closure-unattributed`). A modified third-party file fails 
 
 **Licenses.** Each component's declared expression (or its resolution) is judged under its use. Then every file of
 the component, at any depth, is read (`release/third-party-ip/texts.mjs`), each with its own use: a package's bundled
-files are incorporated, its verbatim ones redistributed, the rest unused; a crate's files are used as the crate is
-when a dependent compiles them in (the directory of its library target, its build script, and what their sources
-`include!`, `include_str!`, `include_bytes!` or `#[path]`, and its build script names), unused otherwise (tests,
-benches, examples, documentation). A license file at the top or in a `licenses/` directory is the component's; one
+files (the esbuild metafile's inputs) are incorporated, its verbatim ones redistributed, the rest unused. A crate's
+files are used as the crate is when rustc compiles them in, unused otherwise: the evaluator runs `cargo check
+--release --locked --offline` of each shipped binary's workspace for its target (the front with the `--cfg` flags of
+its build record, failing closed on a toolchain that isn't the record's), and reads each crate's dep-info (`.d`),
+which lists every file it compiled, whatever `mod`, `#[path]`, `include!`, `include_str!` or `include_bytes!` (with
+`concat!` or not) brought in. A build script's inputs are its `rerun-if-changed` paths; one that declares none, or
+links a native library, has the whole package as input. What a build script generates (OUT_DIR) is read as the
+crate's too. A file the archive takes is read as text whatever its bytes. A license file at the top or in a
+`licenses/` directory is the component's; one
 beside other files (`src/unicode_tables/LICENSE-UNICODE`, `vendor/LICENSE`) is that directory's.
 
 - Complete terms are found by the SPDX template of each license the policy can select, and of the exceptions it
@@ -142,23 +147,23 @@ beside other files (`src/unicode_tables/LICENSE-UNICODE`, `vendor/LICENSE`) is t
   variable parts match their pattern, optional parts may be absent. Every selected license, the package's and each
   file's own, needs a file with its complete terms, and one of `licenseTexts.needsCopyright` (MIT, the BSDs, ISC,
   Zlib, Unicode-3.0) a copyright line among the license and notice files (`license-text-missing`).
-- Every license-like file (LICENSE\*, COPYING\*, NOTICE\*, COPYRIGHT\*, and what a `licenses/` directory holds), at
-  any depth, must be explained completely. The templates whose terms it holds explain their text, with what the
-  template may start and end with (the GNU GPL the LGPL-3.0 text carries is LGPL-3.0's, not a GPL text). A variable
-  part explains what it takes only when that is short and, for free text, states no condition. What's left is read
-  for license titles (`licenseTitles`, which names the banned families too: a GNU GPL text is GPL-3.0-only, so
-  banned), `LicenseRef-` identifiers and, in a short pointer file, the licenses it names; each is judged by class.
-  A file that is none of these fails as `license-unknown`, and so does any text left over that isn't an attribution
-  line, a reviewed pointer sentence (`licenseTexts.pointers`) or the words that name a license and point to it: an
-  added condition ("commercial use is prohibited"), an unknown license, prose about terms not named. An own license
+- Every license-like file (LICENSE\*, COPYING\*, NOTICE\*, COPYRIGHT\*, and what a `licenses/` directory holds, JSON
+  included), at any depth, must be explained completely, word for word. A word is explained only by a complete SPDX
+  template match, with what the template may start and end with (the GNU GPL the LGPL-3.0 text carries is
+  LGPL-3.0's, not a GPL text), where a variable part explains what it takes only when that is at most 120 characters
+  and one clause; by a line that is a bare copyright statement and nothing else (`Copyright (c) 2026 Example
+Authors`, but not one followed by another sentence, not even "All rights reserved."); or by a reviewed text: the
+  SHA-256 of exactly what the templates leave of the file (less bare copyright statements), normalized, listed in
+  `policy.json` `reviewedTexts`, each entry with its locations, its meaning and the date it was reviewed. One word
+  more is another text. Anything else fails as `license-unknown`. A title alone ("Mozilla Public License Version
+  2.0") explains nothing after it.
+- What's left of a license-like file is also read for license titles (`licenseTitles`, which names the banned
+  families too: a GNU GPL text is GPL-3.0-only, so banned), `LicenseRef-` identifiers and, in a short file, a notice
+  or JSON, the licenses it names; each is judged by class, and a refused one is the file's finding. An own license
   file (top level, else directly in `licenses/`) of licenses the declaration doesn't name contradicts it
   (`license-contradiction`); any other license text governs its material, so a conditional one there fails as
-  `copyleft-incorporated` when that material is incorporated. The text of an unselected alternative, known by its
-  title alone, isn't read further: it binds nothing the archive takes.
-- A NOTICE or COPYRIGHT file, at any depth, must ship. It's attribution prose, so it isn't explained word for word: the
-  licenses, titles and `LicenseRef-` identifiers it names are judged by class, and a line that states a condition
-  (must, shall, may not, prohibited, restricted, commercial, required, unless, ...) fails as `license-unknown`.
-- A license directory's JSON (PurRDF's `licenses/inventory.json`) is metadata: the licenses it names are judged.
+  `copyleft-incorporated` when that material is incorporated.
+- A NOTICE or COPYRIGHT file, at any depth, must ship, and is explained like any other.
 
 <!-- REUSE-IgnoreStart -->
 
@@ -173,7 +178,9 @@ Packages that publish no license file use the kept texts their policy names, eac
 `PROVENANCE.json` records with its source URL.
 
 **Notices.** For each component, the archive's own THIRD-PARTY-NOTICES must list it (`- name version:`). They must also
-carry each of its license, copyright and NOTICE files (Apache NOTICE included), compared by SHA-256.
+carry each of its license, copyright and NOTICE files (Apache NOTICE included), compared by SHA-256, and, for each
+license it selects, a file whose complete terms selected it, wherever that file is in the package (a `tests/LICENSE`
+that is its only MIT text ships too).
 
 - A missing license text or entry fails as `notice-license-missing`.
 - A missing NOTICE or copyright file fails as `notice-file-missing`.
