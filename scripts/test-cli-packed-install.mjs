@@ -7,7 +7,11 @@ import { fileURLToPath } from 'node:url';
 import { QUALIFIED_REASONER_ARTIFACTS, detectRuntime } from '../reasoner/distribution/src/index.js';
 
 import { packExactVersion } from './lib/exact-pack.mjs';
+import { isolateProcessHome } from './lib/isolated-home.mjs';
 import { cleanupTestTempRoot, makeTestTempRoot } from './lib/test-temp-root.mjs';
+
+// Run with a temporary home, so the CLI this script runs never touches this user's Erden store, caches or settings.
+isolateProcessHome();
 
 const workspaceRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const isWindows = process.platform === 'win32';

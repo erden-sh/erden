@@ -13,6 +13,14 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import { cacheRoot, hostTarget } from './engine-cache.mjs';
+import {
+    ISOLATED_HOME_VARIABLE,
+    changedEntries,
+    snapshotDirectories,
+    toolchainEnvironment,
+    userDirectoriesUnder,
+    userErdenDirectories,
+} from './lib/isolated-home.mjs';
 
 const repository = resolve(import.meta.dirname, '..');
 const TEMPORARY = '/mnt/fast/tmp';
@@ -279,7 +287,16 @@ function main() {
         process.exit(result.status ?? 1);
     }
     normalizeModes();
+    // Every step runs with a temporary home (scripts/lib/isolated-home.mjs), so no test reads or writes this user's
+    // Erden store, caches or configuration, or shares them with another gate. The guard at the end fails the run if
+    // they changed anyway; it can also catch an Erden the user ran during the gate, so a failure names the paths.
+    const real = userErdenDirectories(process.env);
+    const before = snapshotDirectories(real);
+    const home = mkdtempSync(join(TEMPORARY, 'erden-gate-home-'));
     const environment = { ...process.env, PATH: path, TMPDIR: TEMPORARY };
+    Object.assign(environment, toolchainEnvironment(environment, { pnpmStore: true }), userDirectoriesUnder(home), {
+        [ISOLATED_HOME_VARIABLE]: home,
+    });
     const scratch = mkdtempSync(join(TEMPORARY, 'erden-gate-'));
     const steps = mode === 'check' ? checkSteps() : testSteps({ scratch });
     environment.ERDEN_REASONER_BIN = join(repository, 'reasoner', 'source-build', hostTarget(), 'erden-reasoner');
@@ -296,6 +313,21 @@ function main() {
         }
     } finally {
         rmSync(scratch, { recursive: true, force: true });
+        try {
+            rmSync(home, { recursive: true, force: true, maxRetries: 3 });
+        } catch (error) {
+            process.stdout.write(`gate: could not remove the temporary home ${home}: ${String(error)}\n`);
+        }
+    }
+    const changed = changedEntries(before, snapshotDirectories(real));
+    if (changed.length > 0) {
+        process.stdout.write(
+            `\ngate: the user's Erden directories changed during the run:\n${changed
+                .slice(0, 20)
+                .map((entry) => `  ${entry}\n`)
+                .join('')}${changed.length > 20 ? `  and ${String(changed.length - 20)} more\n` : ''}`,
+        );
+        failures.push("the user's Erden directories left unchanged");
     }
     const seconds = Math.round((Date.now() - started) / 1000);
     if (failures.length > 0) {

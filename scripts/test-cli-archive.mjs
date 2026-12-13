@@ -32,6 +32,10 @@ import { RELEASE_PLATFORMS, hostPlatform } from '../release/lib/platforms.mjs';
 import { SEA_FUSE } from '../release/lib/sea.mjs';
 
 import { reasonerUnpinned, stalePinsAdvice } from './lib/engine-pins.mjs';
+import { isolateProcessHome } from './lib/isolated-home.mjs';
+
+// Run with a temporary home, so the CLI this script runs never touches this user's Erden store, caches or settings.
+isolateProcessHome();
 
 const root = resolve(import.meta.dirname, '..');
 const windows = process.platform === 'win32';
