@@ -1,11 +1,14 @@
 # Deliberate divergences of the native front
 
 The parity bar of `bench/cli/diff.mjs` is byte-identical to the Node.js CLI: standard output, standard error, the exit
-code, the project files and the state entries. A case may differ only when it is listed here, under a `## ` heading that
-is its exact case name, with why the difference is deliberate, who agreed to it, and what would remove it.
+code, the project files and the state entries. A case's standard output may differ only when it is listed here, under a
+`## ` heading that is its exact case name, with why the difference is deliberate, who agreed to it, and what would
+remove it. A listing exempts standard output only: every other difference (exit code, signal, standard error, files,
+state entries, engine records, a hand-off, the routing) still fails the case (bench/cli/verdict.mjs).
 
-`diff.mjs` reads the headings: a listed case that differs is reported as `DIVERGES` and does not fail the run; a listed
-case that is identical, or a heading that names no case, fails it. Keep the list short and sorted by case name.
+`diff.mjs` reads the headings: a listed case whose standard output differs, and nothing else, is reported as `DIVERGES`
+and does not fail the run; a listed case that is identical, or a heading that names no case, fails it. Keep the list
+short and sorted by case name.
 
 <!-- Example (not a heading, so not read):
 ## <exact case name>

@@ -31,9 +31,12 @@
 // front reads files of that installation (the engine resolvers' known-answer fixtures, native-cli/src/engines/
 // known_answer.rs) without running it. The cases marked `node` and the session cases run as without it.
 //
-// A case with `unordered: true` is a query whose answer has no order (no ORDER BY): its standard output must hold the
-// same rows, in any order. SPARQL JSON results compare their head exactly and their bindings as a multiset; any other
-// output compares its first line (the header) exactly and its other lines as a multiset.
+// A case with `unordered: '<format>'` (csv, tsv, sparql-json or table) is a query whose answer has no order (no ORDER
+// BY): its standard output is parsed in that format and must hold the same records, in any order, with everything else
+// byte-identical (bench/cli/unordered.mjs; an output that does not parse is compared byte for byte).
+//
+// A case listed in bench/cli/divergences.md may differ only in its standard output (bench/cli/verdict.mjs): a
+// hand-off, the exit code, standard error, files and every other check still fail it.
 //
 // The session cases run the front from a release layout (`<root>/bin/erden`, with a stub `<root>/lib/erden-node` that
 // records how it was started, and the engine packages under `lib/node_modules`) against bench/cli/session-reference.mjs,
@@ -64,6 +67,8 @@ import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
 import { FIXTURES, GATE, REPO, sha256 } from './helpers.mjs';
+import { sameUnordered, UNORDERED_FORMATS } from './unordered.mjs';
+import { settle, StdoutDifference } from './verdict.mjs';
 
 const BIN = join(REPO, 'apps/cli/dist/bin.js');
 
@@ -111,6 +116,11 @@ for (const file of readdirSync(CASE_DIRECTORY)
             throw new Error(`two cases are named ${JSON.stringify(name)}`);
         }
         names.add(name);
+    }
+    for (const { name, unordered } of CASES) {
+        if (unordered !== undefined && !UNORDERED_FORMATS.includes(unordered)) {
+            throw new Error(`${JSON.stringify(name)}: unordered must be one of ${UNORDERED_FORMATS.join(', ')}`);
+        }
     }
     const areas = new Set([...CASES, ...SESSION_CASES].map(({ area }) => area));
     for (const name of values.only ?? []) {
@@ -357,34 +367,7 @@ function run(argv, args, { env, cwd, tty = false }) {
 const NODE = [process.execPath, BIN];
 const FRONT = [resolve(values.front)];
 
-/** Byte order of two strings' UTF-8 encodings. */
-function byteOrder(left, right) {
-    return Buffer.compare(Buffer.from(left, 'utf8'), Buffer.from(right, 'utf8'));
-}
-
-/**
- * The canonical form of an unordered query answer (`unordered: true`): SPARQL JSON results as their head and their
- * sorted bindings; any other text as its first line and its other lines sorted.
- */
-function unorderedForm(buffer) {
-    const text = buffer.toString('utf8');
-    let results;
-    try {
-        results = JSON.parse(text);
-    } catch {
-        results = undefined;
-    }
-    if (results !== null && typeof results === 'object' && Array.isArray(results.results?.bindings)) {
-        return JSON.stringify([
-            sortedJson(results.head),
-            results.results.bindings.map((binding) => sortedJson(binding)).sort(byteOrder),
-        ]);
-    }
-    const [header, ...rows] = text.split('\n');
-    return JSON.stringify([header, rows.sort(byteOrder)]);
-}
-
-function compare(label, left, right, failures, unordered = false) {
+function compare(label, left, right, failures, unordered = undefined) {
     for (const key of ['status', 'signal']) {
         if (left[key] !== right[key]) {
             failures.push(`${label}: ${key} ${String(left[key])} != ${String(right[key])}`);
@@ -392,12 +375,12 @@ function compare(label, left, right, failures, unordered = false) {
     }
     for (const key of ['stdout', 'stderr']) {
         const same =
-            left[key].equals(right[key]) ||
-            (unordered && key === 'stdout' && unorderedForm(left[key]) === unorderedForm(right[key]));
+            unordered !== undefined && key === 'stdout'
+                ? sameUnordered(left[key], right[key], unordered)
+                : left[key].equals(right[key]);
         if (!same) {
-            failures.push(
-                `${label}: ${key} differs\n  node : ${left[key].toString('utf8').slice(0, 400)}\n  front: ${right[key].toString('utf8').slice(0, 400)}`,
-            );
+            const text = `${label}: ${key} differs\n  node : ${left[key].toString('utf8').slice(0, 400)}\n  front: ${right[key].toString('utf8').slice(0, 400)}`;
+            failures.push(key === 'stdout' ? new StdoutDifference(text) : text);
         }
     }
 }
@@ -524,17 +507,9 @@ function triedHandOff(result) {
 
 const failures = [];
 const lines = [];
-/** A case's verdict: `same`, `DIFF` (its failures count), or `DIVERGES` for a listed divergence that still differs. */
-function settle(testCase, caseFailures) {
-    if (!DIVERGENCES.has(testCase.name)) {
-        failures.push(...caseFailures);
-        return caseFailures.length === 0 ? 'same' : 'DIFF';
-    }
-    if (caseFailures.length === 0) {
-        failures.push(`${testCase.name}: listed in bench/cli/divergences.md but identical; remove it from the list`);
-        return 'DIFF';
-    }
-    return 'DIVERGES';
+/** A case's verdict (bench/cli/verdict.mjs): `same`, `DIFF`, or `DIVERGES` for a listed divergence. */
+function verdict(testCase, caseFailures) {
+    return settle(testCase.name, caseFailures, DIVERGENCES.has(testCase.name), failures);
 }
 for (const testCase of selected) {
     const root = join(SCRATCH, 'case');
@@ -542,13 +517,7 @@ for (const testCase of selected) {
     const front = side(testCase, FRONT, NODE, root);
     const caseFailures = [];
     node.runs.forEach((run, index) =>
-        compare(
-            `${testCase.name} #${String(index + 1)}`,
-            run,
-            front.runs[index],
-            caseFailures,
-            testCase.unordered === true,
-        ),
+        compare(`${testCase.name} #${String(index + 1)}`, run, front.runs[index], caseFailures, testCase.unordered),
     );
     if (front.noHandOff && front.runs.some(triedHandOff)) {
         caseFailures.push(`${testCase.name}: the front tried to start the Node.js CLI in a --no-hand-off case`);
@@ -586,7 +555,9 @@ for (const testCase of selected) {
     if (answered !== testCase.expect) {
         caseFailures.push(`${testCase.name}: the front answered as ${answered}, expected ${testCase.expect}`);
     }
-    lines.push(`${settle(testCase, caseFailures)}\t${answered}\texit ${String(node.runs[0].status)}\t${testCase.name}`);
+    lines.push(
+        `${verdict(testCase, caseFailures)}\t${answered}\texit ${String(node.runs[0].status)}\t${testCase.name}`,
+    );
 }
 
 // Session cases: a release layout for the front, the reference session for Node.js.
@@ -736,7 +707,7 @@ for (const testCase of selectedSessions) {
     }
     const jobCount = outcomes.front.jobs.split('\n').filter((line) => line.startsWith('{')).length;
     lines.push(
-        `${settle(testCase, caseFailures)}\tsession, ${String(jobCount)} job(s)\texit ${String(outcomes.node.results.at(-1).status)}\t${testCase.name}`,
+        `${verdict(testCase, caseFailures)}\tsession, ${String(jobCount)} job(s)\texit ${String(outcomes.node.results.at(-1).status)}\t${testCase.name}`,
     );
 }
 

@@ -13,7 +13,7 @@ const SERVICE = 'SELECT * WHERE { SERVICE <https://example.invalid/sparql> { ?s 
 // The registry's query language refuses an unbounded property path; the local engine answers it.
 const PATH = `${PREFIX}SELECT ?caller ?callee WHERE { ?caller gate:calls+ ?callee } ORDER BY ?caller ?callee\n`;
 // No ORDER BY: the rows may come in another order on each side (native-query/DIVERGENCES.md 1), so the cases that
-// run these compare them as unordered answers (`unordered: true` in diff.mjs).
+// run these compare them as unordered answers (`unordered` in diff.mjs).
 const GROUPS = 'SELECT ?type (COUNT(?s) AS ?n) WHERE { ?s a ?type } GROUP BY ?type\n';
 const PREDICATES = 'SELECT ?p (COUNT(*) AS ?n) (SAMPLE(?o) AS ?any) WHERE { ?s ?p ?o } GROUP BY ?p\n';
 const CLOSURE = 'SELECT * WHERE { ?s (!<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>)* ?o }\n';
@@ -248,28 +248,28 @@ export const CASES = [
         prepare: query(GROUPS),
         args: [...ASSERTED, '--csv'],
         expect: 'native',
-        unordered: true,
+        unordered: 'csv',
     },
     {
         name: 'query group by unordered sparql-json',
         prepare: query(PREDICATES),
         args: [...ASSERTED, '--sparql-json'],
         expect: 'native',
-        unordered: true,
+        unordered: 'sparql-json',
     },
     {
         name: 'query group by unordered table',
         prepare: query(PREDICATES),
         args: ASSERTED,
         expect: 'native',
-        unordered: true,
+        unordered: 'table',
     },
     {
         name: 'query closure unordered tsv',
         prepare: query(CLOSURE),
         args: [...ASSERTED, '--tsv'],
         expect: 'native',
-        unordered: true,
+        unordered: 'tsv',
     },
     {
         name: 'query datetime duration sums csv',
