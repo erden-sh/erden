@@ -827,8 +827,12 @@ fn build_report(
         prov.and_then(|saved| saved.value["ontologySha"].as_str()) == Some(ontology_sha.as_str());
     let shapes_bytes_same =
         prov.and_then(|saved| saved.value["shapesSha"].as_str()) == Some(shapes_sha.as_str());
+    // The check labels an ontology's blank nodes per source, apart from n3's process-wide counter
+    // that numbers the shapes' blank nodes in the report: the ontology does not advance it.
+    let mut ontology_blanks = 0u32;
+    let loaded_ontology =
+        load_ontology_files(project, prov, ontology_bytes_same, &mut ontology_blanks)?;
     let mut blanks = 0u32;
-    let loaded_ontology = load_ontology_files(project, prov, ontology_bytes_same, &mut blanks)?;
     ph("p_load_files");
     let ontology = loaded_ontology.triples;
     let ontology_files = loaded_ontology.files;
@@ -2736,8 +2740,7 @@ fn load_ontology_files<'a>(
                 .and_then(|map| map.get(&file.name))
                 .and_then(Value::as_str)
                 == Some(file.sha.as_str());
-        // A stored blank label is the label of an earlier parse, and reusing it would leave the
-        // blank counter behind the check's: a file with blank nodes is parsed again.
+        // A file with blank nodes is parsed again: its stored labels come from an earlier parse.
         let stored = by_file.get(file.name.as_str()).filter(|stored| {
             !stored.iter().any(|item| {
                 is_blank(&item.triple.subject) || is_blank(&item.triple.object)
