@@ -566,3 +566,42 @@ test(
         });
     },
 );
+
+test(
+    'a shared location that reaches the Erden directories through a symbolic link is refused',
+    { skip: process.platform === 'win32' },
+    () => {
+        const base = mkdtempSync(join(tmpdir(), 'erden-isolation-link-'));
+        try {
+            const home = join(base, 'home');
+            const config = join(home, '.config', 'erden');
+            mkdirSync(config, { recursive: true });
+            // A link outside the home that leads to it, and a report path through the link that does not exist yet.
+            symlinkSync(home, join(base, 'alias'));
+            const report = join(base, 'alias', '.config', 'erden', 'timing.json');
+            const options = { home, platform: 'linux', cacheRoot: join(base, 'tools'), create: false };
+            assert.throws(
+                () => testEnvironment({ ERDEN_REASONER_TIMING_REPORT: report }, options),
+                /ERDEN_REASONER_TIMING_REPORT=.* is in the user's Erden directories/u,
+            );
+            // A linked home: the Erden directory named through the link, the report through the real path.
+            symlinkSync(home, join(base, 'linked-home'));
+            assert.throws(
+                () =>
+                    testEnvironment(
+                        { ERDEN_REASONER_TIMING_REPORT: join(home, '.config', 'erden', 'timing.json') },
+                        { ...options, home: join(base, 'linked-home') },
+                    ),
+                /ERDEN_REASONER_TIMING_REPORT=.* is in the user's Erden directories/u,
+            );
+            // A location outside every Erden directory is kept.
+            const outside = join(base, 'reports', 'timing.json');
+            assert.equal(
+                testEnvironment({ ERDEN_REASONER_TIMING_REPORT: outside }, options).ERDEN_REASONER_TIMING_REPORT,
+                outside,
+            );
+        } finally {
+            rmSync(base, { recursive: true, force: true });
+        }
+    },
+);

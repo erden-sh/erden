@@ -236,6 +236,7 @@ export function testEnvironment(
         keep = [],
         kind = pathKind,
         create = true,
+        realLocation = existingRealLocation,
     } = {},
 ) {
     const paths = platform === 'win32' ? win32 : posix;
@@ -264,7 +265,12 @@ export function testEnvironment(
     for (const location of SHARED_LOCATIONS) {
         const value = read(location.name);
         if (value !== undefined) {
-            result[location.name] = sharedLocation(location, value, { paths, kind, protectedDirectories });
+            result[location.name] = sharedLocation(location, value, {
+                paths,
+                kind,
+                protectedDirectories,
+                realLocation,
+            });
             continue;
         }
         const fallback = location.fallback?.({ source: read, home, paths });
@@ -298,7 +304,7 @@ export function testEnvironment(
 }
 
 /** A kept location's value, resolved, after checking it as SHARED_LOCATIONS says. */
-function sharedLocation({ name, kind: expected, command }, value, { paths, kind, protectedDirectories }) {
+function sharedLocation({ name, kind: expected, command }, value, { paths, kind, protectedDirectories, realLocation }) {
     if (command === true && /^[\w.-]+$/u.test(value)) {
         return value;
     }
@@ -315,10 +321,45 @@ function sharedLocation({ name, kind: expected, command }, value, { paths, kind,
     if (expected !== undefined && kind(resolved) !== expected) {
         refuse(`is not an existing ${expected}`);
     }
-    if (protectedDirectories.some((directory) => isInside(resolved, directory, paths))) {
+    // Lexically, and again with symbolic links resolved on both sides: a link elsewhere that leads into an Erden
+    // directory (or an Erden directory reached through a linked home) names the same files.
+    const real = realLocation(resolved, paths);
+    if (
+        protectedDirectories.some(
+            (directory) =>
+                isInside(resolved, directory, paths) ||
+                isInside(real, directory, paths) ||
+                isInside(real, realLocation(directory, paths), paths),
+        )
+    ) {
         refuse("is in the user's Erden directories");
     }
     return resolved;
+}
+
+/**
+ * `path` with every symbolic link resolved: the real path of its longest existing ancestor, followed by the components
+ * that do not exist yet (a report a run is about to write). A link created after this check is not seen; the check
+ * guards against a location that already leads into the user's Erden directories.
+ */
+export function existingRealLocation(path, paths = process.platform === 'win32' ? win32 : posix) {
+    const missing = [];
+    let current = path;
+    for (;;) {
+        try {
+            return paths.join(realpathSync(current), ...missing.reverse());
+        } catch (error) {
+            if (error?.code !== 'ENOENT' && error?.code !== 'ENOTDIR') {
+                throw error;
+            }
+        }
+        const parent = paths.dirname(current);
+        if (parent === current) {
+            return path;
+        }
+        missing.push(paths.basename(current));
+        current = parent;
+    }
 }
 
 /** Reads a variable of `source` by name; on Windows, whatever its case, as Windows itself does. */
