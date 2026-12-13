@@ -882,7 +882,7 @@
                 },
                 {
                     "name": "erden:selected-licenses",
-                    "value": "MIT"
+                    "value": "Apache-2.0"
                 }
             ]
         }

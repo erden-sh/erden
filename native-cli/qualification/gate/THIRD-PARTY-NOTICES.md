@@ -92,15 +92,15 @@ The crates of the native front `erden` (native-cli/) for `x86_64-unknown-linux-g
 
 - generic-array 0.14.7: declared `MIT`; selected `MIT`; licenses/ad4fcfaf8d5b12b97409c137a03d4a4e4b21024c65c54f976cc3b609c1bd5b0f.txt (LICENSE, sha256:ad4fcfaf8d5b12b97409c137a03d4a4e4b21024c65c54f976cc3b609c1bd5b0f)
 
-- geo-traits 0.3.0: declared `MIT OR Apache-2.0`; selected `MIT`; licenses/9800c7b299299d54e69b1c3fa6e60131a8db33c0fbf136ac6e08c61f10d0fe4e.txt (MIT.txt, sha256:9800c7b299299d54e69b1c3fa6e60131a8db33c0fbf136ac6e08c61f10d0fe4e)
+- geo-traits 0.3.0: declared `MIT OR Apache-2.0`; selected `MIT`; licenses/a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2.txt (LICENSE-APACHE, sha256:a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2), licenses/2f8267b247fd81e9555a2e196e119a5b341bcae21011cd93985c312f1312f727.txt (LICENSE-MIT, sha256:2f8267b247fd81e9555a2e196e119a5b341bcae21011cd93985c312f1312f727)
 
-- geo-types 0.7.19: declared `MIT OR Apache-2.0`; selected `MIT`; licenses/9800c7b299299d54e69b1c3fa6e60131a8db33c0fbf136ac6e08c61f10d0fe4e.txt (MIT.txt, sha256:9800c7b299299d54e69b1c3fa6e60131a8db33c0fbf136ac6e08c61f10d0fe4e)
+- geo-types 0.7.19: declared `MIT OR Apache-2.0`; selected `MIT`; licenses/a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2.txt (LICENSE-APACHE, sha256:a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2), licenses/2f8267b247fd81e9555a2e196e119a5b341bcae21011cd93985c312f1312f727.txt (LICENSE-MIT, sha256:2f8267b247fd81e9555a2e196e119a5b341bcae21011cd93985c312f1312f727)
 
-- geo 0.31.0: declared `MIT OR Apache-2.0`; selected `MIT`; licenses/9800c7b299299d54e69b1c3fa6e60131a8db33c0fbf136ac6e08c61f10d0fe4e.txt (MIT.txt, sha256:9800c7b299299d54e69b1c3fa6e60131a8db33c0fbf136ac6e08c61f10d0fe4e)
+- geo 0.31.0: declared `MIT OR Apache-2.0`; selected `MIT`; licenses/a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2.txt (LICENSE-APACHE, sha256:a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2), licenses/2f8267b247fd81e9555a2e196e119a5b341bcae21011cd93985c312f1312f727.txt (LICENSE-MIT, sha256:2f8267b247fd81e9555a2e196e119a5b341bcae21011cd93985c312f1312f727)
 
 - geographiclib-rs 0.2.7: declared `MIT`; selected `MIT`; licenses/feb87a2e0c305de3464cc44077da5393c52d8ca6362d37427157d04ec6f4510d.txt (LICENSE, sha256:feb87a2e0c305de3464cc44077da5393c52d8ca6362d37427157d04ec6f4510d)
 
-- geojson 1.0.0: declared `MIT/Apache-2.0`; selected `MIT`; licenses/a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2.txt (LICENSE-APACHE, sha256:a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2), licenses/0621878e61f0d0fda054bcbe02df75192c28bde1ecc8289cbd86aeba2dd72720.txt (LICENSE-MIT, sha256:0621878e61f0d0fda054bcbe02df75192c28bde1ecc8289cbd86aeba2dd72720)
+- geojson 1.0.0: declared `MIT/Apache-2.0`; selected `Apache-2.0`; licenses/a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2.txt (LICENSE-APACHE, sha256:a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2), licenses/0621878e61f0d0fda054bcbe02df75192c28bde1ecc8289cbd86aeba2dd72720.txt (LICENSE-MIT, sha256:0621878e61f0d0fda054bcbe02df75192c28bde1ecc8289cbd86aeba2dd72720)
 
 - getrandom 0.3.4: declared `MIT OR Apache-2.0`; selected `MIT`; licenses/aaff376532ea30a0cd5330b9502ad4a4c8bf769c539c87ffe78819d188a18ebf.txt (LICENSE-APACHE, sha256:aaff376532ea30a0cd5330b9502ad4a4c8bf769c539c87ffe78819d188a18ebf), licenses/29e9fe5074bd27e0e5d5d110394fbbcd841baee2651a3c4b4560a632702cede4.txt (LICENSE-MIT, sha256:29e9fe5074bd27e0e5d5d110394fbbcd841baee2651a3c4b4560a632702cede4)
 
@@ -134,7 +134,7 @@ The crates of the native front `erden` (native-cli/) for `x86_64-unknown-linux-g
 
 - i_key_sort 0.6.0: declared `MIT`; selected `MIT`; licenses/47e00f18b265d350a2860d3899f17dd1c7689b966545e929df8ffa7033f5acdc.txt (LICENSE, sha256:47e00f18b265d350a2860d3899f17dd1c7689b966545e929df8ffa7033f5acdc)
 
-- i_overlay 4.0.7: declared `MIT`; selected `MIT`; licenses/9800c7b299299d54e69b1c3fa6e60131a8db33c0fbf136ac6e08c61f10d0fe4e.txt (MIT.txt, sha256:9800c7b299299d54e69b1c3fa6e60131a8db33c0fbf136ac6e08c61f10d0fe4e)
+- i_overlay 4.0.7: declared `MIT`; selected `MIT`; licenses/260cc580f53a756821a0f35475e2cd6da790f8fed0efc058252fe1bed8f2689e.txt (LICENSE, sha256:260cc580f53a756821a0f35475e2cd6da790f8fed0efc058252fe1bed8f2689e)
 
 - i_shape 1.14.0: declared `MIT`; selected `MIT`; licenses/260cc580f53a756821a0f35475e2cd6da790f8fed0efc058252fe1bed8f2689e.txt (LICENSE, sha256:260cc580f53a756821a0f35475e2cd6da790f8fed0efc058252fe1bed8f2689e)
 
@@ -164,27 +164,27 @@ The crates of the native front `erden` (native-cli/) for `x86_64-unknown-linux-g
 
 - once_cell 1.21.4: declared `MIT OR Apache-2.0`; selected `MIT`; licenses/a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2.txt (LICENSE-APACHE, sha256:a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2), licenses/23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3.txt (LICENSE-MIT, sha256:23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3)
 
-- oxigraph 0.5.9: declared `MIT OR Apache-2.0`; selected `MIT`; licenses/9800c7b299299d54e69b1c3fa6e60131a8db33c0fbf136ac6e08c61f10d0fe4e.txt (MIT.txt, sha256:9800c7b299299d54e69b1c3fa6e60131a8db33c0fbf136ac6e08c61f10d0fe4e)
+- oxigraph 0.5.9: declared `MIT OR Apache-2.0`; selected `MIT`; licenses/a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2.txt (LICENSE-APACHE, sha256:a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2), licenses/1f4f6736adc52ebfda18bb84947e0ef492bd86a408c0e83872efb75ed5e02838.txt (LICENSE-MIT, sha256:1f4f6736adc52ebfda18bb84947e0ef492bd86a408c0e83872efb75ed5e02838)
 
 - oxilangtag 0.1.6: declared `MIT`; selected `MIT`; licenses/3fe41c99abc306c2cd34a9365b1810035ae93335ebf4736c0240b469b3f410eb.txt (LICENSE, sha256:3fe41c99abc306c2cd34a9365b1810035ae93335ebf4736c0240b469b3f410eb)
 
 - oxiri 0.2.11: declared `MIT OR Apache-2.0`; selected `MIT`; licenses/a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2.txt (LICENSE-APACHE, sha256:a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2), licenses/1f4f6736adc52ebfda18bb84947e0ef492bd86a408c0e83872efb75ed5e02838.txt (LICENSE-MIT, sha256:1f4f6736adc52ebfda18bb84947e0ef492bd86a408c0e83872efb75ed5e02838)
 
-- oxjsonld 0.2.5: declared `MIT OR Apache-2.0`; selected `MIT`; licenses/9800c7b299299d54e69b1c3fa6e60131a8db33c0fbf136ac6e08c61f10d0fe4e.txt (MIT.txt, sha256:9800c7b299299d54e69b1c3fa6e60131a8db33c0fbf136ac6e08c61f10d0fe4e)
+- oxjsonld 0.2.5: declared `MIT OR Apache-2.0`; selected `MIT`; licenses/a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2.txt (LICENSE-APACHE, sha256:a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2), licenses/1f4f6736adc52ebfda18bb84947e0ef492bd86a408c0e83872efb75ed5e02838.txt (LICENSE-MIT, sha256:1f4f6736adc52ebfda18bb84947e0ef492bd86a408c0e83872efb75ed5e02838)
 
-- oxrdf 0.3.3: declared `MIT OR Apache-2.0`; selected `MIT`; licenses/9800c7b299299d54e69b1c3fa6e60131a8db33c0fbf136ac6e08c61f10d0fe4e.txt (MIT.txt, sha256:9800c7b299299d54e69b1c3fa6e60131a8db33c0fbf136ac6e08c61f10d0fe4e)
+- oxrdf 0.3.3: declared `MIT OR Apache-2.0`; selected `MIT`; licenses/a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2.txt (LICENSE-APACHE, sha256:a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2), licenses/1f4f6736adc52ebfda18bb84947e0ef492bd86a408c0e83872efb75ed5e02838.txt (LICENSE-MIT, sha256:1f4f6736adc52ebfda18bb84947e0ef492bd86a408c0e83872efb75ed5e02838)
 
-- oxrdfio 0.2.5: declared `MIT OR Apache-2.0`; selected `MIT`; licenses/9800c7b299299d54e69b1c3fa6e60131a8db33c0fbf136ac6e08c61f10d0fe4e.txt (MIT.txt, sha256:9800c7b299299d54e69b1c3fa6e60131a8db33c0fbf136ac6e08c61f10d0fe4e)
+- oxrdfio 0.2.5: declared `MIT OR Apache-2.0`; selected `MIT`; licenses/a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2.txt (LICENSE-APACHE, sha256:a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2), licenses/1f4f6736adc52ebfda18bb84947e0ef492bd86a408c0e83872efb75ed5e02838.txt (LICENSE-MIT, sha256:1f4f6736adc52ebfda18bb84947e0ef492bd86a408c0e83872efb75ed5e02838)
 
-- oxrdfxml 0.2.3: declared `MIT OR Apache-2.0`; selected `MIT`; licenses/9800c7b299299d54e69b1c3fa6e60131a8db33c0fbf136ac6e08c61f10d0fe4e.txt (MIT.txt, sha256:9800c7b299299d54e69b1c3fa6e60131a8db33c0fbf136ac6e08c61f10d0fe4e)
+- oxrdfxml 0.2.3: declared `MIT OR Apache-2.0`; selected `MIT`; licenses/a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2.txt (LICENSE-APACHE, sha256:a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2), licenses/1f4f6736adc52ebfda18bb84947e0ef492bd86a408c0e83872efb75ed5e02838.txt (LICENSE-MIT, sha256:1f4f6736adc52ebfda18bb84947e0ef492bd86a408c0e83872efb75ed5e02838)
 
-- oxsdatatypes 0.2.2: declared `MIT OR Apache-2.0`; selected `MIT`; licenses/9800c7b299299d54e69b1c3fa6e60131a8db33c0fbf136ac6e08c61f10d0fe4e.txt (MIT.txt, sha256:9800c7b299299d54e69b1c3fa6e60131a8db33c0fbf136ac6e08c61f10d0fe4e)
+- oxsdatatypes 0.2.2: declared `MIT OR Apache-2.0`; selected `MIT`; licenses/a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2.txt (LICENSE-APACHE, sha256:a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2), licenses/1f4f6736adc52ebfda18bb84947e0ef492bd86a408c0e83872efb75ed5e02838.txt (LICENSE-MIT, sha256:1f4f6736adc52ebfda18bb84947e0ef492bd86a408c0e83872efb75ed5e02838)
 
-- oxttl 0.2.3: declared `MIT OR Apache-2.0`; selected `MIT`; licenses/9800c7b299299d54e69b1c3fa6e60131a8db33c0fbf136ac6e08c61f10d0fe4e.txt (MIT.txt, sha256:9800c7b299299d54e69b1c3fa6e60131a8db33c0fbf136ac6e08c61f10d0fe4e)
+- oxttl 0.2.3: declared `MIT OR Apache-2.0`; selected `MIT`; licenses/a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2.txt (LICENSE-APACHE, sha256:a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2), licenses/1f4f6736adc52ebfda18bb84947e0ef492bd86a408c0e83872efb75ed5e02838.txt (LICENSE-MIT, sha256:1f4f6736adc52ebfda18bb84947e0ef492bd86a408c0e83872efb75ed5e02838)
 
 - parking_lot_core 0.9.12: declared `MIT OR Apache-2.0`; selected `MIT`; licenses/a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2.txt (LICENSE-APACHE, sha256:a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2), licenses/c9a75f18b9ab2927829a208fc6aa2cf4e63b8420887ba29cdb265d6619ae82d5.txt (LICENSE-MIT, sha256:c9a75f18b9ab2927829a208fc6aa2cf4e63b8420887ba29cdb265d6619ae82d5)
 
-- pdqselect 0.1.0: declared `Apache-2.0/MIT`; selected `MIT`; licenses/9800c7b299299d54e69b1c3fa6e60131a8db33c0fbf136ac6e08c61f10d0fe4e.txt (MIT.txt, sha256:9800c7b299299d54e69b1c3fa6e60131a8db33c0fbf136ac6e08c61f10d0fe4e)
+- pdqselect 0.1.0: declared `Apache-2.0/MIT`; selected `Apache-2.0`; licenses/cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30.txt (LICENSE-APACHE, sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30)
 
 - peg-runtime 0.8.6: declared `MIT`; selected `MIT`; licenses/c5a7eb83ebc1223b53b073480fbbb2af9d7d4f3a23853ae5812b04f3f7d99e3e.txt (LICENSE, sha256:c5a7eb83ebc1223b53b073480fbbb2af9d7d4f3a23853ae5812b04f3f7d99e3e)
 
@@ -264,15 +264,15 @@ The crates of the native front `erden` (native-cli/) for `x86_64-unknown-linux-g
 
 - roxmltree 0.20.0: declared `MIT OR Apache-2.0`; selected `MIT`; licenses/a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2.txt (LICENSE-APACHE, sha256:a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2), licenses/fffe218c1e349e1d482a05677f2ce850502f88298174d77f6ac7c04821db7899.txt (LICENSE-MIT, sha256:fffe218c1e349e1d482a05677f2ce850502f88298174d77f6ac7c04821db7899)
 
-- rstar 0.10.0: declared `MIT OR Apache-2.0`; selected `MIT`; licenses/9800c7b299299d54e69b1c3fa6e60131a8db33c0fbf136ac6e08c61f10d0fe4e.txt (MIT.txt, sha256:9800c7b299299d54e69b1c3fa6e60131a8db33c0fbf136ac6e08c61f10d0fe4e)
+- rstar 0.10.0: declared `MIT OR Apache-2.0`; selected `MIT`; licenses/a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2.txt (LICENSE-APACHE, sha256:a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2), licenses/9b3a76c27bac8f3e0ff2d1f64f65941c50310ae3ff69318cea230bd4a36822c5.txt (LICENSE-MIT, sha256:9b3a76c27bac8f3e0ff2d1f64f65941c50310ae3ff69318cea230bd4a36822c5)
 
-- rstar 0.11.0: declared `MIT OR Apache-2.0`; selected `MIT`; licenses/9800c7b299299d54e69b1c3fa6e60131a8db33c0fbf136ac6e08c61f10d0fe4e.txt (MIT.txt, sha256:9800c7b299299d54e69b1c3fa6e60131a8db33c0fbf136ac6e08c61f10d0fe4e)
+- rstar 0.11.0: declared `MIT OR Apache-2.0`; selected `MIT`; licenses/a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2.txt (LICENSE-APACHE, sha256:a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2), licenses/9b3a76c27bac8f3e0ff2d1f64f65941c50310ae3ff69318cea230bd4a36822c5.txt (LICENSE-MIT, sha256:9b3a76c27bac8f3e0ff2d1f64f65941c50310ae3ff69318cea230bd4a36822c5)
 
-- rstar 0.12.2: declared `MIT OR Apache-2.0`; selected `MIT`; licenses/9800c7b299299d54e69b1c3fa6e60131a8db33c0fbf136ac6e08c61f10d0fe4e.txt (MIT.txt, sha256:9800c7b299299d54e69b1c3fa6e60131a8db33c0fbf136ac6e08c61f10d0fe4e)
+- rstar 0.12.2: declared `MIT OR Apache-2.0`; selected `MIT`; licenses/a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2.txt (LICENSE-APACHE, sha256:a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2), licenses/9b3a76c27bac8f3e0ff2d1f64f65941c50310ae3ff69318cea230bd4a36822c5.txt (LICENSE-MIT, sha256:9b3a76c27bac8f3e0ff2d1f64f65941c50310ae3ff69318cea230bd4a36822c5)
 
-- rstar 0.8.4: declared `MIT/Apache-2.0`; selected `MIT`; licenses/9800c7b299299d54e69b1c3fa6e60131a8db33c0fbf136ac6e08c61f10d0fe4e.txt (MIT.txt, sha256:9800c7b299299d54e69b1c3fa6e60131a8db33c0fbf136ac6e08c61f10d0fe4e)
+- rstar 0.8.4: declared `MIT/Apache-2.0`; selected `Apache-2.0`; licenses/a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2.txt (LICENSE-APACHE, sha256:a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2), licenses/9b3a76c27bac8f3e0ff2d1f64f65941c50310ae3ff69318cea230bd4a36822c5.txt (LICENSE-MIT, sha256:9b3a76c27bac8f3e0ff2d1f64f65941c50310ae3ff69318cea230bd4a36822c5)
 
-- rstar 0.9.3: declared `MIT/Apache-2.0`; selected `MIT`; licenses/9800c7b299299d54e69b1c3fa6e60131a8db33c0fbf136ac6e08c61f10d0fe4e.txt (MIT.txt, sha256:9800c7b299299d54e69b1c3fa6e60131a8db33c0fbf136ac6e08c61f10d0fe4e)
+- rstar 0.9.3: declared `MIT/Apache-2.0`; selected `Apache-2.0`; licenses/a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2.txt (LICENSE-APACHE, sha256:a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2), licenses/9b3a76c27bac8f3e0ff2d1f64f65941c50310ae3ff69318cea230bd4a36822c5.txt (LICENSE-MIT, sha256:9b3a76c27bac8f3e0ff2d1f64f65941c50310ae3ff69318cea230bd4a36822c5)
 
 - rustc-hash 2.1.2: declared `Apache-2.0 OR MIT`; selected `MIT`; licenses/95bd3988beee069fa2848f648dab43cc6e0b2add2ad6bcb17360caf749802bcc.txt (LICENSE-APACHE, sha256:95bd3988beee069fa2848f648dab43cc6e0b2add2ad6bcb17360caf749802bcc), licenses/30fefc3a7d6a0041541858293bcbea2dde4caa4c0a5802f996a7f7e8c0085652.txt (LICENSE-MIT, sha256:30fefc3a7d6a0041541858293bcbea2dde4caa4c0a5802f996a7f7e8c0085652)
 
@@ -296,21 +296,21 @@ The crates of the native front `erden` (native-cli/) for `x86_64-unknown-linux-g
 
 - sha2 0.11.0: declared `MIT OR Apache-2.0`; selected `MIT`; licenses/a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5.txt (LICENSE-APACHE, sha256:a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5), licenses/831e0f43ad0bf014c1c4fec5767aae470434c1d66d6e671be2d823e729063e25.txt (LICENSE-MIT, sha256:831e0f43ad0bf014c1c4fec5767aae470434c1d66d6e671be2d823e729063e25)
 
-- siphasher 1.0.3: declared `MIT/Apache-2.0`; selected `MIT`; licenses/c962ee4d1d05ddc138b202b2540219ebc57893fcf97b364852094a9a94ce1365.txt (COPYING, sha256:c962ee4d1d05ddc138b202b2540219ebc57893fcf97b364852094a9a94ce1365), licenses/9800c7b299299d54e69b1c3fa6e60131a8db33c0fbf136ac6e08c61f10d0fe4e.txt (MIT.txt, sha256:9800c7b299299d54e69b1c3fa6e60131a8db33c0fbf136ac6e08c61f10d0fe4e)
+- siphasher 1.0.3: declared `MIT/Apache-2.0`; selected `Apache-2.0`; licenses/c962ee4d1d05ddc138b202b2540219ebc57893fcf97b364852094a9a94ce1365.txt (COPYING, sha256:c962ee4d1d05ddc138b202b2540219ebc57893fcf97b364852094a9a94ce1365), licenses/cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30.txt (LICENSE-APACHE, sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30)
 
 - smallvec 1.16.6: declared `MIT OR Apache-2.0`; selected `MIT`; licenses/a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2.txt (LICENSE-APACHE, sha256:a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2), licenses/0b28172679e0009b655da42797c03fd163a3379d5cfa67ba1f1655e974a2a1a9.txt (LICENSE-MIT, sha256:0b28172679e0009b655da42797c03fd163a3379d5cfa67ba1f1655e974a2a1a9)
 
 - spade 2.15.1: declared `MIT OR Apache-2.0`; selected `MIT`; licenses/cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30.txt (LICENSE-APACHE, sha256:cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30), licenses/fc1a4c9482e823f450af4c85471ca6e58d1fd0b3bd0998be4547b1be4a5bc4af.txt (LICENSE-MIT, sha256:fc1a4c9482e823f450af4c85471ca6e58d1fd0b3bd0998be4547b1be4a5bc4af)
 
-- sparesults 0.3.3: declared `MIT OR Apache-2.0`; selected `MIT`; licenses/9800c7b299299d54e69b1c3fa6e60131a8db33c0fbf136ac6e08c61f10d0fe4e.txt (MIT.txt, sha256:9800c7b299299d54e69b1c3fa6e60131a8db33c0fbf136ac6e08c61f10d0fe4e)
+- sparesults 0.3.3: declared `MIT OR Apache-2.0`; selected `MIT`; licenses/a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2.txt (LICENSE-APACHE, sha256:a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2), licenses/1f4f6736adc52ebfda18bb84947e0ef492bd86a408c0e83872efb75ed5e02838.txt (LICENSE-MIT, sha256:1f4f6736adc52ebfda18bb84947e0ef492bd86a408c0e83872efb75ed5e02838)
 
-- spareval 0.2.6: declared `MIT OR Apache-2.0`; selected `MIT`; licenses/9800c7b299299d54e69b1c3fa6e60131a8db33c0fbf136ac6e08c61f10d0fe4e.txt (MIT.txt, sha256:9800c7b299299d54e69b1c3fa6e60131a8db33c0fbf136ac6e08c61f10d0fe4e)
+- spareval 0.2.6: declared `MIT OR Apache-2.0`; selected `MIT`; licenses/a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2.txt (LICENSE-APACHE, sha256:a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2), licenses/1f4f6736adc52ebfda18bb84947e0ef492bd86a408c0e83872efb75ed5e02838.txt (LICENSE-MIT, sha256:1f4f6736adc52ebfda18bb84947e0ef492bd86a408c0e83872efb75ed5e02838)
 
-- spargebra 0.4.6: declared `MIT OR Apache-2.0`; selected `MIT`; licenses/9800c7b299299d54e69b1c3fa6e60131a8db33c0fbf136ac6e08c61f10d0fe4e.txt (MIT.txt, sha256:9800c7b299299d54e69b1c3fa6e60131a8db33c0fbf136ac6e08c61f10d0fe4e)
+- spargebra 0.4.6: declared `MIT OR Apache-2.0`; selected `MIT`; licenses/a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2.txt (LICENSE-APACHE, sha256:a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2), licenses/1f4f6736adc52ebfda18bb84947e0ef492bd86a408c0e83872efb75ed5e02838.txt (LICENSE-MIT, sha256:1f4f6736adc52ebfda18bb84947e0ef492bd86a408c0e83872efb75ed5e02838)
 
-- spargeo 0.5.5: declared `MIT OR Apache-2.0`; selected `MIT`; licenses/9800c7b299299d54e69b1c3fa6e60131a8db33c0fbf136ac6e08c61f10d0fe4e.txt (MIT.txt, sha256:9800c7b299299d54e69b1c3fa6e60131a8db33c0fbf136ac6e08c61f10d0fe4e)
+- spargeo 0.5.5: declared `MIT OR Apache-2.0`; selected `MIT`; licenses/a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2.txt (LICENSE-APACHE, sha256:a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2), licenses/1f4f6736adc52ebfda18bb84947e0ef492bd86a408c0e83872efb75ed5e02838.txt (LICENSE-MIT, sha256:1f4f6736adc52ebfda18bb84947e0ef492bd86a408c0e83872efb75ed5e02838)
 
-- sparopt 0.3.6: declared `MIT OR Apache-2.0`; selected `MIT`; licenses/9800c7b299299d54e69b1c3fa6e60131a8db33c0fbf136ac6e08c61f10d0fe4e.txt (MIT.txt, sha256:9800c7b299299d54e69b1c3fa6e60131a8db33c0fbf136ac6e08c61f10d0fe4e)
+- sparopt 0.3.6: declared `MIT OR Apache-2.0`; selected `MIT`; licenses/a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2.txt (LICENSE-APACHE, sha256:a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2), licenses/1f4f6736adc52ebfda18bb84947e0ef492bd86a408c0e83872efb75ed5e02838.txt (LICENSE-MIT, sha256:1f4f6736adc52ebfda18bb84947e0ef492bd86a408c0e83872efb75ed5e02838)
 
 - spin 0.9.9: declared `MIT`; selected `MIT`; licenses/6ac8711fb340c62ce0a4ecd463342d3fa0e8e70de697c863a2e1c0c53006003c.txt (LICENSE, sha256:6ac8711fb340c62ce0a4ecd463342d3fa0e8e70de697c863a2e1c0c53006003c)
 
@@ -370,4 +370,4 @@ Build scripts, procedural macros and the crates only they use. None of their cod
 
 - unicode-ident 1.0.27: declared `(MIT OR Apache-2.0) AND Unicode-3.0`; selected `MIT` and `Unicode-3.0`; licenses/62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a.txt (LICENSE-APACHE, sha256:62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a), licenses/23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3.txt (LICENSE-MIT, sha256:23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3), licenses/f7db81051789b729fea528a63ec4c938fdcb93d9d61d97dc8cc2e9df6d47f2a1.txt (LICENSE-UNICODE, sha256:f7db81051789b729fea528a63ec4c938fdcb93d9d61d97dc8cc2e9df6d47f2a1)
 
-- version_check 0.9.5: declared `MIT/Apache-2.0`; selected `MIT`; licenses/a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2.txt (LICENSE-APACHE, sha256:a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2), licenses/b7e650f3fce5c53249d1cdc608b54df156a97edd636cf9d23498d0cfe7aec63e.txt (LICENSE-MIT, sha256:b7e650f3fce5c53249d1cdc608b54df156a97edd636cf9d23498d0cfe7aec63e)
+- version_check 0.9.5: declared `MIT/Apache-2.0`; selected `Apache-2.0`; licenses/a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2.txt (LICENSE-APACHE, sha256:a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2), licenses/b7e650f3fce5c53249d1cdc608b54df156a97edd636cf9d23498d0cfe7aec63e.txt (LICENSE-MIT, sha256:b7e650f3fce5c53249d1cdc608b54df156a97edd636cf9d23498d0cfe7aec63e)

@@ -37,7 +37,7 @@
         "Apache-2.0 OR BSL-1.0": ["Apache-2.0"],
         "Apache-2.0 OR MIT": ["MIT"],
         "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT": ["MIT"],
-        "Apache-2.0/MIT": ["MIT"],
+        "Apache-2.0/MIT": ["Apache-2.0"],
         "BSD-2-Clause": ["BSD-2-Clause"],
         "BSD-2-Clause OR Apache-2.0 OR MIT": ["MIT"],
         "BSD-3-Clause": ["BSD-3-Clause"],
@@ -51,7 +51,7 @@
         "MIT OR Apache-2.0 OR LGPL-2.1-or-later": ["MIT"],
         "MIT OR Apache-2.0 OR MulanPSL-2.0": ["MIT"],
         "MIT OR Apache-2.0 OR Zlib": ["MIT"],
-        "MIT/Apache-2.0": ["MIT"],
+        "MIT/Apache-2.0": ["Apache-2.0"],
         "Unicode-3.0": ["Unicode-3.0"],
         "Unlicense OR MIT": ["MIT"],
         "Unlicense/MIT": ["MIT"],
@@ -64,84 +64,6 @@
         "MIT": ["Permission is hereby granted, free of charge"],
         "Unicode-3.0": ["COPYRIGHT AND PERMISSION NOTICE", "Unicode"],
         "Zlib": ["This software is provided 'as-is'", "Altered source versions"]
-    },
-    "withoutLicenseFile": {
-        "geo": {
-            "standardText": "MIT",
-            "reason": "the published crate ships no license file; it is licensed MIT (or dual-licensed with MIT as one option) and MIT is selected, as for the oxigraph npm package in release/license-policy.json"
-        },
-        "geo-traits": {
-            "standardText": "MIT",
-            "reason": "the published crate ships no license file; it is licensed MIT (or dual-licensed with MIT as one option) and MIT is selected, as for the oxigraph npm package in release/license-policy.json"
-        },
-        "geo-types": {
-            "standardText": "MIT",
-            "reason": "the published crate ships no license file; it is licensed MIT (or dual-licensed with MIT as one option) and MIT is selected, as for the oxigraph npm package in release/license-policy.json"
-        },
-        "i_overlay": {
-            "standardText": "MIT",
-            "reason": "the published crate ships no license file; it is licensed MIT (or dual-licensed with MIT as one option) and MIT is selected, as for the oxigraph npm package in release/license-policy.json"
-        },
-        "oxigraph": {
-            "standardText": "MIT",
-            "reason": "the published crate ships no license file; it is licensed MIT (or dual-licensed with MIT as one option) and MIT is selected, as for the oxigraph npm package in release/license-policy.json"
-        },
-        "oxjsonld": {
-            "standardText": "MIT",
-            "reason": "the published crate ships no license file; it is licensed MIT (or dual-licensed with MIT as one option) and MIT is selected, as for the oxigraph npm package in release/license-policy.json"
-        },
-        "oxrdf": {
-            "standardText": "MIT",
-            "reason": "the published crate ships no license file; it is licensed MIT (or dual-licensed with MIT as one option) and MIT is selected, as for the oxigraph npm package in release/license-policy.json"
-        },
-        "oxrdfio": {
-            "standardText": "MIT",
-            "reason": "the published crate ships no license file; it is licensed MIT (or dual-licensed with MIT as one option) and MIT is selected, as for the oxigraph npm package in release/license-policy.json"
-        },
-        "oxrdfxml": {
-            "standardText": "MIT",
-            "reason": "the published crate ships no license file; it is licensed MIT (or dual-licensed with MIT as one option) and MIT is selected, as for the oxigraph npm package in release/license-policy.json"
-        },
-        "oxsdatatypes": {
-            "standardText": "MIT",
-            "reason": "the published crate ships no license file; it is licensed MIT (or dual-licensed with MIT as one option) and MIT is selected, as for the oxigraph npm package in release/license-policy.json"
-        },
-        "oxttl": {
-            "standardText": "MIT",
-            "reason": "the published crate ships no license file; it is licensed MIT (or dual-licensed with MIT as one option) and MIT is selected, as for the oxigraph npm package in release/license-policy.json"
-        },
-        "pdqselect": {
-            "standardText": "MIT",
-            "reason": "the published crate ships no license file; it is licensed MIT (or dual-licensed with MIT as one option) and MIT is selected, as for the oxigraph npm package in release/license-policy.json"
-        },
-        "rstar": {
-            "standardText": "MIT",
-            "reason": "the published crate ships no license file; it is licensed MIT (or dual-licensed with MIT as one option) and MIT is selected, as for the oxigraph npm package in release/license-policy.json"
-        },
-        "siphasher": {
-            "standardText": "MIT",
-            "reason": "the published crate ships only COPYING, which names its licenses without their terms; it is dual-licensed MIT/Apache-2.0 and MIT is selected"
-        },
-        "sparesults": {
-            "standardText": "MIT",
-            "reason": "the published crate ships no license file; it is licensed MIT (or dual-licensed with MIT as one option) and MIT is selected, as for the oxigraph npm package in release/license-policy.json"
-        },
-        "spareval": {
-            "standardText": "MIT",
-            "reason": "the published crate ships no license file; it is licensed MIT (or dual-licensed with MIT as one option) and MIT is selected, as for the oxigraph npm package in release/license-policy.json"
-        },
-        "spargebra": {
-            "standardText": "MIT",
-            "reason": "the published crate ships no license file; it is licensed MIT (or dual-licensed with MIT as one option) and MIT is selected, as for the oxigraph npm package in release/license-policy.json"
-        },
-        "spargeo": {
-            "standardText": "MIT",
-            "reason": "the published crate ships no license file; it is licensed MIT (or dual-licensed with MIT as one option) and MIT is selected, as for the oxigraph npm package in release/license-policy.json"
-        },
-        "sparopt": {
-            "standardText": "MIT",
-            "reason": "the published crate ships no license file; it is licensed MIT (or dual-licensed with MIT as one option) and MIT is selected, as for the oxigraph npm package in release/license-policy.json"
-        }
     },
     "vendored": {
         "sparopt": {

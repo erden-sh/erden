@@ -19,7 +19,7 @@
 // Usage: node native-cli/qualification/generate-notices.mjs [--offline]
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
@@ -50,18 +50,6 @@ export function cargoLockDigest(root = crate) {
     return `sha256:${hash(readFileSync(join(root, 'Cargo.lock')))}`;
 }
 
-/**
- * The standard license text license-policy.json names (`withoutLicenseFile`) for a crate that ships no file with its
- * complete terms: none, or only a pointer to them.
- */
-function standardLicenseFiles(item) {
-    const exception = policy.withoutLicenseFile?.[item.name];
-    if (exception?.standardText === undefined) {
-        return [];
-    }
-    return [join(crate, '..', 'release', 'licenses', `${exception.standardText}.txt`)];
-}
-
 function licenseFilesOf(item) {
     let directory = dirname(item.manifest_path);
     // A registry crate holds its own license files; a crate from a git repository may keep them at the repository root.
@@ -89,7 +77,16 @@ function licenseFilesOf(item) {
         }
         directory = parent;
     }
-    return [...new Set([...found, ...standardLicenseFiles(item)])].sort();
+    // Some crates (Oxigraph's) publish no license file in the package, or only a pointer to their terms (siphasher's
+    // COPYING). Their texts are kept under `licenses/<name>@<version>/`, taken from the repository at the commit the
+    // package's `.cargo_vcs_info.json` names (licenses/README.md says where each came from).
+    const kept = join(qualification, 'licenses', `${item.name}@${item.version}`);
+    if (existsSync(kept)) {
+        for (const name of readdirSync(kept)) {
+            found.push(join(kept, name));
+        }
+    }
+    return [...new Set(found)].sort();
 }
 
 /** The crates of `target`'s locked graph, each with whether it is linked into the executable. */
