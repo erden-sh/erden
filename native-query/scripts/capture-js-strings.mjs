@@ -8,6 +8,7 @@
 //
 // - strings: each input with `split(/\r?\n/u)`, `trim`, `trimStart`, `trimEnd`, `toLowerCase`, `posix.extname` and
 //   `/EXPECTED TO FAIL/iu.test`;
+// - objectPrototype: the own property names of Object.prototype;
 // - whitespace: each code point of the Basic Multilingual Plane's candidates with `/^\s$/u.test`;
 // - metadata, expectations: `parseCompetencyQuestionMetadata` and `parseCompetencyQuestionExpectation`;
 // - judged: `judgeQuestionAnswer` of an answer against an expected file, for the delimited and JSON formats.
@@ -150,6 +151,8 @@ const golden = {
         0xfeff,
         0xfffe,
     ].map((code) => [code, /^\s$/u.test(String.fromCodePoint(code))]),
+    // The keys a plain object's look-up finds without owning them (questions.rs OBJECT_PROTOTYPE_PROPERTIES).
+    objectPrototype: Object.getOwnPropertyNames(Object.prototype).sort(),
     metadata: METADATA.map((text) => {
         const { metadata, diagnostics } = parseCompetencyQuestionMetadata(text);
         return { text, metadata, codes: diagnostics.map((diagnostic) => diagnostic.code) };

@@ -214,6 +214,28 @@ fn expected_to_fail(metadata: &Metadata) -> bool {
         .is_some_and(js_string::contains_expected_to_fail)
 }
 
+/// The own properties of `Object.prototype` in Node.js 26 (`Object.getOwnPropertyNames(Object.prototype)`, sorted;
+/// tests/goldens/js-strings.json records them).
+pub const OBJECT_PROTOTYPE_PROPERTIES: [&str; 12] = [
+    "__defineGetter__",
+    "__defineSetter__",
+    "__lookupGetter__",
+    "__lookupSetter__",
+    "__proto__",
+    "constructor",
+    "hasOwnProperty",
+    "isPrototypeOf",
+    "propertyIsEnumerable",
+    "toLocaleString",
+    "toString",
+    "valueOf",
+];
+
+/// `portableLocator` (packages/ontology/src/order.ts): every backslash as a slash.
+fn portable_locator(value: &str) -> String {
+    value.replace('\\', "/")
+}
+
 /// `renderQuestion` with no placeholders (a root project's questions have none): every `{{ key }}` is missing and
 /// becomes `{{key}}`.
 pub fn render_question(text: &str) -> (String, Vec<String>) {
@@ -813,12 +835,18 @@ fn discover_questions(root: &Path) -> Result<Vec<Question>, Refusal> {
             if members.is_empty() {
                 return Err(Refusal(format!("{entry}: no .rq files")));
             }
-            members.sort_by(|left, right| compare_utf16(left, right));
+            // As discovery.ts: sorted by `portableLocator`, and the id is `portableLocator(basename(locator))`.
+            members.sort_by(|left, right| {
+                compare_utf16(&portable_locator(left), &portable_locator(right))
+            });
             members
                 .into_iter()
                 .map(|member| {
                     (
-                        format!("{id}:{}", member.rsplit('/').next().unwrap_or("")),
+                        format!(
+                            "{id}:{}",
+                            portable_locator(member.rsplit('/').next().unwrap_or(""))
+                        ),
                         member,
                     )
                 })
@@ -1093,6 +1121,18 @@ pub fn run_questions(
         graphs: Vec<String>,
         formats: Vec<Format>,
         reasons: Vec<Reason>,
+    }
+    // `renderQuestion` reads `question.placeholders[rawKey]` from a plain object, so a key that names a property of
+    // `Object.prototype` gets that property (function text) instead of staying missing: a bug of the Node.js CLI that
+    // this port does not copy. Such a question is the Node.js CLI's until it looks keys up with `Object.hasOwn`.
+    if let Some(key) = questions
+        .iter()
+        .flat_map(|question| render_question(&question.text).1)
+        .find(|key| OBJECT_PROTOTYPE_PROPERTIES.contains(&key.as_str()))
+    {
+        return Err(Refusal(format!(
+            "the placeholder {{{{{key}}}}} names an Object.prototype property"
+        )));
     }
     let plans: Vec<Plan> = questions
         .iter()
@@ -1443,6 +1483,10 @@ mod tests {
         let golden: serde_json::Value =
             serde_json::from_str(include_str!("../tests/goldens/js-strings.json")).unwrap();
         let text = |value: &serde_json::Value| value.as_str().map(str::to_owned);
+        assert_eq!(
+            serde_json::json!(OBJECT_PROTOTYPE_PROPERTIES),
+            golden["objectPrototype"]
+        );
         for case in golden["metadata"].as_array().unwrap() {
             let (metadata, diagnostics) = parse_metadata(case["text"].as_str().unwrap());
             let wanted = &case["metadata"];

@@ -628,6 +628,20 @@
         [65279, true],
         [65534, false]
     ],
+    "objectPrototype": [
+        "__defineGetter__",
+        "__defineSetter__",
+        "__lookupGetter__",
+        "__lookupSetter__",
+        "__proto__",
+        "constructor",
+        "hasOwnProperty",
+        "isPrototypeOf",
+        "propertyIsEnumerable",
+        "toLocaleString",
+        "toString",
+        "valueOf"
+    ],
     "metadata": [
         {
             "text": "# @ask  What?\n# @expect rows == 1\n# @from x\n# @regime asserted\nSELECT * {}",

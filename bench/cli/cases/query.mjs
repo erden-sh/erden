@@ -51,6 +51,23 @@ function judged(text, expected, file = 'expected.srj') {
     };
 }
 
+/** A `prepare` that declares the directory `questions` as the project's questions, holding `files`. */
+function questionDirectory(files) {
+    return (project) => {
+        const manifest = join(project, 'erden.config.json');
+        const config = JSON.parse(readFileSync(manifest, 'utf8'));
+        config.sources.competencyQuestions = ['questions'];
+        writeFileSync(manifest, `${JSON.stringify(config, null, 4)}\n`);
+        mkdirSync(join(project, 'questions'));
+        for (const [name, text] of Object.entries(files)) {
+            writeFileSync(join(project, 'questions', name), text);
+        }
+    };
+}
+
+const ROW_QUESTION =
+    '# @ask     What?\n# @expect  rows == 1\n# @from    here.\n# @regime  asserted\nSELECT ("a" AS ?x) WHERE {}\n';
+
 /** The question without its `# @regime asserted` line: it asks for the entailed regime. */
 function entailedQuestion(project) {
     const path = join(project, 'question.rq');
@@ -177,6 +194,22 @@ export const CASES = [
         prepare: query(`${metadata}SELECT ("a" AS ?x) WHERE {}\n`, 'question.rq'),
         args: ['query', '--questions'],
         expect: 'native',
+    })),
+    // discovery.ts names a directory's questions by portableLocator(basename): a backslash reads as a slash, in the
+    // id and in the order.
+    {
+        name: 'query question directory with a backslash name',
+        prepare: questionDirectory({ 'a\\b.rq': ROW_QUESTION, 'aZ.rq': ROW_QUESTION }),
+        args: ['query', '--questions', '--json'],
+        expect: 'native',
+    },
+    // A placeholder named like an Object.prototype property: the Node.js CLI substitutes the inherited property (a
+    // bug), so the front hands such a question to it.
+    ...['toString', '__proto__', 'constructor'].map((key) => ({
+        name: `query question placeholder ${key}`,
+        prepare: query(`# {{${key}}}\n${ROW_QUESTION}`, 'question.rq'),
+        args: ['query', '--questions'],
+        expect: 'node',
     })),
     {
         name: 'query question index names, keys reordered',
