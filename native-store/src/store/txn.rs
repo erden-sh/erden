@@ -236,9 +236,10 @@ pub fn reserve_transaction_directory(
 ) -> Outcome<Identity> {
     use std::os::unix::fs::DirBuilderExt;
     if let Err(error) = std::fs::DirBuilder::new().mode(0o700).create(path) {
+        let error = Fail::Io(error);
         return match lstat_or_null(path) {
-            Err(_) | Ok(Some(_)) => Err(store_fail(code, message)),
-            Ok(None) => Err(Fail::Io(error)),
+            Err(_) | Ok(Some(_)) => Err(store_fail_caused(code, message, &error)),
+            Ok(None) => Err(error),
         };
     }
     let reserved = (|| -> Outcome<Identity> {
@@ -248,7 +249,7 @@ pub fn reserve_transaction_directory(
         }
         identity(&meta)
     })();
-    reserved.map_err(|_| store_fail(code, message))
+    reserved.map_err(|error| store_fail_caused(code, message, &error))
 }
 
 /// `assertStoreAdministrationIdle`.

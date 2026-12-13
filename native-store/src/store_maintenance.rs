@@ -6,6 +6,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use crate::contracts::lock::{LockToolchain, LockfileV1, serialize_lockfile_bytes};
 use crate::js::{compare_utf16, sha256_hex, terminal_text};
 use crate::jsonv::{JsonValue, number, object, string, strings};
+use crate::store::error::Cause;
 use crate::store::fsops::Ops;
 use crate::store::object::{
     StoreIndexInspection, StoreProjectReferenceGeneration, inspect_store_index,
@@ -42,12 +43,23 @@ impl StoreMaintenanceErrorCode {
 pub struct StoreMaintenanceError {
     pub code: StoreMaintenanceErrorCode,
     pub message: String,
+    /// The errors below it (`cause`), outermost first.
+    pub causes: Vec<Cause>,
+}
+
+impl StoreMaintenanceError {
+    /// The same error, with `causes` below it.
+    fn caused_by(mut self, causes: Vec<Cause>) -> Self {
+        self.causes = causes;
+        self
+    }
 }
 
 fn fail(code: StoreMaintenanceErrorCode, message: &str) -> StoreMaintenanceError {
     StoreMaintenanceError {
         code,
         message: message.to_owned(),
+        causes: Vec::new(),
     }
 }
 
@@ -77,6 +89,8 @@ pub struct InspectedProjectState<Revision> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProjectStateFailure {
     pub code: Option<String>,
+    /// The failure and the errors below it, as the cause chain of an error that wraps it.
+    pub chain: Vec<Cause>,
 }
 
 /// `StoreMaintenanceStateShape` (project-dependency-state's `inspect` and `recheck`).
@@ -383,7 +397,10 @@ fn run_store_status<S: ProjectStateInspector>(
     let decode_admin =
         |bytes: &[u8]| crate::store::admin::decode_store_admin_marker(bytes).map(|_| ());
     let index: StoreIndexInspection = inspect_store_index(&runtime.ops, store_root, &decode_admin)
-        .map_err(|_| index_failure("The local package store could not be authenticated"))?;
+        .map_err(|cause| {
+            index_failure("The local package store could not be authenticated")
+                .caused_by(cause.chain())
+        })?;
     let busy_registration_ids = index.busy_registration_ids.clone();
     let busy_set: HashSet<&String> = busy_registration_ids.iter().collect();
     let corrupt_registration_ids: Vec<String> = index
@@ -515,7 +532,8 @@ fn run_store_status<S: ProjectStateInspector>(
                     return Err(fail(
                         StoreMaintenanceErrorCode::ProjectUnavailable,
                         "A registered project could not be inspected safely",
-                    ));
+                    )
+                    .caused_by(failure.chain.clone()));
                 }
                 let issue = if code == Some("PROJECT_DEPENDENCY_STATE_TRANSACTION_PRESENT") {
                     "transaction-present"
@@ -530,11 +548,12 @@ fn run_store_status<S: ProjectStateInspector>(
             stale.push((Registration::of(head), "state-mismatch"));
             continue;
         }
-        states.recheck(&inspected.revision).map_err(|_| {
+        states.recheck(&inspected.revision).map_err(|cause| {
             fail(
                 StoreMaintenanceErrorCode::ProjectUnavailable,
                 "A registered project changed during status inspection",
             )
+            .caused_by(cause.chain)
         })?;
         current.push((
             Registration::of(head),
@@ -787,8 +806,10 @@ pub fn store_prune<S: ProjectStateInspector>(
             token: &mut *runtime.token,
             now_ms,
         };
-        prune_store(&ops, &empty_input, &mut effects)
-            .map_err(|_| blocked("The abandoned package downloads could not be removed safely"))?;
+        prune_store(&ops, &empty_input, &mut effects).map_err(|cause| {
+            blocked("The abandoned package downloads could not be removed safely")
+                .caused_by(cause.chain())
+        })?;
         status = run_store_status(states, runtime, &store_root)?;
     }
     if !dry_run && status.transaction == "busy" {
@@ -797,10 +818,11 @@ pub fn store_prune<S: ProjectStateInspector>(
             token: &mut *runtime.token,
             now_ms,
         };
-        let recovered = prune_store(&ops, &empty_input, &mut effects).map_err(|_| {
+        let recovered = prune_store(&ops, &empty_input, &mut effects).map_err(|cause| {
             blocked(
                 "The interrupted store administration transaction could not be recovered safely",
             )
+            .caused_by(cause.chain())
         })?;
         let after = run_store_status(states, runtime, &store_root)?;
         if after.transaction != "idle" {
@@ -838,8 +860,9 @@ pub fn store_prune<S: ProjectStateInspector>(
         token: &mut *runtime.token,
         now_ms,
     };
-    let result = prune_store(&ops, &input, &mut effects)
-        .map_err(|_| blocked("The authenticated store prune could not complete safely"))?;
+    let result = prune_store(&ops, &input, &mut effects).map_err(|cause| {
+        blocked("The authenticated store prune could not complete safely").caused_by(cause.chain())
+    })?;
     if result.status != "pruned"
         || result.registrations != planned.retired.len()
         || result.objects != planned.removed.len()

@@ -8,7 +8,7 @@ use std::io::{self, Read};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::Path;
 
-use super::error::{StoreError, StoreErrorCode};
+use super::error::{Cause, StoreError, StoreErrorCode};
 use crate::js::{compare_utf16, sha256_hex};
 use crate::node_path::posix;
 
@@ -28,6 +28,8 @@ pub enum Fail {
     Store(StoreError),
     Io(io::Error),
     Plain(&'static str),
+    /// A coded error of another module (the package format's codec and path rules), thrown through as it is.
+    Foreign(Cause),
 }
 
 impl From<StoreError> for Fail {
@@ -47,6 +49,25 @@ impl Fail {
         matches!(self, Fail::Io(error) if error.kind() == io::ErrorKind::NotFound)
     }
 
+    /// This failure and the errors below it, as the cause chain of an error that wraps it.
+    pub fn chain(&self) -> Vec<Cause> {
+        match self {
+            Fail::Store(error) => error.chain(),
+            Fail::Io(error) => vec![Cause::io(error)],
+            Fail::Plain(message) => vec![Cause::new("", *message)],
+            Fail::Foreign(cause) => vec![cause.clone()],
+        }
+    }
+
+    /// A coded store failure with `cause` below it (the TypeScript's third constructor argument); any other failure
+    /// is returned as it is.
+    pub fn caused_by(self, cause: &Fail) -> Fail {
+        match self {
+            Fail::Store(error) => Fail::Store(error.caused_by(cause.chain())),
+            other => other,
+        }
+    }
+
     /// `storeError`.
     pub fn into_store_error(self) -> StoreError {
         match self {
@@ -54,9 +75,20 @@ impl Fail {
             _ => StoreError::new(
                 StoreErrorCode::StoreIoFailure,
                 "The local package store operation could not complete",
-            ),
+            )
+            .caused_by(self.chain()),
         }
     }
+}
+
+/// A coded error of another module, as the TypeScript throws it through.
+pub fn foreign(code: impl Into<String>, message: impl Into<String>) -> Fail {
+    Fail::Foreign(Cause::new(code, message))
+}
+
+/// `new LocalPackageStoreError(code, message, cause)`.
+pub fn store_fail_caused(code: StoreErrorCode, message: &str, cause: &Fail) -> Fail {
+    Fail::Store(StoreError::new(code, message).caused_by(cause.chain()))
 }
 
 pub type Outcome<T> = Result<T, Fail>;

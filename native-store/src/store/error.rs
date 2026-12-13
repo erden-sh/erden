@@ -50,12 +50,87 @@ impl StoreErrorCode {
     }
 }
 
-/// `LocalPackageStoreError`: a code and the TypeScript message. The underlying cause is not kept: the TypeScript
-/// makes it non-enumerable and no renderer prints it.
+/// One error below another, as apps/cli's `causesBelow` walks the `cause` links: its code and its message. An error
+/// without a code (a plain `Error`) has the empty code: the CLI does not print it, but it counts toward the depth the
+/// CLI walks. A Node.js system error is its errno name with the empty message, as the CLI prints the message of a
+/// path operation (which names the path).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cause {
+    pub code: String,
+    pub message: String,
+}
+
+impl Cause {
+    pub fn new(code: impl Into<String>, message: impl Into<String>) -> Self {
+        Self {
+            code: code.into(),
+            message: message.into(),
+        }
+    }
+
+    /// The Node.js system error of a failed system call: `code` is libuv's errno name.
+    #[cfg(unix)]
+    pub fn io(error: &std::io::Error) -> Self {
+        match error.raw_os_error() {
+            Some(errno) => Self::new(errno_name(errno), ""),
+            None => Self::new("", error.to_string()),
+        }
+    }
+}
+
+/// libuv's name of a Linux errno, as a Node.js system error's `code`.
+#[cfg(unix)]
+pub fn errno_name(errno: i32) -> &'static str {
+    match errno {
+        libc::EPERM => "EPERM",
+        libc::ENOENT => "ENOENT",
+        libc::ESRCH => "ESRCH",
+        libc::EINTR => "EINTR",
+        libc::EIO => "EIO",
+        libc::ENXIO => "ENXIO",
+        libc::E2BIG => "E2BIG",
+        libc::EBADF => "EBADF",
+        libc::EAGAIN => "EAGAIN",
+        libc::ENOMEM => "ENOMEM",
+        libc::EACCES => "EACCES",
+        libc::EFAULT => "EFAULT",
+        libc::EBUSY => "EBUSY",
+        libc::EEXIST => "EEXIST",
+        libc::EXDEV => "EXDEV",
+        libc::ENODEV => "ENODEV",
+        libc::ENOTDIR => "ENOTDIR",
+        libc::EISDIR => "EISDIR",
+        libc::EINVAL => "EINVAL",
+        libc::ENFILE => "ENFILE",
+        libc::EMFILE => "EMFILE",
+        libc::ENOTTY => "ENOTTY",
+        libc::ETXTBSY => "ETXTBSY",
+        libc::EFBIG => "EFBIG",
+        libc::ENOSPC => "ENOSPC",
+        libc::ESPIPE => "ESPIPE",
+        libc::EROFS => "EROFS",
+        libc::EMLINK => "EMLINK",
+        libc::EPIPE => "EPIPE",
+        libc::ERANGE => "ERANGE",
+        libc::ENAMETOOLONG => "ENAMETOOLONG",
+        libc::ENOSYS => "ENOSYS",
+        libc::ENOTEMPTY => "ENOTEMPTY",
+        libc::ELOOP => "ELOOP",
+        libc::EOVERFLOW => "EOVERFLOW",
+        libc::EOPNOTSUPP => "ENOTSUP",
+        libc::ECANCELED => "ECANCELED",
+        libc::EDQUOT => "EDQUOT",
+        libc::EILSEQ => "EILSEQ",
+        _ => "UNKNOWN",
+    }
+}
+
+/// `LocalPackageStoreError`: a code, the TypeScript message, and the errors below it (`cause`), outermost first.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoreError {
     pub code: StoreErrorCode,
     pub message: String,
+    pub causes: Vec<Cause>,
 }
 
 impl StoreError {
@@ -63,7 +138,21 @@ impl StoreError {
         Self {
             code,
             message: message.into(),
+            causes: Vec::new(),
         }
+    }
+
+    /// The same error, with `causes` below it.
+    pub fn caused_by(mut self, causes: Vec<Cause>) -> Self {
+        self.causes = causes;
+        self
+    }
+
+    /// This error and the errors below it, as the cause chain of an error that wraps it.
+    pub fn chain(&self) -> Vec<Cause> {
+        let mut chain = vec![Cause::new(self.code.as_str(), self.message.clone())];
+        chain.extend(self.causes.iter().cloned());
+        chain
     }
 }
 

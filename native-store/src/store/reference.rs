@@ -211,8 +211,9 @@ fn terminal_registration_head(
         }
         Ok(())
     })();
-    boundary
-        .map_err(|_| invalid("The current registration file changed at the refresh boundary"))?;
+    boundary.map_err(|cause| {
+        invalid("The current registration file changed at the refresh boundary").caused_by(&cause)
+    })?;
     Ok(head)
 }
 
@@ -652,10 +653,11 @@ fn refresh(
     };
     let active: Option<ActiveAdmin> = match active_admin(store_root) {
         Ok(active) => active,
-        Err(_) => {
-            return Err(rollback(
-                "Registration administration truth became ambiguous",
-            ));
+        Err(inspection_error) => {
+            return Err(
+                rollback("Registration administration truth became ambiguous")
+                    .caused_by(&inspection_error),
+            );
         }
     };
     let active_is_ours = active.as_ref().is_some_and(|active| {
@@ -675,9 +677,9 @@ fn refresh(
         })
     });
     if active_is_ours {
-        return Err(rollback(
-            "Registration retained authenticated transaction evidence",
-        ));
+        return Err(
+            rollback("Registration retained authenticated transaction evidence").caused_by(&error),
+        );
     }
     if let Some((stage_sha256, stage_identity)) = &stage
         && lstat_or_null(&stage_path)?.is_some()
@@ -691,7 +693,10 @@ fn refresh(
             MAX_REFERENCE,
             &validate_registration_cleanup(&registration_id, &generation_sha256),
         )
-        .map_err(|_| rollback("The losing registration stage could not be retired safely"))?;
+        .map_err(|cleanup_error| {
+            rollback("The losing registration stage could not be retired safely")
+                .caused_by(&cleanup_error)
+        })?;
     }
     if let Some((admin_sha256, admin_identity)) = &admin_stage
         && lstat_or_null(&admin_stage_path)?.is_some()
@@ -710,13 +715,17 @@ fn refresh(
             MAX_ADMIN,
             &validate_admin_cleanup(marker_admin),
         )
-        .map_err(|_| rollback("The losing administration stage could not be retired safely"))?;
+        .map_err(|cleanup_error| {
+            rollback("The losing administration stage could not be retired safely")
+                .caused_by(&cleanup_error)
+        })?;
     }
     if active.is_some() {
         return Err(fail(
             StoreErrorCode::StoreReferenceBusy,
             "Another store administration transaction became active",
-        ));
+        )
+        .caused_by(&error));
     }
     Err(error)
 }

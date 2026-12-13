@@ -423,12 +423,14 @@ impl Place<'_> {
         {
             Ok(file) => file,
             Err(error) => {
+                let error = StateFail::from(error);
                 if !prove_absent(self.root, self.snapshot, name) {
                     return Err(rollback_unsafe(
                         "A dependency transaction stage may have been created without authenticated ownership",
-                    ));
+                    )
+                    .caused_by(&error));
                 }
-                return Err(error.into());
+                return Err(error);
             }
         };
         let mut created: Option<LockIdentity> = None;
@@ -484,7 +486,8 @@ impl Place<'_> {
                 if !cleaned {
                     return Err(rollback_unsafe(
                         "A dependency transaction stage could not be cleaned with authenticated ownership",
-                    ));
+                    )
+                    .caused_by(&cause));
                 }
                 Err(cause)
             }
@@ -517,12 +520,14 @@ impl Place<'_> {
         if let Err(error) = std::fs::hard_link(&source, &destination)
             && !matches_owned_file(&destination, expected, maximum, kind)
         {
+            let error = StateFail::from(error);
             if prove_absent(self.root, self.snapshot, destination_name) {
-                return Err(error.into());
+                return Err(error);
             }
             return Err(rollback_unsafe(
                 "A dependency transaction publication could not be reconciled safely",
-            ));
+            )
+            .caused_by(&error));
         }
         assert_canonical_entry(self.root, destination_name, true)?;
         recheck_root(self.snapshot)?;
@@ -1088,9 +1093,10 @@ fn write(
     if progress.committed {
         return match final_state_for(&next) {
             Ok(state) => Ok(result_for(&next, state, true)),
-            Err(_) => Err(rollback_unsafe(
+            Err(reconcile_cause) => Err(rollback_unsafe(
                 "The committed dependency state could not be reconciled safely",
-            )),
+            )
+            .caused_by(&reconcile_cause)),
         };
     }
     let mut unsafe_state = cause.code() == Some(StateErrorCode::RollbackUnsafe);
@@ -1156,7 +1162,8 @@ fn write(
     if unsafe_state {
         return Err(rollback_unsafe(
             "The dependency transaction retained inert evidence because rollback could not be authenticated",
-        ));
+        )
+        .caused_by(&cause));
     }
     Err(cause)
 }

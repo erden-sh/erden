@@ -22,6 +22,7 @@ use crate::contracts::manifest::{
 use crate::js::compare_utf16;
 use crate::node_path::posix;
 use crate::project_lock::{EntryKind, LOCK_NAME, LockIdentity, ProjectLockInspection};
+use crate::store::error::Cause;
 use crate::store::fsops::{ctime_ns, mtime_ns, portable_name_key};
 
 pub const ACTIVE_MARKER_NAME: &str = ".erden.dependencies.transaction.json";
@@ -61,6 +62,17 @@ impl StateErrorCode {
 pub struct StateError {
     pub code: StateErrorCode,
     pub message: String,
+    /// The errors below it (`cause`), outermost first.
+    pub causes: Vec<Cause>,
+}
+
+impl StateError {
+    /// This error and the errors below it, as the cause chain of an error that wraps it.
+    pub fn chain(&self) -> Vec<Cause> {
+        let mut chain = vec![Cause::new(self.code.as_str(), self.message.clone())];
+        chain.extend(self.causes.iter().cloned());
+        chain
+    }
 }
 
 /// A coded failure, or anything else (an I/O error), which `stateError` turns into `IO_FAILURE`.
@@ -81,13 +93,40 @@ impl StateFail {
         matches!(self, StateFail::Other(Some(error)) if error.kind() == io::ErrorKind::NotFound)
     }
 
+    /// This failure and the errors below it, as the cause chain of an error that wraps it: an I/O error is a
+    /// Node.js system error, anything else a plain `Error`.
+    pub fn chain(&self) -> Vec<Cause> {
+        match self {
+            StateFail::Coded(error) => error.chain(),
+            StateFail::Other(Some(error)) => vec![Cause::io(error)],
+            StateFail::Other(None) => vec![Cause::new("", "")],
+        }
+    }
+
+    /// A coded failure with `cause` below it; any other failure is returned as it is.
+    pub fn caused_by(self, cause: &StateFail) -> StateFail {
+        self.with_causes(cause.chain())
+    }
+
+    /// A coded failure with the errors `causes` below it; any other failure is returned as it is.
+    pub fn with_causes(self, causes: Vec<Cause>) -> StateFail {
+        match self {
+            StateFail::Coded(mut error) => {
+                error.causes = causes;
+                StateFail::Coded(error)
+            }
+            other => other,
+        }
+    }
+
     /// `stateError`.
     pub fn into_error(self) -> StateError {
         match self {
             StateFail::Coded(error) => error,
-            StateFail::Other(_) => StateError {
+            other => StateError {
                 code: StateErrorCode::IoFailure,
                 message: "The project dependency state operation could not complete".to_owned(),
+                causes: other.chain(),
             },
         }
     }
@@ -106,6 +145,7 @@ pub fn fail(code: StateErrorCode, message: &str) -> StateFail {
     StateFail::Coded(StateError {
         code,
         message: message.to_owned(),
+        causes: Vec::new(),
     })
 }
 
@@ -660,10 +700,15 @@ pub(crate) fn decode_manifest_bytes(
     tools_version: Option<&str>,
 ) -> StateOutcome<LoadedManifestV1> {
     let text = std::str::from_utf8(bytes).map_err(|_| {
+        // Below it: the fatal `TextDecoder`'s error.
         fail(
             StateErrorCode::ManifestUnavailable,
             "The project manifest is not valid UTF-8",
         )
+        .with_causes(vec![Cause::new(
+            "ERR_ENCODING_INVALID_ENCODED_DATA",
+            "The encoded data was not valid for encoding utf-8",
+        )])
     })?;
     parse_manifest_text(file_path, text, cwd, tools_version).map_err(|_| {
         fail(
@@ -698,9 +743,13 @@ pub fn lock_inspection(
             "erden.lock is not one valid canonical v1 lock",
         )
     };
-    let lock = parse_lockfile(&source.bytes).map_err(|_| invalid())?;
+    let lock = parse_lockfile(&source.bytes).map_err(|error| {
+        invalid().with_causes(vec![Cause::new(error.code.as_str(), error.message)])
+    })?;
     let canonical_bytes = serialize_lockfile(&lock)
-        .map_err(|_| invalid())?
+        .map_err(|error| {
+            invalid().with_causes(vec![Cause::new(error.code.as_str(), error.message)])
+        })?
         .into_bytes();
     if source.bytes != canonical_bytes {
         return Err(fail(
@@ -861,7 +910,9 @@ fn inspect(input: &InspectStateInput) -> StateOutcome<StateInspection> {
         return Err(invalid());
     }
     let from = resolve_against(&input.cwd, &[from]);
-    decode_lock_toolchain(&input.toolchain).map_err(|_| invalid())?;
+    decode_lock_toolchain(&input.toolchain).map_err(|error| {
+        invalid().with_causes(vec![Cause::new(error.code.as_str(), error.message)])
+    })?;
     let location = discover_location(&from, input.explicit_path.as_deref())?;
     inspect_at_location(
         &location,
@@ -978,6 +1029,7 @@ impl crate::store_maintenance::ProjectStateInspector for NodeStateInspector {
         })
         .map_err(|error| crate::store_maintenance::ProjectStateFailure {
             code: Some(error.code.as_str().to_owned()),
+            chain: error.chain(),
         })?;
         Ok(crate::store_maintenance::InspectedProjectState {
             project_root: inspection.project.project_root.clone(),
@@ -1000,6 +1052,7 @@ impl crate::store_maintenance::ProjectStateInspector for NodeStateInspector {
         recheck_project_dependency_state(revision).map_err(|error| {
             crate::store_maintenance::ProjectStateFailure {
                 code: Some(error.code.as_str().to_owned()),
+                chain: error.chain(),
             }
         })
     }

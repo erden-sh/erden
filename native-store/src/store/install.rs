@@ -395,10 +395,11 @@ pub fn path_for_layer(
             present,
             StoreErrorCode::InstallRepairRequired,
         )?;
-        let verified = verify_install_at(ops, &install_root, Some(&lock)).map_err(|_| {
-            store_fail(
+        let verified = verify_install_at(ops, &install_root, Some(&lock)).map_err(|error| {
+            store_fail_caused(
                 StoreErrorCode::InstallRepairRequired,
                 "The project install cannot be authenticated",
+                &error,
             )
         })?;
         assert_no_portable_sibling(
@@ -510,8 +511,9 @@ fn resolve_closure(
             "The exact locked project installation is missing",
         ));
     }
-    let verified = verify_install_at(ops, &install_root, Some(&lock))
-        .map_err(|_| repair("The exact locked project installation cannot be authenticated"))?;
+    let verified = verify_install_at(ops, &install_root, Some(&lock)).map_err(|error| {
+        repair("The exact locked project installation cannot be authenticated").caused_by(&error)
+    })?;
     let layers_by_iri: HashMap<&str, &super::marker::InstallMarkerLayer> = verified
         .marker
         .layers
@@ -638,10 +640,11 @@ impl ResolvedInstalledClosure {
         canonical_iri: &str,
         raw_path: &str,
     ) -> Outcome<AuthenticatedInstalledFile> {
-        let path = normalize_package_path(raw_path).map_err(|_| {
-            store_fail(
+        let path = normalize_package_path(raw_path).map_err(|error| {
+            store_fail_caused(
                 StoreErrorCode::StoreInvalidInput,
                 "The installed package file path is invalid",
+                &foreign(error.code.as_str(), error.message),
             )
         })?;
         if path != raw_path {

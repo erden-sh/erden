@@ -373,7 +373,7 @@ fn fill_stage(
                     "The package archive exceeds the closed compressed-byte bound",
                 ));
             }
-            Err(_) => return plain("extraction"),
+            Err(error) => return Err(foreign(error.code.as_str(), error.message)),
         };
     capture_owned_subtree(owned, stage_root, PACKAGE_DIRECTORY)?;
     let Tee { file, digest, .. } = state;
@@ -556,9 +556,10 @@ fn put(
             if final_meta.is_some_and(|meta| same_identity(&owned.root, &meta))
                 && !remove_owned_tree(&final_root, &mut owned, false)
             {
-                return Err(store_fail(
+                return Err(store_fail_caused(
                     StoreErrorCode::StoreRollbackUnsafe,
                     "A failed object publication left residue whose ownership changed",
+                    &error,
                 ));
             }
             return Err(rename_error.map_or(error, Fail::Io));
@@ -587,9 +588,10 @@ fn put(
     if stage_now.is_some_and(|meta| same_identity(&stage_identity, &meta))
         && !remove_owned_tree(&stage_root, &mut owned, false)
     {
-        return Err(store_fail(
+        return Err(store_fail_caused(
             StoreErrorCode::StoreRollbackUnsafe,
             "Package ingest failed and left inert transaction residue whose ownership could not be proven",
+            &error,
         ));
     }
     Err(error)
@@ -633,10 +635,11 @@ fn restore_object_backup(names: &RepairNames<'_>, previous: &OwnedTree) -> Outco
         repair_sibling(names.objects_root, names.backup_name, false)?;
         repair_sibling(names.objects_root, names.archive_sha256, true)
     })();
-    restored.map_err(|_| {
-        store_fail(
+    restored.map_err(|error| {
+        store_fail_caused(
             StoreErrorCode::StoreRollbackUnsafe,
             "The quarantined corrupt store object could not be restored safely",
+            &error,
         )
     })
 }
@@ -830,9 +833,10 @@ fn repair(
                 && (!same_identity(&replacement_owned.root, &current)
                     || !remove_owned_tree(&final_root, replacement_owned, true))
             {
-                return Err(store_fail(
+                return Err(store_fail_caused(
                     StoreErrorCode::StoreRollbackUnsafe,
                     "The failed repaired object could not be removed safely",
+                    &error,
                 ));
             }
             restore_object_backup(&names, &previous)?;
@@ -877,9 +881,10 @@ fn repair(
                 same_identity(&owned.root, &current) && remove_owned_tree(&final_root, owned, true)
             });
             if !removable {
-                return Err(store_fail(
+                return Err(store_fail_caused(
                     StoreErrorCode::StoreRollbackUnsafe,
                     "Repair failed with an unrecognized object at the canonical digest",
+                    &error,
                 ));
             }
         }
@@ -888,16 +893,18 @@ fn repair(
     let stage_now = lstat_or_null(&stage_root).ok().flatten();
     let cleanup_owned = replacement.as_mut().unwrap_or(&mut construction);
     if stage_now.is_some_and(|meta| same_identity(&cleanup_owned.root, &meta)) {
-        if repair_sibling(&objects_root, &stage_name, true).is_err() {
-            return Err(store_fail(
+        if let Err(name_error) = repair_sibling(&objects_root, &stage_name, true) {
+            return Err(store_fail_caused(
                 StoreErrorCode::StoreRollbackUnsafe,
                 "Repair failed after the stage lost its canonical transaction name",
+                &name_error,
             ));
         }
         if !remove_owned_tree(&stage_root, cleanup_owned, false) {
-            return Err(store_fail(
+            return Err(store_fail_caused(
                 StoreErrorCode::StoreRollbackUnsafe,
                 "Repair failed and left inert stage residue whose ownership could not be proven",
+                &error,
             ));
         }
     }

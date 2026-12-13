@@ -329,9 +329,10 @@ pub fn write_verified_file(
             recheck_directory_root(&parent, &parent_snapshot)
         })();
         if clean.is_err() {
-            return Err(store_fail(
+            return Err(store_fail_caused(
                 StoreErrorCode::StoreRollbackUnsafe,
                 "A store transaction file may have been created without authenticated ownership",
+                &cause,
             ));
         }
         return Err(cause);
@@ -359,9 +360,10 @@ pub fn write_verified_file(
         recheck_directory_root(&parent, &parent_snapshot)
     })();
     if removed.is_err() {
-        return Err(store_fail(
+        return Err(store_fail_caused(
             StoreErrorCode::StoreRollbackUnsafe,
             "A store transaction file could not be cleaned with authenticated ownership",
+            &cause,
         ));
     }
     Err(cause)
@@ -1299,9 +1301,10 @@ fn prune(
     {
         return match execute_prune_marker(ops, store_root, &active.marker) {
             Ok(()) => Ok(result_of(&active.marker, None)),
-            Err(_) => Err(interrupted(
+            Err(cause) => Err(interrupted(
                 "The interrupted store prune could not be completed safely",
-            )),
+            )
+            .caused_by(&cause)),
         };
     }
     if active.is_some() || !stage_names.is_empty() {
@@ -1425,7 +1428,9 @@ fn prune(
             archive_sha256,
             None,
         )
-        .map_err(|_| blocked("A requested object is not fully authenticated"))?;
+        .map_err(|cause| {
+            blocked("A requested object is not fully authenticated").caused_by(&cause)
+        })?;
         let object_logical: u128 = verified
             .marker
             .files
@@ -1513,8 +1518,10 @@ fn prune(
     let Err(cause) = attempt else {
         return Ok(result_of(&marker, Some(logical_bytes)));
     };
-    let active = active_admin(store_root)
-        .map_err(|_| interrupted("The store prune administration truth became ambiguous"))?;
+    let active = active_admin(store_root).map_err(|inspection_error| {
+        interrupted("The store prune administration truth became ambiguous")
+            .caused_by(&inspection_error)
+    })?;
     let active_is_ours = match (&active, &stage) {
         (Some(active), Some((stage_sha256, stage_identity))) => {
             active.marker.kind() == "prune"
@@ -1528,7 +1535,8 @@ fn prune(
     if active_is_ours {
         return Err(interrupted(
             "The store prune was interrupted and retained authenticated recovery evidence",
-        ));
+        )
+        .caused_by(&cause));
     }
     if let Some((stage_sha256, stage_identity)) = &stage
         && lstat_or_null(&stage_path)?.is_some()
@@ -1543,12 +1551,15 @@ fn prune(
             marker_limits::MAX_ADMIN_MARKER_BYTES as u64,
             &validate,
         )
-        .map_err(|_| interrupted("The losing prune stage could not be retired safely"))?;
+        .map_err(|cleanup_error| {
+            interrupted("The losing prune stage could not be retired safely")
+                .caused_by(&cleanup_error)
+        })?;
     }
     if active.is_some() {
-        return Err(blocked(
-            "Another store administration transaction became active",
-        ));
+        return Err(
+            blocked("Another store administration transaction became active").caused_by(&cause),
+        );
     }
     Err(cause)
 }

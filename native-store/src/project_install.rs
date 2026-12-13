@@ -24,6 +24,7 @@ use crate::project_dependency_state::{
     lock_projection, recheck_project_dependency_state,
 };
 use crate::project_lock::ProjectLockInspection;
+use crate::store::error::Cause;
 use crate::store::fsops::Ops;
 use crate::store::materialize::{MaterializeLockInput, materialize};
 use crate::store::prune::Effects;
@@ -79,6 +80,23 @@ pub struct InstallError {
     pub availability: Option<Box<LockAvailability>>,
     /// The residue basenames of an `InstallProjectTransactionPendingError`.
     pub residue: Option<Vec<String>>,
+    /// The errors below it (`cause`), outermost first.
+    pub causes: Vec<Cause>,
+}
+
+impl InstallError {
+    /// The same error, with `causes` below it (`mapFailure`'s third constructor argument).
+    fn caused_by(mut self, causes: Vec<Cause>) -> Self {
+        self.causes = causes;
+        self
+    }
+
+    /// This error and the errors below it, as the cause chain of an error that wraps it.
+    pub fn chain(&self) -> Vec<Cause> {
+        let mut chain = vec![Cause::new(self.code.as_str(), self.message.clone())];
+        chain.extend(self.causes.iter().cloned());
+        chain
+    }
 }
 
 fn error(code: InstallErrorCode, message: impl Into<String>) -> InstallError {
@@ -87,6 +105,7 @@ fn error(code: InstallErrorCode, message: impl Into<String>) -> InstallError {
         message: message.into(),
         availability: None,
         residue: None,
+        causes: Vec::new(),
     }
 }
 
@@ -388,8 +407,14 @@ fn root_identity_change(
     }
 }
 
-/// `resolutionFailure`.
+/// `resolutionFailure`: every refinement has the resolution error below it.
 fn resolution_failure(
+    cause: &crate::dependencies::errors::DependencyResolutionError,
+) -> InstallError {
+    resolution_refinement(cause).caused_by(cause.chain())
+}
+
+fn resolution_refinement(
     cause: &crate::dependencies::errors::DependencyResolutionError,
 ) -> InstallError {
     use DependencyResolutionErrorCode as Code;
@@ -453,17 +478,17 @@ pub fn install_project(
                 toolchain: toolchain.clone(),
                 tools_version: selection.tools_version.clone(),
             })
-            .map_err(|_| {
+            .map_err(|recovery_error| {
                 let residue = runtime
                     .transaction_residue
                     .map(|residue| {
                         residue(options.from.as_deref(), options.manifest_path.as_deref())
                     })
                     .unwrap_or_default();
-                transaction_pending(residue)
+                transaction_pending(residue).caused_by(recovery_error.chain())
             })?
         }
-        Err(cause) => return Err(state_inspect_failure(cause.code)),
+        Err(cause) => return Err(state_inspect_failure(cause.code).caused_by(cause.chain())),
     };
     let initial_revision = state.revision.clone();
     let prepared = (|| -> Result<(StateInspection, &'static str), InstallError> {
@@ -536,18 +561,20 @@ pub fn install_project(
             },
             runtime.state_token,
         )
-        .map_err(|_| {
+        .map_err(|cause| {
             lock_invalid("The canonical project dependency state could not be published")
+                .caused_by(cause.chain())
         })?;
         Ok((written.state, "written"))
     })();
     let (prepared_state, lock_status) = match prepared {
         Ok(prepared) => prepared,
         Err(failure) => {
-            recheck_project_dependency_state(&initial_revision).map_err(|_| {
+            recheck_project_dependency_state(&initial_revision).map_err(|cause| {
                 lock_invalid(
                     "The project dependency state changed while install was preparing its lock",
                 )
+                .caused_by(cause.chain())
             })?;
             return Err(failure);
         }
@@ -593,8 +620,9 @@ pub(crate) fn install_committed(
         archives,
         runtime,
     );
-    recheck_project_dependency_state(&state.revision).map_err(|_| {
+    recheck_project_dependency_state(&state.revision).map_err(|cause| {
         lock_invalid("The project dependency state changed while install was running")
+            .caused_by(cause.chain())
     })?;
     outcome
 }
@@ -619,8 +647,9 @@ fn install_locked(
         })?,
     };
     let project = &state.project;
-    recheck_project_dependency_state(&state.revision).map_err(|_| {
+    recheck_project_dependency_state(&state.revision).map_err(|cause| {
         lock_invalid("The project dependency state changed before store registration")
+            .caused_by(cause.chain())
     })?;
     let ops = runtime.ops;
     refresh_project_reference(
@@ -637,12 +666,18 @@ fn install_locked(
             now_ms: (runtime.now_ms)(),
         },
     )
-    .map_err(|_| store_failure("The project store reference could not be refreshed safely"))?;
-    recheck_project_dependency_state(&state.revision).map_err(|_| {
+    .map_err(|cause| {
+        store_failure("The project store reference could not be refreshed safely")
+            .caused_by(cause.chain())
+    })?;
+    recheck_project_dependency_state(&state.revision).map_err(|cause| {
         lock_invalid("The project dependency state changed while its store reference was refreshed")
+            .caused_by(cause.chain())
     })?;
     let availability = verify_lock_availability(&ops, &store_root, lock, (runtime.now_ms)())
-        .map_err(|_| store_failure("The local package store could not be verified"))?;
+        .map_err(|cause| {
+            store_failure("The local package store could not be verified").caused_by(cause.chain())
+        })?;
     if !availability.busy.is_empty() || (options.offline && availability.status == "unavailable") {
         return Err(unavailable(&availability));
     }
@@ -697,19 +732,25 @@ fn install_locked(
                 now_ms: (runtime.now_ms)(),
             };
             if repair {
-                repair_package(&ops, input, &mut effects).map_err(|_| {
+                repair_package(&ops, input, &mut effects).map_err(|cause| {
                     store_failure("A corrupt locked package could not be repaired safely")
+                        .caused_by(cause.chain())
                 })?;
                 repaired.push(digest.clone());
             } else {
-                put_package(&ops, input, &mut effects)
-                    .map_err(|_| store_failure("A locked package could not be ingested safely"))?;
+                put_package(&ops, input, &mut effects).map_err(|cause| {
+                    store_failure("A locked package could not be ingested safely")
+                        .caused_by(cause.chain())
+                })?;
                 fetched.push(digest.clone());
             }
         }
         let final_availability =
             verify_lock_availability(&ops, &store_root, lock, (runtime.now_ms)()).map_err(
-                |_| store_failure("The acquired package closure could not be reverified"),
+                |cause| {
+                    store_failure("The acquired package closure could not be reverified")
+                        .caused_by(cause.chain())
+                },
             )?;
         if final_availability.status == "unavailable" {
             return Err(unavailable(&final_availability));
@@ -727,7 +768,10 @@ fn install_locked(
             now_ms: (runtime.now_ms)(),
         },
     )
-    .map_err(|_| store_failure("The exact locked project closure could not be materialized"))?;
+    .map_err(|cause| {
+        store_failure("The exact locked project closure could not be materialized")
+            .caused_by(cause.chain())
+    })?;
     let mut reused: Vec<String> = lock
         .packages
         .iter()

@@ -205,8 +205,9 @@ fn restore_authenticated_backup(
     install_root: &str,
     previous: &OwnedTree,
 ) -> Outcome<()> {
-    // A failed rename is still a restore when the authenticated install is already in place.
-    let _ = fs::rename(backup_root, install_root);
+    // A failed rename is still a restore when the authenticated install is already in place; the rename's error is
+    // then the cause of a failed restore, as in the TypeScript.
+    let rename_error = fs::rename(backup_root, install_root).err().map(Fail::Io);
     let restored = (|| -> Outcome<()> {
         let restored = verify_install_at(ops, install_root, None)?;
         if !install_matches_owned(&restored, previous) {
@@ -219,10 +220,11 @@ fn restore_authenticated_backup(
             StoreErrorCode::InstallRepairRequired,
         )
     })();
-    restored.map_err(|_| {
-        store_fail(
+    restored.map_err(|error| {
+        store_fail_caused(
             StoreErrorCode::InstallRollbackUnsafe,
             "The authenticated previous install could not be restored",
+            rename_error.as_ref().unwrap_or(&error),
         )
     })
 }
@@ -362,7 +364,7 @@ fn recover_interrupted_materialization(
         })();
         return match recovered {
             Ok(cleanup) => Ok(cleanup),
-            Err(_) => {
+            Err(error) => {
                 if let Some((backup, backup_root)) = backup_pair {
                     recheck_directory_root(project_root, project_snapshot)?;
                     restore_authenticated_backup(
@@ -371,14 +373,16 @@ fn recover_interrupted_materialization(
                         &install_root,
                         &owned_from_install(backup),
                     )?;
-                    return Err(store_fail(
+                    return Err(store_fail_caused(
                         StoreErrorCode::InstallBusy,
                         "The previous install was restored but an interrupted stage requires explicit repair",
+                        &error,
                     ));
                 }
-                Err(store_fail(
+                Err(store_fail_caused(
                     StoreErrorCode::InstallBusy,
                     "An interrupted materialization stage could not be authenticated",
+                    &error,
                 ))
             }
         };
@@ -709,9 +713,10 @@ fn run(
             }
             if let Err(error) = verify_install_at(ops, &backup_root, None) {
                 if lstat_or_null(&install_root)?.is_some() {
-                    return Err(store_fail(
+                    return Err(store_fail_caused(
                         StoreErrorCode::InstallRollbackUnsafe,
                         "The previous install move could not be authenticated",
+                        &error,
                     ));
                 }
                 restore_authenticated_backup(ops, &backup_root, &install_root, previous)?;
@@ -732,17 +737,19 @@ fn run(
                 && (!same_identity(&owned.root, &published)
                     || !remove_owned_tree(&install_root, &mut owned, false))
             {
-                return Err(store_fail(
+                return Err(store_fail_caused(
                     StoreErrorCode::InstallRollbackUnsafe,
                     "The failed new install could not be removed with authenticated ownership",
+                    &error,
                 ));
             }
             if let Some(previous) = &previous {
                 let backup_now = lstat_or_null(&backup_root)?;
                 if !backup_now.is_some_and(|meta| same_identity(&previous.root, &meta)) {
-                    return Err(store_fail(
+                    return Err(store_fail_caused(
                         StoreErrorCode::InstallRollbackUnsafe,
                         "The authenticated previous install backup changed during the failed swap",
+                        &error,
                     ));
                 }
                 restore_authenticated_backup(ops, &backup_root, &install_root, previous)?;
@@ -794,9 +801,10 @@ fn run(
             return Err(error);
         }
         if !remove_owned_tree(&stage_root, &mut owned, false) {
-            return Err(store_fail(
+            return Err(store_fail_caused(
                 StoreErrorCode::InstallRollbackUnsafe,
                 "Materialization failed and left inert transaction residue whose ownership could not be proven",
+                &error,
             ));
         }
     }

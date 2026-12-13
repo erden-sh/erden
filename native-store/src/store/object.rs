@@ -112,7 +112,7 @@ pub fn verify_package_tree(
         return plain("manifest binding");
     }
     let manifest = decode_canonical_package_manifest(&manifest_read.bytes)
-        .map_err(|_| Fail::Plain("manifest decode"))?;
+        .map_err(|error| foreign(error.code.as_str(), error.message))?;
     let files_match = manifest.files.len() == marker.files.len()
         && manifest
             .files
@@ -270,7 +270,7 @@ pub fn verify_object_at(
         return plain("archive binding");
     }
     let validated = validate_package_archive(&archive_read.bytes, &CodecLimitOverrides::default())
-        .map_err(|_| Fail::Plain("archive validation"))?;
+        .map_err(|error| foreign(error.code.as_str(), error.message))?;
     let files_match = validated.files.len() == marker.files.len()
         && validated
             .files

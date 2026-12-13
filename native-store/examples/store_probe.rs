@@ -5,13 +5,25 @@ use std::io::Read;
 
 use erden_store::contracts::lock::LockToolchain;
 use erden_store::store::StoreError;
+use erden_store::store::error::Cause;
 use erden_store::store::fsops::Ops;
 use erden_store::store::marker::StoreProjectReferenceMarker;
 use erden_store::store::object::inspect_store_index;
 use serde_json::{Value, json};
 
 fn error(error: &StoreError) -> Value {
-    json!({ "error": { "code": error.code.as_str(), "message": error.message } })
+    json!({ "error": { "code": error.code.as_str(), "message": error.message, "causes": causes(&error.causes) } })
+}
+
+/// The errors below a failure, `[code, message]` each; scripts/differential-fs.mjs compares what the CLI's
+/// `causesBelow` keeps of them with what it keeps of the TypeScript's.
+fn causes(causes: &[Cause]) -> Value {
+    Value::Array(
+        causes
+            .iter()
+            .map(|cause| json!([cause.code, cause.message]))
+            .collect(),
+    )
 }
 
 fn toolchain(toolchain: &LockToolchain) -> Value {
@@ -515,7 +527,7 @@ fn main() {
                     }})
                 }
                 Err(failure) => {
-                    json!({ "error": { "code": failure.code.as_str(), "message": failure.message } })
+                    json!({ "error": { "code": failure.code.as_str(), "message": failure.message, "causes": causes(&failure.causes) } })
                 }
             }
         }
@@ -558,6 +570,7 @@ fn main() {
                         "code": error.code.as_str(),
                         "message": error.message,
                         "text": render_store_maintenance_error(&error),
+                        "causes": causes(&error.causes),
                     }}),
                 }
             } else {
@@ -574,6 +587,7 @@ fn main() {
                         "code": error.code.as_str(),
                         "message": error.message,
                         "text": render_store_maintenance_error(&error),
+                        "causes": causes(&error.causes),
                     }}),
                 }
             }
@@ -702,7 +716,7 @@ fn main() {
             match outcome {
                 Ok(value) => json!({ "ok": value }),
                 Err(failure) => {
-                    json!({ "error": { "code": failure.code.as_str(), "message": failure.message } })
+                    json!({ "error": { "code": failure.code.as_str(), "message": failure.message, "causes": causes(&failure.causes) } })
                 }
             }
         }
@@ -877,7 +891,7 @@ fn install_environment(request: &Value) -> Value {
         manifest_path: optional("manifestPath"),
         store_root: None,
     };
-    let failure = |code: &str, message: &str, text: String| json!({ "error": { "code": code, "message": message, "text": text } });
+    let failure = |code: &str, message: &str, text: String, below: &[Cause]| json!({ "error": { "code": code, "message": message, "text": text, "causes": causes(below) } });
     match request["op"].as_str().expect("op") {
         "installProject" => {
             let options = InstallOptions {
@@ -895,6 +909,7 @@ fn install_environment(request: &Value) -> Value {
                     error.code.as_str(),
                     &error.message,
                     render_install_error(&error),
+                    &error.causes,
                 ),
             }
         }
@@ -907,6 +922,7 @@ fn install_environment(request: &Value) -> Value {
                     error.code.as_str(),
                     &error.message,
                     render_update_error(&error),
+                    &error.causes,
                 ),
             }
         }
@@ -924,6 +940,7 @@ fn install_environment(request: &Value) -> Value {
                     error.code.as_str(),
                     &error.message,
                     render_dependencies_error(&error),
+                    &error.causes,
                 ),
             }
         }

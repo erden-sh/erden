@@ -32,6 +32,7 @@ use crate::project_install::{
     InstallOptions, InstallRegistry, InstallReport, InstallRuntime, install_committed, sha256_hex,
 };
 use crate::project_lock::ProjectLockInspection;
+use crate::store::error::Cause;
 
 pub const PROJECT_DEPENDENCIES_REPORT_VERSION: &str = "erden.dependency-change-report/v1";
 pub const PROJECT_DEPENDENCY_UPDATE_REPORT_VERSION: &str = "erden.dependency-update-report/v1";
@@ -87,6 +88,17 @@ pub struct DependenciesError {
     pub committed: Option<(String, String)>,
     /// `ProjectDependenciesFrozenConflictError.frozenCanonicalIris`.
     pub frozen_canonical_iris: Option<Vec<String>>,
+    /// The errors below it (`cause`), outermost first.
+    pub causes: Vec<Cause>,
+}
+
+impl DependenciesError {
+    /// This error and the errors below it, as the cause chain of an error that wraps it.
+    pub fn chain(&self) -> Vec<Cause> {
+        let mut chain = vec![Cause::new(self.code.as_str(), self.message.clone())];
+        chain.extend(self.causes.iter().cloned());
+        chain
+    }
 }
 
 fn error(code: DependenciesErrorCode, message: impl Into<String>) -> DependenciesError {
@@ -95,7 +107,16 @@ fn error(code: DependenciesErrorCode, message: impl Into<String>) -> Dependencie
         message: message.into(),
         committed: None,
         frozen_canonical_iris: None,
+        causes: Vec::new(),
     }
+}
+
+/// `new ProjectDependenciesError(code, message, cause)`, as `mapFailure` builds it.
+fn fail_caused<T>(code: DependenciesErrorCode, message: &str, causes: Vec<Cause>) -> Outcome<T> {
+    Err(Box::new(DependenciesError {
+        causes,
+        ..error(code, message)
+    }))
 }
 
 type Outcome<T> = Result<T, Box<DependenciesError>>;
@@ -104,10 +125,11 @@ fn fail<T>(code: DependenciesErrorCode, message: impl Into<String>) -> Outcome<T
     Err(Box::new(error(code, message)))
 }
 
-/// `new ProjectDependenciesCommittedError(stateDigest(write))`.
-fn committed_error(write: &StateWriteResult) -> Box<DependenciesError> {
+/// `new ProjectDependenciesCommittedError(stateDigest(write), cause)`.
+fn committed_error(write: &StateWriteResult, causes: Vec<Cause>) -> Box<DependenciesError> {
     Box::new(DependenciesError {
         committed: Some((write.manifest.sha256.clone(), write.lock.sha256.clone())),
+        causes,
         ..error(
             DependenciesErrorCode::CommittedNotInstalled,
             "Dependency intent was committed, but its exact installation did not complete; run erden install to retry",
@@ -342,8 +364,14 @@ fn lock_sha(lock: &LockfileV1) -> String {
     sha256_hex(&serialize_lockfile_bytes(lock).expect("a decoded lock serializes"))
 }
 
-/// `resolutionError`.
+/// `resolutionError`: every refinement has the resolution error below it.
 fn resolution_error(cause: &DependencyResolutionError) -> Box<DependenciesError> {
+    let mut refined = resolution_refinement(cause);
+    refined.causes = cause.chain();
+    refined
+}
+
+fn resolution_refinement(cause: &DependencyResolutionError) -> Box<DependenciesError> {
     use DependencyResolutionErrorCode as Code;
     Box::new(match cause.code {
         Code::FrozenSharedConflict => DependenciesError {
@@ -396,24 +424,28 @@ fn install_after_commit(
         registry.archives,
         runtime,
     )
-    .or_else(|_| {
-        fail(
+    .or_else(|cause| {
+        fail_caused(
             code,
             if code == DependenciesErrorCode::CommittedNotInstalled {
                 "The committed dependency state could not be installed"
             } else {
                 "The existing dependency state could not be installed"
             },
+            cause.chain(),
         )
     })
 }
 
 /// `recheckBeforeFailure`.
 fn recheck_before_failure<T>(result: Outcome<T>, state: &StateInspection) -> Outcome<T> {
-    if result.is_err() && recheck_project_dependency_state(&state.revision).is_err() {
-        return fail(
+    if result.is_err()
+        && let Err(cause) = recheck_project_dependency_state(&state.revision)
+    {
+        return fail_caused(
             DependenciesErrorCode::StateUnavailable,
             "The project dependency state changed before the dependency edit committed",
+            cause.chain(),
         );
     }
     result
@@ -422,10 +454,11 @@ fn recheck_before_failure<T>(result: Outcome<T>, state: &StateInspection) -> Out
 fn recheck_before_healing(state: &StateInspection) -> Outcome<()> {
     recheck_project_dependency_state(&state.revision)
         .map(|_| ())
-        .or_else(|_| {
-            fail(
+        .or_else(|cause| {
+            fail_caused(
                 DependenciesErrorCode::StateUnavailable,
                 "The project dependency state changed before install healing",
+                cause.chain(),
             )
         })
 }
@@ -754,10 +787,11 @@ fn start(
         toolchain: toolchain.clone(),
         tools_version: runtime.tools_version.clone(),
     })
-    .or_else(|_| {
-        fail(
+    .or_else(|cause| {
+        fail_caused(
             DependenciesErrorCode::StateUnavailable,
             "The project dependency state could not be authenticated",
+            cause.chain(),
         )
     })?;
     Ok((toolchain, state))
@@ -786,7 +820,7 @@ fn write_state(
         },
         runtime.state_token,
     )
-    .or_else(|_| fail(DependenciesErrorCode::CommitFailed, message));
+    .or_else(|cause| fail_caused(DependenciesErrorCode::CommitFailed, message, cause.chain()));
     recheck_before_failure(written, state)
 }
 
@@ -806,7 +840,7 @@ fn committed_install(
         runtime,
         DependenciesErrorCode::CommittedNotInstalled,
     )
-    .map_err(|_| committed_error(write))
+    .map_err(|cause| committed_error(write, cause.chain()))
 }
 
 fn manifest_format(state: &StateInspection) -> &'static str {
@@ -1265,6 +1299,16 @@ pub fn update_project_dependencies(
     if update_report_valid(&report) {
         Ok(report)
     } else {
-        Err(committed_error(&write))
+        // The report check's failure: `mapFailure`'s REPORT_INVALID error over the check's plain error.
+        Err(committed_error(
+            &write,
+            vec![
+                Cause::new(
+                    DependenciesErrorCode::ReportInvalid.as_str(),
+                    "The dependency-update result could not be authenticated",
+                ),
+                Cause::new("", ""),
+            ],
+        ))
     }
 }

@@ -172,6 +172,29 @@ impl DependencyResolutionError {
         self
     }
 
+    /// This error and the errors below it, as the cause chain of an error that wraps it.
+    pub fn chain(&self) -> Vec<crate::store::error::Cause> {
+        use crate::store::error::Cause;
+        let mut chain = vec![Cause::new(self.code.as_str(), self.message.clone())];
+        match self.cause.as_deref() {
+            None => {}
+            Some(ResolutionCause::Registry(error)) => {
+                chain.push(Cause::new(error.code(), error.message()));
+            }
+            Some(ResolutionCause::Lockfile(error)) => {
+                chain.push(Cause::new(error.code.as_str(), error.message.clone()));
+            }
+            Some(ResolutionCause::ReleaseIndex(error)) => {
+                chain.push(Cause::new(error.code.as_str(), error.message.clone()));
+            }
+            Some(ResolutionCause::PackageFormat { code, message }) => {
+                chain.push(Cause::new(code.clone(), message.clone()));
+            }
+            Some(ResolutionCause::Other(message)) => chain.push(Cause::new("", message.clone())),
+        }
+        chain
+    }
+
     /// Whether the cause is the unavailable registry transport (`isDependencyRegistryUnavailableError` on the cause).
     pub fn caused_by_unavailable_registry(&self) -> bool {
         matches!(

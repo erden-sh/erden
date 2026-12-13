@@ -24,6 +24,7 @@ const repoRoot = resolve(crateRoot, '..');
 const contracts = await import(pathToFileURL(join(repoRoot, 'packages/contracts/dist/index.js')).href);
 const packageFormat = await import(pathToFileURL(join(repoRoot, 'packages/package-format/dist/index.js')).href);
 const project = await import(pathToFileURL(join(repoRoot, 'packages/project/dist/index.js')).href);
+const { causesBelow } = await import(pathToFileURL(join(repoRoot, 'apps/cli/dist/recovery.js')).href);
 const { Effect, Exit } = await import(
     pathToFileURL(join(repoRoot, 'packages/project/node_modules/effect/dist/index.js')).href
 );
@@ -103,6 +104,48 @@ function lockFor(packages, rootAlias = '@example/root') {
     });
 }
 
+/**
+ * The errors whose causes the Rust carries: the store's, the store maintenance's, the project dependency state's, the
+ * install's and the dependency edits'. For them both sides report what the CLI's `causesBelow` keeps of the errors
+ * below (the `Caused by:` lines and the JSON `causes`); the Rust's `[code, message]` list becomes the same chain of
+ * `cause` links first.
+ */
+const CAUSE_CARRIERS =
+    /^(?:LocalPackageStore|StoreMaintenance|ProjectDependencyState|InstallProject|ProjectDependencies)/u;
+
+function tsCauses(error) {
+    return CAUSE_CARRIERS.test(error?.name ?? '') ? { causes: causesBelow(error) } : {};
+}
+
+function rustCauses(list) {
+    const top = {};
+    let link = top;
+    for (const [code, message] of list) {
+        const next = { ...(code === '' ? {} : { code }), message };
+        link.cause = next;
+        link = next;
+    }
+    return causesBelow(top);
+}
+
+/** The probe's result with every `causes` list reduced as `causesBelow` reduces the TypeScript's. */
+function reduceCauses(value) {
+    if (Array.isArray(value)) {
+        return value.map(reduceCauses);
+    }
+    if (value === null || typeof value !== 'object') {
+        return value;
+    }
+    return Object.fromEntries(
+        Object.entries(value).map(([key, entry]) => [
+            key,
+            key === 'causes' && Array.isArray(entry) && entry.every(Array.isArray)
+                ? rustCauses(entry)
+                : reduceCauses(entry),
+        ]),
+    );
+}
+
 async function run(effect) {
     const exit = await Effect.runPromiseExit(effect);
     if (Exit.isSuccess(exit)) {
@@ -110,7 +153,7 @@ async function run(effect) {
     }
     const error = exit.cause.reasons?.find((reason) => reason._tag === 'Fail')?.error;
     if (error !== undefined && typeof error.code === 'string') {
-        return { error: { code: error.code, message: error.message } };
+        return { error: { code: error.code, message: error.message, ...tsCauses(error) } };
     }
     return { error: { code: 'defect', message: String(exit.cause) } };
 }
@@ -3479,7 +3522,12 @@ async function tsInstall(input) {
         return { error: { code: 'defect', message: String(exit.cause) } };
     }
     return {
-        error: { code: failure.code, message: failure.message, text: project.renderInstallProjectError(failure) },
+        error: {
+            code: failure.code,
+            message: failure.message,
+            text: project.renderInstallProjectError(failure),
+            ...tsCauses(failure),
+        },
     };
 }
 
@@ -3702,6 +3750,7 @@ async function tsDependencies(input) {
             text: update
                 ? project.renderProjectDependencyUpdateError(failure)
                 : project.renderProjectDependenciesError(failure),
+            ...tsCauses(failure),
         },
     };
 }
@@ -3945,7 +3994,7 @@ function runProbe(request) {
     if (child.status !== 0) {
         return { error: { code: 'probe-crash', message: child.stderr.trim().split('\n').slice(-3).join(' | ') } };
     }
-    return JSON.parse(child.stdout);
+    return reduceCauses(JSON.parse(child.stdout));
 }
 
 async function removeTree(path) {
