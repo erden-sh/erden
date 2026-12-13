@@ -549,6 +549,15 @@ fn remember(dir: &Path, prov_dir: &Path, project: &Project, output: &Output) {
     {
         owned_names.push(file.name.clone());
     }
+    // A local layer is every Turtle file its directory lists, so the directory is an input too:
+    // adding, removing or renaming a file changes its metadata, and the stored report is not
+    // replayed. (Every other input is named by the manifest; citations are never stored.)
+    let mut layer_dirs: Vec<String> = project.ontology_files[..project.layer_files]
+        .iter()
+        .filter_map(|file| file.name.rsplit_once('/').map(|(dir, _)| dir.to_owned()))
+        .collect();
+    layer_dirs.dedup();
+    owned_names.extend(layer_dirs);
     let names: Vec<&str> = owned_names.iter().map(String::as_str).collect();
     crate::tier::save_stamp(&crate::tier::StampWrite {
         dir,
@@ -6160,6 +6169,50 @@ mod tests {
         step("inconsistent", 1);
         fs::write(project.join("ontology.ttl"), &ontology).unwrap();
         step("consistent again", 0);
+        fs::remove_dir_all(&scratch).unwrap();
+    }
+
+    /// A local layer is what its directory lists: adding, removing or renaming a file in it
+    /// changes the report, and a warm check must give the cold check's report each time.
+    #[test]
+    fn layer_listing_changes_are_never_replayed() {
+        let root = repo_root().expect("qualified engines");
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let scratch = std::env::temp_dir().join(format!("erden-gate-layers-{stamp}"));
+        let project = scratch.join("project");
+        let prov = scratch.join("prov");
+        copy_fixture(&root.join("bench/latency/fixtures/pass"), &project);
+        let lock = fs::read_to_string(project.join("erden.lock")).unwrap();
+        fs::write(project.join("erden.lock"), format!("{lock}localLayers:\n  - dir: layer\n")).unwrap();
+        let layer = project.join("layer");
+        fs::create_dir_all(&layer).unwrap();
+        let head = "@prefix gate: <https://example.invalid/erden/latency-gate/pass#> .\n";
+        fs::write(layer.join("a.ttl"), format!("{head}gate:Layered a gate:Function ; gate:functionName \"layered\" .\n")).unwrap();
+        let mut cold_count = 0;
+        let mut step = |label: &str, code: i32| {
+            let warm = check_in(&project, &prov).expect(label);
+            cold_count += 1;
+            let cold = check_in(&project, &scratch.join(format!("cold-{cold_count}")))
+                .expect(label);
+            assert_output_eq(&warm, &cold);
+            assert_eq!(warm.code, code, "{label}");
+        };
+        step("one layer file", 0);
+        step("one layer file, checked again", 0);
+        fs::write(layer.join("b.ttl"), format!("{head}gate:bare a gate:Module .\n")).unwrap();
+        step("a layer file with a module missing its properties", 1);
+        step("the same, checked again", 1);
+        fs::remove_file(layer.join("b.ttl")).unwrap();
+        step("the failing file removed", 0);
+        fs::write(layer.join("b.ttl"), format!("{head}gate:bare a gate:Module .\n")).unwrap();
+        step("the failing file back", 1);
+        fs::rename(layer.join("b.ttl"), layer.join("b.txt")).unwrap();
+        step("the failing file renamed out of the listing", 0);
+        fs::rename(layer.join("b.txt"), layer.join("c.ttl")).unwrap();
+        step("renamed back into the listing", 1);
         fs::remove_dir_all(&scratch).unwrap();
     }
 
