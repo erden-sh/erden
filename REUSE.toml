@@ -55,6 +55,7 @@ path = [
     "native-cli/qualification/gate/licenses/**",
     "native-cli/qualification/launcher/licenses/**",
     "reasoner/qualification/licenses/**",
+    "release/licenses/kept/*@*/**",
     "shacl/qualification/licenses/**",
 ]
 precedence = "override"

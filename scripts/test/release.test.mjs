@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
     chmodSync,
+    cpSync,
     existsSync,
     mkdirSync,
     mkdtempSync,
@@ -26,7 +27,7 @@ import {
 } from '../../release/lib/archive.mjs';
 import { SIDECAR_URL_MODULES, sidecarPackages } from '../../release/lib/bundle.mjs';
 import { normalizeDeployedWorkspace, prepareLockedDeployment } from '../../release/lib/deploy.mjs';
-import { declaredLicense, writeNpmNotices } from '../../release/lib/notices.mjs';
+import { dataOnlyProblems, declaredLicense, keptLicenseFiles, writeNpmNotices } from '../../release/lib/notices.mjs';
 import { RELEASE_PLATFORMS, archiveName, assertPinned, hostPlatform, sha256 } from '../../release/lib/platforms.mjs';
 import { pruneDeployedTree } from '../../release/lib/prune.mjs';
 import { removeAuthenticodeSignature } from '../../release/lib/sea.mjs';
@@ -588,6 +589,116 @@ test('third-party notices list every package with its license files and refuse u
         assert.throws(
             () => writeNpmNotices(modules, join(directory, 'out4'), policy),
             /No license file in left 1\.0\.0/u,
+        );
+    } finally {
+        rmSync(directory, { recursive: true, force: true });
+    }
+});
+
+test('content-only licenses pass only for data-only packages, and kept texts stand in for a missing license file', () => {
+    const directory = temporary('content-notices');
+    const policy = JSON.parse(readFileSync(join(root, 'release/license-policy.json'), 'utf8'));
+    try {
+        const modules = join(directory, 'node_modules');
+        const data = join(modules, 'data');
+        mkdirSync(join(data, 'lists'), { recursive: true });
+        function manifest(license, extra = {}) {
+            writeFileSync(
+                join(data, 'package.json'),
+                JSON.stringify({ name: 'data', version: '1.0.0', license, main: 'index.json', ...extra }),
+            );
+        }
+        writeFileSync(join(data, 'index.json'), '[]\n');
+        writeFileSync(join(data, 'lists', 'more.json'), '[]\n');
+        writeFileSync(join(data, 'README.md'), 'data\n');
+        writeFileSync(join(data, 'LICENSE'), 'CC text\n');
+        let run = 0;
+        function notices() {
+            run += 1;
+            writeNpmNotices(modules, join(directory, `out${String(run)}`), policy);
+            return readFileSync(join(directory, `out${String(run)}`, 'npm', 'THIRD-PARTY-NOTICES.md'), 'utf8');
+        }
+        for (const license of ['CC-BY-4.0', 'CC-BY-3.0', 'CC-BY-SA-4.0', 'CC-BY-SA-3.0-IGO', 'CC0-1.0']) {
+            manifest(license);
+            assert.deepEqual(dataOnlyProblems(data, JSON.parse(readFileSync(join(data, 'package.json'), 'utf8'))), []);
+            assert.match(
+                notices(),
+                new RegExp(`- data 1\\.0\\.0: declared \`${license}\`; selected \`${license}\``, 'u'),
+            );
+        }
+        for (const license of ['CC-BY-NC-4.0', 'CC-BY-ND-4.0', 'CC-BY-NC-SA-4.0', 'CC-BY-NC-ND-4.0']) {
+            manifest(license);
+            assert.throws(notices, new RegExp(`Unknown license ${license}: data 1\\.0\\.0`, 'u'), license);
+        }
+        // A content-only license on a package that ships code is refused, naming why it is not data-only.
+        manifest('CC-BY-4.0');
+        writeFileSync(join(data, 'lists', 'index.js'), 'module.exports = [];\n');
+        assert.throws(
+            notices,
+            /License CC-BY-4\.0 is allowed for data only, and data 1\.0\.0 is not data-only: it ships lists\/index\.js, which is not a data file/u,
+        );
+        // CC0-1.0 is a code license too, so the same package passes under it.
+        manifest('CC0-1.0');
+        assert.match(notices(), /- data 1\.0\.0: declared `CC0-1\.0`/u);
+        rmSync(join(data, 'lists', 'index.js'));
+        for (const [extra, problem] of [
+            [{ main: 'index.js' }, /its package\.json main names index\.js, which is not a data file/u],
+            [{ bin: { data: 'index.json' } }, /its package\.json has a bin/u],
+            [
+                { exports: { '.': { require: './index.cjs', default: './index.json' } } },
+                /exports names \.\/index\.cjs/u,
+            ],
+            [{ scripts: { postinstall: 'node -e 1' } }, /has a postinstall script/u],
+        ]) {
+            manifest('CC-BY-SA-4.0', extra);
+            assert.throws(notices, problem);
+        }
+        manifest('CC-BY-4.0');
+        chmodSync(join(data, 'index.json'), 0o755);
+        assert.throws(notices, /it ships index\.json as an executable/u);
+        chmodSync(join(data, 'index.json'), 0o644);
+        for (const name of ['addon.node', 'module.wasm', 'tool', 'index.mjs']) {
+            writeFileSync(join(data, name), 'x');
+            assert.throws(
+                notices,
+                new RegExp(`it ships ${name.replace('.', '\\.')}, which is not a data file`, 'u'),
+                name,
+            );
+            rmSync(join(data, name));
+        }
+        assert.match(notices(), /- data 1\.0\.0: declared `CC-BY-4\.0`/u);
+
+        // A package with no license file that the policy keeps texts for: the kept texts, checked against PROVENANCE.json.
+        rmSync(data, { recursive: true });
+        const exceptions = join(modules, 'spdx-exceptions');
+        mkdirSync(exceptions, { recursive: true });
+        writeFileSync(
+            join(exceptions, 'package.json'),
+            JSON.stringify({ name: 'spdx-exceptions', version: '2.5.0', license: 'CC-BY-3.0' }),
+        );
+        writeFileSync(join(exceptions, 'index.json'), '[]\n');
+        const text = notices();
+        assert.match(
+            text,
+            /- spdx-exceptions 2\.5\.0: declared `CC-BY-3\.0`; selected `CC-BY-3\.0`; licenses\/[0-9a-f]{64}\.txt \(kept CC-BY-3\.0\.txt from https:\/\/raw\.githubusercontent\.com\/spdx\/license-list-data\//u,
+        );
+        assert.equal(keptLicenseFiles('spdx-license-ids@3.0.24').length, 2);
+        writeFileSync(
+            join(exceptions, 'package.json'),
+            JSON.stringify({ name: 'spdx-exceptions', version: '2.6.0', license: 'CC-BY-3.0' }),
+        );
+        assert.throws(
+            notices,
+            /kept license texts are for spdx-exceptions@2\.5\.0, and spdx-exceptions@2\.6\.0 is installed/u,
+        );
+        const kept = join(directory, 'kept');
+        cpSync(join(root, 'release/licenses/kept'), kept, { recursive: true });
+        writeFileSync(join(kept, 'spdx-exceptions@2.5.0', 'README.md'), 'changed\n');
+        assert.throws(() => keptLicenseFiles('spdx-exceptions@2.5.0', kept), /does not have its recorded SHA-256/u);
+        writeFileSync(join(kept, 'spdx-exceptions@2.5.0', 'extra.txt'), 'x\n');
+        assert.throws(
+            () => keptLicenseFiles('spdx-exceptions@2.5.0', kept),
+            /not the ones licenses\/kept\/PROVENANCE\.json lists/u,
         );
     } finally {
         rmSync(directory, { recursive: true, force: true });

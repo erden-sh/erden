@@ -1,5 +1,5 @@
 {
-    "comment": "The license policy of the native front (native-cli/), whose Linux x64 build links the native gate with the reasoner and SHACL crates: the union of the two engines' policies (reasoner/qualification/license-policy.json and shacl/qualification/license-policy.json), read with reasoner/qualification/license-policy.mjs, widened to the release's allowed set (release/license-policy.json): MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, 0BSD, CC0-1.0, Zlib, Unicode-3.0 and CDLA-Permissive-2.0. LGPL-2.1-or-later and MulanPSL-2.0 are allowed only as alternatives inside an expression whose selection elects MIT or Apache-2.0.",
+    "comment": "The license policy of the native front (native-cli/), whose Linux x64 build links the native gate with the reasoner and SHACL crates: the union of the two engines' policies (reasoner/qualification/license-policy.json and shacl/qualification/license-policy.json), read with reasoner/qualification/license-policy.mjs, widened to the release's allowed set (release/license-policy.json): MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, 0BSD, CC0-1.0, Zlib, Unicode-3.0 and CDLA-Permissive-2.0. LGPL-2.1-or-later and MulanPSL-2.0 are allowed only as alternatives inside an expression whose selection elects MIT or Apache-2.0. The content set (CC-BY-*, CC-BY-SA-*, CC0-1.0) is the release's: a crate is code, so a content-only license is refused for it.",
     "schemaVersion": 1,
     "allowedIdentifiers": [
         "0BSD",
@@ -28,6 +28,11 @@
         "LGPL-3.0-only",
         "SSPL-1.0"
     ],
+    "content": {
+        "description": "Licenses for content (data, not code): Creative Commons Attribution (CC-BY-*) and Attribution-ShareAlike (CC-BY-SA-*), every version and port, and CC0-1.0. NonCommercial and NoDerivatives licenses are not in the set. A license here that is not also in allowedIdentifiers is content-only: a component selected under it passes only if it is data-only (for npm packages, release/lib/notices.mjs dataOnlyProblems).",
+        "identifiers": ["CC0-1.0"],
+        "patterns": ["^CC-BY-[0-9]+\\.[0-9]+(?:-[A-Z]+)?$", "^CC-BY-SA-[0-9]+\\.[0-9]+(?:-[A-Z]+)?$"]
+    },
     "selections": {
         "(MIT OR Apache-2.0 OR MulanPSL-2.0) AND MIT AND Unicode-3.0": ["MIT", "Unicode-3.0"],
         "(MIT OR Apache-2.0 OR MulanPSL-2.0) AND Unicode-3.0": ["MIT", "Unicode-3.0"],

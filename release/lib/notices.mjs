@@ -2,15 +2,110 @@
 // declared license and license files, under the same policy code as the reasoner's (license-policy.mjs). An unknown,
 // denied or unlicensed package fails the build, and so does one with no license file unless the policy names it
 // (`withoutLicenseFile`) with the file that covers it. License files are copied byte for byte and named by their SHA-256
-// digest, as in the engines' notices.
+// digest, as in the engines' notices. A package under a content-only license (the policy's `content` set, such as
+// CC-BY-4.0) passes only if it is data-only (`dataOnlyProblems`).
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { extname, join, relative } from 'node:path';
 
 import { selectLicenses } from '../../reasoner/qualification/license-policy.mjs';
 
 const LICENSE_FILE = /^(?:licen[cs]e|copying)(?:[-._].*)?$/iu;
 const LICENSES = join(import.meta.dirname, '..', 'licenses');
+const KEPT = join(LICENSES, 'kept');
+
+/** The extensions of the files a data-only package may ship: data and text, never code. */
+export const DATA_FILE_EXTENSIONS = Object.freeze(['.csv', '.json', '.markdown', '.md', '.tsv', '.txt']);
+/** Files with no extension a data-only package may ship: its license, notice and documentation. */
+const DATA_FILE_NAMES = /^(?:licen[cs]e|copying|notice|readme|authors|changelog|history)$/iu;
+const ENTRY_FIELDS = ['main', 'module', 'browser', 'exports'];
+const INSTALL_SCRIPTS = ['preinstall', 'install', 'postinstall', 'prepare'];
+
+/** Every string an entry-point field holds, nested in objects and arrays (`exports` conditions) included. */
+function entryTargets(value) {
+    if (typeof value === 'string') {
+        return [value];
+    }
+    if (Array.isArray(value)) {
+        return value.flatMap(entryTargets);
+    }
+    if (value !== null && typeof value === 'object') {
+        return Object.values(value).flatMap(entryTargets);
+    }
+    return [];
+}
+
+/**
+ * Why the package at `directory` (with `manifest`, its package.json) is not data-only, or nothing when it is. A
+ * data-only package ships only regular, non-executable files whose extension is one of `DATA_FILE_EXTENSIONS` (or that
+ * have no extension and are named like a license, notice or readme); it has no `bin`, no install script, and its
+ * `main`, `module`, `browser` and `exports` name only such data files. Nested `node_modules` are other packages.
+ */
+export function dataOnlyProblems(directory, manifest) {
+    const problems = [];
+    function visit(path) {
+        for (const entry of readdirSync(path, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+            const child = join(path, entry.name);
+            const name = relative(directory, child);
+            if (entry.isDirectory()) {
+                if (entry.name !== 'node_modules') {
+                    visit(child);
+                }
+            } else if (!entry.isFile()) {
+                problems.push(`it ships ${name}, which is not a regular file`);
+            } else if (
+                !DATA_FILE_EXTENSIONS.includes(extname(entry.name).toLowerCase()) &&
+                !(extname(entry.name) === '' && DATA_FILE_NAMES.test(entry.name))
+            ) {
+                problems.push(`it ships ${name}, which is not a data file`);
+            } else if ((lstatSync(child).mode & 0o111) !== 0) {
+                problems.push(`it ships ${name} as an executable`);
+            }
+        }
+    }
+    visit(directory);
+    if (manifest.bin !== undefined) {
+        problems.push('its package.json has a bin');
+    }
+    for (const field of ENTRY_FIELDS) {
+        for (const target of entryTargets(manifest[field])) {
+            if (!DATA_FILE_EXTENSIONS.includes(extname(target).toLowerCase())) {
+                problems.push(`its package.json ${field} names ${target}, which is not a data file`);
+            }
+        }
+    }
+    for (const script of INSTALL_SCRIPTS) {
+        if (manifest.scripts?.[script] !== undefined) {
+            problems.push(`its package.json has a ${script} script`);
+        }
+    }
+    return problems;
+}
+
+/**
+ * The kept license texts of `component` (`release/licenses/kept/<name>@<version>/`), each checked against the SHA-256
+ * that `release/licenses/kept/PROVENANCE.json` records with its source URL, both ways: every listed file is kept and
+ * every kept file is listed.
+ */
+export function keptLicenseFiles(component, kept = KEPT) {
+    const provenance = JSON.parse(readFileSync(join(kept, 'PROVENANCE.json'), 'utf8'))[component];
+    if (provenance === undefined) {
+        throw new Error(`No kept license texts for ${component} in licenses/kept/PROVENANCE.json`);
+    }
+    const directory = join(kept, component);
+    const present = existsSync(directory) ? readdirSync(directory).sort() : [];
+    const listed = Object.keys(provenance.files).sort();
+    if (present.join('\n') !== listed.join('\n')) {
+        throw new Error(`The kept license texts of ${component} are not the ones licenses/kept/PROVENANCE.json lists`);
+    }
+    return listed.map((file) => {
+        const path = join(directory, file);
+        if (sha256(readFileSync(path)) !== provenance.files[file].sha256) {
+            throw new Error(`licenses/kept/${component}/${file} does not have its recorded SHA-256`);
+        }
+        return { name: `kept ${file} from ${provenance.files[file].url}`, path };
+    });
+}
 
 function sha256(bytes) {
     return createHash('sha256').update(bytes).digest('hex');
@@ -63,9 +158,11 @@ function exceptionOf(name, policy) {
 
 /**
  * A package's license files, or, for a package the policy names as shipping none, the license file of the package it
- * is part of, or the committed standard text of its selected license (`release/licenses/<identifier>.txt`).
+ * is part of, its kept texts (`release/licenses/kept/<name>@<version>/`, with their sources in PROVENANCE.json), or the
+ * committed standard text of its selected license (`release/licenses/<identifier>.txt`).
  */
-function licenseFiles(directory, name, nodeModules, policy, component) {
+function licenseFiles(directory, manifest, nodeModules, policy, component) {
+    const name = manifest.name;
     const own = readdirSync(directory)
         .filter((file) => LICENSE_FILE.test(file))
         .sort()
@@ -85,6 +182,13 @@ function licenseFiles(directory, name, nodeModules, policy, component) {
             throw new Error(`No license file in ${component} or in ${exception.licenseFileOf}`);
         }
         return files.map((file) => ({ name: `${exception.licenseFileOf}/${file}`, path: join(owner, file) }));
+    }
+    if (exception?.keptText !== undefined) {
+        const installed = `${name}@${String(manifest.version)}`;
+        if (exception.keptText !== installed) {
+            throw new Error(`The kept license texts are for ${exception.keptText}, and ${installed} is installed`);
+        }
+        return keptLicenseFiles(installed);
     }
     if (exception?.standardText !== undefined) {
         return [
@@ -112,8 +216,10 @@ export function writeNpmNotices(nodeModules, out, policy, ownScope = '@erden/') 
             continue;
         }
         const declared = declaredLicense(manifest);
-        const selected = selectLicenses(declared, policy, component);
-        const files = licenseFiles(directory, manifest.name, nodeModules, policy, component);
+        const selected = selectLicenses(declared, policy, component, {
+            codeIn: () => dataOnlyProblems(directory, manifest),
+        });
+        const files = licenseFiles(directory, manifest, nodeModules, policy, component);
         const references = files.map(({ name, path }) => {
             const bytes = readFileSync(path);
             const digest = sha256(bytes);
