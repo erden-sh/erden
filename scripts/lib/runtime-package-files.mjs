@@ -106,7 +106,7 @@ export const RUNTIME_DIST_FILES = new Map([
             ...['errors', 'index', 'operation', 'render', 'report', 'update-render', 'update-report'].flatMap((name) =>
                 emittedPair(`project-dependencies/${name}`),
             ),
-            ...['errors', 'filesystem', 'index', 'model', 'operation'].flatMap((name) =>
+            ...['errors', 'filesystem', 'index', 'install-lock', 'model', 'operation'].flatMap((name) =>
                 emittedPair(`project-dependency-state/${name}`),
             ),
             ...['errors', 'filesystem', 'index', 'model', 'operation'].flatMap((name) =>

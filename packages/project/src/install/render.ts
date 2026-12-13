@@ -1,3 +1,5 @@
+import { isProjectDependencyStateError } from '../project-dependency-state/errors.js';
+
 import {
     InstallProjectTransactionPendingError,
     InstallProjectUnavailableError,
@@ -42,6 +44,11 @@ export function renderInstallProjectError(error: InstallProjectError): string {
                 'A busy package is being downloaded by another erden, or its download stopped less than 10 minutes ago; erden install clears a stopped one after that, so run it again then.',
             );
         }
+    }
+    if (isProjectDependencyStateError(error.cause) && error.cause.code === 'PROJECT_DEPENDENCY_STATE_BUSY') {
+        lines.push(
+            'Another erden install, add, remove or update of this project is running; run the command again when it finishes. A lock left by a command that stopped is cleared once its process is gone, or after 10 minutes.',
+        );
     }
     if (error instanceof InstallProjectTransactionPendingError) {
         for (const name of error.residue) {

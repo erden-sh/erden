@@ -34,8 +34,8 @@ of date, and prune leaves lines in place.
 
 A line saves the read only while its proof holds: the named file is in the listing and an `lstat` of it gives the same
 device, inode, size, mode, mtime and ctime. Registration files are written once and never changed in place, and any
-change to one (rewritten, replaced, chmod, a link added or removed) changes its ctime or inode, so a file whose identity
-still matches still decodes. When the proof does not hold, the ID's files are read exactly as with no cache, and a line
+change to one (rewritten, replaced, chmod, a link added or removed) changes its ctime or inode, so a file whose identity still matches still decodes (on a file system whose timestamps are as coarse as a second, a
+same-size rewrite within that second could keep a stale proof; it would only skip a warning, as a forged proof would). When the proof does not hold, the ID's files are read exactly as with no cache, and a line
 with the new proof is appended. So whether an ID has a readable file, the only thing the cache answers, gets the same
 answer with or without it. A forged proof (only the user can write the cache) could at most suppress the warning about
 another project's unreadable registration; it changes no outcome. Lines with no proof or a malformed one are skipped
@@ -161,8 +161,11 @@ behind (on main as well).
 
 The lock is created exclusively (`wx`) and holds `{"format":"erden.project-install-lock/v1","token","pid","hostname"}`.
 Its holder touches it every minute. It counts as abandoned when its process is gone (same host, no such process ID) or
-it has not been touched for 10 minutes, the store's rule for its own abandoned stages; an abandoned lock is taken over
-by renaming it to a name of the taker's own and removing it only if that is the same file that was judged abandoned.
+it has not been touched for 10 minutes, the store's rule for its own abandoned stages; an abandoned lock is removed only by a taker that holds the takeover sentinel `.erden.install-lock.json.break` (created
+`wx`), and only while the lock path still names the very file judged abandoned (same device, inode and mtime), after
+which the taker creates its own lock as usual. Nothing is renamed, so two takers never both win and a lock created
+meanwhile is never touched; a taker that crashes leaves only the sentinel, which the next taker removes once it is a
+minute old.
 The name starts with neither `.erden.dependencies.` nor `.erden.stage-`/`.erden.backup-`, so released CLIs, which do
 not know the lock, ignore it (and do not take it). Residual risk: a released CLI, or a hand edit of the manifest or
 `erden.lock` during an install, is not serialized; the install's final revision check then fails as before, and the

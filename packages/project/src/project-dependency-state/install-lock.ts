@@ -111,11 +111,16 @@ function abandoned(record: LockRecord | null, mtimeMs: number, now: number): boo
     return record !== null && record.hostname === hostname() && !processRuns(record.pid);
 }
 
+/** How long a takeover sentinel may stay before it counts as left by a crashed taker: a takeover takes milliseconds. */
+export const STALE_PROJECT_INSTALL_LOCK_BREAK_MILLISECONDS = 60 * 1000;
+
 /**
  * Takes the project's install lock, or fails with PROJECT_DEPENDENCY_STATE_BUSY while another live command holds it.
- * Creation is exclusive (`wx`). An abandoned lock is taken over atomically: renamed to a name of this attempt's own,
- * then removed only if what moved is the same file that was judged abandoned; a fresh lock moved by a racing takeover
- * is linked back.
+ * Creation is exclusive (`wx`). An abandoned lock is removed only by a taker holding the takeover sentinel
+ * (`.erden.install-lock.json.break`, also created `wx`), and only while the lock path still names the very file judged
+ * abandoned (same device, inode and mtime): takers never remove each other's work, and a new lock created meanwhile
+ * is never touched. Nothing is renamed or moved, so an interrupted takeover leaves at most the sentinel, which the
+ * next taker removes once it is {@link STALE_PROJECT_INSTALL_LOCK_BREAK_MILLISECONDS} old.
  */
 export async function acquireProjectInstallLock(
     operations: ProjectDependencyStateNodeOperations,
@@ -123,6 +128,7 @@ export async function acquireProjectInstallLock(
     now: () => number = Date.now,
 ): Promise<ProjectInstallLease> {
     const lockPath = join(projectRoot, PROJECT_INSTALL_LOCK);
+    const breakPath = join(projectRoot, `${PROJECT_INSTALL_LOCK}.break`);
     for (let attempt = 0; attempt < 3; attempt += 1) {
         const token = operations.token();
         let handle;
@@ -145,23 +151,7 @@ export async function acquireProjectInstallLock(
             if (!abandoned(await readRecord(operations, lockPath), Number(existing.mtimeMs), now())) {
                 throw busy();
             }
-            const moved = join(projectRoot, `${PROJECT_INSTALL_LOCK}.abandoned-${token}`);
-            try {
-                await operations.rename(lockPath, moved);
-            } catch (renameError) {
-                if (errorCode(renameError) === 'ENOENT') {
-                    continue;
-                }
-                throw renameError;
-            }
-            const taken = await lstatOrNull(operations, moved);
-            if (taken !== null && (taken.dev !== existing.dev || taken.ino !== existing.ino)) {
-                // Another takeover won and a new holder locked in between: give its lock back.
-                await operations.link(moved, lockPath).catch(() => undefined);
-                await operations.unlink(moved).catch(() => undefined);
-                throw busy();
-            }
-            await operations.unlink(moved).catch(() => undefined);
+            await breakAbandonedLock(operations, lockPath, breakPath, existing, now);
             continue;
         }
         let created;
@@ -181,6 +171,52 @@ export async function acquireProjectInstallLock(
         return lease(operations, projectRoot, lockPath, created);
     }
     throw busy();
+}
+
+async function breakAbandonedLock(
+    operations: ProjectDependencyStateNodeOperations,
+    lockPath: string,
+    breakPath: string,
+    judged: { readonly dev: bigint; readonly ino: bigint; readonly mtimeNs: bigint },
+    now: () => number,
+): Promise<void> {
+    let sentinel;
+    try {
+        sentinel = await operations.open(breakPath, 'wx', 0o644);
+    } catch (error) {
+        if (errorCode(error) !== 'EEXIST') {
+            throw error;
+        }
+        // Another taker is at work, or one crashed mid-takeover: wait for the first, clear the second by age.
+        const stale = await lstatOrNull(operations, breakPath);
+        if (stale !== null && now() - Number(stale.mtimeMs) >= STALE_PROJECT_INSTALL_LOCK_BREAK_MILLISECONDS) {
+            await operations.unlink(breakPath).catch(() => undefined);
+            return;
+        }
+        throw busy();
+    }
+    let mine;
+    try {
+        mine = await operations.stat(sentinel);
+    } finally {
+        await operations.close(sentinel).catch(() => undefined);
+    }
+    try {
+        const current = await lstatOrNull(operations, lockPath);
+        if (
+            current !== null &&
+            current.dev === judged.dev &&
+            current.ino === judged.ino &&
+            current.mtimeNs === judged.mtimeNs
+        ) {
+            await operations.unlink(lockPath);
+        }
+    } finally {
+        const still = await lstatOrNull(operations, breakPath).catch(() => null);
+        if (still !== null && still.dev === mine.dev && still.ino === mine.ino) {
+            await operations.unlink(breakPath).catch(() => undefined);
+        }
+    }
 }
 
 function lease(

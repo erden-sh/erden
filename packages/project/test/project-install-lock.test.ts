@@ -28,6 +28,8 @@ import {
     makeProjectDependenciesService,
     makeProjectDependencyStateService,
     PROJECT_INSTALL_LOCK,
+    renderInstallProjectError,
+    STALE_PROJECT_INSTALL_LOCK_BREAK_MILLISECONDS,
     STALE_PROJECT_INSTALL_LOCK_MILLISECONDS,
 } from '../src/index.js';
 import {
@@ -241,12 +243,77 @@ describe('the project install lock', () => {
             failure: 'INSTALL_PROJECT_STORE_FAILURE',
             message: expect.stringContaining('Another Erden command is installing or changing this project') as unknown,
         });
+        const refusal = await Effect.runPromise(install.install({ from: project.projectRoot }).pipe(Effect.flip));
+        expect(renderInstallProjectError(refusal)).toContain('run the command again when it finishes. A lock left by');
         expect(await heads(project)).toEqual([]);
         expect(await lockResidue(project)).toEqual([PROJECT_INSTALL_LOCK]);
         await writeLock(project, record, STALE_PROJECT_INSTALL_LOCK_MILLISECONDS + 60_000);
         expect(await settle(install.install({ from: project.projectRoot }))).toMatchObject({
             value: { outcome: 'installed' },
         });
+        expect(await lockResidue(project)).toEqual([]);
+    });
+
+    it('gives an abandoned lock to exactly one of two takers, and never takes a newer lock', async () => {
+        const project = await fixture('erden-install-lock-takers-');
+        await writeLock(project, {
+            format: 'erden.project-install-lock/v1',
+            token: 'crashed',
+            pid: exitedPid(),
+            hostname: hostname(),
+        });
+        // The slow taker judges the lock abandoned, then stops right before taking the takeover sentinel.
+        const { promise: atSentinel, resolve: reach } = Promise.withResolvers<undefined>();
+        const { promise: go, resolve: resume } = Promise.withResolvers<undefined>();
+        const slowOperations = {
+            ...operations,
+            open: (async (path: Parameters<typeof operations.open>[0], ...rest: unknown[]) => {
+                if (String(path).endsWith(`${PROJECT_INSTALL_LOCK}.break`)) {
+                    reach(undefined);
+                    await go;
+                }
+                return await (operations.open as (...arguments_: unknown[]) => Promise<unknown>)(path, ...rest);
+            }) as typeof operations.open,
+        };
+        const slow = acquireProjectInstallLock(slowOperations, project.projectRoot).then(
+            (lease) => ({ lease }),
+            (error: unknown) => ({ error }),
+        );
+        await atSentinel;
+        // The fast taker takes the abandoned lock over and holds a new one; a newcomer is refused.
+        const fast = await acquireProjectInstallLock(operations, project.projectRoot);
+        await expect(acquireProjectInstallLock(operations, project.projectRoot)).rejects.toMatchObject({
+            code: 'PROJECT_DEPENDENCY_STATE_BUSY',
+        });
+        const held = await fs.lstat(join(project.projectRoot, PROJECT_INSTALL_LOCK), { bigint: true });
+        resume(undefined);
+        // The slow taker finds the path no longer names the file it judged abandoned: it removes nothing, and the
+        // new lock is live, so it is refused.
+        expect(await slow).toMatchObject({ error: { code: 'PROJECT_DEPENDENCY_STATE_BUSY' } });
+        const after = await fs.lstat(join(project.projectRoot, PROJECT_INSTALL_LOCK), { bigint: true });
+        expect([after.dev, after.ino]).toEqual([held.dev, held.ino]);
+        expect(await lockResidue(project)).toEqual([PROJECT_INSTALL_LOCK]);
+        await fast.release();
+        expect(await lockResidue(project)).toEqual([]);
+    });
+
+    it('clears a takeover sentinel left by a crashed taker once it is a minute old', async () => {
+        const project = await fixture('erden-install-lock-sentinel-');
+        await writeLock(project, {
+            format: 'erden.project-install-lock/v1',
+            token: 'crashed',
+            pid: exitedPid(),
+            hostname: hostname(),
+        });
+        const sentinel = join(project.projectRoot, `${PROJECT_INSTALL_LOCK}.break`);
+        await fs.writeFile(sentinel, '');
+        await expect(acquireProjectInstallLock(operations, project.projectRoot)).rejects.toMatchObject({
+            code: 'PROJECT_DEPENDENCY_STATE_BUSY',
+        });
+        const old = new Date(Date.now() - STALE_PROJECT_INSTALL_LOCK_BREAK_MILLISECONDS - 1000);
+        await fs.utimes(sentinel, old, old);
+        const lease = await acquireProjectInstallLock(operations, project.projectRoot);
+        await lease.release();
         expect(await lockResidue(project)).toEqual([]);
     });
 
