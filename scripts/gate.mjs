@@ -115,7 +115,10 @@ export function testSteps({ scratch }) {
         // The archive's native front: one build of HEAD in the pinned builder image, kept by its sources' key.
         { ...pnpm('test:cli:archive'), env: { ERDEN_FRONT_CACHE: join(cacheRoot(), 'fronts') } },
         pnpm('test:guards'),
-        pnpm('test:workspace'),
+        // The released CLIs the store compatibility test runs (built once per tag under .cache/released-cli/), which
+        // then fails rather than skips without them.
+        node('released CLIs', 'scripts/build-released-cli.mjs', '--offline'),
+        { ...pnpm('test:workspace'), env: { ERDEN_REQUIRE_RELEASED_CLIS: '1' } },
         pnpm('test:distribution:clean'),
         pnpm('test:distribution:clean:pnpm'),
         cargo('reasoner'),
