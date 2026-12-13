@@ -1,5 +1,5 @@
-//! The native half of `erden check --json` (with the `nativeGate` future flag on, its default) and `erden check-native --json` in
-//! process, for the projects the native gate checks: what the Node.js CLI does when it runs the native gate
+//! The native half of `erden check` (with the `nativeGate` future flag on, its default) and `erden check-native`, with
+//! or without `--json`, in process, for the projects the native gate checks: what the Node.js CLI does when it runs the native gate
 //! (`checkCommand` and `nativeCheckReport` in apps/cli/src/main.ts), with the gate linked instead of spawned. Every
 //! case the CLI would answer otherwise (a setting the gate does not take, the flag off, a project the inspection
 //! refuses or finds unsupported, an engine missing or altered, a gate refusal) returns None, and the front runs the
@@ -7,9 +7,7 @@
 
 use std::path::Path;
 
-use serde_json::Value;
-
-use super::CheckArguments;
+use super::{CheckArguments, report, text};
 use crate::commands::Answer;
 use crate::generated::flags::NATIVE_GATE_DEFAULT;
 use crate::{engines, inspect, paths};
@@ -153,30 +151,37 @@ fn gate(arguments: &CheckArguments, root: &str) -> Option<Answer> {
     erden_gate::gate::one_shot();
     erden_gate::heap::prefer_huge_pages();
     let output = erden_gate::gate::check(Path::new(root)).ok()?;
-    match output.code {
-        0 => Some(Answer {
-            stdout: output.stdout,
-            stderr: Vec::new(),
-            code: 0,
-            check_path: Some(CHECK_PATH),
-        }),
-        1 => {
-            // The stored stderr of a replayed report may come from another build; the line is written here, from
-            // the report, with this front's version.
-            let report: Value = serde_json::from_slice(&output.stdout).ok()?;
-            if report["outcome"] != "failed" {
-                return None;
-            }
-            let stderr = erden_gate::recovery::check_failed(arguments.command, &report)?;
-            Some(Answer {
-                stdout: output.stdout,
-                stderr,
-                code: 1,
-                check_path: Some(CHECK_PATH),
-            })
-        }
-        _ => None,
+    // The CLI decodes the gate's report, and refuses one its decoder rejects or whose exit code does not match its
+    // outcome (`runNativeGate` in packages/project/src/check/native-gate.ts). The front answers only from a report the
+    // decoder accepts, in the bytes the CLI writes for it (src/commands/check/report.rs): for any other, the Node.js
+    // CLI runs the gate again, reads the same stored report, and refuses it as it always does.
+    let outcome = match output.code {
+        0 => "passed",
+        1 => "failed",
+        _ => return None,
+    };
+    let report = report::decode(&output.stdout)?;
+    if report["outcome"] != outcome {
+        return None;
     }
+    let stdout = if arguments.json {
+        output.stdout
+    } else {
+        text::render_report(&report)?.into_bytes()
+    };
+    // What to do about each failure goes to standard error: the stored stderr of a replayed report may come from
+    // another build, so it is written here, from the report, with this front's version.
+    let stderr = match (output.code, arguments.json) {
+        (0, _) => Vec::new(),
+        (_, true) => erden_gate::recovery::check_failed(arguments.command, &report)?,
+        (_, false) => text::check_failed(arguments.command, &report)?,
+    };
+    Some(Answer {
+        stdout,
+        stderr,
+        code: output.code,
+        check_path: Some(CHECK_PATH),
+    })
 }
 
 #[cfg(test)]
