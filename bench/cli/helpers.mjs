@@ -1,5 +1,6 @@
 // What the differential's case files (bench/cli/cases/*.mjs) share: the fixtures, manifest edits and environments.
 // No side effects on import: bench/cli/diff.mjs, the harness, imports it too.
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
     chmodSync,
@@ -12,7 +13,7 @@ import {
     writeFileSync,
     writeSync,
 } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 
 export const REPO = resolve(import.meta.dirname, '../..');
 export const FIXTURES = join(REPO, 'bench/latency/fixtures');
@@ -80,4 +81,23 @@ export function futureFlags(flags, requires = '0.4.0') {
             }
             manifest.futureFlags = flags;
         });
+}
+
+/**
+ * A `prepare` that builds a store-backed project (bench/cli/store-fixture.mjs) in the case's root: the project, and the
+ * store under the root's home. Use it with `fixture: null`.
+ */
+export function storeFixture(scenario) {
+    return (project) => {
+        const result = spawnSync(
+            process.execPath,
+            [join(REPO, 'bench/cli/store-fixture.mjs'), dirname(project), scenario],
+            {
+                encoding: 'utf8',
+            },
+        );
+        if (result.status !== 0) {
+            throw new Error(`store fixture ${scenario} failed: ${result.stderr}`);
+        }
+    };
 }

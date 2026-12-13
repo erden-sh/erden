@@ -143,8 +143,32 @@ for (const path of [values.front, GATE, BIN]) {
         throw new Error(`${path} does not exist; build it first`);
     }
 }
+/**
+ * Removes a tree that may hold read-only directories (a package store protects its objects as 0555): every directory
+ * in it is made writable by its owner first. Symbolic links are not followed.
+ */
+function removeTree(path) {
+    function writable(entry) {
+        let stats;
+        try {
+            stats = lstatSync(entry);
+        } catch {
+            return;
+        }
+        if (!stats.isDirectory()) {
+            return;
+        }
+        chmodSync(entry, 0o700);
+        for (const name of readdirSync(entry)) {
+            writable(join(entry, name));
+        }
+    }
+    writable(path);
+    rmSync(path, { recursive: true, force: true });
+}
+
 const SCRATCH = resolve(values.scratch);
-rmSync(SCRATCH, { recursive: true, force: true });
+removeTree(SCRATCH);
 mkdirSync(SCRATCH, { recursive: true });
 const MARKER = join(SCRATCH, 'node-ran.cjs');
 writeFileSync(
@@ -154,7 +178,7 @@ writeFileSync(
 
 /** A fresh scratch root at `path` with a copy of a fixture as `project` at canonical modes. */
 function makeRoot(path, fixture) {
-    rmSync(path, { recursive: true, force: true });
+    removeTree(path);
     for (const name of ['home', 'cache', 'config', 'tmp']) {
         mkdirSync(join(path, name), { recursive: true });
     }
@@ -416,7 +440,7 @@ for (const testCase of selected) {
 const SESSION_ROOT = join(SCRATCH, 'release');
 function releaseTree() {
     const root = join(SESSION_ROOT, 'erden-0.3.0');
-    rmSync(SESSION_ROOT, { recursive: true, force: true });
+    removeTree(SESSION_ROOT);
     mkdirSync(join(root, 'bin'), { recursive: true });
     mkdirSync(join(root, 'lib/node_modules/@erden'), { recursive: true });
     copyFileSync(values.front, join(root, 'bin/erden'));
@@ -560,4 +584,4 @@ if (failures.length > 0) {
     console.log(`\n${failures.join('\n\n')}`);
     process.exitCode = 1;
 }
-rmSync(SCRATCH, { recursive: true, force: true });
+removeTree(SCRATCH);

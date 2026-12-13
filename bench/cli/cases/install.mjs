@@ -1,0 +1,54 @@
+// The `install` cases (native-cli/src/commands/install.rs). The store-backed projects are
+// bench/cli/store-fixture.mjs's. An install that needs a registry is the Node.js CLI's.
+import { storeFixture } from '../helpers.mjs';
+
+function stored(name, scenario, args, expect, extra = {}) {
+    return { name, fixture: null, prepare: storeFixture(scenario), args, expect, ...extra };
+}
+
+export const CASES = [
+    { name: 'install usage: two projects', args: ['install', 'a', 'b'], expect: 'native' },
+    { name: 'install usage: project and config', args: ['install', 'a', '--config', 'b', '--json'], expect: 'native' },
+    { name: 'install usage: unknown flag', args: ['install', '--force'], expect: 'native' },
+    { name: 'install usage: repeated offline', args: ['install', '--offline', '--offline'], expect: 'native' },
+    { name: 'install usage: config without a value', args: ['install', '--config', '--offline'], expect: 'native' },
+    stored('install --offline, installed', 'installed', ['install', '--offline'], 'native'),
+    stored('install --offline --json, installed', 'installed', ['install', '--offline', '--json'], 'native'),
+    stored(
+        'install --offline --frozen-lockfile, installed',
+        'installed',
+        ['install', '--offline', '--frozen-lockfile'],
+        'native',
+    ),
+    stored('install --offline, install removed', 'install-removed', ['install', '--offline', '--json'], 'native'),
+    stored(
+        'install --offline project, install removed',
+        'install-removed',
+        ['install', '--offline', 'project'],
+        'native',
+        {
+            cwd: '.',
+        },
+    ),
+    stored(
+        'install --offline --config, installed',
+        'installed',
+        ['install', '--offline', '--config', 'erden.config.json'],
+        'native',
+    ),
+    stored('install --offline, stale lock', 'stale-lock', ['install', '--offline'], 'native'),
+    stored('install, no dependencies', 'no-dependencies-no-registry', ['install', '--json'], 'native'),
+    stored('install --offline, no dependencies', 'no-dependencies', ['install', '--offline'], 'native'),
+    stored('install, installed with a registry', 'installed', ['install'], 'node'),
+    stored('install, no dependencies with a registry', 'no-dependencies', ['install'], 'node'),
+    stored(
+        'install --frozen-lockfile, not locked',
+        'no-dependencies-no-registry',
+        ['install', '--frozen-lockfile'],
+        'node',
+    ),
+    stored('install --offline, not locked', 'not-locked', ['install', '--offline'], 'node'),
+    stored('install --offline, tampered object', 'tampered-object', ['install', '--offline'], 'node'),
+    stored('install --offline, abandoned download', 'abandoned-download', ['install', '--offline'], 'native'),
+    stored('install --offline, abandoned transaction', 'abandoned-transaction', ['install', '--offline'], 'node'),
+];
