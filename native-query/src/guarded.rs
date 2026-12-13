@@ -102,3 +102,58 @@ mod tests {
         let _ = fs::remove_dir_all(&scratch);
     }
 }
+
+/// Every read of a file's content in this crate goes through [`read_regular_file`]: a test fails on any other. The
+/// differential harness (src/harness.rs, src/bin/) reads the committed corpus and goldens, and is exempt; a line that
+/// reads a pipe says so with a `guarded-reader: not a file` comment on it or the line before.
+#[cfg(test)]
+mod no_other_reads {
+    use std::fs;
+    use std::path::Path;
+
+    const FORBIDDEN: [&str; 7] = [
+        "fs::read(",
+        "fs::read_to_string(",
+        "File::open(",
+        "OpenOptions::new()",
+        ".read_to_end(",
+        ".read_to_string(",
+        "fs::File::open(",
+    ];
+    const EXEMPT: [&str; 2] = ["guarded.rs", "harness.rs"];
+
+    fn visit(directory: &Path, found: &mut Vec<String>) {
+        for entry in fs::read_dir(directory).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                if path.file_name().is_some_and(|name| name != "bin") {
+                    visit(&path, found);
+                }
+                continue;
+            }
+            let name = path.file_name().unwrap().to_str().unwrap();
+            if !name.ends_with(".rs") || EXEMPT.contains(&name) {
+                continue;
+            }
+            // guarded-reader: not a file read of the crate (this test reads its own sources).
+            let text = fs::read_to_string(&path).unwrap();
+            let lines: Vec<&str> = text.lines().collect();
+            for (index, line) in lines.iter().enumerate() {
+                let allowed = |line: &str| line.contains("guarded-reader: not a file");
+                if FORBIDDEN.iter().any(|pattern| line.contains(pattern))
+                    && !allowed(line)
+                    && !(index > 0 && allowed(lines[index - 1]))
+                {
+                    found.push(format!("{}:{}: {}", path.display(), index + 1, line.trim()));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn files_are_read_only_through_the_guarded_reader() {
+        let mut found = Vec::new();
+        visit(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut found);
+        assert!(found.is_empty(), "read through crate::guarded::read_regular_file instead:\n{}", found.join("\n"));
+    }
+}

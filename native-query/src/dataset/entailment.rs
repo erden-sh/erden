@@ -7,7 +7,7 @@
 //! do yet, so it is refused and the caller runs the Node.js CLI, which reasons and writes the entry the next query
 //! reads. Nothing here writes the cache: on a hit or a cached refusal the Node.js CLI does not write it either.
 
-use std::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 use super::project::{PreparedProject, prepare_asserted};
 use super::Refusal;
 use crate::engine::seed_hex_bytes;
+use crate::guarded::read_regular_file;
 
 /// The cache schema the key and every entry name.
 pub const ENTAILMENT_CACHE_SCHEMA: &str = "erden.entailment-cache/v2";
@@ -204,10 +205,23 @@ fn limits_key(limits: &ReasonerLimits) -> String {
     seed_hex_bytes(text.as_bytes())[..16].to_owned()
 }
 
-/// `JSON.parse(readFileSync(path, 'utf8'))`, or `None` as the Node.js CLI's `readJson` gives `null`.
-fn read_json(path: &Path) -> Option<Value> {
-    let bytes = fs::read(path).ok()?;
-    serde_json::from_str(&String::from_utf8_lossy(&bytes)).ok()
+/// The largest cache entry read: the inferences of `maxInferences` statements fit with room to spare. A larger file
+/// is refused, and the Node.js CLI reads it.
+pub const MAX_CACHE_ENTRY_BYTES: u64 = 256 * 1_048_576;
+
+/// `JSON.parse(readFileSync(path, 'utf8'))`: `Ok(None)` where the Node.js CLI's `readJson` gives `null` (no such
+/// file, no permission, not JSON). A file the guarded reader will not read (a symbolic link, a FIFO, a directory, a
+/// file replaced while it was opened, one over [`MAX_CACHE_ENTRY_BYTES`]) is a refusal, never a miss: the Node.js
+/// CLI would read it (or wait on it) and decide, perhaps to serve it.
+fn read_json(path: &Path) -> Result<Option<Value>, Refusal> {
+    match read_regular_file(path, Some(MAX_CACHE_ENTRY_BYTES)) {
+        Ok(bytes) if bytes.len() as u64 > MAX_CACHE_ENTRY_BYTES => {
+            Err(Refusal(format!("{} is larger than this reader reads", path.display())))
+        }
+        Ok(bytes) => Ok(serde_json::from_str(&String::from_utf8_lossy(&bytes)).ok()),
+        Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::PermissionDenied) => Ok(None),
+        Err(error) => Err(Refusal(format!("{}: {error}", path.display()))),
+    }
 }
 
 fn text(value: &Value) -> Option<&str> {
@@ -321,7 +335,9 @@ pub fn prepare(root: &Path, options: &QueryOptions) -> Result<PreparedQuery, Ref
     };
     let key = cache_key(&project, &options.reasoner, options.locator_alias.as_ref());
     let hex = &key["sha256:".len()..];
-    if let Some(entry) = read_json(&directory.join(format!("{hex}.json"))).and_then(|value| decode_entailed(&value, &key, &options.reasoner)) {
+    if let Some(entry) =
+        read_json(&directory.join(format!("{hex}.json")))?.and_then(|value| decode_entailed(&value, &key, &options.reasoner))
+    {
         project.dataset.add_inferred(&entry.ntriples, usize::try_from(entry.statement_count).unwrap_or(usize::MAX))?;
         prepared.project = project;
         if entry.outside_profile_statements > 0 {
@@ -337,7 +353,7 @@ pub fn prepare(root: &Path, options: &QueryOptions) -> Result<PreparedQuery, Ref
         return Ok(prepared);
     }
     let unavailable = directory.join(format!("{hex}.unavailable-{}.json", limits_key(&options.limits)));
-    if let Some(cause) = read_json(&unavailable).and_then(|value| decode_unavailable(&value, &key, &options.limits)) {
+    if let Some(cause) = read_json(&unavailable)?.and_then(|value| decode_unavailable(&value, &key, &options.limits)) {
         prepared.reasons.push(Reason::EntailmentUnavailable { cause });
         prepared.entailed_unavailable = options.regime == Some(Regime::Entailed);
         return Ok(prepared);

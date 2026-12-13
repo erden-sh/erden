@@ -159,3 +159,49 @@ fn entries_the_node_cli_would_not_read_are_misses() {
     }
     let _ = fs::remove_dir_all(&scratch);
 }
+
+/// A cache entry the guarded reader will not read (through a symbolic link, a FIFO) is a refusal, never a hit and never
+/// a wait: the Node.js CLI decides.
+#[cfg(unix)]
+#[test]
+fn entries_through_a_link_or_a_fifo_are_refused() {
+    let goldens = crate_path("tests/goldens/entailment");
+    let toolchain = read_json(&goldens.join("toolchain.json"));
+    let reasoner = ReasonerPin {
+        version: toolchain["reasoner"]["version"].as_str().unwrap().to_owned(),
+        sha256: toolchain["reasoner"]["sha256"].as_str().unwrap().to_owned(),
+    };
+    let golden = read_json(&goldens.join("pass-default.json"));
+    let scratch = std::env::temp_dir().join(format!("erden-query-entailment-guarded-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&scratch);
+    for kind in ["regular", "link", "fifo"] {
+        let directory = scratch.join(kind);
+        let root = scratch_project(&crate_path("tests/corpus"), "pass", &directory).unwrap();
+        let cache = directory.join("cache");
+        fs::create_dir_all(&cache).unwrap();
+        for (file, text) in golden["cacheFiles"].as_object().unwrap() {
+            let path = cache.join(file);
+            match kind {
+                "link" => {
+                    let target = directory.join("entry.json");
+                    fs::write(&target, text.as_str().unwrap()).unwrap();
+                    std::os::unix::fs::symlink(&target, &path).unwrap();
+                }
+                "fifo" => {
+                    let name = std::ffi::CString::new(path.to_str().unwrap()).unwrap();
+                    assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+                }
+                _ => fs::write(&path, text.as_str().unwrap()).unwrap(),
+            }
+        }
+        let options = QueryOptions {
+            regime: None,
+            reasoner: reasoner.clone(),
+            limits: DEFAULT_REASONER_LIMITS,
+            cache_directory: Some(cache),
+            locator_alias: Some((root.to_str().unwrap().to_owned(), golden["root"].as_str().unwrap().to_owned())),
+        };
+        assert_eq!(prepare(&root, &options).is_ok(), kind == "regular", "{kind}");
+    }
+    let _ = fs::remove_dir_all(&scratch);
+}

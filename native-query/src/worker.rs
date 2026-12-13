@@ -100,6 +100,7 @@ fn run_worker(command: &WorkerCommand, input: &[u8], count: usize, milliseconds:
     let error_reader = std::thread::spawn(move || {
         let mut text = Vec::new();
         if let Some(mut stderr) = stderr {
+            // guarded-reader: not a file (a pipe of the worker process).
             let _ = stderr.read_to_end(&mut text);
         }
         text
@@ -324,6 +325,7 @@ fn decode_batch(input: &[u8]) -> Option<Batch> {
 /// A panic in the engine is reported as the WebAssembly build's `unreachable` trap, then the worker aborts.
 pub fn serve() -> i32 {
     let mut input = Vec::new();
+    // guarded-reader: not a file (a pipe of the worker process).
     if io::stdin().lock().read_to_end(&mut input).is_err() {
         return 2;
     }
