@@ -113,6 +113,15 @@ the whole-store scan too, for two installs that both scanned before either wrote
 `store-registration-scope.test.ts` stops one install before each of its store calls, runs the other to completion,
 and checks that there is never more than one current head and that both manifests install again afterward.
 
+Two installs with the same manifest and lock build the same generation, so the same final name. If the other one
+published it first, the compare-and-swap finds this very generation as the head: the install retires its own stage
+and administration marker and reports the head as found (`hit`). Recovering an interrupted publication accepts a
+final of its generation that it did not link (another inode) when its stage still has the exact identity it was
+written with, which a link would have changed: that publication never linked, so its stage and marker are removed and
+the final is left alone. A publication that fails while it holds the marker recovers it at once instead of leaving
+it for the next refresh. Before this, the loser kept the marker and every refresh in the store, of any project,
+refused with `STORE_ROLLBACK_UNSAFE` until the marker was removed by hand (on main as well, through the failed link).
+
 - Two installs of different projects at once never see each other's entries. Their publications still serialize on
   the administration marker: the administration checks stay store-wide, and the loser of the link reports
   `STORE_REFERENCE_BUSY`.

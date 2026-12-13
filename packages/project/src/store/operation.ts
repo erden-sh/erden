@@ -2633,7 +2633,12 @@ async function recoverRegistrationAdmin(
     const registrationMarker = marker;
     const stagePath = join(registrationsRoot, marker.stageName);
     const finalPath = join(registrationsRoot, marker.finalName);
-    async function authenticateFinal(): Promise<Awaited<ReturnType<typeof readFileVerified>>> {
+    // `foreign` allows a final that is not this publication's: the same generation (so the same bytes) linked by
+    // another publisher while this one had not linked its stage yet. Only the stage check below can then prove that
+    // this publication never linked, and nothing of the final is touched.
+    async function authenticateFinal(
+        foreign = false,
+    ): Promise<{ readonly read: Awaited<ReturnType<typeof readFileVerified>>; readonly ours: boolean }> {
         await assertNoPortableSibling(
             operations,
             registrationsRoot,
@@ -2648,24 +2653,37 @@ async function recoverRegistrationAdmin(
             STORE_MARKER_LIMITS.maxProjectReferenceBytes,
         );
         const decoded = decodeStoreProjectReferenceMarker(final.bytes);
+        const ours = sameRenamedStoredFile(registrationMarker.stageIdentity, final.stats);
         if (
             decoded.registrationId !== registrationMarker.registrationId ||
             storeProjectReferenceGenerationSha256(decoded) !== registrationMarker.generationSha256 ||
-            !sameRenamedStoredFile(registrationMarker.stageIdentity, final.stats)
+            (!ours && !foreign)
         ) {
             throw new LocalPackageStoreError(
                 'STORE_ROLLBACK_UNSAFE',
                 'The interrupted registration destination is not the authenticated generation',
             );
         }
-        return final;
+        return { read: final, ours };
     }
     const finalStats = await lstatOrNull(operations, finalPath);
     let finalRead: Awaited<ReturnType<typeof readFileVerified>> | null = null;
+    let foreignFinal = false;
     if (finalStats !== null) {
-        finalRead = await authenticateFinal();
+        const final = await authenticateFinal(true);
+        if (final.ours) {
+            finalRead = final.read;
+        } else {
+            foreignFinal = true;
+        }
     }
     const stageStats = await lstatOrNull(operations, stagePath);
+    if (foreignFinal && stageStats === null) {
+        throw new LocalPackageStoreError(
+            'STORE_ROLLBACK_UNSAFE',
+            'The interrupted registration destination is not the authenticated generation',
+        );
+    }
     if (stageStats !== null) {
         const stage = await readFileVerified(
             operations,
@@ -2742,7 +2760,7 @@ async function recoverRegistrationAdmin(
         }
     }
     if (finalRead !== null) {
-        finalRead = await authenticateFinal();
+        finalRead = (await authenticateFinal()).read;
     }
     await removeAuthenticatedFile(
         operations,
@@ -3041,6 +3059,31 @@ async function refreshProjectReferencePromise(
             projectReal,
             manifestReal,
         ).catch(() => undefined);
+        if (current !== undefined && current !== null && current.path === finalPath) {
+            // Another install published this very generation (same bytes, same `previous`) since the scan: it is
+            // already the head. Retire this publication, which never linked, and report the head as found.
+            await recoverRegistrationAdmin(operations, input.storeRoot, registrationsRoot);
+            await recheckDirectoryRoot(operations, input.storeRoot, storeSnapshot);
+            await recheckDirectoryRoot(operations, registrationsRoot, registrationsSnapshot);
+            const terminalHead = await terminalRegistrationHead(
+                operations,
+                input.storeRoot,
+                registrationsRoot,
+                pathStyle,
+                projectReal,
+                manifestReal,
+                current.marker,
+                current.generationSha256,
+                current.identity,
+            );
+            return deepFreeze({
+                status: 'hit',
+                registrationId,
+                generationSha256: terminalHead.generationSha256,
+                lockSha256: terminalHead.marker.lockSha256,
+                packages: terminalHead.marker.archiveSha256s.length,
+            });
+        }
         if (
             current === undefined ||
             (current === null
@@ -3179,11 +3222,25 @@ async function refreshProjectReferencePromise(
             active.identity.dev === adminStage.identity.dev &&
             active.identity.ino === adminStage.identity.ino;
         if (activeIsOurs) {
-            throw new LocalPackageStoreError(
-                'STORE_ROLLBACK_UNSAFE',
-                'Registration retained authenticated transaction evidence',
-                error,
-            );
+            // This publication still holds the administration marker: recover it now, as the next refresh would
+            // (rolled forward if its generation is the final, rolled back if it never linked), so a failure here
+            // never leaves the store blocked.
+            try {
+                await recoverRegistrationAdmin(operations, input.storeRoot, registrationsRoot);
+            } catch (recoveryError) {
+                throw new LocalPackageStoreError(
+                    'STORE_ROLLBACK_UNSAFE',
+                    'Registration retained authenticated transaction evidence',
+                    recoveryError,
+                );
+            }
+            throw error instanceof LocalPackageStoreError
+                ? error
+                : new LocalPackageStoreError(
+                      'STORE_REFERENCE_BUSY',
+                      'Another store change interrupted this registration; run the command again',
+                      error,
+                  );
         }
         if (stage !== undefined && (await lstatOrNull(operations, stagePath)) !== null) {
             try {

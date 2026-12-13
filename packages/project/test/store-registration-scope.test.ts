@@ -979,7 +979,7 @@ describe('the registration index changes only how long a lookup takes', () => {
     );
 });
 
-describe('two installs of one project under different manifest names at once', () => {
+describe('two installs of one project at once', () => {
     async function outcome(store: ReturnType<typeof makeLocalPackageStore>, input: ReturnType<typeof refreshInput>) {
         return await Effect.runPromise(
             Effect.match(store.refreshProjectReference(input), {
@@ -990,12 +990,15 @@ describe('two installs of one project under different manifest names at once', (
     }
 
     it.each([
-        ['erden.config.json', 'custom.json'],
-        ['custom.json', 'erden.config.json'],
-        ['custom.json', 'custom-b.json'],
+        ['erden.config.json', 'custom.json', 'another lock'],
+        ['custom.json', 'erden.config.json', 'another lock'],
+        ['custom.json', 'custom-b.json', 'another lock'],
+        // The same manifest and lock: both build the same generation, under the same final name.
+        ['erden.config.json', 'erden.config.json', 'the same lock'],
     ] as const)(
-        'never leave two current heads, wherever %s stops while %s runs',
-        async (first, second) => {
+        'never leave two current heads or a blocked store, wherever %s stops while %s runs with %s',
+        async (first, second, lock) => {
+            const secondDigest = lock === 'the same lock' ? digest('1') : digest('2');
             const project = await fixture('erden-store-scope-race-');
             for (const name of ['custom.json', 'custom-b.json']) {
                 await fs.copyFile(join(project.projectRoot, 'erden.config.json'), join(project.projectRoot, name));
@@ -1003,6 +1006,7 @@ describe('two installs of one project under different manifest names at once', (
             let stops = 0;
             let lost = 0;
             let emptyStages = 0;
+            let found = 0;
             for (let pauseAt = 1; ; pauseAt += 1) {
                 const run = { ...project, storeRoot: join(project.root, String(pauseAt), 'v1') };
                 // The store exists already: two installs creating it at once is another race (the one that loses
@@ -1026,7 +1030,7 @@ describe('two installs of one project under different manifest names at once', (
                         emptyStage = true;
                     }
                 }
-                const secondOutcome = await outcome(warningStore().store, refreshInput(run, second, digest('2')));
+                const secondOutcome = await outcome(warningStore().store, refreshInput(run, second, secondDigest));
                 paused.release();
                 const firstOutcome = await firstRun;
                 const label = `stopped before call ${String(pauseAt)}: ${firstOutcome} / ${secondOutcome}`;
@@ -1044,29 +1048,37 @@ describe('two installs of one project under different manifest names at once', (
                 if (firstOutcome === 'STORE_REFERENCE_BUSY' && secondOutcome === 'registered') {
                     lost += 1;
                 }
+                if (lock === 'the same lock' && firstOutcome === 'hit' && secondOutcome === 'registered') {
+                    found += 1;
+                }
                 if (emptyStage) {
                     emptyStages += 1;
                     // The second install skips (or, under a computed ID, refuses) the empty stage; when it publishes,
                     // the first one's compare-and-swap refuses.
                     if (secondOutcome === 'registered') {
-                        expect(firstOutcome, label).toBe('STORE_REFERENCE_BUSY');
+                        expect(firstOutcome, label).toBe(lock === 'the same lock' ? 'hit' : 'STORE_REFERENCE_BUSY');
                     }
                 }
                 // Whatever happened, the project can install again with either manifest.
                 for (const [manifest, sha] of [
                     [first, digest('1')],
-                    [second, digest('2')],
+                    [second, secondDigest],
                 ] as const) {
                     expect(await outcome(warningStore().store, refreshInput(run, manifest, sha)), label).toMatch(
                         /^(hit|registered)$/u,
                     );
                 }
                 expect(await currentHeads(run.storeRoot, project.projectRoot), label).toBe(1);
+                // And the store is never left blocked for another project.
+                const unrelated = await otherProject(run, `unrelated-${String(pauseAt)}`);
+                expect(await outcome(warningStore().store, refreshInput(unrelated)), label).toBe('registered');
             }
             expect(stops).toBeGreaterThan(20);
-            // The first install, stopped after its scan (on an empty stage included), loses to the second.
-            expect(lost).toBeGreaterThan(0);
+            // The first install, stopped after its scan (on an empty stage included), loses to the second; with the
+            // same lock, it finds its generation already published.
+            expect(lost).toBeGreaterThan(lock === 'the same lock' ? -1 : 0);
             expect(emptyStages).toBeGreaterThan(0);
+            expect(found).toBeGreaterThan(lock === 'the same lock' ? 0 : -1);
         },
         300_000,
     );
