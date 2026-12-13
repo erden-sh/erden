@@ -128,6 +128,16 @@ export function registrationIdFor(style: 'posix' | 'win32', manifestPath: string
     return createHash('sha256').update(canonicalRegistrationPath(style, manifestPath), 'utf8').digest('hex');
 }
 
+/**
+ * Names one project root in the store's registration index (docs/store-registrations.md). The digest covers a
+ * domain prefix and the root's canonical path, so it never equals the registration ID of a manifest path.
+ */
+export function registrationRootKeyFor(style: 'posix' | 'win32', projectRoot: string): string {
+    return createHash('sha256')
+        .update(`erden.store-registration-root/v1\n${canonicalRegistrationPath(style, projectRoot)}`, 'utf8')
+        .digest('hex');
+}
+
 function exactKeys(value: unknown, expected: ReadonlyArray<string>): value is Record<string, unknown> {
     if (
         value === null ||

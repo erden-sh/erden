@@ -432,7 +432,7 @@ describe('StoreMaintenance', () => {
                     if (!injected && basename(path.toString()) === '.erden.store-admin.transaction.json') {
                         injected = true;
                         const finalName = (await fs.readdir(registrationsRoot)).find(
-                            (name) => !name.startsWith('.'),
+                            (name) => !name.startsWith('.') && name.endsWith('.json'),
                         ) as string;
                         const finalPath = join(registrationsRoot, finalName);
                         const bytes = await fs.readFile(finalPath);
@@ -492,7 +492,9 @@ describe('StoreMaintenance', () => {
             code: 'STORE_ROLLBACK_UNSAFE',
         });
         expect(interrupted).toBe(true);
-        const finalName = (await fs.readdir(registrationsRoot)).find((name) => !name.startsWith('.')) as string;
+        const finalName = (await fs.readdir(registrationsRoot)).find(
+            (name) => !name.startsWith('.') && name.endsWith('.json'),
+        ) as string;
         const finalPath = join(registrationsRoot, finalName);
         let substituted = false;
         const recoveryStore = makeLocalPackageStore(
@@ -675,7 +677,7 @@ describe('StoreMaintenance', () => {
             registrations: { total: 1 },
             objects: { total: 0 },
         });
-        expect(await fs.readdir(join(storeRoot, 'registrations'))).toEqual([]);
+        expect(await fs.readdir(join(storeRoot, 'registrations'))).toEqual(['index-v1']);
         expect(await fs.readdir(storeRoot)).toEqual(['objects', 'registrations']);
         expect((await Effect.runPromise(service.status())).outcome).toBe('healthy');
     });
@@ -710,7 +712,7 @@ describe('StoreMaintenance', () => {
             [fixture.first.generationSha256, fixture.second.generationSha256].sort(),
         );
         expect(await fs.readdir(fixture.storeRoot)).toEqual(['objects', 'registrations']);
-        expect(await fs.readdir(join(fixture.storeRoot, 'registrations'))).toEqual([]);
+        expect(await fs.readdir(join(fixture.storeRoot, 'registrations'))).toEqual(['index-v1']);
     });
 
     it('snapshots one absence classification per registration root before publishing a multi-generation prune', async () => {
@@ -760,7 +762,7 @@ describe('StoreMaintenance', () => {
         expect(markerPublished).toBe(true);
         expect(prePublicationRootStatusCalls).toBe(3);
         expect(await fs.readdir(fixture.storeRoot)).toEqual(['objects', 'registrations']);
-        expect(await fs.readdir(join(fixture.storeRoot, 'registrations'))).toEqual([]);
+        expect(await fs.readdir(join(fixture.storeRoot, 'registrations'))).toEqual(['index-v1']);
     });
 
     it('restarts an interrupted multi-generation orphan prune after the first quarantine', async () => {
@@ -815,7 +817,7 @@ describe('StoreMaintenance', () => {
             objects: { total: 0 },
         });
         expect(await fs.readdir(fixture.storeRoot)).toEqual(['objects', 'registrations']);
-        expect(await fs.readdir(registrationsRoot)).toEqual([]);
+        expect(await fs.readdir(registrationsRoot)).toEqual(['index-v1']);
     });
 
     it('keeps an immutable current generation usable after a superseded predecessor is compacted', async () => {
@@ -1365,7 +1367,7 @@ describe('StoreMaintenance', () => {
         const recovered = await Effect.runPromise(recoveryService.prune({}));
         expect(recovered).toMatchObject({ outcome: 'pruned', registrations: { total: 1 } });
         expect(await fs.readdir(storeRoot)).toEqual(['objects', 'registrations']);
-        expect(await fs.readdir(join(storeRoot, 'registrations'))).toEqual([]);
+        expect(await fs.readdir(join(storeRoot, 'registrations'))).toEqual(['index-v1']);
     });
 
     it.each(['EACCES', 'ENOSPC'] as const)(
@@ -1414,8 +1416,9 @@ describe('StoreMaintenance', () => {
             );
             expect(failure).toMatchObject({ code: 'STORE_IO_FAILURE' });
             expect(await fs.readdir(storeRoot)).toEqual(['objects', 'registrations']);
-            expect(await fs.readdir(join(storeRoot, 'registrations'))).toEqual([
+            expect((await fs.readdir(join(storeRoot, 'registrations'))).sort()).toEqual([
                 `${registered.registrationId}.${registered.generationSha256}.json`,
+                'index-v1',
             ]);
         },
     );

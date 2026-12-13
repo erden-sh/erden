@@ -146,6 +146,16 @@ Changes to the `erden` CLI that a user or a script can see. Each release's notes
 
 ### Fixed
 
+- **Other projects' registrations no longer slow down or block a project's install.** `erden install`, `add`,
+  `remove` and `update` used to read and verify every project registration in the local package store before
+  registering their own project. With about 1,100 registrations an install took 1.4 s, and another project's corrupt
+  registration or a registration it was writing at that moment made the install fail with exit 3. They now read only
+  their own project's registrations, so install time no longer grows with the number of projects in the store, and
+  only a problem with this project's own registrations stops it. `erden store status` and `erden store prune` still
+  read every registration and still refuse while any of them is corrupt or being written. The store keeps a small
+  index next to the registrations (`index-v1` and `root-*` entries in `registrations/`), built once by the first
+  install after updating; a release before this one refuses a store that has it. See
+  [docs/store-registrations.md](docs/store-registrations.md).
 - **Package extraction never changes the mode of a swapped-in symlink's target.** Extraction set each created
   directory's and staged file's mode by path and only then checked that the path was still what it created. Someone
   with write access to the destination's parent could swap a directory or file for a symlink in that window, and the
