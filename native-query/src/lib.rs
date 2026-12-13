@@ -15,6 +15,7 @@ pub mod harness;
 pub mod entropy;
 pub mod guarded;
 pub mod js_json;
+pub mod local;
 pub mod questions;
 pub mod release_query;
 pub mod scan;

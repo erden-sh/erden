@@ -41,6 +41,31 @@ impl Json {
         }
     }
 
+    /// `JSON.parse(text)` where every number is absent: `None` for anything else (a number, a lone surrogate, text
+    /// that is not JSON). An object keeps its keys' first positions; a repeated key takes the last value, as
+    /// `JSON.parse` does.
+    pub fn parse(text: &str) -> Option<Self> {
+        let mut parser = JsonParser { bytes: text.as_bytes(), text, index: 0 };
+        let value = parser.value(0)?;
+        parser.blank();
+        (parser.index == parser.bytes.len()).then_some(value)
+    }
+
+    /// `JSON.stringify(value)`.
+    pub fn compact(&self) -> String {
+        match self {
+            Self::Null => "null".into(),
+            Self::Bool(value) => value.to_string(),
+            Self::Integer(value) => value.to_string(),
+            Self::String(text) => quote(text),
+            Self::Array(items) => format!("[{}]", items.iter().map(Self::compact).collect::<Vec<_>>().join(",")),
+            Self::Object(entries) => format!(
+                "{{{}}}",
+                entries.iter().map(|(key, value)| format!("{}:{}", quote(key), value.compact())).collect::<Vec<_>>().join(",")
+            ),
+        }
+    }
+
     /// `JSON.stringify(value, null, 2)`.
     pub fn pretty(&self) -> String {
         let mut out = String::new();
@@ -81,6 +106,165 @@ impl Json {
                 out.push('\n');
                 indent(out, depth);
                 out.push('}');
+            }
+        }
+    }
+}
+
+/// The nesting [`Json::parse`] reads: SPARQL results nest a few levels (deeper for nested triple terms).
+const MAX_PARSE_DEPTH: usize = 512;
+
+struct JsonParser<'a> {
+    bytes: &'a [u8],
+    text: &'a str,
+    index: usize,
+}
+
+impl JsonParser<'_> {
+    fn blank(&mut self) {
+        while self.bytes.get(self.index).is_some_and(|byte| matches!(byte, b' ' | b'\t' | b'\n' | b'\r')) {
+            self.index += 1;
+        }
+    }
+
+    fn literal(&mut self, word: &str, value: Json) -> Option<Json> {
+        self.text[self.index..].starts_with(word).then(|| {
+            self.index += word.len();
+            value
+        })
+    }
+
+    fn value(&mut self, depth: usize) -> Option<Json> {
+        if depth > MAX_PARSE_DEPTH {
+            return None;
+        }
+        self.blank();
+        match *self.bytes.get(self.index)? {
+            b'n' => self.literal("null", Json::Null),
+            b't' => self.literal("true", Json::Bool(true)),
+            b'f' => self.literal("false", Json::Bool(false)),
+            b'"' => self.string().map(Json::String),
+            b'[' => {
+                self.index += 1;
+                let mut items = Vec::new();
+                self.blank();
+                if self.bytes.get(self.index) == Some(&b']') {
+                    self.index += 1;
+                    return Some(Json::Array(items));
+                }
+                loop {
+                    items.push(self.value(depth + 1)?);
+                    self.blank();
+                    match *self.bytes.get(self.index)? {
+                        b',' => self.index += 1,
+                        b']' => {
+                            self.index += 1;
+                            return Some(Json::Array(items));
+                        }
+                        _ => return None,
+                    }
+                }
+            }
+            b'{' => {
+                self.index += 1;
+                let mut entries: Vec<(String, Json)> = Vec::new();
+                self.blank();
+                if self.bytes.get(self.index) == Some(&b'}') {
+                    self.index += 1;
+                    return Some(Json::Object(entries));
+                }
+                loop {
+                    self.blank();
+                    if self.bytes.get(self.index) != Some(&b'"') {
+                        return None;
+                    }
+                    let key = self.string()?;
+                    self.blank();
+                    if self.bytes.get(self.index) != Some(&b':') {
+                        return None;
+                    }
+                    self.index += 1;
+                    let value = self.value(depth + 1)?;
+                    match entries.iter_mut().find(|(seen, _)| *seen == key) {
+                        Some(entry) => entry.1 = value,
+                        None => entries.push((key, value)),
+                    }
+                    self.blank();
+                    match *self.bytes.get(self.index)? {
+                        b',' => self.index += 1,
+                        b'}' => {
+                            self.index += 1;
+                            return Some(Json::Object(entries));
+                        }
+                        _ => return None,
+                    }
+                }
+            }
+            // Numbers are left to the Node.js CLI: JavaScript's number formatting is not ported.
+            _ => None,
+        }
+    }
+
+    fn hex4(&mut self) -> Option<u32> {
+        let digits = self.text.get(self.index..self.index + 4)?;
+        if !digits.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return None;
+        }
+        self.index += 4;
+        u32::from_str_radix(digits, 16).ok()
+    }
+
+    fn string(&mut self) -> Option<String> {
+        self.index += 1;
+        let mut out = String::new();
+        loop {
+            let start = self.index;
+            while let Some(&byte) = self.bytes.get(self.index) {
+                if byte == b'"' || byte == b'\\' || byte < 0x20 {
+                    break;
+                }
+                self.index += 1;
+            }
+            out.push_str(&self.text[start..self.index]);
+            match *self.bytes.get(self.index)? {
+                b'"' => {
+                    self.index += 1;
+                    return Some(out);
+                }
+                b'\\' => {
+                    self.index += 1;
+                    let escape = *self.bytes.get(self.index)?;
+                    self.index += 1;
+                    match escape {
+                        b'"' => out.push('"'),
+                        b'\\' => out.push('\\'),
+                        b'/' => out.push('/'),
+                        b'b' => out.push('\u{8}'),
+                        b'f' => out.push('\u{c}'),
+                        b'n' => out.push('\n'),
+                        b'r' => out.push('\r'),
+                        b't' => out.push('\t'),
+                        b'u' => {
+                            let unit = self.hex4()?;
+                            let code = if (0xD800..0xDC00).contains(&unit) {
+                                if self.text.get(self.index..self.index + 2) != Some("\\u") {
+                                    return None;
+                                }
+                                self.index += 2;
+                                let low = self.hex4()?;
+                                if !(0xDC00..0xE000).contains(&low) {
+                                    return None;
+                                }
+                                0x10000 + ((unit - 0xD800) << 10) + (low - 0xDC00)
+                            } else {
+                                unit
+                            };
+                            out.push(char::from_u32(code)?);
+                        }
+                        _ => return None,
+                    }
+                }
+                _ => return None,
             }
         }
     }

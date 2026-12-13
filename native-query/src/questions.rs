@@ -643,7 +643,7 @@ fn reason_json(reason: &Reason) -> Json {
     }
 }
 
-fn reason_text(reason: &Reason) -> String {
+pub fn reason_text(reason: &Reason) -> String {
     match reason {
         Reason::EntailmentUnavailable { cause } => {
             format!("entailment-unavailable: asserted answers only [{}]", terminal_text(cause))
@@ -690,7 +690,7 @@ pub fn label_lines(prepared: &PreparedQuery) -> String {
 }
 
 /// `regimeLabel`.
-fn regime_label(prepared: &PreparedQuery) -> Json {
+pub fn regime_label(prepared: &PreparedQuery) -> Json {
     match &prepared.entailment {
         None => Json::object([("entailmentRegime", Json::string(SIMPLE_ENTAILMENT))]),
         Some(entailment) => {
@@ -718,7 +718,7 @@ fn regime_label(prepared: &PreparedQuery) -> Json {
     }
 }
 
-fn completeness(reasons: &[Reason]) -> Json {
+pub fn completeness(reasons: &[Reason]) -> Json {
     Json::object([
         ("complete", Json::Bool(reasons.is_empty())),
         ("reasons", Json::Array(reasons.iter().map(reason_json).collect())),
