@@ -68,7 +68,12 @@ pub trait ExtractionOps {
     /// `rm(path, { force: false, recursive: false })` of a file.
     fn rm(&self, path: &str) -> io::Result<()>;
     fn rmdir(&self, path: &str) -> io::Result<()>;
-    fn chmod(&self, path: &str, mode: u32) -> io::Result<()>;
+    /// Opens a directory without following a final symlink (`O_DIRECTORY | O_NOFOLLOW`) and stats the open handle, so
+    /// a mode is only ever changed through a handle whose identity was checked first. (The TypeScript calls a
+    /// path-based `chmod` instead, which follows a symlink swapped in for the directory.)
+    fn open_directory(&self, path: &str) -> io::Result<(File, Stat)>;
+    /// `fchmod` on an open handle (the TypeScript's `chmod`, counted in the same order).
+    fn fchmod(&self, file: &File, mode: u32) -> io::Result<()>;
     fn enforce_posix_modes(&self) -> bool {
         true
     }
@@ -129,8 +134,16 @@ impl ExtractionOps for NodeOps {
     fn rmdir(&self, path: &str) -> io::Result<()> {
         std::fs::remove_dir(path)
     }
-    fn chmod(&self, path: &str, mode: u32) -> io::Result<()> {
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
+    fn open_directory(&self, path: &str) -> io::Result<(File, Stat)> {
+        let handle = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
+            .open(path)?;
+        let stats = Stat::from_metadata(&handle.metadata()?);
+        Ok((handle, stats))
+    }
+    fn fchmod(&self, file: &File, mode: u32) -> io::Result<()> {
+        file.set_permissions(std::fs::Permissions::from_mode(mode))
     }
     fn token(&self) -> String {
         random_uuid()
@@ -424,7 +437,20 @@ impl Extractor<'_> {
     }
 
     fn finalize_owned_directory_mode(&self, directory: &mut OwnedDirectory, mode: u32) -> Step<()> {
-        let chmod_error = self.ops.chmod(&directory.path, mode).err();
+        // The mode changes only through a handle bound to the captured identity: a directory swapped for a symlink or
+        // another directory is never touched, and the identity check below rejects it.
+        let chmod_error = match self.ops.open_directory(&directory.path) {
+            Ok((handle, stats)) => match Self::identity_from_stats(&stats, IdentityType::Directory)
+            {
+                Ok(identity) if identity == directory.identity => {
+                    self.ops.fchmod(&handle, mode).err()
+                }
+                _ => Some(io::Error::other(
+                    "the opened directory is not the created one",
+                )),
+            },
+            Err(error) => Some(error),
+        };
         let stats = self
             .ops
             .lstat(&directory.path)
@@ -921,9 +947,11 @@ impl StagingSink<'_, '_> {
         self.extractor.ops.sync(handle)?;
         let identity =
             Extractor::identity_from_stats(&self.extractor.ops.fstat(handle)?, IdentityType::File)?;
-        self.handle = None;
         let mode = self.active_mode.unwrap_or(0o600);
-        self.extractor.ops.chmod(physical, mode)?;
+        // On the handle this invocation created exclusively, not the path, which a symlink may have replaced.
+        let finalized = self.extractor.ops.fchmod(handle, mode);
+        self.handle = None;
+        finalized?;
         let file = OwnedFile {
             logical_path: path.to_owned(),
             path: physical.to_owned(),

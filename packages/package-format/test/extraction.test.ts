@@ -248,12 +248,12 @@ describe('transactional package extraction', () => {
                     throw new Error('close failure');
                 }
             },
-            chmod: async (path, mode) => {
+            chmod: async (handle, path, mode) => {
                 chmods += 1;
                 if (failure === 'chmod' && chmods === 3) {
                     throw new Error('chmod failure');
                 }
-                await base.chmod(path, mode);
+                await base.chmod(handle, path, mode);
             },
         });
         await expectExtractionError(
@@ -290,15 +290,15 @@ describe('transactional package extraction', () => {
                         selectedPath = created;
                     }
                 },
-                chmod: async (path, mode) => {
-                    if (!failed && String(path) === selectedPath) {
+                chmod: async (handle, path, mode) => {
+                    if (!failed && path === selectedPath) {
                         failed = true;
                         if (moveThenThrow) {
-                            await base.chmod(path, mode);
+                            await base.chmod(handle, path, mode);
                         }
                         throw new Error('directory chmod failure');
                     }
-                    await base.chmod(path, mode);
+                    await base.chmod(handle, path, mode);
                 },
             });
             await expectExtractionError(
@@ -414,16 +414,13 @@ describe('transactional package extraction', () => {
         const base = makeNodePackageExtractionOperations();
         let injected = false;
         const operations = makeNodePackageExtractionOperations({
-            chmod: async (path, mode) => {
-                if (!injected && selected(String(path), destination)) {
+            chmod: async (handle, path, mode) => {
+                if (!injected && selected(path, destination)) {
                     injected = true;
-                    if (typeof mode !== 'number') {
-                        throw new Error('Expected a numeric package mode');
-                    }
-                    await base.chmod(path, mode | specialBit);
+                    await base.chmod(handle, path, mode | specialBit);
                     return;
                 }
-                await base.chmod(path, mode);
+                await base.chmod(handle, path, mode);
             },
         });
         await expectExtractionError(
@@ -717,4 +714,51 @@ describe('transactional package extraction', () => {
             }
         },
     );
+
+    it.each([
+        [
+            'staging root',
+            (path: string) => path.includes('.erden-extract-') && !path.includes('/', path.indexOf('.erden-extract-')),
+        ],
+        ['staged file', (path: string) => path.endsWith('data.ttl') && path.includes('.erden-extract-')],
+        ['target root', (path: string, destination: string) => path === destination],
+        ['target directory', (path: string, destination: string) => path === join(destination, 'ontology')],
+    ] as const)('never changes the mode of a symlink target swapped in for the %s', async (_label, selected) => {
+        if (process.platform === 'win32') {
+            return;
+        }
+        const parent = await root();
+        const destination = join(parent, 'installed');
+        const victim = join(parent, 'victim');
+        await fs.writeFile(victim, 'victim');
+        await fs.chmod(victim, 0o640);
+        const base = makeNodePackageExtractionOperations();
+        let swapped = false;
+        async function swap(path: string): Promise<void> {
+            swapped = true;
+            await fs.rename(path, `${path}.moved`);
+            await fs.symlink(victim, path);
+        }
+        const operations = makeNodePackageExtractionOperations({
+            // A directory is swapped just before it is opened to set its mode; a file just before its mode is set.
+            open: async (path, flags, mode) => {
+                if (!swapped && typeof flags === 'number' && selected(String(path), destination)) {
+                    await swap(String(path));
+                }
+                return await base.open(path, flags, mode);
+            },
+            chmod: async (handle, path, mode) => {
+                if (!swapped && selected(path, destination)) {
+                    await swap(path);
+                }
+                await base.chmod(handle, path, mode);
+            },
+        });
+        await expectExtractionError(
+            extractPackageArchive(encodePackage(INPUT).archiveBytes, { destination }, operations),
+            'extraction-rollback-unsafe',
+        );
+        expect(swapped).toBe(true);
+        expect((await fs.lstat(victim)).mode & 0o7777).toBe(0o640);
+    });
 });
