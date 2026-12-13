@@ -129,9 +129,10 @@ describe('manifest requires.cli', () => {
 describe('fields newer than requires must declare their release', () => {
     const since = { ...MANIFEST_FIELD_SINCE, registry: '0.5.0', title: '0.4.0' };
 
-    it('lists futureFlags as the only field newer than requires so far', () => {
+    it('lists futureFlags and license as the only fields newer than requires so far', () => {
         expect(MANIFEST_FIELD_SINCE).toEqual({
             futureFlags: '0.4.0',
+            license: '0.4.0',
             lint: '0.3.0',
             provides: '0.3.0',
             requires: MANIFEST_REQUIRES_SINCE,

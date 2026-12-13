@@ -123,6 +123,27 @@ describe('publication domain decoding', () => {
         expect(publicationIntentFingerprint(decodeQueuePublicationInput(rawQueue()), v2)).toBe(
             publicationIntentFingerprint(decodeQueuePublicationInput(rawQueue()), legacy),
         );
+        const licensed = decodeCandidateReceipt({
+            ...rawCandidate(),
+            schema: 'erden.publication-candidate-receipt/v2',
+            metadata: { title: null, description: null, license: 'MIT OR Apache-2.0' },
+        });
+        expect(publicationCandidatePublicMetadata(licensed)).toEqual({
+            title: null,
+            description: null,
+            license: 'MIT OR Apache-2.0',
+        });
+        // Metadata without a license keeps its exact earlier shape; a license that is not SPDX is refused.
+        expect('license' in publicationCandidatePublicMetadata(v2)).toBe(false);
+        for (const license of ['mit', '', null, 'MIT '.repeat(80).trim()]) {
+            expectInputInvalid(() =>
+                decodeCandidateReceipt({
+                    ...rawCandidate(),
+                    schema: 'erden.publication-candidate-receipt/v2',
+                    metadata: { title: null, description: null, license },
+                }),
+            );
+        }
         expectInputInvalid(() =>
             decodeCandidateReceipt({ ...rawCandidate(), metadata: { title: null, description: null } }),
         );

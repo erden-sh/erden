@@ -12,6 +12,7 @@ export const MANIFEST_REQUIRES_SINCE = '0.3.0';
  */
 export const MANIFEST_FIELD_SINCE: Readonly<Record<string, string>> = Object.freeze({
     futureFlags: '0.4.0',
+    license: '0.4.0',
     lint: '0.3.0',
     provides: '0.3.0',
     requires: MANIFEST_REQUIRES_SINCE,
