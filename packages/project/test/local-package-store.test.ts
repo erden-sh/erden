@@ -434,6 +434,59 @@ describe('LocalPackageStore', () => {
         expect((await fs.readdir(join(storeRoot, 'objects'))).some((name) => name.includes('.backup-'))).toBe(true);
     });
 
+    it.each(['file', 'directory'] as const)(
+        'never changes the mode of what a symlink swapped in for a staged package %s points at',
+        async (kind) => {
+            const root = makeTestTempRoot('erden-store-mode-swap-');
+            roots.push(root);
+            const storeRoot = join(root, 'store');
+            const { a, lock } = fixture();
+            const expected = lock.packages[0];
+            if (expected === undefined) {
+                throw new Error('fixture package');
+            }
+            const victim = join(root, `outside-${kind}`);
+            if (kind === 'file') {
+                await fs.writeFile(victim, 'victim\n', { mode: 0o600 });
+            }
+            let victimMode: number | undefined;
+            const service = makeLocalPackageStore(
+                makeNodeStoreFileSystemPort({
+                    close: async (handle) => {
+                        await handle.close();
+                        if (victimMode !== undefined) {
+                            return;
+                        }
+                        // After extraction (the archive's close), before the stage's modes are set.
+                        const objects = join(storeRoot, 'objects');
+                        const stage = (await fs.readdir(objects).catch(() => [])).find((name) =>
+                            name.includes('.stage-'),
+                        );
+                        const ontology = stage === undefined ? undefined : join(objects, stage, 'package', 'ontology');
+                        if (ontology === undefined || !(await fs.stat(join(ontology, 'a.ttl')).catch(() => null))) {
+                            return;
+                        }
+                        if (kind === 'file') {
+                            await fs.rename(join(ontology, 'a.ttl'), join(ontology, 'a.ttl.moved'));
+                            await fs.symlink(victim, join(ontology, 'a.ttl'));
+                        } else {
+                            await fs.rename(ontology, victim);
+                            await fs.symlink(victim, ontology);
+                        }
+                        victimMode = (await fs.stat(victim)).mode & 0o7777;
+                    },
+                }),
+            );
+            await expect(
+                Effect.runPromise(
+                    service.put({ storeRoot, expected, toolchain: lock.toolchain, archive: a.archiveBytes }),
+                ),
+            ).rejects.toBeInstanceOf(Error);
+            expect(victimMode).toBeDefined();
+            expect((await fs.stat(victim)).mode & 0o7777).toBe(victimMode);
+        },
+    );
+
     it('rejects a repair stage that loses its exact canonical transaction spelling', async () => {
         const root = makeTestTempRoot('erden-store-repair-stage-alias-');
         roots.push(root);
@@ -452,13 +505,13 @@ describe('LocalPackageStore', () => {
         let aliased = false;
         const service = makeLocalPackageStore(
             makeNodeStoreFileSystemPort({
-                chmod: async (path, mode) => {
-                    await fs.chmod(path, mode);
-                    if (!aliased && mode === 0o555 && basename(String(path)).includes('.stage-')) {
+                chmod: async (handle, mode, path) => {
+                    await handle.chmod(mode);
+                    if (!aliased && mode === 0o555 && basename(path).includes('.stage-')) {
                         aliased = true;
-                        const hop = `${String(path)}.case-hop`;
+                        const hop = `${path}.case-hop`;
                         await fs.rename(path, hop);
-                        await fs.rename(hop, join(dirname(String(path)), basename(String(path)).toUpperCase()));
+                        await fs.rename(hop, join(dirname(path), basename(path).toUpperCase()));
                     }
                 },
             }),
