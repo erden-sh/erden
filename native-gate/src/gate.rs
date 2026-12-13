@@ -4727,10 +4727,12 @@ fn sparql_tokens(text: &str) -> Option<Vec<String>> {
                     break;
                 }
             }
-            let body = &iri[1..iri.len().saturating_sub(1)];
-            if !iri.ends_with('>')
-                || iri.len() < 2
-                || body.chars().any(|c| {
+            // `<` alone, or an IRI cut off by the end of the text, is refused before slicing.
+            if iri.len() < 2 || !iri.ends_with('>') {
+                return None;
+            }
+            let body = &iri[1..iri.len() - 1];
+            if body.chars().any(|c| {
                     c <= ' ' || matches!(c, '<' | '"' | '{' | '}' | '|' | '^' | '`' | '\\')
                 })
                 || !body.contains(':')
@@ -6249,5 +6251,233 @@ mod engine_args {
         .expect("swapped refused");
         assert_eq!(error.kind, RefusalKind::Integrity);
         let _ = fs::remove_dir_all(&scratch);
+    }
+}
+
+/// Arbitrary and mutated inputs for every reader of project text: a panic aborts the release
+/// build (`panic = "abort"`), so the CLI could not fall back to the full check. Each reader must
+/// answer or refuse. `ERDEN_GATE_FUZZ_ITERATIONS` runs longer (default 3000 per reader).
+#[cfg(test)]
+mod fuzz {
+    use std::fs;
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+    use std::path::Path;
+
+    use super::{InputFile, Project, check_lock, prepare_questions, repo_root, sparql_tokens};
+
+    /// xorshift64*: deterministic, so a failure reproduces from its seed.
+    struct Rng(u64);
+
+    impl Rng {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 >> 12;
+            self.0 ^= self.0 << 25;
+            self.0 ^= self.0 >> 27;
+            self.0.wrapping_mul(0x2545_F491_4F6C_DD1D)
+        }
+
+        fn below(&mut self, bound: usize) -> usize {
+            if bound == 0 { 0 } else { (self.next() % bound as u64) as usize }
+        }
+    }
+
+    const PIECES: &[&str] = &[
+        "<", ">", "\"", "\"\"\"", "'", "'''", "\\", "\\u", "\\U0001F600", "#", "@", "^^", "_:",
+        ":", ".", ";", ",", "[", "]", "(", ")", "{", "}", "?x", "a", "é", "€", "𐍈", "\n", "\r",
+        "\t", " ", "\u{feff}", "\0", "@prefix", "PREFIX", "@base", "<http://", "true", "1.5e",
+        "# @expect rows == ", "# @ask ", "SELECT", "WHERE", "<rdf:", "<?xml", "</", "/>", "=\"",
+        "&amp;", "&#x", "localLayers:", "  - dir: ",
+    ];
+
+    fn mutate(rng: &mut Rng, seed: &str) -> String {
+        let mut text: Vec<char> = seed.chars().collect();
+        for _ in 0..=rng.below(6) {
+            match rng.below(5) {
+                0 => {
+                    let at = rng.below(text.len() + 1);
+                    text.truncate(at);
+                }
+                1 => {
+                    let at = rng.below(text.len() + 1);
+                    let piece: Vec<char> = PIECES[rng.below(PIECES.len())].chars().collect();
+                    text.splice(at..at, piece);
+                }
+                2 if !text.is_empty() => {
+                    let from = rng.below(text.len());
+                    let to = (from + rng.below(16)).min(text.len());
+                    text.drain(from..to);
+                }
+                3 => {
+                    let at = rng.below(text.len() + 1);
+                    let c = char::from_u32(rng.below(0x11_0000) as u32).unwrap_or('\u{fffd}');
+                    text.insert(at, c);
+                }
+                _ if !text.is_empty() => {
+                    let from = rng.below(text.len());
+                    let to = (from + rng.below(64)).min(text.len());
+                    let copy: Vec<char> = text[from..to].to_vec();
+                    let at = rng.below(text.len() + 1);
+                    text.splice(at..at, copy);
+                }
+                _ => {}
+            }
+        }
+        text.into_iter().collect()
+    }
+
+    fn seeds(root: &Path, extensions: &[&str]) -> Vec<String> {
+        let mut found = Vec::new();
+        let mut pending = vec![
+            root.join("native-gate/fixtures"),
+            root.join("bench/latency/fixtures"),
+            root.join("examples"),
+        ];
+        while let Some(dir) = pending.pop() {
+            let Ok(entries) = fs::read_dir(&dir) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    pending.push(path);
+                } else if extensions
+                    .iter()
+                    .any(|extension| path.extension().is_some_and(|found| found == *extension))
+                    && let Ok(text) = fs::read_to_string(&path)
+                {
+                    found.push(text);
+                }
+            }
+        }
+        found.sort();
+        found.push(String::new());
+        found
+    }
+
+    fn iterations() -> usize {
+        std::env::var("ERDEN_GATE_FUZZ_ITERATIONS")
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(3000)
+    }
+
+    /// Run `reader` on mutated seeds; panic with the reproducing input when it panics.
+    fn run(name: &str, seeds: &[String], reader: impl Fn(&str)) {
+        let mut rng = Rng(0x9E37_79B9_7F4A_7C15 ^ name.len() as u64);
+        let quiet = std::panic::take_hook();
+        std::panic::set_hook(Box::new(|_| {}));
+        let mut failure = None;
+        for round in 0..iterations() {
+            let input = if round % 10 == 9 {
+                (0..rng.below(64))
+                    .map(|_| PIECES[rng.below(PIECES.len())])
+                    .collect::<String>()
+            } else {
+                let pick = rng.below(seeds.len());
+                mutate(&mut rng, &seeds[pick])
+            };
+            if catch_unwind(AssertUnwindSafe(|| reader(&input))).is_err() {
+                failure = Some(input);
+                break;
+            }
+        }
+        std::panic::set_hook(quiet);
+        if let Some(input) = failure {
+            panic!("{name} panicked on {input:?}");
+        }
+    }
+
+    fn project_with_question(text: &str) -> Project {
+        Project {
+            canonical_iri: "https://example.invalid/fuzz".to_owned(),
+            alias: "@example/fuzz".to_owned(),
+            title: serde_json::Value::Null,
+            owned: vec!["https://example.invalid/fuzz#".to_owned()],
+            ontology_files: Vec::new(),
+            shapes_files: Vec::new(),
+            question_files: vec![InputFile {
+                name: "question.rq".to_owned(),
+                bytes: text.as_bytes().to_vec(),
+                sha: String::new(),
+            }],
+            manifest: Vec::new(),
+            lock: Vec::new(),
+            root: "/var/empty/fuzz".to_owned(),
+            citation_roots: std::collections::BTreeMap::new(),
+            layer_files: 0,
+            outside_report: false,
+        }
+    }
+
+    #[test]
+    fn question_readers_never_panic() {
+        let root = repo_root().expect("repo root");
+        let seeds = seeds(&root, &["rq"]);
+        run("sparql_tokens", &seeds, |text| {
+            let _ = sparql_tokens(text);
+        });
+        run("prepare_questions", &seeds, |text| {
+            let _ = prepare_questions(&project_with_question(text));
+        });
+        // The lone `<` and the cut-off IRI ending in a multibyte character that once panicked.
+        assert!(sparql_tokens("SELECT ?x WHERE { ?x a <").is_none());
+        assert!(sparql_tokens("SELECT ?x WHERE { ?x a <http://example.invalid/é").is_none());
+    }
+
+    #[test]
+    fn turtle_readers_never_panic() {
+        let root = repo_root().expect("repo root");
+        let seeds = seeds(&root, &["ttl"]);
+        run("turtle::parse_with", &seeds, |text| {
+            let mut blanks = 0;
+            let _ = crate::turtle::parse_with(
+                text,
+                crate::turtle::Options {
+                    base: Some("https://example.invalid/fuzz"),
+                    labels: crate::turtle::Labels::Counter(&mut blanks),
+                },
+            );
+        });
+        run("turtle::locate", &seeds, |text| {
+            let _ = crate::turtle::locate(
+                text,
+                crate::turtle::Options {
+                    base: Some("https://example.invalid/fuzz"),
+                    labels: crate::turtle::Labels::Source(""),
+                },
+            );
+        });
+        run("graph_hash", &seeds, |text| {
+            if let Ok(triples) = crate::turtle::parse(text, &mut 0) {
+                let _ = crate::turtle::graph_hash(&triples);
+                let _ = crate::shacl_support::find(&triples);
+            }
+        });
+    }
+
+    #[test]
+    fn rdfxml_and_lock_readers_never_panic() {
+        let root = repo_root().expect("repo root");
+        let mut xml = seeds(&root, &["rdf", "owl"]);
+        xml.push(
+            r##"<?xml version="1.0"?>
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+         xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+         xmlns:owl="http://www.w3.org/2002/07/owl#" xml:base="https://example.invalid/fuzz">
+  <owl:Class rdf:about="#A"><rdfs:subClassOf rdf:resource="#B"/>
+    <rdfs:label xml:lang="en">A &amp; b</rdfs:label></owl:Class>
+  <rdf:Description rdf:nodeID="n1"><rdfs:comment rdf:datatype="http://www.w3.org/2001/XMLSchema#string">x</rdfs:comment></rdf:Description>
+  <owl:Class rdf:ID="C"><owl:equivalentClass rdf:parseType="Resource"><rdf:type rdf:resource="http://www.w3.org/2002/07/owl#Restriction"/></owl:equivalentClass></owl:Class>
+</rdf:RDF>
+"##
+            .to_owned(),
+        );
+        run("rdfxml::parse", &xml, |text| {
+            let _ = crate::rdfxml::parse(text, &mut 0);
+        });
+        let locks = seeds(&root, &["lock"]);
+        run("check_lock", &locks, |text| {
+            let _ = check_lock(text, "https://example.invalid/fuzz", "@example/fuzz");
+        });
     }
 }
