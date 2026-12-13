@@ -537,19 +537,18 @@ async function currentHeads(storeRoot: string, projectRoot: string): Promise<num
     ).length;
 }
 
-/**
- * Operations on an open handle: they read or write the opened file, which another install never changes (every
- * registration file is written once by its creator), so stopping between them shows nothing new.
- */
+/** Operations on an open handle: they pause only on a handle opened on a path in the store or its index. */
 const HANDLE_OPERATIONS = new Set(['read', 'write', 'stat', 'sync', 'close']);
 
 /**
- * A store that stops before its `pauseAt`-th call naming a path in the store or its index, until released. Calls on
- * the store's ancestors, the project, or an open handle see nothing another install changes.
+ * A store that stops before its `pauseAt`-th call on a path in the store or its index, or on a handle opened on one
+ * (so another install can see an empty or partly written stage), until released. Calls on the store's ancestors or
+ * the project see nothing another install changes.
  */
 function pausingStore(pauseAt: number, storeRoot: string) {
     const base = makeNodeStoreFileSystemPort().operations;
     let calls = 0;
+    const handles = new WeakSet<object>();
     const { promise: released, resolve: release } = Promise.withResolvers<undefined>();
     const { promise: paused, resolve: reached } = Promise.withResolvers<undefined>();
     const overrides: Record<string, unknown> = { warn: () => undefined };
@@ -558,12 +557,14 @@ function pausingStore(pauseAt: number, storeRoot: string) {
             continue;
         }
         const call = value as (...arguments_: unknown[]) => Promise<unknown>;
-        if (HANDLE_OPERATIONS.has(name)) {
-            continue;
-        }
         overrides[name] = async (...arguments_: unknown[]) => {
-            const path = String(arguments_[0]);
-            if (path !== storeRoot && !path.startsWith(`${storeRoot}/`) && !path.startsWith(`${storeRoot}.`)) {
+            const [target] = arguments_;
+            const inStore = HANDLE_OPERATIONS.has(name)
+                ? typeof target === 'object' && target !== null && handles.has(target)
+                : String(target) === storeRoot ||
+                  String(target).startsWith(`${storeRoot}/`) ||
+                  String(target).startsWith(`${storeRoot}.`);
+            if (!inStore) {
                 return await call(...arguments_);
             }
             calls += 1;
@@ -571,7 +572,11 @@ function pausingStore(pauseAt: number, storeRoot: string) {
                 reached(undefined);
                 await released;
             }
-            return await call(...arguments_);
+            const result = await call(...arguments_);
+            if (name === 'open' && typeof result === 'object' && result !== null) {
+                handles.add(result);
+            }
+            return result;
         };
     }
     return {
@@ -581,6 +586,15 @@ function pausingStore(pauseAt: number, storeRoot: string) {
             release(undefined);
         },
     };
+}
+
+/** Stage and administration files a refresh left behind in the store. */
+async function residue(storeRoot: string): Promise<string[]> {
+    const names = [
+        ...(await fs.readdir(storeRoot)).filter((name) => name.startsWith('.erden.store-admin.')),
+        ...(await fs.readdir(join(storeRoot, 'registrations')).catch(() => [])).filter((name) => name.startsWith('.')),
+    ];
+    return names.sort();
 }
 
 async function refreshOutcome(store: ReturnType<typeof makeLocalPackageStore>, input: ReturnType<typeof refreshInput>) {
@@ -987,9 +1001,13 @@ describe('two installs of one project under different manifest names at once', (
                 await fs.copyFile(join(project.projectRoot, 'erden.config.json'), join(project.projectRoot, name));
             }
             let stops = 0;
+            let lost = 0;
+            let emptyStages = 0;
             for (let pauseAt = 1; ; pauseAt += 1) {
                 const run = { ...project, storeRoot: join(project.root, String(pauseAt), 'v1') };
-                await fs.mkdir(join(project.root, String(pauseAt)), { mode: 0o700 });
+                // The store exists already: two installs creating it at once is another race (the one that loses
+                // refuses with STORE_ROOT_UNAVAILABLE before writing anything), not the one under test.
+                await fs.mkdir(join(run.storeRoot, 'registrations'), { recursive: true, mode: 0o700 });
                 const paused = pausingStore(pauseAt, run.storeRoot);
                 const firstRun = outcome(paused.store, refreshInput(run, first, digest('1')));
                 const state = await Promise.race([
@@ -1000,11 +1018,40 @@ describe('two installs of one project under different manifest names at once', (
                     break;
                 }
                 stops += 1;
+                // Whether the first install stopped with its registration stage created but still empty.
+                const registrations = join(run.storeRoot, 'registrations');
+                let emptyStage = false;
+                for (const name of await fs.readdir(registrations).catch(() => [])) {
+                    if (name.includes('.stage-') && (await fs.stat(join(registrations, name))).size === 0) {
+                        emptyStage = true;
+                    }
+                }
                 const secondOutcome = await outcome(warningStore().store, refreshInput(run, second, digest('2')));
                 paused.release();
                 const firstOutcome = await firstRun;
                 const label = `stopped before call ${String(pauseAt)}: ${firstOutcome} / ${secondOutcome}`;
                 expect(await currentHeads(run.storeRoot, project.projectRoot), label).toBeLessThanOrEqual(1);
+                // The install that runs through only ever succeeds or refuses (busy, or an in-flight entry under an ID
+                // it computes). The stopped one may also find its publication recovered as interrupted by the other,
+                // as before this change; whatever happened, nothing is left behind.
+                expect(secondOutcome, label).toMatch(
+                    /^(hit|registered|STORE_REFERENCE_BUSY|STORE_REFERENCE_INVALID)$/u,
+                );
+                expect(firstOutcome, label).toMatch(
+                    /^(hit|registered|STORE_REFERENCE_BUSY|STORE_REFERENCE_INVALID|STORE_IO_FAILURE|STORE_ROLLBACK_UNSAFE|STORE_REPAIR_REQUIRED)$/u,
+                );
+                expect(await residue(run.storeRoot), label).toEqual([]);
+                if (firstOutcome === 'STORE_REFERENCE_BUSY' && secondOutcome === 'registered') {
+                    lost += 1;
+                }
+                if (emptyStage) {
+                    emptyStages += 1;
+                    // The second install skips (or, under a computed ID, refuses) the empty stage; when it publishes,
+                    // the first one's compare-and-swap refuses.
+                    if (secondOutcome === 'registered') {
+                        expect(firstOutcome, label).toBe('STORE_REFERENCE_BUSY');
+                    }
+                }
                 // Whatever happened, the project can install again with either manifest.
                 for (const [manifest, sha] of [
                     [first, digest('1')],
@@ -1017,6 +1064,9 @@ describe('two installs of one project under different manifest names at once', (
                 expect(await currentHeads(run.storeRoot, project.projectRoot), label).toBe(1);
             }
             expect(stops).toBeGreaterThan(20);
+            // The first install, stopped after its scan (on an empty stage included), loses to the second.
+            expect(lost).toBeGreaterThan(0);
+            expect(emptyStages).toBeGreaterThan(0);
         },
         300_000,
     );
