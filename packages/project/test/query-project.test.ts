@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { Effect } from 'effect';
@@ -27,6 +27,7 @@ import {
     makeFixtureDependencyRegistry,
     makeManifestService,
     makeNodeEntailmentCache,
+    nodeEntailmentCache,
     makeNodeInstallProjectService,
     makeQueryProjectService,
     renderCheckProjectReport,
@@ -192,6 +193,29 @@ describe('QueryProject', () => {
         expect(
             await ask(changed, 'ASK { <https://example.test/root#fido> a <https://example.test/root#Animal> }'),
         ).toBe(true);
+    });
+
+    it('keeps inferences where the environment names the cache when they are written, not when it was made', async () => {
+        // The services that hold this process's cache are made at import, so it reads its directory at each use.
+        const made = join(tempRoot(), 'made');
+        const used = join(tempRoot(), 'used');
+        const previous = process.env.XDG_CACHE_HOME;
+        try {
+            process.env.XDG_CACHE_HOME = made;
+            const cache = nodeEntailmentCache();
+            process.env.XDG_CACHE_HOME = used;
+            const root = writeProject({ 'ontology.ttl': ONTOLOGY });
+            expect((await prepare(root, {}, queryService(cache))).entailment).toMatchObject({ cached: false });
+            expect(readdirSync(join(used, 'erden', 'entailments', 'v1'))).toHaveLength(1);
+            expect(existsSync(made)).toBe(false);
+            expect((await prepare(root, {}, queryService(cache))).entailment).toMatchObject({ cached: true });
+        } finally {
+            if (previous === undefined) {
+                delete process.env.XDG_CACHE_HOME;
+            } else {
+                process.env.XDG_CACHE_HOME = previous;
+            }
+        }
     });
 
     it('answers from the sources that parse and names each one that does not', async () => {

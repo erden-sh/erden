@@ -257,8 +257,21 @@ export function makeNodeEntailmentCache(directory: string | undefined): Entailme
     });
 }
 
+/**
+ * This process's cache. Its directory is worked out from the environment at each use, not when the port is made:
+ * the services that hold it are made at import, and a test that gives each case its own home must reach them.
+ */
 export function nodeEntailmentCache(): EntailmentCachePort {
-    return makeNodeEntailmentCache(defaultEntailmentCacheDirectory(process.env, process.platform, homedir()));
+    function current(): EntailmentCachePort {
+        return makeNodeEntailmentCache(defaultEntailmentCacheDirectory(process.env, process.platform, homedir()));
+    }
+    return Object.freeze({
+        readEntailed: (key: string) => current().readEntailed(key),
+        readUnavailable: (key: string, limits: ReasonerLimits) => current().readUnavailable(key, limits),
+        write: (entry: EntailmentCacheEntry) => {
+            current().write(entry);
+        },
+    });
 }
 
 /** The entry a successful reasoning run leaves in the entailment cache. */
