@@ -3,6 +3,7 @@ import { Schema } from 'effect';
 import { isSupportedRange } from '@erden/package-format';
 
 import { compareCodePoints, MANIFEST_JSON_SCHEMA_URL, MANIFEST_SCHEMA_VERSION } from './constants.js';
+import { isSpdxLicenseExpression, MANIFEST_LICENSE_LIMITS } from './license.js';
 import { isRegistryOrigin } from './registry-origin.js';
 import { EXACT_TOOLS_VERSION_PATTERN, isExactToolsVersion } from './requires.js';
 
@@ -306,6 +307,21 @@ export const ManifestFutureFlagsV1 = Schema.Record(FutureFlagName, Schema.Boolea
 });
 export type ManifestFutureFlagsV1 = typeof ManifestFutureFlagsV1.Type;
 
+/**
+ * The license the project is published under, as an SPDX license expression. The registry records it with each
+ * release and shows it on the release page and the layer's share card; a release published without one shows none.
+ */
+export const ManifestLicenseV1 = Schema.String.check(
+    Schema.makeFilter(isSpdxLicenseExpression, {
+        expected: 'an SPDX license expression such as CC-BY-4.0, Apache-2.0 or MIT OR Apache-2.0',
+        toJsonSchema: () => ({ minLength: 1, maxLength: MANIFEST_LICENSE_LIMITS.maxBytes }),
+    }),
+).annotate({
+    description:
+        'The license the project is published under, as an SPDX license expression such as CC-BY-4.0, Apache-2.0 or MIT OR Apache-2.0 (https://spdx.org/licenses/; LicenseRef-<name> for a license not listed there). The registry shows it on the release page and the share card.',
+});
+export type ManifestLicenseV1 = typeof ManifestLicenseV1.Type;
+
 export const RawManifestV1 = Schema.Struct({
     $schema: Schema.optionalKey(Schema.Literal(MANIFEST_JSON_SCHEMA_URL)),
     schemaVersion: Schema.Literal(MANIFEST_SCHEMA_VERSION).check(Schema.isInt()),
@@ -314,6 +330,7 @@ export const RawManifestV1 = Schema.Struct({
     ownedIriPrefixes: OwnedIriPrefixes,
     title: Schema.optionalKey(NonEmptyTrimmedString),
     description: Schema.optionalKey(NonEmptyTrimmedString),
+    license: Schema.optionalKey(ManifestLicenseV1),
     registry: Schema.optionalKey(RegistryOrigin),
     outsideProfile: Schema.optionalKey(OutsideProfilePolicyV1),
     provides: Schema.optionalKey(ProvidedIris),
@@ -336,6 +353,8 @@ export interface ManifestV1 {
     readonly ownedIriPrefixes: ReadonlyArray<string>;
     readonly title?: string;
     readonly description?: string;
+    /** An SPDX license expression, exactly as the manifest writes it. */
+    readonly license?: string;
     readonly registry?: string;
     readonly outsideProfile?: OutsideProfilePolicyV1;
     /** Present only when the manifest lists at least one; sorted. */

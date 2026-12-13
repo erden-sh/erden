@@ -27,6 +27,7 @@ function canonicalObject(manifest: ManifestV1, includeJsonSchema: boolean): obje
         ownedIriPrefixes: [...manifest.ownedIriPrefixes],
         ...(manifest.title === undefined ? {} : { title: manifest.title }),
         ...(manifest.description === undefined ? {} : { description: manifest.description }),
+        ...(manifest.license === undefined ? {} : { license: manifest.license }),
         ...(manifest.registry === undefined ? {} : { registry: manifest.registry }),
         ...(manifest.outsideProfile === undefined ? {} : { outsideProfile: manifest.outsideProfile }),
         ...(manifest.provides === undefined ? {} : { provides: [...manifest.provides] }),
@@ -96,6 +97,9 @@ function serializeYaml(manifest: ManifestV1): string {
     }
     if (manifest.description !== undefined) {
         lines.push(`description: ${yamlQuoted(manifest.description)}`);
+    }
+    if (manifest.license !== undefined) {
+        lines.push(`license: ${yamlQuoted(manifest.license)}`);
     }
     if (manifest.registry !== undefined) {
         lines.push(`registry: ${yamlQuoted(manifest.registry)}`);
@@ -174,6 +178,9 @@ function serializeToml(manifest: ManifestV1): string {
     }
     if (manifest.description !== undefined) {
         lines.push(`description = ${tomlQuoted(manifest.description)}`);
+    }
+    if (manifest.license !== undefined) {
+        lines.push(`license = ${tomlQuoted(manifest.license)}`);
     }
     if (manifest.registry !== undefined) {
         lines.push(`registry = ${tomlQuoted(manifest.registry)}`);

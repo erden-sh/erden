@@ -1,0 +1,543 @@
+{
+    "schema": "erden.test.manifest-license-golden/1",
+    "lists": {
+        "spdx-correct": "4.0.0",
+        "spdx-expression-parse": "5.0.0",
+        "spdx-exceptions": "2.5.0",
+        "spdx-license-ids": "3.0.24",
+        "spdx-license-ids (via spdx-correct)": "3.0.24"
+    },
+    "cases": [
+        {
+            "name": "a plain identifier",
+            "license": "MIT",
+            "accepted": true,
+            "expression": true,
+            "suggestion": null
+        },
+        {
+            "name": "a Creative Commons identifier",
+            "license": "CC-BY-4.0",
+            "accepted": true,
+            "expression": true,
+            "suggestion": null
+        },
+        {
+            "name": "Apache-2.0",
+            "license": "Apache-2.0",
+            "accepted": true,
+            "expression": true,
+            "suggestion": null
+        },
+        {
+            "name": "an OR expression",
+            "license": "MIT OR Apache-2.0",
+            "accepted": true,
+            "expression": true,
+            "suggestion": null
+        },
+        {
+            "name": "nested parentheses",
+            "license": "(MIT AND (BSD-3-Clause OR CC0-1.0))",
+            "accepted": true,
+            "expression": true,
+            "suggestion": null
+        },
+        {
+            "name": "a WITH exception",
+            "license": "Apache-2.0 WITH LLVM-exception",
+            "accepted": true,
+            "expression": true,
+            "suggestion": null
+        },
+        {
+            "name": "an -or-later identifier",
+            "license": "GPL-2.0-or-later",
+            "accepted": true,
+            "expression": true,
+            "suggestion": null
+        },
+        {
+            "name": "a plus suffix",
+            "license": "GPL-2.0+",
+            "accepted": true,
+            "expression": true,
+            "suggestion": "GPL-2.0-or-later"
+        },
+        {
+            "name": "a deprecated identifier",
+            "license": "GPL-2.0",
+            "accepted": true,
+            "expression": true,
+            "suggestion": "GPL-2.0-only"
+        },
+        {
+            "name": "a non-free license is still an expression",
+            "license": "CC-BY-NC-SA-4.0",
+            "accepted": true,
+            "expression": true,
+            "suggestion": null
+        },
+        {
+            "name": "a LicenseRef",
+            "license": "LicenseRef-Acme-Terms-1",
+            "accepted": true,
+            "expression": true,
+            "suggestion": null
+        },
+        {
+            "name": "a DocumentRef",
+            "license": "DocumentRef-spdx-doc:LicenseRef-Acme",
+            "accepted": true,
+            "expression": true,
+            "suggestion": null
+        },
+        {
+            "name": "a lowercase operator",
+            "license": "MIT or Apache-2.0",
+            "accepted": true,
+            "expression": true,
+            "suggestion": null
+        },
+        {
+            "name": "a lowercase identifier, with a suggestion",
+            "license": "mit",
+            "accepted": false,
+            "expression": false,
+            "suggestion": "MIT",
+            "diagnostics": [
+                {
+                    "code": "validation",
+                    "path": "license",
+                    "message": "\"mit\" is not an SPDX license expression; did you mean \"MIT\"? Use identifiers from https://spdx.org/licenses/, such as CC-BY-4.0, Apache-2.0 or MIT OR Apache-2.0, or LicenseRef-<name> for a license that is not listed there"
+                }
+            ]
+        },
+        {
+            "name": "a spelled-out name, with a suggestion",
+            "license": "apache 2",
+            "accepted": false,
+            "expression": false,
+            "suggestion": "Apache-2.0",
+            "diagnostics": [
+                {
+                    "code": "validation",
+                    "path": "license",
+                    "message": "\"apache 2\" is not an SPDX license expression; did you mean \"Apache-2.0\"? Use identifiers from https://spdx.org/licenses/, such as CC-BY-4.0, Apache-2.0 or MIT OR Apache-2.0, or LicenseRef-<name> for a license that is not listed there"
+                }
+            ]
+        },
+        {
+            "name": "Apache 2.0 with a space",
+            "license": "Apache 2.0",
+            "accepted": false,
+            "expression": false,
+            "suggestion": "Apache-2.0",
+            "diagnostics": [
+                {
+                    "code": "validation",
+                    "path": "license",
+                    "message": "\"Apache 2.0\" is not an SPDX license expression; did you mean \"Apache-2.0\"? Use identifiers from https://spdx.org/licenses/, such as CC-BY-4.0, Apache-2.0 or MIT OR Apache-2.0, or LicenseRef-<name> for a license that is not listed there"
+                }
+            ]
+        },
+        {
+            "name": "GPL without version",
+            "license": "GPL",
+            "accepted": false,
+            "expression": false,
+            "suggestion": "GPL-3.0-or-later",
+            "diagnostics": [
+                {
+                    "code": "validation",
+                    "path": "license",
+                    "message": "\"GPL\" is not an SPDX license expression; did you mean \"GPL-3.0-or-later\"? Use identifiers from https://spdx.org/licenses/, such as CC-BY-4.0, Apache-2.0 or MIT OR Apache-2.0, or LicenseRef-<name> for a license that is not listed there"
+                }
+            ]
+        },
+        {
+            "name": "BSD without clause count",
+            "license": "BSD",
+            "accepted": false,
+            "expression": false,
+            "suggestion": "BSD-2-Clause",
+            "diagnostics": [
+                {
+                    "code": "validation",
+                    "path": "license",
+                    "message": "\"BSD\" is not an SPDX license expression; did you mean \"BSD-2-Clause\"? Use identifiers from https://spdx.org/licenses/, such as CC-BY-4.0, Apache-2.0 or MIT OR Apache-2.0, or LicenseRef-<name> for a license that is not listed there"
+                }
+            ]
+        },
+        {
+            "name": "a slash between identifiers",
+            "license": "MIT/Apache-2.0",
+            "accepted": false,
+            "expression": false,
+            "suggestion": "Apache-2.0",
+            "diagnostics": [
+                {
+                    "code": "validation",
+                    "path": "license",
+                    "message": "\"MIT/Apache-2.0\" is not an SPDX license expression; did you mean \"Apache-2.0\"? Use identifiers from https://spdx.org/licenses/, such as CC-BY-4.0, Apache-2.0 or MIT OR Apache-2.0, or LicenseRef-<name> for a license that is not listed there"
+                }
+            ]
+        },
+        {
+            "name": "MIT License",
+            "license": "MIT License",
+            "accepted": false,
+            "expression": false,
+            "suggestion": "MIT",
+            "diagnostics": [
+                {
+                    "code": "validation",
+                    "path": "license",
+                    "message": "\"MIT License\" is not an SPDX license expression; did you mean \"MIT\"? Use identifiers from https://spdx.org/licenses/, such as CC-BY-4.0, Apache-2.0 or MIT OR Apache-2.0, or LicenseRef-<name> for a license that is not listed there"
+                }
+            ]
+        },
+        {
+            "name": "an unknown identifier, with no suggestion",
+            "license": "Proprietary-1.0",
+            "accepted": false,
+            "expression": false,
+            "suggestion": null,
+            "diagnostics": [
+                {
+                    "code": "validation",
+                    "path": "license",
+                    "message": "\"Proprietary-1.0\" is not an SPDX license expression. Use identifiers from https://spdx.org/licenses/, such as CC-BY-4.0, Apache-2.0 or MIT OR Apache-2.0, or LicenseRef-<name> for a license that is not listed there"
+                }
+            ]
+        },
+        {
+            "name": "the empty string",
+            "license": "",
+            "accepted": false,
+            "expression": false,
+            "suggestion": null,
+            "diagnostics": [
+                {
+                    "code": "validation",
+                    "path": "license",
+                    "message": "\"\" is not an SPDX license expression. Use identifiers from https://spdx.org/licenses/, such as CC-BY-4.0, Apache-2.0 or MIT OR Apache-2.0, or LicenseRef-<name> for a license that is not listed there"
+                }
+            ]
+        },
+        {
+            "name": "only spaces",
+            "license": "   ",
+            "accepted": false,
+            "expression": false,
+            "suggestion": null,
+            "diagnostics": [
+                {
+                    "code": "validation",
+                    "path": "license",
+                    "message": "license has a space before or after \"\"; remove it"
+                }
+            ]
+        },
+        {
+            "name": "a leading space",
+            "license": " MIT",
+            "accepted": false,
+            "expression": false,
+            "suggestion": "MIT",
+            "diagnostics": [
+                {
+                    "code": "validation",
+                    "path": "license",
+                    "message": "license has a space before or after \"MIT\"; remove it"
+                }
+            ]
+        },
+        {
+            "name": "a trailing space",
+            "license": "MIT ",
+            "accepted": false,
+            "expression": false,
+            "suggestion": "MIT",
+            "diagnostics": [
+                {
+                    "code": "validation",
+                    "path": "license",
+                    "message": "license has a space before or after \"MIT\"; remove it"
+                }
+            ]
+        },
+        {
+            "name": "a trailing newline",
+            "license": "MIT\n",
+            "accepted": false,
+            "expression": false,
+            "suggestion": "MIT",
+            "diagnostics": [
+                {
+                    "code": "validation",
+                    "path": "license",
+                    "message": "license has a space before or after \"MIT\"; remove it"
+                }
+            ]
+        },
+        {
+            "name": "a dangling operator",
+            "license": "MIT OR",
+            "accepted": false,
+            "expression": false,
+            "suggestion": "MIT",
+            "diagnostics": [
+                {
+                    "code": "validation",
+                    "path": "license",
+                    "message": "\"MIT OR\" is not an SPDX license expression; did you mean \"MIT\"? Use identifiers from https://spdx.org/licenses/, such as CC-BY-4.0, Apache-2.0 or MIT OR Apache-2.0, or LicenseRef-<name> for a license that is not listed there"
+                }
+            ]
+        },
+        {
+            "name": "an unclosed parenthesis",
+            "license": "MIT AND (Apache-2.0",
+            "accepted": false,
+            "expression": false,
+            "suggestion": "Apache-2.0",
+            "diagnostics": [
+                {
+                    "code": "validation",
+                    "path": "license",
+                    "message": "\"MIT AND (Apache-2.0\" is not an SPDX license expression; did you mean \"Apache-2.0\"? Use identifiers from https://spdx.org/licenses/, such as CC-BY-4.0, Apache-2.0 or MIT OR Apache-2.0, or LicenseRef-<name> for a license that is not listed there"
+                }
+            ]
+        },
+        {
+            "name": "UNLICENSED, which npm accepts",
+            "license": "UNLICENSED",
+            "accepted": false,
+            "expression": false,
+            "suggestion": "Unlicense",
+            "diagnostics": [
+                {
+                    "code": "validation",
+                    "path": "license",
+                    "message": "\"UNLICENSED\" is not an SPDX license expression; did you mean \"Unlicense\"? Use identifiers from https://spdx.org/licenses/, such as CC-BY-4.0, Apache-2.0 or MIT OR Apache-2.0, or LicenseRef-<name> for a license that is not listed there"
+                }
+            ]
+        },
+        {
+            "name": "NOASSERTION",
+            "license": "NOASSERTION",
+            "accepted": false,
+            "expression": false,
+            "suggestion": null,
+            "diagnostics": [
+                {
+                    "code": "validation",
+                    "path": "license",
+                    "message": "\"NOASSERTION\" is not an SPDX license expression. Use identifiers from https://spdx.org/licenses/, such as CC-BY-4.0, Apache-2.0 or MIT OR Apache-2.0, or LicenseRef-<name> for a license that is not listed there"
+                }
+            ]
+        },
+        {
+            "name": "NONE",
+            "license": "NONE",
+            "accepted": false,
+            "expression": false,
+            "suggestion": null,
+            "diagnostics": [
+                {
+                    "code": "validation",
+                    "path": "license",
+                    "message": "\"NONE\" is not an SPDX license expression. Use identifiers from https://spdx.org/licenses/, such as CC-BY-4.0, Apache-2.0 or MIT OR Apache-2.0, or LicenseRef-<name> for a license that is not listed there"
+                }
+            ]
+        },
+        {
+            "name": "a newline inside",
+            "license": "MIT\nOR Apache-2.0",
+            "accepted": false,
+            "expression": false,
+            "suggestion": "Apache-2.0",
+            "diagnostics": [
+                {
+                    "code": "validation",
+                    "path": "license",
+                    "message": "\"MIT\\nOR Apache-2.0\" is not an SPDX license expression; did you mean \"Apache-2.0\"? Use identifiers from https://spdx.org/licenses/, such as CC-BY-4.0, Apache-2.0 or MIT OR Apache-2.0, or LicenseRef-<name> for a license that is not listed there"
+                }
+            ]
+        },
+        {
+            "name": "an exception used as a license",
+            "license": "LLVM-exception",
+            "accepted": false,
+            "expression": false,
+            "suggestion": null,
+            "diagnostics": [
+                {
+                    "code": "validation",
+                    "path": "license",
+                    "message": "\"LLVM-exception\" is not an SPDX license expression. Use identifiers from https://spdx.org/licenses/, such as CC-BY-4.0, Apache-2.0 or MIT OR Apache-2.0, or LicenseRef-<name> for a license that is not listed there"
+                }
+            ]
+        },
+        {
+            "name": "an unknown exception",
+            "license": "MIT WITH Foo-exception",
+            "accepted": false,
+            "expression": false,
+            "suggestion": "MIT",
+            "diagnostics": [
+                {
+                    "code": "validation",
+                    "path": "license",
+                    "message": "\"MIT WITH Foo-exception\" is not an SPDX license expression; did you mean \"MIT\"? Use identifiers from https://spdx.org/licenses/, such as CC-BY-4.0, Apache-2.0 or MIT OR Apache-2.0, or LicenseRef-<name> for a license that is not listed there"
+                }
+            ]
+        },
+        {
+            "name": "a lone surrogate",
+            "license": "MIT\ud800",
+            "accepted": false,
+            "expression": false,
+            "suggestion": "MIT",
+            "diagnostics": [
+                {
+                    "code": "validation",
+                    "path": "license",
+                    "message": "\"MIT\\ud800\" is not an SPDX license expression; did you mean \"MIT\"? Use identifiers from https://spdx.org/licenses/, such as CC-BY-4.0, Apache-2.0 or MIT OR Apache-2.0, or LicenseRef-<name> for a license that is not listed there"
+                }
+            ]
+        },
+        {
+            "name": "exactly 256 bytes",
+            "license": "LicenseRef-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            "accepted": true,
+            "expression": true,
+            "suggestion": null
+        },
+        {
+            "name": "257 bytes",
+            "license": "LicenseRef-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            "accepted": false,
+            "expression": false,
+            "suggestion": null,
+            "diagnostics": [
+                {
+                    "code": "validation",
+                    "path": "license",
+                    "message": "license is longer than 256 bytes. Use identifiers from https://spdx.org/licenses/, such as CC-BY-4.0, Apache-2.0 or MIT OR Apache-2.0, or LicenseRef-<name> for a license that is not listed there"
+                }
+            ]
+        },
+        {
+            "name": "over 256 UTF-8 bytes in fewer than 256 characters",
+            "license": "LicenseRef-ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+            "accepted": false,
+            "expression": false,
+            "suggestion": null,
+            "diagnostics": [
+                {
+                    "code": "validation",
+                    "path": "license",
+                    "message": "license is longer than 256 bytes. Use identifiers from https://spdx.org/licenses/, such as CC-BY-4.0, Apache-2.0 or MIT OR Apache-2.0, or LicenseRef-<name> for a license that is not listed there"
+                }
+            ]
+        },
+        {
+            "name": "an array",
+            "license": ["MIT"],
+            "accepted": false,
+            "diagnostics": [
+                {
+                    "code": "validation",
+                    "path": "license",
+                    "message": "license must be a string holding an SPDX license expression. Use identifiers from https://spdx.org/licenses/, such as CC-BY-4.0, Apache-2.0 or MIT OR Apache-2.0, or LicenseRef-<name> for a license that is not listed there"
+                }
+            ]
+        },
+        {
+            "name": "a number",
+            "license": 7,
+            "accepted": false,
+            "diagnostics": [
+                {
+                    "code": "validation",
+                    "path": "license",
+                    "message": "license must be a string holding an SPDX license expression. Use identifiers from https://spdx.org/licenses/, such as CC-BY-4.0, Apache-2.0 or MIT OR Apache-2.0, or LicenseRef-<name> for a license that is not listed there"
+                }
+            ]
+        },
+        {
+            "name": "null",
+            "license": null,
+            "accepted": false,
+            "diagnostics": [
+                {
+                    "code": "validation",
+                    "path": "license",
+                    "message": "license must be a string holding an SPDX license expression. Use identifiers from https://spdx.org/licenses/, such as CC-BY-4.0, Apache-2.0 or MIT OR Apache-2.0, or LicenseRef-<name> for a license that is not listed there"
+                }
+            ]
+        },
+        {
+            "name": "a boolean",
+            "license": true,
+            "accepted": false,
+            "diagnostics": [
+                {
+                    "code": "validation",
+                    "path": "license",
+                    "message": "license must be a string holding an SPDX license expression. Use identifiers from https://spdx.org/licenses/, such as CC-BY-4.0, Apache-2.0 or MIT OR Apache-2.0, or LicenseRef-<name> for a license that is not listed there"
+                }
+            ]
+        },
+        {
+            "name": "an object",
+            "license": {
+                "type": "MIT"
+            },
+            "accepted": false,
+            "diagnostics": [
+                {
+                    "code": "validation",
+                    "path": "license",
+                    "message": "license must be a string holding an SPDX license expression. Use identifiers from https://spdx.org/licenses/, such as CC-BY-4.0, Apache-2.0 or MIT OR Apache-2.0, or LicenseRef-<name> for a license that is not listed there"
+                }
+            ]
+        },
+        {
+            "name": "a valid license with requires.cli 0.3.0",
+            "license": "MIT",
+            "requires": "0.3.0",
+            "accepted": false,
+            "expression": true,
+            "suggestion": null,
+            "diagnostics": [
+                {
+                    "code": "requires-too-low",
+                    "path": "license",
+                    "message": "Field \"license\" needs Erden CLI 0.4.0 or newer, and the manifest says 0.3.0; set \"requires\": { \"cli\": \"0.4.0\" } so an older CLI can name the release it needs"
+                }
+            ]
+        },
+        {
+            "name": "an invalid license with requires.cli 0.3.0",
+            "license": "mit",
+            "requires": "0.3.0",
+            "accepted": false,
+            "expression": false,
+            "suggestion": "MIT",
+            "diagnostics": [
+                {
+                    "code": "requires-too-low",
+                    "path": "license",
+                    "message": "Field \"license\" needs Erden CLI 0.4.0 or newer, and the manifest says 0.3.0; set \"requires\": { \"cli\": \"0.4.0\" } so an older CLI can name the release it needs"
+                },
+                {
+                    "code": "validation",
+                    "path": "license",
+                    "message": "\"mit\" is not an SPDX license expression; did you mean \"MIT\"? Use identifiers from https://spdx.org/licenses/, such as CC-BY-4.0, Apache-2.0 or MIT OR Apache-2.0, or LicenseRef-<name> for a license that is not listed there"
+                }
+            ]
+        }
+    ]
+}
