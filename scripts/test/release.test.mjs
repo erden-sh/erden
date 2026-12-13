@@ -7,6 +7,7 @@ import {
     mkdirSync,
     mkdtempSync,
     readFileSync,
+    readdirSync,
     rmSync,
     symlinkSync,
     writeFileSync,
@@ -933,25 +934,45 @@ test('data-only names are compared without regard to case', () => {
             }
             return dataOnlyProblems(directory, { name: 'data', version: '1.0.0' });
         }
-        assert.deepEqual(problemsWith({ 'index.json': '[]', 'lists/PACKAGE.JSON': '{}' }), [
-            'it ships lists/PACKAGE.JSON, a nested package.json',
+        assert.deepEqual(problemsWith({ 'index.json': '[]', 'lists/Package.json': '{}' }), [
+            'it ships lists/Package.json, a nested package.json',
         ]);
         assert.deepEqual(problemsWith({ 'index.json': '[]', 'Node_Modules/x/a.json': '{}' }), [
             'it has a node_modules directory, Node_Modules',
         ]);
         assert.deepEqual(problemsWith({ 'index.json': '[]', '.BIN/a.json': '{}' }), ['it has a .bin directory, .BIN']);
         assert.deepEqual(
-            problemsWith({ LICENSE: 'x', Copying: 'x', UNLICENSE: 'x', notice: 'x', 'A.JSON': '[]', 'b.Md': 'x' }),
+            problemsWith({ LICENSE: 'x', Copying: 'x', UNLICENSE: 'x', notice: 'x', 'a.json': '[]', 'b.Md': 'x' }),
             [],
         );
         assert.deepEqual(problemsWith({ 'a.JS': 'x' }), ['it ships a.JS, which is not a data file']);
-        writeFileSync(join(directory, 'b.JSON'), '{}');
-        assert.deepEqual(dataOnlyProblems(directory, { name: 'data', version: '1.0.0', main: 'b.JSON' }), [
-            'it ships a.JS, which is not a data file',
+        // Node.js's loader matches extensions exactly: index.JSON is JavaScript to it.
+        assert.deepEqual(problemsWith({ 'index.JSON': '{}' }), [
+            'it ships index.JSON, whose .json extension is not lowercase (Node.js loads it as JavaScript)',
         ]);
-        assert.deepEqual(problemsWith({ 'data.json': '[]', 'DATA.JSON': '[]' }), [
-            'it ships DATA.JSON and data.json, whose names differ only by case',
+        assert.deepEqual(dataOnlyProblems(directory, { name: 'data', version: '1.0.0', main: 'index.JSON' }), [
+            'it ships index.JSON, whose .json extension is not lowercase (Node.js loads it as JavaScript)',
+            'its package.json main names index.JSON, which is not a .json file',
         ]);
+        // Names that differ only by case: one file on Windows and macOS, so the listing is mocked there; the real
+        // file system is used too when the temporary directory tells case apart.
+        problemsWith({ 'Data.json': '[]' });
+        function withTwin(path, options) {
+            const entries = readdirSync(path, options);
+            const twin = entries.find((entry) => entry.name === 'Data.json');
+            return twin === undefined
+                ? entries
+                : [...entries, Object.assign(Object.create(twin), { name: 'data.json' })];
+        }
+        assert.deepEqual(dataOnlyProblems(directory, { name: 'data', version: '1.0.0' }, {}, undefined, withTwin), [
+            'it ships Data.json and data.json, whose names differ only by case',
+        ]);
+        writeFileSync(join(directory, 'probe'), '');
+        if (!existsSync(join(directory, 'PROBE'))) {
+            assert.deepEqual(problemsWith({ 'data.json': '[]', 'Data.json': '[]' }), [
+                'it ships Data.json and data.json, whose names differ only by case',
+            ]);
+        }
         // A file in a directory named NODE_MODULES is found as a package and checked like any other.
         rmSync(directory, { recursive: true, force: true });
         const modules = join(directory, 'node_modules');

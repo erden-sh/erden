@@ -77,7 +77,8 @@ function entryTargets(value) {
  * or a directory, through its index, is loaded as code).
  */
 function entryProblem(directory, target) {
-    if (extname(target).toLowerCase() !== '.json' || target.includes('*')) {
+    // Case-sensitive on purpose: Node.js picks the loader by the exact extension, so index.JSON loads as JavaScript.
+    if (extname(target) !== '.json' || target.includes('*')) {
         return 'which is not a .json file';
     }
     const path = join(directory, target);
@@ -131,22 +132,30 @@ export function packagePath(directory, child, paths = nodePath) {
  * for one `name@version`, the exact `scripts` it ships that npm never runs for an installed dependency. Every name it
  * reports is package-relative and `/`-separated on every platform (`paths` is the path module, replaceable in tests).
  */
-export function dataOnlyProblems(directory, manifest, policy = {}, paths = nodePath) {
+export function dataOnlyProblems(directory, manifest, policy = {}, paths = nodePath, list = readdirSync) {
     const problems = [];
+    // Two rules for case. Names the file system resolves (package.json, node_modules, .bin, license files) compare
+    // without case, because Windows and macOS file systems ignore it: PACKAGE.JSON is package.json there. Extensions
+    // Node.js's loader dispatches on (.json) compare exactly, because the loader does not ignore case: a.JSON loads
+    // as JavaScript, so a data-only package may not ship one. Extensions only this walk reads (.md, .txt, ...)
+    // compare without case.
     function visit(path) {
-        const entries = readdirSync(path, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1));
-        // Windows and macOS file systems ignore case: names that differ only by case are one name there.
+        const entries = list(path, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1));
+        // Names that differ only by case are one name on Windows and macOS: the first is checked, the others refused.
         const byCase = new Map();
+        const unique = [];
         for (const entry of entries) {
             const folded = entry.name.toLowerCase();
             const other = byCase.get(folded);
-            if (other !== undefined) {
+            if (other === undefined) {
+                byCase.set(folded, entry.name);
+                unique.push(entry);
+            } else {
                 const names = [other, entry.name].map((item) => packagePath(directory, join(path, item), paths));
                 problems.push(`it ships ${names.join(' and ')}, whose names differ only by case`);
             }
-            byCase.set(folded, entry.name);
         }
-        for (const entry of entries) {
+        for (const entry of unique) {
             const child = join(path, entry.name);
             const name = packagePath(directory, child, paths);
             const folded = entry.name.toLowerCase();
@@ -165,6 +174,10 @@ export function dataOnlyProblems(directory, manifest, policy = {}, paths = nodeP
                 !(extname(entry.name) === '' && DATA_FILE_NAMES.test(entry.name))
             ) {
                 problems.push(`it ships ${name}, which is not a data file`);
+            } else if (extname(entry.name).toLowerCase() === '.json' && extname(entry.name) !== '.json') {
+                problems.push(
+                    `it ships ${name}, whose .json extension is not lowercase (Node.js loads it as JavaScript)`,
+                );
             } else if ((lstatSync(child).mode & 0o111) !== 0) {
                 problems.push(`it ships ${name} as an executable`);
             } else {
