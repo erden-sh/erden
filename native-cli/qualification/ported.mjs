@@ -68,30 +68,21 @@ function escapeRegExp(text) {
 }
 
 /**
- * `name` as a whole npm name in comment text (comment markers stripped, `commentBody`). Letters, digits, `-`, `.`, `_`,
- * `@` and `/` make up npm names and paths, so the name must not be preceded by one: `yaml` is not found in `js-yaml` or
- * `pnpm-lock.yaml`, nor `toml` in `@iarna/toml` (a scoped name counts only as the whole scoped name, its own entry).
- * After the name comes a character outside names, the end, a full stop that ends the sentence, a version specifier
- * (`n3@2.1.1`) or a path inside the package (`yaml/lib/compose.js`); `yaml-language` and `n3x` are other names.
+ * `name` as a mention in comment text. Letters, digits, `.`, `_` and `-` make up npm names, so the name must not touch one
+ * on either side: `yaml` is not found in `js-yaml`, `pnpm-lock.yaml` or `yaml-language`. Every other neighbor counts as a
+ * boundary (`//n3`, `/n3`, `n3@latest`, `n3/lib`, `(n3)`, `` `n3` ``), because a missed mention costs a license notice
+ * while a false one costs a review. Two exceptions: full stops right after the name end a sentence (`n3.`, but not
+ * `n3.js`), and an unscoped name right after `@<scope>/` is part of a scoped package (`toml` in `@iarna/toml`), which
+ * matches only as its own whole `@scope/name`.
  */
 export function wholeWord(name) {
-    return new RegExp(
-        `(?<![A-Za-z0-9_.@/-])${escapeRegExp(name)}(?=$|[^A-Za-z0-9_.@/-]|\\.(?![A-Za-z0-9_@/-])|@[0-9^~<>=*vx]|/[A-Za-z0-9_.@-])`,
-        'u',
-    );
+    return new RegExp(`${nameStart(name)}(?!\\.*[A-Za-z0-9_-])`, 'u');
 }
 
-// The text of a comment without its markers: `//`, `///` and `//!` before a line comment, and the opening and closing
-// markers and each line's leading `*` in a block comment, so `//n3 lexer` reads as `n3 lexer`.
-export function commentBody(text) {
-    if (text.startsWith('//')) {
-        return text.replace(/^\/\/[/!]?/u, '');
-    }
-    return text
-        .replaceAll(/\/\*[*!]?|\*\//gu, ' ')
-        .split('\n')
-        .map((line) => line.replace(/^\s*\*(?!\/)/u, ''))
-        .join('\n');
+// `name` where a mention may start: wholeWord's left boundary and scope exception.
+function nameStart(name) {
+    const scope = name.startsWith('@') ? '' : '(?<!@[A-Za-z0-9._-]+/)';
+    return `(?<![A-Za-z0-9._-])${scope}${escapeRegExp(name)}`;
 }
 
 /** The comments of Rust source `text`, each with its line, string, raw string and character literals skipped. */
@@ -312,13 +303,10 @@ export function portedProblems(root = repository, { sourceRoot = root } = {}) {
         .filter((name) => !known.has(name.toLowerCase()))
         .map((name) => ({
             name,
-            pattern: new RegExp(`(?<![A-Za-z0-9_.@/-])${escapeRegExp(name)}(?:@| v?)\\d+\\.\\d+\\.\\d+`, 'u'),
+            pattern: new RegExp(`${nameStart(name)}(?:@| v?)\\d+\\.\\d+\\.\\d+`, 'u'),
         }));
     for (const file of nativeRustFiles(root)) {
-        const comments = rustComments(readFileSync(join(root, file), 'utf8')).map((comment) => ({
-            line: comment.line,
-            text: commentBody(comment.text),
-        }));
+        const comments = rustComments(readFileSync(join(root, file), 'utf8'));
         const reported = new Set();
         for (const { key, entry, name } of named) {
             const listed = (entry.files ?? []).includes(file) || Object.hasOwn(entry.references ?? {}, file);

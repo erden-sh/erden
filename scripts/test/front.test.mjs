@@ -20,7 +20,7 @@ import {
     portedEntriesFor,
     portedNoticeProblems,
     portedProblems,
-    commentBody,
+    readPorted,
     rustComments,
     wholeWord,
 } from '../../native-cli/qualification/ported.mjs';
@@ -184,7 +184,7 @@ test('Rust comments are read without string, raw string or character literals', 
     ]);
 });
 
-test('an upstream name matches as a whole npm name in every comment form, and every earlier match still matches', () => {
+test('an upstream name matches unless a name character touches it, in every comment form, and every earlier match still matches', () => {
     // The matcher before npm-name boundaries (d5dfc28): word characters only, over the raw comment text.
     function oldWholeWord(name) {
         return new RegExp(`(?<![A-Za-z0-9_])${name.replaceAll(/[.*+?^${}()|[\]\\]/gu, '\\$&')}(?![A-Za-z0-9_])`, 'u');
@@ -194,6 +194,8 @@ test('an upstream name matches as a whole npm name in every comment form, and ev
         (body) => `//${body}`,
         (body) => `/// ${body}`,
         (body) => `//! ${body}`,
+        (body) => `////${body}`,
+        (body) => `//// ${body}`,
         (body) => `/* ${body} */`,
         (body) => `/*${body}*/`,
         (body) => `/**\n * ${body}\n */`,
@@ -205,7 +207,14 @@ test('an upstream name matches as a whole npm name in every comment form, and ev
     ];
     const rows = [];
     for (const name of ['n3', 'yaml', 'rdf-canonize', '@iarna/toml']) {
-        for (const form of [name, `${name}@1.2.3`, `${name}/lib/x.js`]) {
+        for (const form of [
+            name,
+            `${name}@1.2.3`,
+            `${name}@latest`,
+            `${name}@beta`,
+            `${name}/lib/x.js`,
+            `lib/${name}`,
+        ]) {
             for (const period of ['', '.']) {
                 for (const wrap of wrappers) {
                     rows.push({ name, comment: wrap(`${form}${period}`), found: true });
@@ -226,7 +235,7 @@ test('an upstream name matches as a whole npm name in every comment form, and ev
         ['@iarna/toml', '@iarna/toml-x'],
         ['n3', 'n3x'],
         ['n3', 'n3-<n>'],
-        ['n3', 'lib/n3'],
+        ['n3', 'n3.js'],
     ]) {
         for (const wrap of wrappers) {
             rows.push({ name, comment: wrap(text), found: false });
@@ -235,13 +244,104 @@ test('an upstream name matches as a whole npm name in every comment form, and ev
     for (const { name, comment, found } of rows) {
         const comments = rustComments(comment);
         assert.equal(comments.length, 1, comment);
-        const matched = wholeWord(name).test(commentBody(comments[0].text));
+        const matched = wholeWord(name).test(comments[0].text);
         assert.equal(matched, found, `${name} in ${JSON.stringify(comment)}`);
         // Every comment the earlier matcher found is still found, unless the table lists it as another name.
         if (oldWholeWord(name).test(comment) && !matched) {
             assert.equal(found, false, `${name} in ${JSON.stringify(comment)} matched before`);
         }
     }
+});
+
+test('an upstream name matches exactly where the boundary rule says, for random contexts around every entry name', () => {
+    // The rule as plain character checks: a name character (A-Z, a-z, 0-9, `.`, `_`, `-`) may not touch an occurrence,
+    // except full stops right after it; an unscoped name right after `@<scope>/` belongs to the scoped package.
+    function nameCharacter(character) {
+        const code = character.charCodeAt(0);
+        return (
+            (code >= 65 && code <= 90) ||
+            (code >= 97 && code <= 122) ||
+            (code >= 48 && code <= 57) ||
+            character === '.' ||
+            character === '_' ||
+            character === '-'
+        );
+    }
+    function oracle(text, name) {
+        for (let start = text.indexOf(name); start !== -1; start = text.indexOf(name, start + 1)) {
+            if (start > 0 && nameCharacter(text[start - 1])) {
+                continue;
+            }
+            if (!name.startsWith('@') && start > 0 && text[start - 1] === '/') {
+                let scope = start - 2;
+                while (scope >= 0 && nameCharacter(text[scope])) {
+                    scope -= 1;
+                }
+                if (scope < start - 2 && scope >= 0 && text[scope] === '@') {
+                    continue;
+                }
+            }
+            let end = start + name.length;
+            while (end < text.length && text[end] === '.') {
+                end += 1;
+            }
+            if (end < text.length && nameCharacter(text[end]) && text[end] !== '.') {
+                continue;
+            }
+            return true;
+        }
+        return false;
+    }
+    // A seeded generator (mulberry32), so a failure reproduces.
+    let seed = 0x5eed;
+    function random() {
+        seed = (seed + 0x6d2b79f5) | 0;
+        let value = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+        value = (value + Math.imul(value ^ (value >>> 7), 61 | value)) ^ value;
+        return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+    }
+    const printable = Array.from({ length: 95 }, (_, index) => String.fromCharCode(32 + index));
+    const unicode = ['é', 'ß', 'λ', '—', '“', '”', ' ', '​', '中', '🦀', '\n', '\t'];
+    // Characters near the boundary, drawn more often so `@scope/`, dots and touching name characters come up.
+    const pointed = ['@', '/', '.', '-', '_', 'a', 'Z', '0', ' ', '`', '*', '!'];
+    function context(length, names) {
+        let text = '';
+        for (let index = 0; index < length; index += 1) {
+            const draw = random();
+            if (draw < 0.05) {
+                text += names[Math.floor(random() * names.length)];
+            } else if (draw < 0.45) {
+                text += pointed[Math.floor(random() * pointed.length)];
+            } else if (draw < 0.9) {
+                text += printable[Math.floor(random() * printable.length)];
+            } else {
+                text += unicode[Math.floor(random() * unicode.length)];
+            }
+        }
+        return text;
+    }
+    const entries = Object.entries(readPorted(root).entries);
+    const names = [
+        ...new Set([
+            ...entries.flatMap(([key, entry]) => [...(entry.names ?? []), key.slice(0, key.lastIndexOf('@'))]),
+            'yaml',
+            'toml',
+            '@iarna/toml',
+        ]),
+    ];
+    assert.ok(names.includes('n3') && names.includes('rdf-canonize') && names.includes('semver'));
+    const seen = { found: 0, missed: 0 };
+    for (const name of names) {
+        const pattern = wholeWord(name);
+        for (let round = 0; round < 5000; round += 1) {
+            const text = `${context(Math.floor(random() * 6), names)}${name}${context(Math.floor(random() * 6), names)}`;
+            const expected = oracle(text, name);
+            seen[expected ? 'found' : 'missed'] += 1;
+            assert.equal(pattern.test(text), expected, `${name} in ${JSON.stringify(text)}`);
+        }
+    }
+    // Both outcomes come up often, so the comparison covers each side of the rule.
+    assert.ok(seen.found > 1000 && seen.missed > 1000, JSON.stringify(seen));
 });
 
 test('every Rust file with third-party code is in PORTED.json, with its license kept, pinned and allowed', (context) => {
