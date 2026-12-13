@@ -6619,3 +6619,121 @@ mod fuzz {
         });
     }
 }
+
+/// Nesting a million levels deep, for every reader and the whole check: each must refuse, not
+/// overflow its stack (a release build aborts on that, whatever the panic strategy). The fuzz
+/// tests do not build such inputs, so they are built here. Test threads have 2 MiB of stack, a
+/// quarter of the binary's main thread.
+#[cfg(test)]
+mod deep {
+    use std::fs;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    use super::{check_in, repo_root, type_pattern};
+
+    const DEPTH: usize = 1_000_000;
+
+    fn turtle_cases(depth: usize) -> Vec<(&'static str, String)> {
+        vec![
+            (
+                "property lists as objects",
+                format!("<urn:s> <urn:p> {}<urn:o>{} .\n", "[ <urn:p> ".repeat(depth), " ]".repeat(depth)),
+            ),
+            (
+                "collections",
+                format!("<urn:s> <urn:p> {}{} .\n", "( ".repeat(depth), ")".repeat(depth)),
+            ),
+            (
+                "property lists as subjects",
+                format!("{}<urn:o>{} <urn:p> <urn:o> .\n", "[ <urn:p> ".repeat(depth), " ]".repeat(depth)),
+            ),
+            (
+                "property lists in collections",
+                format!("<urn:s> <urn:p> {}<urn:o>{} .\n", "( [ <urn:p> ".repeat(depth), " ] )".repeat(depth)),
+            ),
+        ]
+    }
+
+    #[test]
+    fn the_turtle_reader_refuses_deep_nesting() {
+        for (name, text) in turtle_cases(DEPTH) {
+            assert!(crate::turtle::parse(&text, &mut 0).is_err(), "{name}");
+            let options = crate::turtle::Options {
+                base: None,
+                labels: crate::turtle::Labels::Located("p_"),
+            };
+            assert!(crate::turtle::locate(&text, options).is_err(), "{name}");
+        }
+        // Up to the limit, the reader reads, within a test thread's stack.
+        // (A property list in a collection is two levels.)
+        let depth = crate::turtle::MAX_NESTING as usize / 2;
+        for (name, text) in turtle_cases(depth) {
+            let triples = crate::turtle::parse(&text, &mut 0).unwrap_or_else(|error| {
+                panic!("{name} at depth {depth}: {}", error.message)
+            });
+            let _ = crate::turtle::graph_hash(&triples);
+            let _ = crate::shacl_support::find(&triples);
+        }
+    }
+
+    #[test]
+    fn the_question_reader_refuses_deep_nesting() {
+        for open in ["{", "(", "["] {
+            let close = match open {
+                "{" => "}",
+                "(" => ")",
+                _ => "]",
+            };
+            let text = format!(
+                "SELECT ?x WHERE {} ?x a <urn:C> {}",
+                open.repeat(DEPTH),
+                close.repeat(DEPTH)
+            );
+            assert!(type_pattern(&text).is_err(), "{open}");
+        }
+        let filter = format!(
+            "SELECT ?x WHERE {{ ?x a <urn:C> FILTER({}1{}) }}",
+            "(".repeat(DEPTH),
+            ")".repeat(DEPTH)
+        );
+        assert!(type_pattern(&filter).is_err());
+    }
+
+    /// The whole check on a project whose ontology, shapes or question nests a million deep.
+    #[test]
+    fn the_check_refuses_deeply_nested_projects() {
+        let root = repo_root().expect("qualified engines");
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let scratch = std::env::temp_dir().join(format!("erden-gate-deep-{stamp}"));
+        let deep_turtle = format!(
+            "\n<urn:s> <urn:p> {}<urn:o>{} .\n",
+            "[ <urn:p> ".repeat(DEPTH),
+            " ]".repeat(DEPTH)
+        );
+        for (index, file) in ["ontology.ttl", "shapes.ttl", "question.rq"].iter().enumerate() {
+            let project = scratch.join(format!("p{index}"));
+            fs::create_dir_all(&project).unwrap();
+            for name in ["erden.config.json", "erden.lock", "ontology.ttl", "shapes.ttl", "question.rq"] {
+                fs::copy(root.join("bench/latency/fixtures/pass").join(name), project.join(name))
+                    .unwrap();
+            }
+            let path = project.join(file);
+            let mut text = fs::read_to_string(&path).unwrap();
+            if *file == "question.rq" {
+                text = text.replacen("WHERE {", &format!("WHERE {}", "{".repeat(DEPTH)), 1);
+                text.push_str(&"}".repeat(DEPTH));
+            } else {
+                text.push_str(&deep_turtle);
+            }
+            fs::write(&path, text).unwrap();
+            assert!(
+                check_in(&project, &scratch.join(format!("prov{index}"))).is_err(),
+                "{file}"
+            );
+        }
+        fs::remove_dir_all(&scratch).unwrap();
+    }
+}

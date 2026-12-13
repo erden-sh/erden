@@ -808,7 +808,14 @@ struct Parser<'a> {
     marks: Vec<Mark>,
     track: bool,
     token: Token,
+    /// How many `[ … ]` and `( … )` enclose the current token.
+    depth: u32,
 }
+
+/// The deepest nesting of blank node property lists and collections read. The reader descends
+/// recursively, so deeper text is refused rather than allowed to overflow the stack; the check's
+/// projects nest a few levels.
+pub const MAX_NESTING: u32 = 256;
 
 impl<'a> Parser<'a> {
     fn new(text: &'a str, options: Options<'a>, track: bool) -> Result<Self, ParseError> {
@@ -836,7 +843,24 @@ impl<'a> Parser<'a> {
             marks: Vec::new(),
             track,
             token,
+            depth: 0,
         })
+    }
+
+    /// Run `read` one nesting level deeper, refusing past `MAX_NESTING`.
+    fn nested<T>(
+        &mut self,
+        read: impl FnOnce(&mut Self) -> Result<T, ParseError>,
+    ) -> Result<T, ParseError> {
+        if self.depth >= MAX_NESTING {
+            return fail(format!(
+                "this gate reads blank nodes and collections nested at most {MAX_NESTING} deep"
+            ));
+        }
+        self.depth += 1;
+        let read = read(self);
+        self.depth -= 1;
+        read
     }
 
     fn advance(&mut self) -> Result<Token, ParseError> {
@@ -1093,6 +1117,10 @@ impl<'a> Parser<'a> {
 
     /// The rest of `[ … ]` after its `[`.
     fn property_list(&mut self, blank: &Term) -> Result<(), ParseError> {
+        self.nested(|parser| parser.property_list_body(blank))
+    }
+
+    fn property_list_body(&mut self, blank: &Term) -> Result<(), ParseError> {
         if !self.is_punct(b']') {
             self.predicate_object_list(blank, b']')?;
         }
@@ -1145,6 +1173,10 @@ impl<'a> Parser<'a> {
 
     /// The cells of a collection up to its `)`: the head and the last cell (None when empty).
     fn cells(&mut self) -> Result<(Term, Option<Term>), ParseError> {
+        self.nested(Self::cells_body)
+    }
+
+    fn cells_body(&mut self) -> Result<(Term, Option<Term>), ParseError> {
         let mut head: Option<Term> = None;
         let mut previous: Option<Term> = None;
         loop {
