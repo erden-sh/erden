@@ -259,7 +259,14 @@ async function buildStage(source, stage, inputs) {
         front:
             inputs.front === undefined
                 ? null
-                : { path: 'bin/erden', target: inputs.front.record.target, sha256: inputs.front.record.sha256 },
+                : {
+                      path: 'bin/erden',
+                      target: inputs.front.record.target,
+                      sha256: inputs.front.record.sha256,
+                      // How it was compiled, for the evaluation's own check of what each crate compiled in.
+                      toolchain: inputs.front.record.toolchain,
+                      rustflags: inputs.front.record.rustflags,
+                  },
     };
     return {
         packages,

@@ -252,17 +252,382 @@
                 "pattern": "\\bNew BSD License(?: \\(3-clause\\))?"
             }
         ],
-        "needsCopyright": ["BSD-2-Clause", "BSD-3-Clause", "ISC", "MIT", "Zlib", "Unicode-3.0"],
-        "pointers": {
-            "description": "Sentences found in license and notice files beside the license terms that only point to those terms or to contributors, each reviewed as stating no condition of its own; matched whole (normalized like a template). Any other text a template does not explain is refused (release/third-party-ip/texts.mjs).",
-            "sentences": [
-                "You may use this code under the terms of either license.",
-                "Node.js is licensed for use as follows:",
-                "This license applies to parts of Node.js originating from the https://github.com/joyent/node repository:",
-                "Except as otherwise noted (below and/or in individual files), Rand is licensed under the Apache License, Version 2.0 <LICENSE-APACHE> or <http://www.apache.org/licenses/LICENSE-2.0> or the MIT license <LICENSE-MIT> or <http://opensource.org/licenses/MIT>, at your option.",
-                "No copyright assignment is required to contribute to the Rand project."
-            ]
-        }
+        "needsCopyright": ["BSD-2-Clause", "BSD-3-Clause", "ISC", "MIT", "Zlib", "Unicode-3.0"]
+    },
+    "reviewedTexts": {
+        "description": "Text in a license or notice file that no SPDX template at the pinned version explains (release/third-party-ip/texts.mjs residual: the file's unexplained lines less bare copyright statements, normalized), accepted only by the exact SHA-256 of that text. Each entry gives where the text is, what it means, and the date it was reviewed; any other unexplained text is refused.",
+        "entries": [
+            {
+                "sha256": "01b98cb7ca27f8ad6f727face9067398a76b429cf7b3535495c38cbcac2d9a1c",
+                "locations": [
+                    "cargo:aho-corasick@1.1.5 LICENSE-MIT",
+                    "cargo:byteorder@1.5.0 LICENSE-MIT",
+                    "cargo:crossbeam-deque@0.8.7 LICENSE-MIT",
+                    "cargo:crossbeam-deque@0.8.8 LICENSE-MIT",
+                    "cargo:crossbeam-epoch@0.9.20 LICENSE-MIT",
+                    "cargo:crossbeam-epoch@0.9.21 LICENSE-MIT",
+                    "cargo:crossbeam-utils@0.8.22 LICENSE-MIT",
+                    "cargo:crossbeam-utils@0.8.23 LICENSE-MIT",
+                    "cargo:csv-core@0.1.13 LICENSE-MIT",
+                    "cargo:csv@1.4.0 LICENSE-MIT",
+                    "cargo:generic-array@0.14.7 LICENSE",
+                    "cargo:memchr@2.8.3 LICENSE-MIT",
+                    "cargo:memchr@2.8.4 LICENSE-MIT",
+                    "cargo:quick-xml@0.37.5 LICENSE-MIT.md",
+                    "cargo:roxmltree@0.20.0 LICENSE-MIT",
+                    "cargo:twox-hash@2.1.5 LICENSE.txt",
+                    "cargo:typenum@1.20.1 LICENSE-MIT",
+                    "npm:base64-js@1.5.1 LICENSE",
+                    "npm:event-target-shim@5.0.1 LICENSE"
+                ],
+                "meaning": "The heading \"The MIT License (MIT)\" above an MIT text that the MIT template matches in full; it adds no terms.",
+                "reviewed": "2026-12-13"
+            },
+            {
+                "sha256": "072e862d0bb76d0da57686974eb81ff5cabbc5f6b98244daed4b96ee8db97369",
+                "locations": [
+                    "cargo:rand@0.9.4 COPYRIGHT",
+                    "cargo:rand_chacha@0.9.0 COPYRIGHT",
+                    "cargo:rand_core@0.9.5 COPYRIGHT"
+                ],
+                "meaning": "The Rand COPYRIGHT file: contributors keep their copyrights, no assignment is needed to contribute, and Rand is under Apache-2.0 or MIT at the user's option (the declared \"MIT OR Apache-2.0\"), including the code it takes from the Rust project. Attribution and a pointer; no terms of its own.",
+                "reviewed": "2026-12-13"
+            },
+            {
+                "sha256": "09825848637e599544d7c5a62744801a1b31d2cbc649fc103bb0bedd8a32c4b2",
+                "locations": [
+                    "cargo:aho-corasick@1.1.5 COPYING",
+                    "cargo:byteorder@1.5.0 COPYING",
+                    "cargo:csv-core@0.1.13 COPYING",
+                    "cargo:csv@1.4.0 COPYING",
+                    "cargo:memchr@2.8.3 COPYING",
+                    "cargo:memchr@2.8.4 COPYING"
+                ],
+                "meaning": "Says the project is under the Unlicense or MIT, at the user's choice: the declared \"Unlicense OR MIT\", whose texts (UNLICENSE, LICENSE-MIT) the templates match. No terms of its own.",
+                "reviewed": "2026-12-13"
+            },
+            {
+                "sha256": "0e006fd16f8a203b16d90dbd1cca177ef85edd998cdff0fc7d2ab77615f0bffc",
+                "locations": ["npm:spdx-expression-parse@5.0.0 LICENSE"],
+                "meaning": "Above an MIT text that the template matches in full: the heading \"The MIT License\", the copyright line \"Copyright (c) 2015 Kyle E. Mitchell & other authors listed in AUTHORS\" (outside the bare-statement grammar: a word of the holder is not a capitalized name). Headings and attribution only; no terms of their own.",
+                "reviewed": "2026-12-13"
+            },
+            {
+                "sha256": "1ae69530b340fadc029c67f2c07adfbcbf203ddb7ce6ba25e41a0f1e2a1ce7f1",
+                "locations": ["npm:jsonc-parser@3.3.1 LICENSE.md"],
+                "meaning": "Above an MIT text that the template matches in full: the heading \"The MIT License (MIT)\", the copyright line \"Copyright (c) Microsoft\" (outside the bare-statement grammar: no year before the holder). Headings and attribution only; no terms of their own.",
+                "reviewed": "2026-12-13"
+            },
+            {
+                "sha256": "20eb911f880b388e5626e249d0434456e5f23cec9a0b4d3ec01d47e8cba47183",
+                "locations": [
+                    "cargo:purrdf-cdt@3.0.1 licenses/NOTICE.txt",
+                    "cargo:purrdf-datalog@3.0.1 licenses/NOTICE.txt",
+                    "cargo:purrdf-deflate@3.0.1 licenses/NOTICE.txt",
+                    "cargo:purrdf-ed25519@3.0.1 licenses/NOTICE.txt",
+                    "cargo:purrdf-events@3.0.1 licenses/NOTICE.txt",
+                    "cargo:purrdf-gts@3.0.1 licenses/NOTICE.txt",
+                    "cargo:purrdf-hash@3.0.1 licenses/NOTICE.txt",
+                    "cargo:purrdf-slice@3.0.1 licenses/NOTICE.txt",
+                    "cargo:purrdf-sparql-algebra@3.0.1 licenses/NOTICE.txt",
+                    "cargo:purrdf-sparql-eval@3.0.1 licenses/NOTICE.txt",
+                    "cargo:purrdf-sparql-results@3.0.1 licenses/NOTICE.txt",
+                    "cargo:purrdf-stack@3.0.1 licenses/NOTICE.txt",
+                    "cargo:purrdf-xsd@3.0.1 licenses/NOTICE.txt"
+                ],
+                "meaning": "The PurRDF recipient notice (licenses/NOTICE.txt): the first-party code is MIT OR Apache-2.0 OR MulanPSL-2.0 at the recipient's choice, the three complete texts beside it (the templates match them); third-party and derived material keeps its own terms in addition; documentation with CC-BY-4.0 headers keeps that grant; no trademark rights are granted. It lists no third-party material. It states no terms of its own.",
+                "reviewed": "2026-12-13"
+            },
+            {
+                "sha256": "255c95c98048f932e6309a19c0a1c3cf59fd59e8cdcef829ab05d07154d44c6c",
+                "locations": ["npm:rdf-canonize@5.0.0 LICENSE"],
+                "meaning": "The heading \"New BSD License (3-clause)\", the \"All rights reserved.\" after the copyright line, and the BSD-3-Clause liability sentence with the holder's name (DIGITAL BAZAAR) in place of \"THE COPYRIGHT HOLDER OR CONTRIBUTORS\": the template varies that name, but an all-capitals name is outside the variable grammar. The rest of the text the BSD-3-Clause template matches in full; no terms of their own.",
+                "reviewed": "2026-12-13"
+            },
+            {
+                "sha256": "2b9b7ad46c9f4daec677b3ed8925433fda7e306c7895eed5dc81b109fdf6d5d1",
+                "locations": ["cargo:siphasher@1.0.5 COPYING"],
+                "meaning": "Says the crate is under Apache-2.0 or MIT, at the user's option (the declared \"MIT OR Apache-2.0\"), pointing to LICENSE-APACHE and LICENSE-MIT, which the templates match. No terms of its own.",
+                "reviewed": "2026-12-13"
+            },
+            {
+                "sha256": "2f29288ddde4229c5760acad412355706c910c0bdf2919bafbfc804387b78f48",
+                "locations": ["cargo:rstar@0.12.2 kept LICENSE-MIT"],
+                "meaning": "Above an MIT text that the template matches in full: the copyright line \"Copyright (c) 2018 The rstar project developers\" (outside the bare-statement grammar: a word of the holder is not a capitalized name). Headings and attribution only; no terms of their own.",
+                "reviewed": "2026-12-13"
+            },
+            {
+                "sha256": "32af226757422f7f0f0210bff73a6d9025ec1acdd43e646ae77ba3d455f56c16",
+                "locations": ["cargo:purrdf-sparql-results@3.0.1 licenses/inventory.json"],
+                "meaning": "PurRDF's machine-readable inventory (licenses/inventory.json) of the same: the first-party and package expression MIT OR Apache-2.0 OR MulanPSL-2.0, the SHA-256 of each license file beside it (CC-BY-4.0.txt, LICENSE-APACHE, LICENSE-MIT, LICENSE-MULAN, NOTICE.txt), and the crate's profile name. It lists no third-party material. It states no terms of its own.",
+                "reviewed": "2026-12-13"
+            },
+            {
+                "sha256": "3590f45932efc90d101f32646eb767be8ed53b4badccdb3014be50ffd5d8c951",
+                "locations": ["cargo:arrayvec@0.7.8 LICENSE-MIT", "cargo:arrayvec@0.7.9 LICENSE-MIT"],
+                "meaning": "Above an MIT text that the template matches in full: the copyright line \"Copyright (c) Ulrik Sverdrup \"bluss\" 2015-2023\" (outside the bare-statement grammar: no year before the holder). Headings and attribution only; no terms of their own.",
+                "reviewed": "2026-12-13"
+            },
+            {
+                "sha256": "410091f8bd56586f23f23cdd58caaa708e2f5ff034db9ce1bffe6cba8bc45b82",
+                "locations": ["npm:setimmediate@1.0.5 LICENSE.txt"],
+                "meaning": "A copyright line whose holders list includes the lower-case \"llc\"; a copyright statement and nothing else.",
+                "reviewed": "2026-12-13"
+            },
+            {
+                "sha256": "47d1c5ba243a34ce99ad171f9c51b09c273ba1d38d4eb48ccb227c0a3c0826a4",
+                "locations": ["npm:readable-stream@4.7.0 LICENSE", "npm:string_decoder@1.3.0 LICENSE"],
+                "meaning": "The preamble of the Node.js MIT text copied into the package: it says the MIT terms below (which the MIT template matches) apply to Node.js and the joyent/node parts, with the two copyright lines, each followed by \"All rights reserved.\". Attribution and scope only; no terms of their own.",
+                "reviewed": "2026-12-13"
+            },
+            {
+                "sha256": "4d845bc03880ee9266bf4cae5a5957c9ba61fcd8ca65ae1b97575586a31b65ff",
+                "locations": ["npm:semver@7.8.5 LICENSE"],
+                "meaning": "Above an ISC text that the template matches in full: the heading \"The ISC License\", the copyright line \"Copyright (c) Isaac Z. Schlueter and Contributors\" (outside the bare-statement grammar: no year before the holder). Headings and attribution only; no terms of their own.",
+                "reviewed": "2026-12-13"
+            },
+            {
+                "sha256": "510ec456b2571114a88a63400626147b09afa96d5a92027d2148561d7fed3745",
+                "locations": ["cargo:purrdf-sparql-algebra@3.0.1 licenses/inventory.json"],
+                "meaning": "PurRDF's machine-readable inventory (licenses/inventory.json) of the same: the first-party and package expression MIT OR Apache-2.0 OR MulanPSL-2.0, the SHA-256 of each license file beside it (CC-BY-4.0.txt, LICENSE-APACHE, LICENSE-MIT, LICENSE-MULAN, NOTICE.txt), and the crate's profile name. It lists no third-party material. It states no terms of its own.",
+                "reviewed": "2026-12-13"
+            },
+            {
+                "sha256": "53d7aee97c757aa007a62e5c5347d80481e2fdded3a57dd12d6f1f2cefe97aaa",
+                "locations": ["cargo:purrdf-core@3.0.1 licenses/inventory.json"],
+                "meaning": "PurRDF's machine-readable inventory (licenses/inventory.json) of the same: the first-party and package expression MIT OR Apache-2.0 OR MulanPSL-2.0, the SHA-256 of each license file beside it (CC-BY-4.0.txt, LICENSE-APACHE, LICENSE-MIT, LICENSE-MULAN, NOTICE.txt), and the crate's profile name. It lists this third-party material: unicode (Unicode-3.0; generated and vendored Unicode data; terms apply in addition to the first-party grant). It states no terms of its own.",
+                "reviewed": "2026-12-13"
+            },
+            {
+                "sha256": "5c6e1be2b8196dd315f2b6bc1c86c178569f31466abf060796e73b43616ea925",
+                "locations": ["cargo:purrdf-stack@3.0.1 licenses/inventory.json"],
+                "meaning": "PurRDF's machine-readable inventory (licenses/inventory.json) of the same: the first-party and package expression MIT OR Apache-2.0 OR MulanPSL-2.0, the SHA-256 of each license file beside it (CC-BY-4.0.txt, LICENSE-APACHE, LICENSE-MIT, LICENSE-MULAN, NOTICE.txt), and the crate's profile name. It lists no third-party material. It states no terms of its own.",
+                "reviewed": "2026-12-13"
+            },
+            {
+                "sha256": "600c3f8e1992265a979eb0dde7abe47008197026487330d49433c9df85dbeab3",
+                "locations": ["npm:yaml@2.9.1 LICENSE"],
+                "meaning": "Above an ISC text that the template matches in full: the copyright line \"Copyright Eemeli Aro <e-mail address>\" (outside the bare-statement grammar: no year before the holder). Headings and attribution only; no terms of their own.",
+                "reviewed": "2026-12-13"
+            },
+            {
+                "sha256": "65d472d8f7c763fa5c5482e4235aa9e4c5ac8fbb129905b5f80b4e97d477751b",
+                "locations": ["cargo:i_key_sort@0.6.0 LICENSE", "cargo:i_tree@0.16.0 LICENSE"],
+                "meaning": "Above an MIT text that the template matches in full: the copyright line \"Copyright (c) 2024 iShape-Rust\" (outside the bare-statement grammar: a word of the holder is not a capitalized name). Headings and attribution only; no terms of their own.",
+                "reviewed": "2026-12-13"
+            },
+            {
+                "sha256": "6cd261f013e4f2987878b6a98c8c3ef4040bb87f3b70dfc343dab8699bfb31b7",
+                "locations": ["npm:process@0.11.10 LICENSE"],
+                "meaning": "The heading \"(The MIT License)\" above an MIT text that the MIT template matches in full; it adds no terms.",
+                "reviewed": "2026-12-13"
+            },
+            {
+                "sha256": "6dc1d9a54b7c69f40c9cc82f67e676abc5e72bf7e260585dd3f2d9da3c2989e1",
+                "locations": ["cargo:scopeguard@1.2.0 LICENSE-MIT"],
+                "meaning": "Above an MIT text that the template matches in full: the copyright line \"Copyright (c) 2016-2019 Ulrik Sverdrup \"bluss\" and scopeguard developers\" (outside the bare-statement grammar: a word of the holder is not a capitalized name). Headings and attribution only; no terms of their own.",
+                "reviewed": "2026-12-13"
+            },
+            {
+                "sha256": "6df01dd73b99ea3c3b9c52932c45c0c34a6110aa5800fb91ad3a48c3688dd58f",
+                "locations": ["cargo:purrdf-rdf@3.0.1 licenses/NOTICE.txt"],
+                "meaning": "The PurRDF recipient notice (licenses/NOTICE.txt): the first-party code is MIT OR Apache-2.0 OR MulanPSL-2.0 at the recipient's choice, the three complete texts beside it (the templates match them); third-party and derived material keeps its own terms in addition; documentation with CC-BY-4.0 headers keeps that grant; no trademark rights are granted. It lists this third-party material: csvw (LicenseRef-W3C-Document; source-only conformance data; original notices remain authoritative); jsonld-w3c (LicenseRef-W3C-Test-Suite; source-only conformance data; original notices remain authoritative); obographs (BSD-3-Clause; source-only conformance data; original notices remain authoritative); rdf-w3c (LicenseRef-W3C-Test-Suite; source-only conformance data; original notices remain authoritative); rdfc (W3C-20150513; source-only conformance data; original notices remain authoritative). All of it is source-only conformance data, absent from the published crate (its paths are not in it), so it ships nothing; its licenses are not the crate's. It states no terms of its own.",
+                "reviewed": "2026-12-13"
+            },
+            {
+                "sha256": "724a8676a203bf51d4bc9c55979c5ed080bfe2db0f26f117f9385cfe66f5bc09",
+                "locations": ["cargo:aead@0.6.1 LICENSE-MIT"],
+                "meaning": "Above an MIT text that the template matches in full: the copyright line \"Copyright (c) 2019 MobileCoin, LLC\" (outside the bare-statement grammar: a word of the holder is not a capitalized name). Headings and attribution only; no terms of their own.",
+                "reviewed": "2026-12-13"
+            },
+            {
+                "sha256": "7525c815c0e6445a875a59f3a4436fe8b462847933b068af63a5b0b569778d58",
+                "locations": ["npm:n3@2.1.1 LICENSE.md"],
+                "meaning": "Above an MIT text that the template matches in full: the heading \"# License\", the heading \"The MIT License (MIT)\", the copyright line \"Copyright ©2012–present Ruben Verborgh\" (outside the bare-statement grammar: years given as \"2012–present\"). Headings and attribution only; no terms of their own.",
+                "reviewed": "2026-12-13"
+            },
+            {
+                "sha256": "763926806f682a9cb50d44fc8960cf966577d66cbcfb75db3ea04b3f19020ff1",
+                "locations": ["cargo:equivalent@1.0.2 LICENSE-MIT", "cargo:equivalent@1.0.3 LICENSE-MIT"],
+                "meaning": "A copyright line with years and no holder, above an MIT text that the MIT template matches in full. Attribution only; no terms of its own.",
+                "reviewed": "2026-12-13"
+            },
+            {
+                "sha256": "7af1e94e3f7b259d3598218532f117f19e7dcb373a9f89e47ff2fedca9de94e2",
+                "locations": [
+                    "cargo:i_float@1.15.0 LICENSE",
+                    "cargo:i_overlay@4.0.7 kept LICENSE",
+                    "cargo:i_shape@1.14.0 LICENSE"
+                ],
+                "meaning": "Above an MIT text that the template matches in full: the copyright line \"Copyright (c) 2023 iShape-Rust\" (outside the bare-statement grammar: a word of the holder is not a capitalized name). Headings and attribution only; no terms of their own.",
+                "reviewed": "2026-12-13"
+            },
+            {
+                "sha256": "8016f2af31a607a091fa8424cfbe10832eeb751e128af914c76e1a0ec4edc333",
+                "locations": ["cargo:purrdf-deflate@3.0.1 licenses/inventory.json"],
+                "meaning": "PurRDF's machine-readable inventory (licenses/inventory.json) of the same: the first-party and package expression MIT OR Apache-2.0 OR MulanPSL-2.0, the SHA-256 of each license file beside it (CC-BY-4.0.txt, LICENSE-APACHE, LICENSE-MIT, LICENSE-MULAN, NOTICE.txt), and the crate's profile name. It lists no third-party material. It states no terms of its own.",
+                "reviewed": "2026-12-13"
+            },
+            {
+                "sha256": "826525afac66fa782b133be1c55eb1be69cd5eb2b034e5bfd7c8b837df65e42e",
+                "locations": ["cargo:purrdf-events@3.0.1 licenses/inventory.json"],
+                "meaning": "PurRDF's machine-readable inventory (licenses/inventory.json) of the same: the first-party and package expression MIT OR Apache-2.0 OR MulanPSL-2.0, the SHA-256 of each license file beside it (CC-BY-4.0.txt, LICENSE-APACHE, LICENSE-MIT, LICENSE-MULAN, NOTICE.txt), and the crate's profile name. It lists no third-party material. It states no terms of its own.",
+                "reviewed": "2026-12-13"
+            },
+            {
+                "sha256": "8372fc15885a7dd75f34e00293f9ec61e233aa50f46f0f3a039c1e0e59941ad8",
+                "locations": [
+                    "cargo:purrdf-lex@3.0.1 licenses/third-party/libyaml-emitter/1-libyaml-COPYRIGHT-MIT.txt"
+                ],
+                "meaning": "Above an MIT text that the template matches in full: the copyright line \"Copyright (c) 2017-2020 Ingy döt Net\" (outside the bare-statement grammar: a word of the holder is not a capitalized name). Headings and attribution only; no terms of their own.",
+                "reviewed": "2026-12-13"
+            },
+            {
+                "sha256": "8f9d79c4b189145d0d770bc1ff9454c8918c89a52c9c8c6639cb195f1dd6aaf4",
+                "locations": [
+                    "cargo:purrdf-core@3.0.1 licenses/NOTICE.txt",
+                    "cargo:purrdf-iri@3.0.1 licenses/NOTICE.txt"
+                ],
+                "meaning": "The PurRDF recipient notice (licenses/NOTICE.txt): the first-party code is MIT OR Apache-2.0 OR MulanPSL-2.0 at the recipient's choice, the three complete texts beside it (the templates match them); third-party and derived material keeps its own terms in addition; documentation with CC-BY-4.0 headers keeps that grant; no trademark rights are granted. It lists this third-party material: unicode (Unicode-3.0; generated and vendored Unicode data; terms apply in addition to the first-party grant). It states no terms of its own.",
+                "reviewed": "2026-12-13"
+            },
+            {
+                "sha256": "90f2d91146f71ac9bda46b0ae1e173c433c18264584172f039d80758ca7cfaf3",
+                "locations": ["cargo:purrdf-hash@3.0.1 licenses/inventory.json"],
+                "meaning": "PurRDF's machine-readable inventory (licenses/inventory.json) of the same: the first-party and package expression MIT OR Apache-2.0 OR MulanPSL-2.0, the SHA-256 of each license file beside it (CC-BY-4.0.txt, LICENSE-APACHE, LICENSE-MIT, LICENSE-MULAN, NOTICE.txt), and the crate's profile name. It lists no third-party material. It states no terms of its own.",
+                "reviewed": "2026-12-13"
+            },
+            {
+                "sha256": "926f452b1e269d79b53e6f62e786aab0c08404311dd8ec73772b4e9e7518c1b6",
+                "locations": ["cargo:typenum@1.20.1 LICENSE"],
+                "meaning": "The SPDX expression \"MIT OR Apache-2.0\", the whole file: a pointer to the LICENSE-MIT and LICENSE-APACHE texts beside it, which the templates match. No terms of its own.",
+                "reviewed": "2026-12-13"
+            },
+            {
+                "sha256": "941df2cde079be8d23762bc6051851ca55f6e1adf08bafed5393bdb8424abe88",
+                "locations": ["cargo:purrdf-ed25519@3.0.1 licenses/inventory.json"],
+                "meaning": "PurRDF's machine-readable inventory (licenses/inventory.json) of the same: the first-party and package expression MIT OR Apache-2.0 OR MulanPSL-2.0, the SHA-256 of each license file beside it (CC-BY-4.0.txt, LICENSE-APACHE, LICENSE-MIT, LICENSE-MULAN, NOTICE.txt), and the crate's profile name. It lists no third-party material. It states no terms of its own.",
+                "reviewed": "2026-12-13"
+            },
+            {
+                "sha256": "94cf34cd6c71707793fb47cdd905f0e149866e8890175b8381dc2e954bafb20f",
+                "locations": ["npm:events@3.3.0 LICENSE"],
+                "meaning": "Above an MIT text that the template matches in full: the heading \"MIT\", the copyright line \"Copyright Joyent, Inc. and other Node contributors.\" (outside the bare-statement grammar: no year before the holder). Headings and attribution only; no terms of their own.",
+                "reviewed": "2026-12-13"
+            },
+            {
+                "sha256": "98e6c02a527c2af7727eb34b61c84e98eb598b4e295efab78dae85d2ceadcfe7",
+                "locations": ["npm:buffer@6.0.3 LICENSE"],
+                "meaning": "Above an MIT text that the template matches in full: the heading \"The MIT License (MIT)\", the copyright line \"Copyright (c) Feross Aboukhadijeh, and other contributors.\" (outside the bare-statement grammar: no year before the holder). Headings and attribution only; no terms of their own.",
+                "reviewed": "2026-12-13"
+            },
+            {
+                "sha256": "9d9bf4bfd9463318a26b7bbd0f93b8b720adc86effb29480e31ab993ee31da00",
+                "locations": ["cargo:purrdf-iri@3.0.1 licenses/inventory.json"],
+                "meaning": "PurRDF's machine-readable inventory (licenses/inventory.json) of the same: the first-party and package expression MIT OR Apache-2.0 OR MulanPSL-2.0, the SHA-256 of each license file beside it (CC-BY-4.0.txt, LICENSE-APACHE, LICENSE-MIT, LICENSE-MULAN, NOTICE.txt), and the crate's profile name. It lists this third-party material: unicode (Unicode-3.0; generated and vendored Unicode data; terms apply in addition to the first-party grant). It states no terms of its own.",
+                "reviewed": "2026-12-13"
+            },
+            {
+                "sha256": "a6c902c54705699b27b31a46e77373f791f3c15beb835a691f3ef631b788f483",
+                "locations": ["cargo:purrdf-xsd@3.0.1 licenses/inventory.json"],
+                "meaning": "PurRDF's machine-readable inventory (licenses/inventory.json) of the same: the first-party and package expression MIT OR Apache-2.0 OR MulanPSL-2.0, the SHA-256 of each license file beside it (CC-BY-4.0.txt, LICENSE-APACHE, LICENSE-MIT, LICENSE-MULAN, NOTICE.txt), and the crate's profile name. It lists no third-party material. It states no terms of its own.",
+                "reviewed": "2026-12-13"
+            },
+            {
+                "sha256": "ab49b13be75319bf390f45fed4a5de24036d0728aff610b2226ea2900a14d63d",
+                "locations": ["cargo:getrandom@0.3.4 LICENSE-MIT"],
+                "meaning": "Above an MIT text that the template matches in full: the copyright line \"Copyright (c) 2018-2025 The rust-random Project Developers\" (outside the bare-statement grammar: a word of the holder is not a capitalized name). Headings and attribution only; no terms of their own.",
+                "reviewed": "2026-12-13"
+            },
+            {
+                "sha256": "ab562eb6b053bc3ea010177d5b7613559db4baffb7771766ca680001aa67fc5a",
+                "locations": ["cargo:purrdf-slice@3.0.1 licenses/inventory.json"],
+                "meaning": "PurRDF's machine-readable inventory (licenses/inventory.json) of the same: the first-party and package expression MIT OR Apache-2.0 OR MulanPSL-2.0, the SHA-256 of each license file beside it (CC-BY-4.0.txt, LICENSE-APACHE, LICENSE-MIT, LICENSE-MULAN, NOTICE.txt), and the crate's profile name. It lists no third-party material. It states no terms of its own.",
+                "reviewed": "2026-12-13"
+            },
+            {
+                "sha256": "aec93da3695e27adbe45327c2a027ee8c8787dd1b25e9443c1b6a90023279008",
+                "locations": ["cargo:hex@0.4.3 LICENSE-MIT"],
+                "meaning": "Above an MIT text that the template matches in full: the copyright line \"Copyright (c) 2015-2020 The rust-hex Developers\" (outside the bare-statement grammar: a word of the holder is not a capitalized name). Headings and attribution only; no terms of their own.",
+                "reviewed": "2026-12-13"
+            },
+            {
+                "sha256": "b3c41eae861e6637bcf3a164cf772b66c434ed51d2408f9d7306e343c471b189",
+                "locations": ["cargo:purrdf-rdf@3.0.1 licenses/inventory.json"],
+                "meaning": "PurRDF's machine-readable inventory (licenses/inventory.json) of the same: the first-party and package expression MIT OR Apache-2.0 OR MulanPSL-2.0, the SHA-256 of each license file beside it (CC-BY-4.0.txt, LICENSE-APACHE, LICENSE-MIT, LICENSE-MULAN, NOTICE.txt), and the crate's profile name. It lists this third-party material: csvw (LicenseRef-W3C-Document; source-only conformance data; original notices remain authoritative); jsonld-w3c (LicenseRef-W3C-Test-Suite; source-only conformance data; original notices remain authoritative); obographs (BSD-3-Clause; source-only conformance data; original notices remain authoritative); rdf-w3c (LicenseRef-W3C-Test-Suite; source-only conformance data; original notices remain authoritative); rdfc (W3C-20150513; source-only conformance data; original notices remain authoritative). All of it is source-only conformance data, absent from the published crate (its paths are not in it), so it ships nothing; its licenses are not the crate's. It states no terms of its own.",
+                "reviewed": "2026-12-13"
+            },
+            {
+                "sha256": "c58222455e0e2f6f34087645f4de180aa5a9f7fe7839d323ee3421bc650d337f",
+                "locations": ["cargo:zerocopy@0.8.56 LICENSE-BSD", "cargo:zerocopy@0.8.66 LICENSE-BSD"],
+                "meaning": "The BSD liability sentence with \"THE COPYRIGHT OWNER OR CONTRIBUTORS\" in place of the template's example \"THE COPYRIGHT HOLDER OR CONTRIBUTORS\" (a variable part; \"OWNER\" is outside its words). The rest the template matches in full; no terms of its own.",
+                "reviewed": "2026-12-13"
+            },
+            {
+                "sha256": "c590835de75edb0a5da3b50d88d0d2e728038c3db00594003e3d7b90d02050dc",
+                "locations": ["npm:safe-buffer@5.2.1 LICENSE"],
+                "meaning": "Above an MIT text that the template matches in full: the heading \"The MIT License (MIT)\", the copyright line \"Copyright (c) Feross Aboukhadijeh\" (outside the bare-statement grammar: no year before the holder). Headings and attribution only; no terms of their own.",
+                "reviewed": "2026-12-13"
+            },
+            {
+                "sha256": "c73507ffeb1271daf498eea247e4b1c6136b48854576e8802ac84f5d8e7eefb7",
+                "locations": ["cargo:purrdf-cdt@3.0.1 licenses/inventory.json"],
+                "meaning": "PurRDF's machine-readable inventory (licenses/inventory.json) of the same: the first-party and package expression MIT OR Apache-2.0 OR MulanPSL-2.0, the SHA-256 of each license file beside it (CC-BY-4.0.txt, LICENSE-APACHE, LICENSE-MIT, LICENSE-MULAN, NOTICE.txt), and the crate's profile name. It lists no third-party material. It states no terms of its own.",
+                "reviewed": "2026-12-13"
+            },
+            {
+                "sha256": "da656c06d90a2bdb48ca316b5247753ea04620d2965e4ddae69e20bb18c75f6e",
+                "locations": ["cargo:purrdf-datalog@3.0.1 licenses/inventory.json"],
+                "meaning": "PurRDF's machine-readable inventory (licenses/inventory.json) of the same: the first-party and package expression MIT OR Apache-2.0 OR MulanPSL-2.0, the SHA-256 of each license file beside it (CC-BY-4.0.txt, LICENSE-APACHE, LICENSE-MIT, LICENSE-MULAN, NOTICE.txt), and the crate's profile name. It lists no third-party material. It states no terms of its own.",
+                "reviewed": "2026-12-13"
+            },
+            {
+                "sha256": "ea47ab031d8680efedf1f5b0b7009700cc18c18146ac7c9891882a0f519dd66a",
+                "locations": ["cargo:purrdf-gts@3.0.1 licenses/inventory.json"],
+                "meaning": "PurRDF's machine-readable inventory (licenses/inventory.json) of the same: the first-party and package expression MIT OR Apache-2.0 OR MulanPSL-2.0, the SHA-256 of each license file beside it (CC-BY-4.0.txt, LICENSE-APACHE, LICENSE-MIT, LICENSE-MULAN, NOTICE.txt), and the crate's profile name. It lists no third-party material. It states no terms of its own.",
+                "reviewed": "2026-12-13"
+            },
+            {
+                "sha256": "eccbcbcc492c5d38107f4881fb1669008a01aadd911885696856604b84748442",
+                "locations": [
+                    "cargo:either@1.18.0 LICENSE-MIT",
+                    "cargo:either@1.19.0 LICENSE-MIT",
+                    "cargo:itertools@0.11.0 LICENSE-MIT"
+                ],
+                "meaning": "A copyright line with years and no holder, above an MIT text that the MIT template matches in full. Attribution only; no terms of its own.",
+                "reviewed": "2026-12-13"
+            },
+            {
+                "sha256": "f0b5a94c9c07a6412805b28cae85a47658b6b8f552f7875b16f2fafd41060aa4",
+                "locations": ["cargo:purrdf-lex@3.0.1 licenses/inventory.json"],
+                "meaning": "PurRDF's machine-readable inventory (licenses/inventory.json) of the same: the first-party and package expression MIT OR Apache-2.0 OR MulanPSL-2.0, the SHA-256 of each license file beside it (CC-BY-4.0.txt, LICENSE-APACHE, LICENSE-MIT, LICENSE-MULAN, NOTICE.txt), and the crate's profile name. It lists this third-party material: libyaml-emitter (MIT; emitter style/layout decisions reproduced from unsafe-libyaml 0.2.11; retained MIT permission notice); unicode (Unicode-3.0; generated and vendored Unicode data; terms apply in addition to the first-party grant). It states no terms of its own.",
+                "reviewed": "2026-12-13"
+            },
+            {
+                "sha256": "f1a5279f6250d2e8e0bf68a08008031e892646c589698622799d1f5a17037a73",
+                "locations": ["cargo:purrdf-sparql-eval@3.0.1 licenses/inventory.json"],
+                "meaning": "PurRDF's machine-readable inventory (licenses/inventory.json) of the same: the first-party and package expression MIT OR Apache-2.0 OR MulanPSL-2.0, the SHA-256 of each license file beside it (CC-BY-4.0.txt, LICENSE-APACHE, LICENSE-MIT, LICENSE-MULAN, NOTICE.txt), and the crate's profile name. It lists no third-party material. It states no terms of its own.",
+                "reviewed": "2026-12-13"
+            },
+            {
+                "sha256": "f4c74746271b445bd007aa7e2293f2740cef8b80ea2282bf0e2823d37cd92cb9",
+                "locations": ["cargo:earcutr@0.4.3 LICENSE"],
+                "meaning": "The heading \"ISC License\" above an ISC text that the ISC template matches in full; it adds no terms.",
+                "reviewed": "2026-12-13"
+            },
+            {
+                "sha256": "f4ece262da8f8c4739ec3dbeabd874035602387ab4c319798bd3a56f8515a8da",
+                "locations": ["cargo:libc@0.2.190 LICENSE-MIT", "cargo:libc@0.2.191 LICENSE-MIT"],
+                "meaning": "Above an MIT text that the template matches in full: the copyright line \"Copyright (c) The Rust Project Developers\" (outside the bare-statement grammar: no year before the holder). Headings and attribution only; no terms of their own.",
+                "reviewed": "2026-12-13"
+            },
+            {
+                "sha256": "fa43b15e30d92dd36d06858d069e6c79f61c8ab0b82ff5dc3057d6e9841a2a2b",
+                "locations": ["cargo:purrdf-lex@3.0.1 licenses/NOTICE.txt"],
+                "meaning": "The PurRDF recipient notice (licenses/NOTICE.txt): the first-party code is MIT OR Apache-2.0 OR MulanPSL-2.0 at the recipient's choice, the three complete texts beside it (the templates match them); third-party and derived material keeps its own terms in addition; documentation with CC-BY-4.0 headers keeps that grant; no trademark rights are granted. It lists this third-party material: libyaml-emitter (MIT; emitter style/layout decisions reproduced from unsafe-libyaml 0.2.11; retained MIT permission notice); unicode (Unicode-3.0; generated and vendored Unicode data; terms apply in addition to the first-party grant). It states no terms of its own.",
+                "reviewed": "2026-12-13"
+            }
+        ]
     },
     "copyleftExceptions": [],
     "copyleftExceptionSchema": {

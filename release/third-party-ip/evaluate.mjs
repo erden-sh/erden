@@ -29,11 +29,12 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { extname, join, posix, relative, resolve, sep } from 'node:path';
+import { basename, extname, join, relative, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { POSIX_DEN, WINDOWS_DEN } from '../lib/sea.mjs';
 
+import { depInfo } from './depinfo.mjs';
 import {
     ENTRY_LISTS,
     entryFor,
@@ -46,7 +47,7 @@ import {
     staleEntryFor,
 } from './licenses.mjs';
 import { crateSources, npmCachePath, npmTarballs, pinnedNodeExecutable, sha256 } from './sources.mjs';
-import { hasCompleteText, licenseFileProblems } from './texts.mjs';
+import { hasCompleteText, licenseFileProblems, reviewedTextProblems } from './texts.mjs';
 
 export const REPORT_SCHEMA = 'erden.third-party-ip-report/v1';
 export const FACTS_SCHEMA = 'erden.third-party-ip-facts/v1';
@@ -342,68 +343,6 @@ function isNoticeName(name) {
 }
 
 /**
- * The files of a crate that a dependent compiles in, by path relative to the crate (`files`: path to bytes): the
- * directory of its library target (src/ for most), its build script, what their sources name with `include!`,
- * `include_str!`, `include_bytes!` or `#[path = ...]`, and the files and directories the build script names in a
- * string. Tests, benches and examples, and documentation no source includes, are not.
- */
-export function crateUses(targets, files) {
-    const roots = [];
-    const used = new Set();
-    for (const target of targets) {
-        if (target.kind.some((kind) => ['lib', 'rlib', 'dylib', 'cdylib', 'staticlib', 'proc-macro'].includes(kind))) {
-            roots.push(target.path.includes('/') ? target.path.slice(0, target.path.lastIndexOf('/') + 1) : '');
-        }
-        if (target.kind.includes('custom-build')) {
-            used.add(target.path);
-        }
-    }
-    for (const path of files.keys()) {
-        if (roots.some((root) => path.startsWith(root))) {
-            used.add(path);
-        }
-    }
-    const queue = [...used].filter((path) => path.endsWith('.rs'));
-    const build = targets.filter((target) => target.kind.includes('custom-build')).map((target) => target.path);
-    while (queue.length > 0) {
-        const path = queue.pop();
-        const text = files.get(path)?.toString('utf8') ?? '';
-        const directory = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
-        const named = [];
-        for (const match of text.matchAll(/\binclude(?:_str|_bytes)?!\s*\(\s*"([^"]+)"/gu)) {
-            named.push(posix.join(directory, match[1]));
-        }
-        for (const match of text.matchAll(
-            /\binclude(?:_str|_bytes)?!\s*\(\s*concat!\s*\(\s*env!\s*\(\s*"CARGO_MANIFEST_DIR"\s*\)\s*,\s*"\/?([^"]+)"/gu,
-        )) {
-            named.push(posix.normalize(match[1]));
-        }
-        for (const match of text.matchAll(/#\[\s*path\s*=\s*"([^"]+)"/gu)) {
-            named.push(posix.join(directory, match[1]));
-        }
-        if (build.includes(path)) {
-            for (const match of text.matchAll(/"([^"\n]+)"/gu)) {
-                const name = posix.normalize(match[1]).replace(/\/$/u, '');
-                for (const file of files.keys()) {
-                    if (file === name || file.startsWith(`${name}/`)) {
-                        named.push(file);
-                    }
-                }
-            }
-        }
-        for (const file of named) {
-            if (files.has(file) && !used.has(file)) {
-                used.add(file);
-                if (file.endsWith('.rs')) {
-                    queue.push(file);
-                }
-            }
-        }
-    }
-    return used;
-}
-
-/**
  * Rebuilds the single executable from the Node.js executable `node` (its bytes, written to a private temporary
  * directory) and the blob at `blob` (rebuild-sea.mjs), which hashes its copy of `node` before use and refuses one
  * that is not of `nodeSha256`. Returns `{ node, executable }`: the SHA-256 of the Node.js executable the rebuild used
@@ -455,7 +394,8 @@ export function nodeForRebuild(pinned, factsDirectory) {
  *   --facts);
  * - `npmCache`: the npm tarball cache (default: sources.mjs npmCachePath in `source`, filled by fetch.mjs);
  * - optional replacements, for the tests and the mutation suite: `policy`, `policyTexts` (by path in `source`), `pnpmLock`, `cargoLocks` (by workspace),
- *   `metadata(workspace, target)`, `cargoTree(workspace, target)` ({ normal, noProcMacro }), `npm` ({ files(name, version, integrity) }), `crates` (crateSources), `ported`
+ *   `metadata(workspace, target)`, `cargoTree(workspace, target)` ({ normal, noProcMacro }), `depInfo(options)` (what
+ *   rustc compiles of each crate: depinfo.mjs), `npm` ({ files(name, version, integrity) }), `crates` (crateSources), `ported`
  *   (the PORTED.json object, or null for none).
  * Returns the report object.
  */
@@ -804,11 +744,50 @@ export function evaluate(inputs) {
     const vendored = nativePolicy.vendored ?? {};
     for (const binary of binaries) {
         const lock = readCargoLock(cargoLockText(binary.workspace));
+        const metadata = metadataOf(binary.workspace, binary.target);
         const crateList = linkedCrates(
-            metadataOf(binary.workspace, binary.target),
+            metadata,
             BINARY_CRATES[binary.workspace],
             graphOf(binary.workspace, binary.target),
         );
+        // What each crate compiled in, from the compiler (depinfo.mjs): the front with the cfg flags and toolchain its
+        // build record gives; an engine with its workspace's pinned toolchain and no flags, as its build passes none.
+        const front = binary.workspace === 'native-cli' ? facts.front : undefined;
+        let compiled;
+        try {
+            compiled = (inputs.depInfo ?? depInfo)({
+                source,
+                workspace: binary.workspace,
+                target: binary.target,
+                cfg: [...(front?.rustflags ?? '').matchAll(/--cfg[ =](\S+)/gu)].map((match) => match[1]),
+                manifests: new Map(metadata.packages.map((item) => [item.id, resolve(item.manifest_path, '..')])),
+            });
+        } catch (error) {
+            fail(
+                'component-unverified',
+                `cargo:${binary.workspace}`,
+                `what its crates compile in is unknown: ${error.message}`,
+            );
+            compiled = { toolchain: undefined, packages: new Map() };
+        }
+        if (front !== undefined && compiled.toolchain !== front.toolchain?.commit) {
+            fail(
+                'component-unverified',
+                `cargo:${binary.workspace}`,
+                `rustc ${String(compiled.toolchain)} is not the ${String(front.toolchain?.commit)} the front was built with`,
+            );
+        }
+        const linkedIds = new Set(crateList.map(({ item }) => item.id));
+        for (const [id, { host }] of compiled.packages) {
+            const item = metadata.packages.find((each) => each.id === id);
+            if (item !== undefined && item.source !== null && !host && !linkedIds.has(id)) {
+                fail(
+                    'component-unverified',
+                    `cargo:${item.name}@${item.version}`,
+                    `rustc compiles it into ${binary.path}, but it is not in its dependency graph`,
+                );
+            }
+        }
         binary.crates = crateList.length;
         binary.procMacroCrates = crateList.filter((entry) => entry.procMacro).length;
         for (const { item, procMacro } of crateList) {
@@ -847,11 +826,21 @@ export function evaluate(inputs) {
             const locked = lock.get(`${item.name}@${item.version}@${item.source}`);
             const crate = component('cargo', item.name, item.version, locked?.checksum ?? null);
             crate.declared = item.license;
-            // Its targets' source paths, relative to the crate: what a dependent compiles (crateUses).
-            crate.targets ??= item.targets.map((target) => ({
-                kind: target.kind,
-                path: relative(resolve(item.manifest_path, '..'), target.src_path).split(sep).join('/'),
-            }));
+            // What rustc compiled of it (depinfo.mjs), as absolute paths, across the binaries it is in.
+            const files = compiled.packages.get(item.id);
+            crate.compiled ??= {
+                directory: resolve(item.manifest_path, '..'),
+                files: new Set(),
+                whole: false,
+                generated: new Set(),
+            };
+            if (files === undefined) {
+                crate.compiled.missing = binary.path;
+            } else {
+                files.files.forEach((file) => crate.compiled.files.add(file));
+                files.generated.forEach((file) => crate.compiled.generated.add(file));
+                crate.compiled.whole ||= files.whole;
+            }
             crate.contributions.push(contribution);
             if (crate.verified !== null || crate.unverified === true) {
                 continue;
@@ -1008,19 +997,37 @@ export function evaluate(inputs) {
         }
         const bundled = new Set(item.bundledFiles ?? []);
         const verbatim = new Set(item.verbatimFiles ?? []);
-        // What of a crate a dependent compiles in (crateUses): those files are used as the crate is, the rest unused.
+        // What of a crate rustc compiled in (depinfo.mjs): those files are used as the crate is, the rest unused. The
+        // bytes are always the verified ones (the .crate, the git tree), found by the compiled file's path.
         let compiled;
-        if (item.ecosystem === 'cargo' && item.targets !== undefined && all.length > 0) {
-            const byPath = new Map();
-            for (const entry of all) {
-                if (entry.inside !== undefined || item.git === undefined) {
-                    byPath.set(entry.inside ?? entry.path, entry);
+        if (item.ecosystem === 'cargo' && item.compiled !== undefined && all.length > 0) {
+            const root =
+                item.git === undefined || item.git.crateDirectory === ''
+                    ? item.compiled.directory
+                    : item.compiled.directory.slice(0, -item.git.crateDirectory.length - 1);
+            const byAbsolute = new Map(all.map((entry) => [join(root, entry.path), entry.path]));
+            if (item.compiled.missing !== undefined) {
+                fail('component-unverified', subject, `rustc gave no dep-info for it in ${item.compiled.missing}`);
+            }
+            compiled = new Set();
+            for (const file of item.compiled.files) {
+                if (byAbsolute.has(file)) {
+                    compiled.add(byAbsolute.get(file));
+                } else {
+                    fail('component-unverified', subject, `rustc compiled ${file}, which its verified files lack`);
                 }
             }
-            const contents = new Map(
-                [...byPath].map(([path, entry]) => [path, path.endsWith('.rs') ? entry.read() : Buffer.alloc(0)]),
-            );
-            compiled = new Set([...crateUses(item.targets, contents)].map((path) => byPath.get(path).path));
+            if (item.compiled.whole) {
+                // A build script that declares no inputs (or links a native library) has the whole package as input.
+                for (const entry of all) {
+                    if (entry.inside !== undefined || item.git === undefined) {
+                        compiled.add(entry.path);
+                    }
+                }
+            }
+            for (const file of [...item.compiled.generated].sort(compareStrings)) {
+                others.push({ name: `OUT_DIR/${basename(file)}`, bytes: readFileSync(file), use });
+            }
         }
         function fileUse(path) {
             if (compiled !== undefined) {
@@ -1067,7 +1074,8 @@ export function evaluate(inputs) {
                     topLevel: entry.above === true ? entry.aboveTop : !relative.includes('/'),
                     use: directoryUse(entry.path),
                 });
-            } else if (!bytes.subarray(0, 8000).includes(0)) {
+            } else if (fileUse(entry.path) !== 'unused' || !bytes.subarray(0, 8000).includes(0)) {
+                // A file the archive takes is read as text whatever its bytes; one it does not take, unless binary.
                 others.push({ name: entry.path, bytes, use: fileUse(entry.path) });
             }
         }
@@ -1188,6 +1196,7 @@ export function evaluate(inputs) {
             ).map((file) => file.name),
         );
         let identified = [];
+        let justifying = new Map();
         if (verdict.ok) {
             if (files.length === 0) {
                 fail('license-text-missing', subject, 'it has no license file, and no policy names a kept text');
@@ -1227,6 +1236,7 @@ export function evaluate(inputs) {
                     copyleftException: (license) => entryFor(policy, 'copyleftExceptions', identity, license),
                 });
                 identified = read.identified;
+                justifying = read.justifying;
                 for (const problem of read.problems) {
                     fail(problem.rule, subject, problem.reason);
                 }
@@ -1252,6 +1262,18 @@ export function evaluate(inputs) {
             for (const notice of notices) {
                 if (!notice.listed) {
                     fail('notice-license-missing', subject, `${notice.set} does not list it`);
+                }
+                // The text whose complete terms selected each license ships, wherever it is in the package.
+                const set = noticeSets.get(notice.set.split('/')[1]) ?? { digests: new Set() };
+                for (const [license, names] of justifying) {
+                    const holding = files.filter((file) => names.includes(file.name));
+                    if (holding.length > 0 && !holding.some((file) => set.digests.has(normalizedDigest(file.bytes)))) {
+                        fail(
+                            'notice-license-missing',
+                            subject,
+                            `${notice.set} lacks the text whose terms select ${license} (${holding.map((file) => file.name).join(', ')})`,
+                        );
+                    }
                 }
                 for (const file of notice.missing) {
                     fail(
@@ -1297,6 +1319,13 @@ export function evaluate(inputs) {
                   }
                 : { result: 'refused', rule: verdict.rule, reasons: verdict.reasons },
         };
+    }
+
+    // ---- Reviewed texts: each entry complete.
+    for (const entry of policy.reviewedTexts?.entries ?? []) {
+        for (const problem of reviewedTextProblems(entry)) {
+            fail('entry-incomplete', `reviewedTexts ${String(entry?.sha256)}`, problem);
+        }
     }
 
     // ---- Entries: complete, and pinned to what is resolved.

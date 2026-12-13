@@ -141,6 +141,9 @@
         "MPL-2.0.template.txt": {
             "sha256": "f8d0669c1b4aee55ae7018b6200098d07621014cc571e5455072fc1b551395d7"
         },
+        "MulanPSL-2.0.template.txt": {
+            "sha256": "01d9ad1c689acad3bd86d3541b8c88dc87579e6605d52964b607a559f635ca6f"
+        },
         "Unicode-3.0.template.txt": {
             "sha256": "023b64221a50fa3ea90d2dbedb7dc5af07c2920ecb2ee465d7dbdb900a63b677"
         },

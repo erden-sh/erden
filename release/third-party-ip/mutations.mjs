@@ -15,12 +15,14 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
+import { depInfo } from './depinfo.mjs';
 import {
     brokenRules,
     canonicalJson,
     cargoMetadata,
     cargoTree,
     evaluate,
+    nodeForRebuild,
     readPnpmLock,
     rebuildExecutable,
 } from './evaluate.mjs';
@@ -119,6 +121,15 @@ export function mutationSuite({ source, tree, facts, npmCache = npmCachePath(sou
         }
         return rebuilt.get(key);
     }
+    // What rustc compiles of each crate (depinfo.mjs), once per binary: a mutation adds files to a crate's.
+    const compiledCache = new Map();
+    function compiled(options) {
+        const key = `${options.workspace} ${options.target}`;
+        if (!compiledCache.has(key)) {
+            compiledCache.set(key, depInfo(options));
+        }
+        return compiledCache.get(key);
+    }
     const pinnedNode = pinnedNodeExecutable({
         source,
         platform: JSON.parse(readFileSync(join(facts, 'facts.json'), 'utf8')).platform,
@@ -135,6 +146,7 @@ export function mutationSuite({ source, tree, facts, npmCache = npmCachePath(sou
         crates,
         metadata,
         cargoTree: graph,
+        depInfo: compiled,
     };
     function run(changes = {}) {
         return evaluate({ ...real, ...changes });
@@ -279,12 +291,35 @@ export function mutationSuite({ source, tree, facts, npmCache = npmCachePath(sou
         };
     }
     /**
-     * Texts added to each notices set of `sets` (a file the build wrote: the tree and a copy of the facts both have it),
-     * as `{ facts, restore }` changes.
+     * rustc's dep-info with `paths` (relative to crate `item`) among the files it compiles of `item`, as if a source
+     * of it included them (`include!(concat!(...))`): what rustc reports for such a crate (third-party-ip.test.mjs).
      */
-    function withNotices(sets, texts) {
+    function withCompiled(item, paths) {
+        return function changedDepInfo(options) {
+            const result = compiled(options);
+            const entry = metadata(options.workspace, options.target).packages.find(
+                (each) => each.name === item.name && each.version === item.version,
+            );
+            if (entry === undefined || !result.packages.has(entry.id)) {
+                return result;
+            }
+            const packages = new Map(result.packages);
+            const files = new Set(packages.get(entry.id).files);
+            for (const path of paths) {
+                files.add(join(resolve(entry.manifest_path, '..'), path));
+            }
+            packages.set(entry.id, { ...packages.get(entry.id), files });
+            return { ...result, packages };
+        };
+    }
+    /**
+     * Texts added to each notices set of `sets` (a file the build wrote: the tree and a copy of the facts both have it),
+     * as `{ facts, restore }` changes; `change(recorded)` may change the copy of facts.json further.
+     */
+    function withNotices(sets, texts, change = () => {}) {
         const copy = mkdtempSync(join(tmpdir(), 'erden-third-party-ip-facts-'));
         const recorded = JSON.parse(readFileSync(join(facts, 'facts.json'), 'utf8'));
+        change(recorded);
         const paths = sets.flatMap((set) =>
             texts.map((text) => {
                 const bytes = Buffer.from(text.replaceAll('\r\n', '\n'), 'utf8');
@@ -357,8 +392,13 @@ export function mutationSuite({ source, tree, facts, npmCache = npmCachePath(sou
         'GNU GENERAL PUBLIC LICENSE\nVersion 3, 29 June 2007\n\nCopyright (C) 2007 Free Software Foundation, Inc.\n';
     const LGPL3_TEXT = templateText('LGPL-3.0-only');
     const PROPRIETARY_TEXT = 'This software is available under MIT OR LicenseRef-Proprietary.\n';
-    // A pointer to MIT, which names it but does not hold its terms (a cut-short text would be refused as unexplained).
-    const MIT_FRAGMENT = 'Copyright (c) 2026 Example Authors\n\nThis project is licensed under the MIT license.\n';
+    // The MIT terms (the template's text after its copyright line), with a copyright line or without one.
+    const MIT_TERMS = templateText('MIT').replace(/^[\s\S]*?Copyright \(c\) <year> <copyright holders>\s*/u, '');
+    const MIT_EXAMPLE = `Copyright (c) 2026 Example Authors\n\n${MIT_TERMS}`;
+    const mitText = crates
+        .registry(mitOnly.name, mitOnly.version, mitOnly.checksum)
+        .get(mitOnly.license.files[0].name)
+        .toString('utf8');
     const mutations = [
         {
             name: `an MPL-2.0-only crate linked (${crateId(anyCrate)})`,
@@ -438,10 +478,7 @@ export function mutationSuite({ source, tree, facts, npmCache = npmCachePath(sou
                     ? undefined
                     : () => ({
                           npm: withFiles(apache.name, apache.version, (files) =>
-                              files.set(
-                                  'NOTICE',
-                                  Buffer.from(`${apache.name}\nCopyright the ${apache.name} authors.\n`),
-                              ),
+                              files.set('NOTICE', Buffer.from('Copyright 2026 Example Authors.\n')),
                           ),
                       }),
         },
@@ -485,13 +522,13 @@ export function mutationSuite({ source, tree, facts, npmCache = npmCachePath(sou
         },
         // REUSE-IgnoreEnd
         {
-            name: `a pointer to MIT in place of its terms (${crateId(mitOnly)}), shipped in its notices`,
+            name: `the MIT terms without a copyright line (${crateId(mitOnly)}), shipped in its notices`,
             rule: 'license-text-missing',
             changes: () => {
                 const [name] = mitOnly.license.files.map((file) => file.name);
                 return {
-                    crates: withCrateFiles(mitOnly, (files) => files.set(name, Buffer.from(MIT_FRAGMENT))),
-                    ...withNotices(noticeSets(mitOnly), [MIT_FRAGMENT]),
+                    crates: withCrateFiles(mitOnly, (files) => files.set(name, Buffer.from(MIT_TERMS))),
+                    ...withNotices(noticeSets(mitOnly), [MIT_TERMS]),
                 };
             },
         },
@@ -563,7 +600,7 @@ export function mutationSuite({ source, tree, facts, npmCache = npmCachePath(sou
             rule: 'notice-file-missing',
             changes: () => ({
                 npm: withFiles(bundledOnly.name, bundledOnly.version, (files) =>
-                    files.set('vendor/NOTICE', Buffer.from('Portions copyright 2026 Example Vendor.\n')),
+                    files.set('vendor/NOTICE', Buffer.from('Copyright 2026 Example Vendor.\n')),
                 ),
             }),
         },
@@ -596,14 +633,124 @@ export function mutationSuite({ source, tree, facts, npmCache = npmCachePath(sou
                 crates: withCrateFiles(mitOnly, (files) =>
                     files.set('src/mpl.rs', Buffer.from('// SPDX-License-Identifier: MPL-2.0\npub fn f() {}\n')),
                 ),
+                depInfo: withCompiled(mitOnly, ['src/mpl.rs']),
             }),
         },
+        {
+            name: `an MPL-2.0 vendor/part.rs in ${crateId(mitOnly)} that rustc compiles in (include!(concat!("../vendor/", "part.rs")))`,
+            rule: 'copyleft-incorporated',
+            changes: () => ({
+                crates: withCrateFiles(mitOnly, (files) =>
+                    files.set('vendor/part.rs', Buffer.from('// SPDX-License-Identifier: MPL-2.0\npub fn g() {}\n')),
+                ),
+                depInfo: withCompiled(mitOnly, ['vendor/part.rs']),
+            }),
+        },
+        {
+            name: `a bundled file of ${bundledOnly.name}@${bundledOnly.version} with a NUL byte and an SPDX-License-Identifier: GPL-3.0-only line`,
+            rule: 'license-banned',
+            changes: () => {
+                const bytes = Buffer.from('\0// SPDX-License-Identifier: GPL-3.0-only\nmodule.exports = 1;\n');
+                return {
+                    npm: withFiles(bundledOnly.name, bundledOnly.version, (files) => files.set('lib/nul.js', bytes)),
+                    // The metafile lists it among the bundle's inputs.
+                    ...withNotices([], [], (recorded) =>
+                        recorded.bundle.inputs.push({
+                            package: bundledOnly.name,
+                            path: 'lib/nul.js',
+                            sha256: sha256(bytes),
+                            version: bundledOnly.version,
+                        }),
+                    ),
+                };
+            },
+        },
         // REUSE-IgnoreEnd
+        {
+            name: `${crateId(mitOnly)}'s only complete MIT text at tests/LICENSE, not shipped`,
+            rule: 'notice-license-missing',
+            changes: () => ({
+                crates: withCrateFiles(mitOnly, (files) => {
+                    for (const file of mitOnly.license.files) {
+                        files.delete(file.name);
+                    }
+                    files.set('tests/LICENSE', Buffer.from(MIT_EXAMPLE));
+                }),
+            }),
+        },
+        ...[
+            'Copyright 2026 Example. Commercial use is prohibited.',
+            'Copyright 2026 Example who prohibits commercial use.',
+            'No copyright assignment is required to contribute to the Rand project. Commercial use is prohibited.',
+        ].map((line) => ({
+            name: `the MIT text of ${crateId(mitOnly)} with the line "${line}", shipped in its notices`,
+            rule: 'license-unknown',
+            changes: () => {
+                const [name] = mitOnly.license.files.map((file) => file.name);
+                const text = `${mitText}\n${line}\n`;
+                return {
+                    crates: withCrateFiles(mitOnly, (files) => files.set(name, Buffer.from(text))),
+                    ...withNotices(noticeSets(mitOnly), [text]),
+                };
+            },
+        })),
+        {
+            name: `a NOTICE in ${crateId(mitOnly)} saying "You can use this software only for educational purposes.", shipped`,
+            rule: 'license-unknown',
+            changes: () => {
+                const text = 'You can use this software only for educational purposes.\n';
+                return {
+                    crates: withCrateFiles(mitOnly, (files) => files.set('NOTICE', Buffer.from(text))),
+                    ...withNotices(noticeSets(mitOnly), [text]),
+                };
+            },
+        },
+        {
+            name: `a LICENSE-MPL of the MPL-2.0 title and a condition in ${crateId(mitOnly)}, declared MIT OR MPL-2.0, shipped`,
+            rule: 'license-unknown',
+            changes: () => {
+                const text =
+                    'Mozilla Public License Version 2.0\n\nAdditional condition: commercial use is prohibited.\n';
+                return {
+                    metadata: relicensed(crateId(mitOnly), 'MIT OR MPL-2.0'),
+                    crates: withCrateFiles(mitOnly, (files) => files.set('LICENSE-MPL', Buffer.from(text))),
+                    ...withNotices(noticeSets(mitOnly), [text]),
+                };
+            },
+        },
+        {
+            name: `a LICENSE.json in ${crateId(mitOnly)} with terms of its own ("Commercial use is prohibited."), shipped`,
+            rule: 'license-unknown',
+            changes: () => {
+                const text = '{"license":"MIT","terms":"Commercial use is prohibited."}\n';
+                return {
+                    crates: withCrateFiles(mitOnly, (files) => files.set('LICENSE.json', Buffer.from(text))),
+                    ...withNotices(noticeSets(mitOnly), [text]),
+                };
+            },
+        },
+        {
+            name: 'a reviewedTexts entry without its meaning',
+            rule: 'entry-incomplete',
+            changes: () => {
+                const incomplete = { sha256: '0'.repeat(64), locations: ['nowhere'], reviewed: '2026-12-13' };
+                return {
+                    policy: {
+                        ...policy,
+                        reviewedTexts: {
+                            ...policy.reviewedTexts,
+                            entries: [...policy.reviewedTexts.entries, incomplete],
+                        },
+                    },
+                };
+            },
+        },
         {
             name: 'the Node.js executable rebuilt from changed in one byte after it was verified',
             rule: 'closure-unattributed',
             changes: () => {
-                const bytes = Buffer.from(pinnedNode.bytes);
+                // The archive's bytes, or the copy facts/node holds of a pin that is no archive (musl).
+                const bytes = Buffer.from(nodeForRebuild(pinnedNode, facts));
                 bytes[bytes.length >> 1] ^= 1;
                 return { pinnedNode: { ...pinnedNode, bytes } };
             },

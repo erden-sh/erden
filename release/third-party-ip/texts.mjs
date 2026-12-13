@@ -11,9 +11,9 @@
 //   License, ...), including those the policy bans, so a banned text is named rather than passed over;
 // - `spdxLines(text)`: the expressions of its `SPDX-License-Identifier:` lines;
 // - `hasCopyrightLine(text)`: whether it has a copyright or attribution line of its own (not the license's wording).
-// - `unexplainedLines(text, ids, pointers)`: what of it neither those templates (with what they may start and end with)
-//   nor a reviewed pointer sentence explains, which a license file may hold only as attribution lines and words that
-//   point to a license (`unaccounted`), and a notice not as a condition (`conditions`).
+// - `residual(text, ids)`: what of it those templates (with what they may start and end with, and each variable part
+//   only as one short clause) do not explain, less bare copyright statements, and the SHA-256 of it normalized, which
+//   only a reviewed text (policy.reviewedTexts) explains.
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -110,7 +110,8 @@ function tokens(template) {
             result.push({ [match[1]]: true });
         } else {
             const variable = /match="((?:[^"\\]|\\.)*)"/u.exec(match[2]);
-            result.push({ variable: variable === null ? '.{0,2000}' : variable[1] });
+            const original = /original="((?:[^"\\]|\\.)*)"/u.exec(match[2]);
+            result.push({ variable: variable === null ? '.{0,2000}' : variable[1], original: original?.[1] ?? '' });
         }
         last = match.index + match[0].length;
     }
@@ -184,6 +185,10 @@ export function templateRegExp(id) {
                     token.beginOptional ? { endOptional: true } : token.endOptional ? { beginOptional: true } : token,
                 );
         }
+        // Variable parts are numbered across the template (a match's group names are unique in it), each with the
+        // words it may take besides names (wordsOfVariable).
+        let variables = 0;
+        const vocabularies = new Map();
         const afterLead = lead(parts);
         const core = flip(lead(flip(afterLead)));
         const tail = afterLead.slice(core.length);
@@ -194,7 +199,6 @@ export function templateRegExp(id) {
         }
         function build(list, reversed = false) {
             let source = '';
-            let variables = 0;
             const required = [];
             let depth = 0;
             for (const token of list) {
@@ -222,6 +226,15 @@ export function templateRegExp(id) {
                     // the name of ... nor the names of its contributors may").
                     const free = /^\.\{\d*,\d+\}$/u.test(variable);
                     variables += 1;
+                    // The words the variable part may take besides names: those of its own example and pattern.
+                    vocabularies.set(
+                        `v${variables}${free ? 'f' : 's'}`,
+                        new Set(
+                            `${token.original} ${token.variable.replaceAll(/\\[a-z]/gu, ' ')}`
+                                .toLowerCase()
+                                .match(/\p{L}+/gu) ?? [],
+                        ),
+                    );
                     source += `(?<v${variables}${free ? 'f' : 's'}>${variable}${free ? '?' : ''})`;
                 }
             }
@@ -287,6 +300,7 @@ export function templateRegExp(id) {
             spans: new RegExp(source, 'dgisu'),
             tail: units(tail, false),
             head: units(head, true),
+            vocabularies,
         });
     }
     return compiled.get(id);
@@ -303,15 +317,66 @@ function matches(template, normalized) {
 
 /** The longest a variable part may run and still explain what it takes (a holder's name, a year, a URL). */
 const VARIABLE_LIMIT = 120;
-/** What a variable part may not take and still explain it: the words of a grant, a condition or a restriction. */
-const NORMATIVE =
-    /^(?:may|must|shall|not|no|cannot|prohibit\w*|forbid\w*|restrict\w*|(?:non-?)?commercial\w*|requir\w*|condition\w*|except|unless|only|without|grant\w*|terminat\w*|revok\w*|fees?|royalt\w*|pay\w*|sell|use|used|using)$/u;
 
-/** The spans of a match's variable parts, each `{ span, free }` (free text, or a pattern of its own). */
+/** Whether `word` ends a sentence: `;`, `!` or `?`, or a period after more than a single letter (not an initial). */
+function endsSentence(word) {
+    return /[;!?]["')\]]*$/u.test(word) || (/\.["')\]]*$/u.test(word) && !/^\p{L}\.$/u.test(word));
+}
+
+/**
+ * Whether words are at most one clause: none ends a sentence (endsSentence) with another starting after it in upper
+ * case. "Digital Bazaar, Inc. nor" and "Isaac Z. Schlueter" are one; "Example. Commercial use is prohibited." is two.
+ */
+function oneClause(words) {
+    return !words.some((word, index) => endsSentence(word) && /^\p{Lu}/u.test(words[index + 1] ?? ''));
+}
+
+/**
+ * The words a holder's name may have besides capitalized ones: what joins names, and the nouns that name a group of
+ * people ("The Rust Project Developers", "Example and other contributors").
+ */
+const CONNECTORS = new Set([
+    'and',
+    'of',
+    'the',
+    'by',
+    '&',
+    'other',
+    'contributors',
+    'developers',
+    'authors',
+    'project',
+]);
+
+/**
+ * Whether words are only what a variable part (or a copyright statement's holder) varies: names (a capitalized word
+ * that is not all capitals, an initial), years and numbers, an e-mail address or URL, a copyright mark, the words that
+ * join names (CONNECTORS), and the words of the variable part's own example and pattern (`vocabulary`: "the copyright
+ * holder" in BSD-3-Clause's "Neither the name of ..."). "Example who prohibits commercial use" is not.
+ */
+function namesOnly(words, vocabulary = new Set()) {
+    return words.every((raw) => {
+        const word = raw.replaceAll(/^[("'<[]+|[)"'>\].,]+$/gu, '');
+        const letters = word.toLowerCase().match(/\p{L}+/gu) ?? [];
+        return (
+            word === '' ||
+            /^[0-9]/u.test(word) ||
+            /@|:\/\/|^www\./u.test(raw) ||
+            /^(?:\(c\)|©)$/iu.test(raw) ||
+            CONNECTORS.has(word.toLowerCase()) ||
+            (letters.length > 0 && letters.every((part) => vocabulary.has(part))) ||
+            /^\p{L}$/u.test(word) ||
+            /^\p{Ll}{1,3}'\p{Lu}/u.test(word) ||
+            (/^\p{Lu}/u.test(word) && /\p{Ll}/u.test(word))
+        );
+    });
+}
+
+/** The spans of a match's variable parts, each `{ span, name }` (its group's name). */
 function variableSpans(match) {
     return Object.entries(match.indices.groups ?? {})
         .filter(([, span]) => span !== undefined)
-        .map(([name, span]) => ({ span, free: name.endsWith('f') }));
+        .map(([name, span]) => ({ span, name }));
 }
 
 /**
@@ -363,24 +428,24 @@ function explainedSpans(words, normalized, ids) {
             const before = [];
             start = normalized.length - extend(template.head, reversedText(), normalized.length - start, before);
             holes.push(
-                ...before.map(({ span, free }) => ({
+                ...before.map(({ span, name }) => ({
                     span: [normalized.length - span[1], normalized.length - span[0]],
-                    free,
+                    name,
                 })),
             );
             let cursor = start;
             for (const [from, to] of holes
-                .filter(
-                    ({ span, free }) =>
+                .filter(({ span, name }) => {
+                    const taken = words.filter((word) => word.end > span[0] && word.start < span[1]);
+                    return (
                         span[1] - span[0] > VARIABLE_LIMIT ||
-                        (free &&
-                            words.some(
-                                (word) =>
-                                    word.end > span[0] &&
-                                    word.start < span[1] &&
-                                    NORMATIVE.test(word.raw.toLowerCase().replaceAll(/^\W+|\W+$/gu, '')),
-                            )),
-                )
+                        !oneClause(taken.map((word) => word.raw)) ||
+                        !namesOnly(
+                            taken.map((word) => word.raw),
+                            template.vocabularies.get(name),
+                        )
+                    );
+                })
                 .map(({ span }) => span)
                 .sort((left, right) => left[0] - right[0])) {
                 if (from > cursor) {
@@ -402,26 +467,20 @@ const unexplainedMemo = new Map();
  * as written, and those of its words. A word is explained when every letter and digit of it is inside what a template
  * explains.
  */
-export function unexplainedLines(text, ids, pointers = []) {
-    const key = `${ids.join(' ')}\0${pointers.join('\0')}\0${text}`;
+export function unexplainedLines(text, ids) {
+    const key = `${ids.join(' ')}\0${text}`;
     if (!unexplainedMemo.has(key)) {
-        unexplainedMemo.set(key, findUnexplained(text, ids, pointers));
+        unexplainedMemo.set(key, findUnexplained(text, ids));
     }
     return unexplainedMemo.get(key);
 }
 
-function findUnexplained(text, ids, pointers) {
+function findUnexplained(text, ids) {
     const words = textWords(text);
     const normalized = words.map((word) => word.norm).join('');
     const covered = new Uint8Array(normalized.length);
     for (const [from, to] of explainedSpans(words, normalized, ids)) {
         covered.fill(1, from, to);
-    }
-    // The sentences of policy.licenseTexts.pointers, wherever they are found whole.
-    for (const sentence of pointers.map((pointer) => normalize(pointer))) {
-        for (let at = normalized.indexOf(sentence); at !== -1; at = normalized.indexOf(sentence, at + 1)) {
-            covered.fill(1, at, at + sentence.length);
-        }
     }
     const lines = text.normalize('NFKC').split(/\r?\n/u);
     const found = new Map();
@@ -442,76 +501,42 @@ function findUnexplained(text, ids, pointers) {
 }
 
 /**
- * The words that may remain in a license or notice file beside what its templates explain: those that name a license
- * and point to it ("Licensed under either of Apache License, Version 2.0 or MIT license at your option", "see
- * LICENSE-MIT for details"), never those that grant, restrict or condition ("may", "must", "not", "use", "only").
+ * Whether a line is a bare copyright statement and nothing else, `Copyright (c)? years holder.`: `Copyright`, `(c)` or
+ * `©` (any of them), the years, and the holder, its words only names (namesOnly: no words of its own but those that
+ * join names) in one clause, ending at most with a period. "Copyright (c) 2015 Kyle E. Mitchell" is one; "Copyright
+ * 2026 Example. Commercial use is prohibited.", "Copyright 2026 Example who prohibits commercial use." and "Copyright
+ * 2026 Example. All rights reserved." are not.
  */
-const POINTER_WORDS = new Set(
-    `a about all an and any apache are as at attribution be boost both bsd by cc0 commons contents copies copy copyright
-    creative detail details distributed dual dual-licensed each either file files following for found from full here
-    herein in included includes including is isc it its license licensed licenses licensing mit more mozilla of on
-    option options or our over project projects provided public read released see software source text that the
-    these this those to under unicode unlicense version versions which with within you your zlib`.split(/\s+/u),
-);
-
-/** Whether a line is a copyright or attribution line: a copyright line, or "All rights reserved". */
-function isAttributionLine(line) {
-    return hasCopyrightLine(line) || /^\W*all rights reserved\W*$/iu.test(line);
-}
-
-/**
- * What of the unexplained `lines` (unexplainedLines) of a license file nothing accounts for: on each line that is not
- * an attribution line, the unexplained words that are not POINTER_WORDS, a license file's name (LICENSE-MIT), a license identifier or name found (`names`,
- * policy.licenseTexts.names), a version number or year, or a link to a license steward. Returns those lines, as
- * written; [] when every word is accounted for.
- */
-export function unaccounted(lines, names, policy) {
-    const result = [];
-    for (const { text, words } of lines) {
-        if (isAttributionLine(text)) {
-            continue;
-        }
-        let rest = words.join(' ').normalize('NFKC');
-        for (const { pattern } of policy.licenseTexts.names) {
-            rest = rest.replaceAll(new RegExp(pattern, 'giu'), ' ');
-        }
-        for (const id of names) {
-            rest = rest.replaceAll(new RegExp(`(?<![\\w.-])${escape(id)}(?![\\w-])`, 'gu'), ' ');
-        }
-        rest = rest.replaceAll(
-            /<?https?:\/\/(?:www\.)?(?:apache\.org|opensource\.org|spdx\.org|creativecommons\.org|mit-license\.org)\/\S*/giu,
-            ' ',
+export function isCopyrightStatement(line) {
+    const match =
+        /^\s*(?:(?:Copyright|COPYRIGHT|\([cC]\)|©)\s*)+(?:[0-9]{4}(?:\s*(?:-+|–|,)\s*[0-9]{4})*,?)\s+(?:by\s+)?(\S.*?)\s*$/u.exec(
+            line.normalize('NFKC'),
         );
-        const left = rest
-            .toLowerCase()
-            .split(/[^\p{L}\p{N}'-]+/u)
-            .map((word) => word.replaceAll(/^['-]+|['-]+$/gu, ''))
-            .filter(
-                (word) =>
-                    word.length > 0 &&
-                    !/^v?[0-9][0-9.]*$/u.test(word) &&
-                    !POINTER_WORDS.has(word) &&
-                    !LICENSE_LIKE.test(word),
-            );
-        if (left.length > 0) {
-            result.push(text.trim());
-        }
+    if (match === null) {
+        return false;
     }
-    return result;
+    const words = match[1].split(/\s+/u);
+    return (
+        /^[\p{Lu}<"'(]/u.test(match[1]) &&
+        oneClause(words) &&
+        namesOnly(words) &&
+        !/[;:]\s|,(?!\s*[\p{Lu}0-9<])|[;!?:,]$/u.test(match[1])
+    );
 }
 
-/** The words of a condition, a restriction or a grant's limits, which a notice may not state. */
-const CONDITION =
-    /\b(?:may not|must|shall|prohibit\w*|forbid\w*|restrict\w*|(?:non-?)?commercial|requir\w*|condition\w*|unless|except|terminat\w*|revok\w*|fees?|royalt\w*|pay(?:ment)?s?|sell)\b/iu;
-
 /**
- * The unexplained lines (unexplainedLines) of a notice that state a condition: not an attribution line, with a
- * CONDITION word among the words no template or pointer sentence explains. Returns those lines, as written.
+ * What of a license or notice file its templates do not explain, as one text: its unexplained lines
+ * (unexplainedLines) that are not bare copyright statements, normalized (normalize). Returns `{ lines, sha256 }`
+ * (no lines, and sha256 undefined, when nothing is left).
  */
-export function conditions(lines) {
-    return lines
-        .filter(({ text, words }) => !isAttributionLine(text) && CONDITION.test(words.join(' ')))
-        .map(({ text }) => text.trim());
+export function residual(text, ids) {
+    const lines = unexplainedLines(text, ids).filter((line) => !isCopyrightStatement(line.text));
+    if (lines.length === 0) {
+        return { lines, sha256: undefined };
+    }
+    const normalized = normalize(lines.map((line) => line.text).join('\n'));
+    const sha256 = createHash('sha256').update(normalized).digest('hex');
+    return { lines, sha256 };
 }
 
 /** Whether the template of `id` is an exception's (after WITH), not a license's. */
@@ -663,6 +688,27 @@ function family(id) {
 }
 
 /**
+ * What a policy.reviewedTexts entry lacks: `sha256` (of the normalized text, residual), `locations` (where the text is),
+ * `meaning` (what it says) and `reviewed` (the date it was reviewed, YYYY-MM-DD).
+ */
+export function reviewedTextProblems(entry) {
+    const problems = [];
+    if (!/^[0-9a-f]{64}$/u.test(entry?.sha256 ?? '')) {
+        problems.push('no sha256 of the normalized text');
+    }
+    if (!Array.isArray(entry?.locations) || entry.locations.length === 0) {
+        problems.push('no locations');
+    }
+    if (typeof entry?.meaning !== 'string' || entry.meaning.trim().length === 0) {
+        problems.push('no meaning');
+    }
+    if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/u.test(entry?.reviewed ?? '')) {
+        problems.push('no reviewed date');
+    }
+    return problems;
+}
+
+/**
  * The problems of a component's files, each `{ rule, reason }`, and what each license-like file was read as
  * (`identified`). `files` are every file of the component, `{ name, bytes, own, use, licenseLike }`: `own` for its own
  * license files (top level, or directly in licenses/), `use` how the archive uses that file (`incorporated`,
@@ -676,14 +722,13 @@ function family(id) {
  *   MPL-2.0 in an `MIT OR MPL-2.0` package), and what it selects needs its complete terms like the package's own.
  *   Every license title line of a family the policy classes is judged by class: banned (`license-banned`), in no
  *   class (`license-unknown`), conditional in an incorporated file without an exception (`copyleft-incorporated`).
- * - Every license-like file, at any depth, must be explained completely: the SPDX templates whose complete terms it
- *   holds, then in what they leave the license titles and the license identifiers or names it gives; each is judged
- *   by class, and an own file naming only licenses the declaration does not name contradicts it
- *   (`license-contradiction`). One that is nothing of these is refused (`license-unknown`), and so is any text left
- *   that is not an attribution line or the words that point to a license (POINTER_WORDS): a condition the terms do
- *   not have ("commercial use is prohibited"), an identifier in no class (`LicenseRef-...`), an unknown license. The
- *   text of an alternative that is not selected, known by its title alone, is not read further: its terms bind
- *   nothing the archive takes.
+ * - Every license-like file, at any depth, JSON included, must be explained to the word: by the SPDX templates whose
+ *   complete terms it holds (each variable part only as one short clause), by bare copyright statements
+ *   (isCopyrightStatement), and what is left only by a reviewed text (policy.reviewedTexts, the exact SHA-256 of it
+ *   normalized: residual); anything else is refused (`license-unknown`). What is left is also read for license titles,
+ *   `LicenseRef-` identifiers and (in a short file, a notice or JSON) the licenses it names; each is judged by class,
+ *   and an own file naming only licenses the declaration does not name contradicts it (`license-contradiction`). A
+ *   license file that is none of these, and not a reviewed text, is refused (`license-unknown`).
  * - Every selected license, the package's and each file's, must have its complete terms in a license file
  *   (`license-text-missing`), and one of policy.licenseTexts.needsCopyright a copyright line among the license and
  *   notice files (`license-text-missing`).
@@ -704,6 +749,13 @@ export function licenseFileProblems({
     const declaredLeaves = tree === undefined ? [] : leaves(tree).map((leaf) => leaf.license.replace(/\+$/u, ''));
     const declaredFamilies = new Set(declaredLeaves.map((id) => family(id)));
     const needed = new Map((selected ?? []).map((license) => [license.split(' WITH ')[0], 'the package']));
+    // The reviewed texts (policy.reviewedTexts): what of a license or notice file no template explains, by the
+    // SHA-256 of its normalized text, each entry complete (entryProblems refuses one that is not).
+    const reviewed = new Set(
+        (policy.reviewedTexts?.entries ?? [])
+            .filter((entry) => reviewedTextProblems(entry).length === 0)
+            .map((entry) => entry.sha256),
+    );
     function judge(id, where, use) {
         const kind = licenseClass(id, policy);
         if (kind === 'banned') {
@@ -730,8 +782,6 @@ export function licenseFileProblems({
             .split('/')
             .at(-1);
         const notice = NOTICE_LIKE.test(base);
-        // A license directory's JSON (PurRDF's licenses/inventory.json) is metadata: what it names is judged.
-        const metadata = /\.json$/iu.test(base);
         for (const expression of spdxLines(text)) {
             const parsed = parseExpression(expression);
             if (parsed === undefined) {
@@ -779,28 +829,27 @@ export function licenseFileProblems({
             }
             continue;
         }
-        // A license-like file: its templates, then what they leave.
+        // A license-like file: its templates, then what they leave, which only a reviewed text explains.
+        const json = /\.json$/iu.test(base);
         const complete = completeLicenses(text);
-        const left = unexplainedLines(text, complete, policy.licenseTexts.pointers?.sentences ?? []);
-        const leftText = left
-            .filter((line) => !isAttributionLine(line.text))
-            .map((line) => line.text)
-            .join('\n');
+        const rest = residual(text, complete);
+        const explained = rest.sha256 === undefined || reviewed.has(rest.sha256);
+        const leftText = rest.lines.map((line) => line.text).join('\n');
+        // What it names, to judge and to compare with the declaration (names only in a short file, a notice or JSON);
+        // naming a license explains none of its text.
         const titles = licenseTitles(leftText, policy).map((title) => title.identifier);
-        // Names are read in a short pointer file, a notice or metadata; a long license text that is not explained is
-        // refused whatever it names.
         const names =
-            leftText.length > 0 && (text.length <= 2000 || notice || metadata) ? namedLicenses(leftText, policy) : [];
+            leftText.length > 0 && (text.length <= 2000 || notice || json) ? namedLicenses(leftText, policy) : [];
         const references = [...leftText.matchAll(/LicenseRef-[A-Za-z0-9.-]+/gu)].map((match) => match[0]);
-        // What only absent material has (a crate's licenses/inventory.json), a notice or metadata may name.
+        // What only absent material has (a crate's licenses/inventory.json), a notice or its JSON may name.
         const ids = [...new Set([...complete, ...titles, ...names, ...references])]
-            .filter((id) => !((notice || metadata) && absentLicenses.has(id)))
+            .filter((id) => !((notice || json) && absentLicenses.has(id)))
             .sort();
-        const how = complete.length > 0 ? 'template' : titles.length > 0 ? 'title' : 'names';
         identified.push({
             name: file.name,
-            as: notice ? 'notice' : metadata ? 'metadata' : ids.length === 0 ? 'unclassified' : how,
+            as: notice ? 'notice' : complete.length > 0 ? 'template' : ids.length > 0 ? 'named' : 'unclassified',
             licenses: ids,
+            ...(rest.sha256 === undefined ? {} : { residual: rest.sha256, reviewed: reviewed.has(rest.sha256) }),
         });
         const where = notice ? `the notice ${file.name}` : file.name;
         // An exception's text (LLVM-exception) is judged as an exception; it is not a license of its own.
@@ -819,17 +868,17 @@ export function licenseFileProblems({
         for (const id of refused) {
             judge(id, where, file.use);
         }
-        if (!notice && !metadata && ids.length === 0) {
-            problems.push({
-                rule: 'license-unknown',
-                reason: `${file.name} is a license file in no class: no SPDX template, license title or license name matches it`,
-            });
-            continue;
-        }
         if (refused.length > 0) {
             continue;
         }
-        if (!notice && !metadata && file.own) {
+        if (!notice && !json && ids.length === 0 && !explained) {
+            problems.push({
+                rule: 'license-unknown',
+                reason: `${file.name} is a license file in no class: no SPDX template matches it, it names no license, and its text (sha256:${rest.sha256} normalized) is not a reviewed text`,
+            });
+            continue;
+        }
+        if (!notice && !json && file.own && ids.length > 0) {
             if (
                 !ids.some(
                     (id) =>
@@ -846,31 +895,15 @@ export function licenseFileProblems({
                 judge(id, where, file.use);
             }
         }
-        if (metadata) {
-            continue;
-        }
-        // The text of an unselected alternative, known by its title alone, binds nothing the archive takes.
-        const alternativeOnly =
-            !notice &&
-            complete.length === 0 &&
-            titles.length > 0 &&
-            ids.every((id) => titles.includes(id) && !needed.has(id) && declaredLeaves.includes(id));
-        const lines = left.filter(
-            (line) => !licenseTitles(line.text, policy).some(({ identifier }) => ids.includes(identifier)),
-        );
-        // A license file must be explained to the word; a notice, attribution prose, must state no condition.
-        const rest = alternativeOnly
-            ? []
-            : notice
-              ? conditions(lines)
-              : unaccounted(lines, [...names, ...references], policy);
-        if (rest.length > 0) {
+        if (!explained) {
             problems.push({
                 rule: 'license-unknown',
-                reason: `${where} has text ${notice ? 'that states a condition' : `no SPDX template of ${ids.join(', ') || 'a license'} explains`}: ${rest
+                reason: `${where} has text no SPDX template${complete.length > 0 ? ` of ${complete.join(', ')}` : ''} explains, and it is not a reviewed text (sha256:${rest.sha256} of it normalized): ${rest.lines
                     .slice(0, 3)
-                    .map((line) => JSON.stringify(line.length > 100 ? `${line.slice(0, 100)}...` : line))
-                    .join(', ')}${rest.length > 3 ? `, and ${rest.length - 3} more lines` : ''}`,
+                    .map(({ text: line }) =>
+                        JSON.stringify(line.length > 100 ? `${line.slice(0, 100)}...` : line.trim()),
+                    )
+                    .join(', ')}${rest.lines.length > 3 ? `, and ${rest.lines.length - 3} more lines` : ''}`,
             });
         }
     }
@@ -884,8 +917,15 @@ export function licenseFileProblems({
                     .at(-1),
             ),
     );
+    // The files whose complete terms justify each selected license: they must ship (justifying), wherever they are.
+    const justifying = new Map();
     for (const [id, by] of needed) {
-        if (!texts.some((file) => hasCompleteText(id, file.bytes.toString('utf8')))) {
+        const holding = texts.filter((file) => hasCompleteText(id, file.bytes.toString('utf8')));
+        justifying.set(
+            id,
+            holding.map((file) => file.name),
+        );
+        if (holding.length === 0) {
             problems.push({
                 rule: 'license-text-missing',
                 reason: `no license file has the complete ${id} terms (its SPDX template, list ${provenance().licenseListVersion})${by === 'the package' ? '' : `, which ${by} selects`}`,
@@ -901,6 +941,7 @@ export function licenseFileProblems({
             });
         }
     }
-    return { problems, identified };
+    // justifying: per selected license, the files whose complete terms select it (the notices must carry one).
+    return { problems, identified, justifying };
 }
 // REUSE-IgnoreEnd
