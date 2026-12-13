@@ -299,7 +299,11 @@ function pastCtime(packages, scratch) {
     throw new Error('the file clock did not advance');
 }
 
-function run(argv, args, { env, cwd }) {
+function run(argv, args, { env, cwd, tty = false }) {
+    if (tty) {
+        // script(1) gives the command a pseudo-terminal for both streams, so they arrive merged on standard output.
+        return run(['script', '-qec', [...argv, ...args].map(shellQuote).join(' '), '/dev/null'], [], { env, cwd });
+    }
     const child = spawnSync(argv[0], [...argv.slice(1), ...args], { env, cwd, encoding: 'buffer' });
     return { status: child.status, signal: child.signal, stdout: child.stdout, stderr: child.stderr };
 }
@@ -350,7 +354,7 @@ function side(testCase, argv, other, root) {
     }
     const runs = [];
     for (let index = 0; index < (testCase.repeat ?? 1); index += 1) {
-        runs.push(run(argv, testCase.args, { env, cwd }));
+        runs.push(run(argv, testCase.args, { env, cwd, tty: testCase.tty }));
     }
     if (records !== undefined) {
         records.after = recordInodes(root);

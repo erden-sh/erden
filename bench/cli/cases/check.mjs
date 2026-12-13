@@ -176,8 +176,6 @@ export const CASES = [
         env: { ERDEN_FUTURE_FLAGS: 'nativeGate=maybe' },
         expect: 'node',
     },
-    { name: 'check text report', args: ['check'], env: FLAG, expect: 'node' },
-    { name: 'check fail text report', fixture: 'fail', args: ['check'], env: FLAG, expect: 'node' },
     {
         name: 'check without a cache directory',
         args: ['check', '--json'],

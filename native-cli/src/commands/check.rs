@@ -1,19 +1,21 @@
-//! `erden check --json` with the `nativeGate` future flag on (its default; `ERDEN_FUTURE_FLAGS` or the manifest's
-//! `futureFlags` turn it off), and `erden check-native --json`, for the projects the native gate checks (linux x64,
-//! glibc): the native gate's report, in process (src/commands/check/gate.rs). A usage error, the text report and every
-//! project the gate does not take are the Node.js CLI's.
+//! `erden check` with the `nativeGate` future flag on (its default; `ERDEN_FUTURE_FLAGS` or the manifest's
+//! `futureFlags` turn it off), and `erden check-native`, for the projects the native gate checks (linux x64, glibc):
+//! the native gate's report, in process (src/commands/check/gate.rs), as JSON with `--json` and as text without it
+//! (src/commands/check/text.rs). A usage error and every project the gate does not take are the Node.js CLI's.
 
 use super::{Invocation, Outcome};
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
 mod gate;
+#[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
+mod text;
 
 pub const NAMES: &[&str] = &["check", "check-native"];
 
 /// The manifest name `check-native --config` must name.
 const NATIVE_GATE_MANIFEST: &str = "erden.config.json";
 
-/// `erden check` or `erden check-native` with arguments the CLI accepts and `--json`.
+/// `erden check` or `erden check-native` with arguments the CLI accepts.
 #[cfg_attr(
     not(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu")),
     allow(dead_code)
@@ -22,6 +24,8 @@ pub struct CheckArguments {
     pub command: &'static str,
     pub positional: Option<String>,
     pub config: Option<String>,
+    /// `--json`: the report as JSON; without it, as text.
+    pub json: bool,
 }
 
 pub fn run(invocation: &Invocation) -> Outcome {
@@ -52,8 +56,7 @@ fn written_basename(value: &str) -> &str {
     trimmed.rsplit('/').next().unwrap_or("")
 }
 
-/// The arguments of `checkCommand`, when the CLI accepts them and asks for JSON. A usage error, and the text report
-/// (not ported yet), are the Node.js CLI's.
+/// The arguments of `checkCommand`, when the CLI accepts them. A usage error is the Node.js CLI's.
 fn check_arguments(command: &'static str, rest: &[String]) -> Option<CheckArguments> {
     let mut offline = false;
     let mut json = false;
@@ -101,13 +104,11 @@ fn check_arguments(command: &'static str, rest: &[String]) -> Option<CheckArgume
     {
         return None;
     }
-    if !json {
-        return None;
-    }
     Some(CheckArguments {
         command,
         positional: positional.pop(),
         config,
+        json,
     })
 }
 
@@ -157,8 +158,14 @@ mod tests {
                 "node",
             ),
             (&["check", "--config", "other.json", "--json"][..], "check"),
-            (&["check"][..], "node"),
-            (&["check", "--offline"][..], "node"),
+            (&["check"][..], "check"),
+            (&["check", "--offline"][..], "check"),
+            (&["check", "dir"][..], "check"),
+            (&["check", "--config", "x.json"][..], "check"),
+            (&["check-native"][..], "check"),
+            (&["check", "--offline", "--offline"][..], "node"),
+            (&["check", "a", "b"][..], "node"),
+            (&["check", "--fast"][..], "node"),
             (&["check", "--json", "--json"][..], "node"),
             (&["check", "--offline", "--offline", "--json"][..], "node"),
             (&["check", "--config", "--json"][..], "node"),

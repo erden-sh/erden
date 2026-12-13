@@ -1,5 +1,5 @@
-//! The native half of `erden check --json` (with the `nativeGate` future flag on, its default) and `erden check-native --json` in
-//! process, for the projects the native gate checks: what the Node.js CLI does when it runs the native gate
+//! The native half of `erden check` (with the `nativeGate` future flag on, its default) and `erden check-native`, with
+//! or without `--json`, in process, for the projects the native gate checks: what the Node.js CLI does when it runs the native gate
 //! (`checkCommand` and `nativeCheckReport` in apps/cli/src/main.ts), with the gate linked instead of spawned. Every
 //! case the CLI would answer otherwise (a setting the gate does not take, the flag off, a project the inspection
 //! refuses or finds unsupported, an engine missing or altered, a gate refusal) returns None, and the front runs the
@@ -9,7 +9,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use super::CheckArguments;
+use super::{CheckArguments, text};
 use crate::commands::Answer;
 use crate::generated::flags::NATIVE_GATE_DEFAULT;
 use crate::{engines, inspect, paths};
@@ -145,6 +145,9 @@ pub fn run(arguments: &CheckArguments) -> Option<Answer> {
     erden_gate::gate::one_shot();
     erden_gate::heap::prefer_huge_pages();
     let output = erden_gate::gate::check(Path::new(&root)).ok()?;
+    if !arguments.json {
+        return text_answer(arguments.command, &output.stdout, output.code);
+    }
     match output.code {
         0 => Some(Answer {
             stdout: output.stdout,
@@ -169,6 +172,32 @@ pub fn run(arguments: &CheckArguments) -> Option<Answer> {
         }
         _ => None,
     }
+}
+
+/// The text report of the gate's JSON report (src/commands/check/text.rs): on standard output, and when the project
+/// did not pass what to do about each failure on standard error.
+fn text_answer(command: &str, report: &[u8], code: i32) -> Option<Answer> {
+    let report: Value = serde_json::from_slice(report).ok()?;
+    let outcome = match code {
+        0 => "passed",
+        1 => "failed",
+        _ => return None,
+    };
+    if report["outcome"] != outcome {
+        return None;
+    }
+    let stdout = text::render_report(&report)?.into_bytes();
+    let stderr = if code == 0 {
+        Vec::new()
+    } else {
+        text::check_failed(command, &report)?
+    };
+    Some(Answer {
+        stdout,
+        stderr,
+        code,
+        check_path: Some(CHECK_PATH),
+    })
 }
 
 #[cfg(test)]
