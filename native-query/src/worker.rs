@@ -11,7 +11,9 @@
 //!   read as the trap it would have been.
 //! - A dataset that does not load makes every query of that worker `unavailable` with the loader's message.
 //!
-//! The child is this same executable: the host binary calls [`serve`] when it is started with [`WORKER_ARGUMENT`].
+//! The child is this same executable: the host binary calls [`serve`] when [`launched_as_worker`] says this process
+//! is a worker this module started: [`WORKER_ARGUMENT`] alone, and a per-launch token in [`WORKER_TOKEN_VARIABLE`]
+//! that the batch on standard input starts with. Typed by hand, the argument is an unknown command.
 
 use std::ffi::OsString;
 use std::io::{self, Read, Write};
@@ -24,6 +26,34 @@ use crate::engine::{self, Event, Format, Outcome, Query};
 
 /// The argument that starts an executable as a query worker; it reads its batch from standard input.
 pub const WORKER_ARGUMENT: &str = "--erden-internal-query-worker";
+
+/// The environment variable that holds a worker launch's token: 32 lowercase hex digits from the operating system's
+/// entropy, which the batch on standard input repeats before anything else.
+pub const WORKER_TOKEN_VARIABLE: &str = "ERDEN_INTERNAL_QUERY_WORKER_TOKEN";
+const TOKEN_LENGTH: usize = 32;
+
+/// Whether this process was started as a query worker by [`run_batch`]: its only argument is [`WORKER_ARGUMENT`] and
+/// [`WORKER_TOKEN_VARIABLE`] holds a token. [`serve`] then checks the token against its standard input.
+pub fn launched_as_worker(arguments: &[OsString]) -> bool {
+    arguments.len() == 1
+        && arguments[0] == WORKER_ARGUMENT
+        && std::env::var_os(WORKER_TOKEN_VARIABLE)
+            .is_some_and(|token| is_token(token.as_encoded_bytes()))
+}
+
+fn is_token(bytes: &[u8]) -> bool {
+    bytes.len() == TOKEN_LENGTH
+        && bytes
+            .iter()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// A launch token, or None when the operating system gives no entropy.
+fn new_token() -> Option<String> {
+    let mut bytes = [0u8; TOKEN_LENGTH / 2];
+    getrandom::fill(&mut bytes).ok()?;
+    Some(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+}
 
 /// The engine thread's stack. WebAssembly's 1 MiB shadow stack traps at a few hundred to a few thousand levels of
 /// nesting, depending on the query's shape; this stack is larger, so every query the WebAssembly build answers is
@@ -58,7 +88,12 @@ impl WorkerCommand {
 }
 
 /// `runLocalQueries`: answers `queries` over `nquads`, each within `milliseconds`, in as many workers as it takes.
-pub fn run_batch(command: &WorkerCommand, nquads: &str, queries: &[Query], milliseconds: u64) -> Vec<Outcome> {
+pub fn run_batch(
+    command: &WorkerCommand,
+    nquads: &str,
+    queries: &[Query],
+    milliseconds: u64,
+) -> Vec<Outcome> {
     let seed = engine::seed_hex(nquads);
     let input = encode_batch(&seed, nquads, queries);
     let mut results: Vec<Outcome> = Vec::with_capacity(queries.len());
@@ -81,7 +116,12 @@ enum Message {
     End,
 }
 
-fn run_worker(command: &WorkerCommand, input: &[u8], count: usize, milliseconds: u64) -> Vec<Outcome> {
+fn run_worker(
+    command: &WorkerCommand,
+    input: &[u8],
+    count: usize,
+    milliseconds: u64,
+) -> Vec<Outcome> {
     let mut process = Command::new(&command.program);
     process
         .args(&command.args)
@@ -90,6 +130,12 @@ fn run_worker(command: &WorkerCommand, input: &[u8], count: usize, milliseconds:
         .stderr(Stdio::piped());
     #[cfg(unix)]
     process.env_clear();
+    let Some(token) = new_token() else {
+        return vec![Outcome::Unavailable(
+            "no entropy for the query worker's launch token".into(),
+        )];
+    };
+    process.env(WORKER_TOKEN_VARIABLE, &token);
     let mut child = match process.spawn() {
         Ok(child) => child,
         Err(error) => return vec![Outcome::Unavailable(error.to_string())],
@@ -97,7 +143,7 @@ fn run_worker(command: &WorkerCommand, input: &[u8], count: usize, milliseconds:
     let stdin = child.stdin.take();
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
-    let input = input.to_vec();
+    let input = [token.as_bytes(), input].concat();
     let writer = std::thread::spawn(move || {
         if let Some(mut stdin) = stdin {
             // A worker that dies before it reads everything closes the pipe; its death is reported below.
@@ -140,7 +186,9 @@ fn run_worker(command: &WorkerCommand, input: &[u8], count: usize, milliseconds:
                 Some(Decoded::LoadFailed(message)) if answers.is_empty() => {
                     stop(&mut child);
                     join_all(writer, reader, error_reader);
-                    return (0..count).map(|_| Outcome::Unavailable(message.clone())).collect();
+                    return (0..count)
+                        .map(|_| Outcome::Unavailable(message.clone()))
+                        .collect();
                 }
                 Some(Decoded::Trap(message)) => {
                     answers.push(Outcome::Unavailable(message));
@@ -195,7 +243,10 @@ fn run_worker(command: &WorkerCommand, input: &[u8], count: usize, milliseconds:
 /// Whether a dead worker died of a stack overflow: Rust's handler reports it before it aborts.
 fn overflowed(status: Option<std::process::ExitStatus>, error_text: &[u8]) -> bool {
     const NEEDLE: &[u8] = b"has overflowed its stack";
-    if error_text.windows(NEEDLE.len()).any(|window| window == NEEDLE) {
+    if error_text
+        .windows(NEEDLE.len())
+        .any(|window| window == NEEDLE)
+    {
         return true;
     }
     // STATUS_STACK_OVERFLOW on Windows.
@@ -336,7 +387,11 @@ fn decode_batch(input: &[u8]) -> Option<Batch> {
             format,
         });
     }
-    cursor.is_empty().then_some(Batch { seed, nquads, queries })
+    cursor.is_empty().then_some(Batch {
+        seed,
+        nquads,
+        queries,
+    })
 }
 
 /// The worker's side: reads one batch from standard input, answers it on standard output, and returns the exit code.
@@ -347,7 +402,19 @@ pub fn serve() -> i32 {
     if io::stdin().lock().read_to_end(&mut input).is_err() {
         return 2;
     }
-    let Some(batch) = decode_batch(&input) else {
+    // The launch token: the environment's, repeated first on standard input.
+    let token = std::env::var_os(WORKER_TOKEN_VARIABLE);
+    let Some(token) = token
+        .as_ref()
+        .map(|token| token.as_encoded_bytes())
+        .filter(|token| is_token(token))
+    else {
+        return 2;
+    };
+    if !input.starts_with(token) {
+        return 2;
+    }
+    let Some(batch) = decode_batch(&input[TOKEN_LENGTH..]) else {
         return 2;
     };
     drop(input);

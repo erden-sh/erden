@@ -6,7 +6,7 @@
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.first().map(String::as_str) == Some(erden_query::worker::WORKER_ARGUMENT) {
+    if erden_query::worker::launched_as_worker(&std::env::args_os().skip(1).collect::<Vec<_>>()) {
         std::process::exit(erden_query::worker::serve());
     }
     let directory = args

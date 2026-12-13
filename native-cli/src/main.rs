@@ -74,9 +74,10 @@ fn main() {
     let started = std::time::Instant::now();
     let arguments: Vec<OsString> = std::env::args_os().skip(1).collect();
     // The front started as `erden query`'s worker (src/commands/query/local.rs runs its own executable so): it serves
-    // one batch of queries on its standard input and output, before anything else, with no session.
+    // one batch of queries on its standard input and output, before anything else, with no session. Only a launch
+    // with the worker's token counts; the argument typed by hand is the Node.js CLI's unknown command.
     #[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
-    if arguments.len() == 1 && arguments[0] == erden_query::worker::WORKER_ARGUMENT {
+    if erden_query::worker::launched_as_worker(&arguments) {
         std::process::exit(erden_query::worker::serve());
     }
     let Outcome::Answered(answer) = commands::dispatch(&arguments) else {
