@@ -1,0 +1,34 @@
+{
+    "oxrdf@0.3.3": {
+        "repository": "https://github.com/oxigraph/oxigraph",
+        "commit": "4f8e1d890eee73062eaf809b779ed1b276aa11d4",
+        "pathInVcs": "lib/oxrdf",
+        "commitSource": ".cargo_vcs_info.json of the published crate",
+        "files": {
+            "LICENSE-APACHE": {
+                "url": "https://raw.githubusercontent.com/oxigraph/oxigraph/4f8e1d890eee73062eaf809b779ed1b276aa11d4/LICENSE-APACHE",
+                "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+            },
+            "LICENSE-MIT": {
+                "url": "https://raw.githubusercontent.com/oxigraph/oxigraph/4f8e1d890eee73062eaf809b779ed1b276aa11d4/LICENSE-MIT",
+                "sha256": "1f4f6736adc52ebfda18bb84947e0ef492bd86a408c0e83872efb75ed5e02838"
+            }
+        }
+    },
+    "spargebra@0.4.6": {
+        "repository": "https://github.com/oxigraph/oxigraph",
+        "commit": "45e892308368d8b2c271d06dc04de17dfb6de80f",
+        "pathInVcs": "lib/spargebra",
+        "commitSource": ".cargo_vcs_info.json of the published crate",
+        "files": {
+            "LICENSE-APACHE": {
+                "url": "https://raw.githubusercontent.com/oxigraph/oxigraph/45e892308368d8b2c271d06dc04de17dfb6de80f/LICENSE-APACHE",
+                "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+            },
+            "LICENSE-MIT": {
+                "url": "https://raw.githubusercontent.com/oxigraph/oxigraph/45e892308368d8b2c271d06dc04de17dfb6de80f/LICENSE-MIT",
+                "sha256": "1f4f6736adc52ebfda18bb84947e0ef492bd86a408c0e83872efb75ed5e02838"
+            }
+        }
+    }
+}
