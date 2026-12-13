@@ -38,7 +38,8 @@ On a merge conflict in `src/generated/mod.rs`, take either side and run the gene
 
 ## The contract: answer or hand off, before anything happens
 
-`run(&Invocation) -> Outcome` returns `Outcome::Answered(Answer { stdout, stderr, code })` or `Outcome::HandOff`.
+`run(&Invocation) -> Outcome` returns `Outcome::Answered(Answer { stdout, stderr, code, check_path })` or
+`Outcome::HandOff` (`check_path` is the telemetry `checkPath` and only `check` sets it).
 
 - Decide **before** anything the Node.js CLI would see: no output (return it in `Answer`; the front starts the session,
   then writes it), no file written or created (not even a directory or a temporary file), no standard input read, no
@@ -92,8 +93,9 @@ serde (derive), serde_json, sha2, crc32fast (the `.erdenpkg` gzip CRC), libc. No
 - `.erdenpkg` is a fixed profile (packages/package-format): gzip with stored DEFLATE blocks only and a canonical
   ustar archive. Port the codec by hand from codec.ts; no flate2 or tar crate (they accept or write other shapes).
 - No semver crate: Cargo's range rules are not npm's. Port what the CLI uses from packages/contracts.
-- HTTP: **TODO(license audit):** no HTTP client or TLS stack yet. TLS must be post-quantum (X25519MLKEM768) and the
-  audit is choosing the provider; do not add one (no ring). A port that needs the network hands off for now.
+- HTTP: **TODO:** not in Cargo.toml yet. The chosen stack (ureq 3 over rustls 0.23 with aws-lc-rs and
+  `prefer-post-quantum`, X25519MLKEM768; /mnt/fast/tmp/reports/tls-audit.md) is added once, by the integrator; never
+  ring. Until then a port that needs the network hands off. Tests use local stub servers, never production.
 - Not here yet: oxigraph (local query, spiked separately), YAML/TOML/JSONC manifest parsers (hand off).
 - License policy for any later addition: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, 0BSD, CC0-1.0, Zlib,
   Unicode-3.0 and CDLA-Permissive-2.0 only, on the full SPDX expression of every transitive crate; no GPL, AGPL, LGPL
@@ -115,8 +117,12 @@ release only for diff.mjs. Before handing a port back, all green:
     check -- bash -c 'cd native-gate && cargo +1.98.0 build --release --locked'
     check -- bash -c 'cd native-cli && cargo +1.98.0 build --release --locked'
     check -- node bench/cli/diff.mjs          # every case identical, not only your area
+    check -- pnpm run format:check            # oxfmt
+    check -- pnpm run lint                    # oxlint: function declarations and curly braces in .mjs too
+    check -- pnpm run audit                   # open-tree audit: no home-directory paths, no real-looking emails
 
 Setup: `source ~/.nvm/nvm.sh; nvm use 26.13.1`, pnpm from `/mnt/fast/tmp/pnpm-12.21.0/node_modules/.bin`,
 `pnpm install` and `pnpm run build:runtime`, `node scripts/engine-cache.mjs ensure reasoner` (and `shacl`), `umask 022`
 (manifests must be 0644, the worktree not group-writable). Tests never touch the real `~/.config/erden` or `~/.cache`:
-set `HOME`/`XDG_*` for child processes, or use a temporary directory.
+set `HOME`/`XDG_*` for child processes, or use a temporary directory. Fixtures use `/var/empty/...` paths and
+`user@example.com`.
