@@ -73,7 +73,8 @@ function builtTree(tag, root) {
  * byte the same metadata.json.
  */
 function installEngines(tree, tag) {
-    for (const [engine, binary] of Object.entries(ENGINES)) {
+    for (const [engine, executable] of Object.entries(ENGINES)) {
+        const binary = process.platform === 'win32' ? `${executable}.exe` : executable;
         const platforms = readdirSync(join(repository, engine), { withFileTypes: true }).filter(
             (entry) => entry.isDirectory() && existsSync(join(repository, engine, entry.name, 'bin', binary)),
         );

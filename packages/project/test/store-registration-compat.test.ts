@@ -28,6 +28,7 @@ import {
     makeProjectPathService,
     makeStoreMaintenanceService,
 } from '../src/index.js';
+import { resolveDefaultStoreRoot } from '../src/store/filesystem.js';
 
 const REQUIRED = process.env['ERDEN_REQUIRE_RELEASED_CLIS'] === '1';
 
@@ -85,15 +86,30 @@ describe('a released CLI on a store this CLI wrote', () => {
                     CARGO_HOME: process.env['CARGO_HOME'] ?? join(homedir(), '.cargo'),
                     DO_NOT_TRACK: '1',
                     ERDEN_NO_UPDATE_NOTIFIER: '1',
+                    // What a released CLI reads for its default store on Windows (and Node needs to start there).
+                    ...(process.platform === 'win32'
+                        ? {
+                              USERPROFILE: home,
+                              LOCALAPPDATA: join(home, 'local'),
+                              APPDATA: join(home, 'roaming'),
+                              SystemRoot: process.env['SystemRoot'] ?? 'C:\\Windows',
+                          }
+                        : {}),
                 };
                 for (const directory of [
                     environment.XDG_CONFIG_HOME,
                     environment.XDG_CACHE_HOME,
                     environment.XDG_DATA_HOME,
+                    join(home, 'local'),
                 ]) {
                     await fs.mkdir(directory, { recursive: true, mode: 0o700 });
                 }
-                const storeRoot = join(environment.XDG_DATA_HOME, 'erden', 'store', 'v1');
+                const storeRoot = resolveDefaultStoreRoot({
+                    platform: process.platform,
+                    userHome: home,
+                    xdgDataHome: environment.XDG_DATA_HOME,
+                    ...(process.platform === 'win32' ? { localAppData: join(home, 'local') } : {}),
+                });
                 function released(arguments_: ReadonlyArray<string>) {
                     const result = spawnSync(process.execPath, [RELEASED_CLI, ...arguments_], {
                         cwd: root,
@@ -102,6 +118,11 @@ describe('a released CLI on a store this CLI wrote', () => {
                     });
                     return { exitCode: result.status, stdout: result.stdout, stderr: result.stderr };
                 }
+
+                // Both sides must use one store: the released CLI's default, and the root this code is given.
+                const storePath = released(['store', 'path', '--json']);
+                expect(storePath, storePath.stderr).toMatchObject({ exitCode: 0 });
+                expect(JSON.parse(storePath.stdout)).toMatchObject({ outcome: 'resolved', storeRoot });
 
                 // The released CLI creates the project, so its lock carries that release's toolchain.
                 expect(released(['init', 'project', '--json'])).toMatchObject({ exitCode: 0, stderr: '' });
