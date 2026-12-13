@@ -18,6 +18,7 @@ on:
             - 'reasoner/**'
             - 'shacl/**'
             - 'scripts/engine-mint-status.mjs'
+            - 'scripts/engine-mint-finalize.mjs'
             - 'scripts/lib/engine-pins.mjs'
             - '.github/workflows/engine-mint.yml'
             - '.github/workflows/engine-pins.yml'
