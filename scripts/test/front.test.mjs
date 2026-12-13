@@ -2,12 +2,18 @@
 // build takes it, its notices, and what the pins and npm packages say about it.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { test } from 'node:test';
 
-import { NOTICE_SETS, cargoLockDigest, noticeSetOf } from '../../native-cli/qualification/generate-notices.mjs';
+import {
+    NOTICE_SETS,
+    cargoLockDigest,
+    keptLicenseProblems,
+    lockedComponents,
+    noticeSetOf,
+} from '../../native-cli/qualification/generate-notices.mjs';
 import { checkedFront } from '../../release/build-cli-archive.mjs';
 import {
     FRONT_BUILD_DEFINITION_PATHS,
@@ -187,6 +193,51 @@ test('the front export and source key cover every crate native-cli builds from a
         const commit = git(['commit-tree', tree, '-p', head, '-m', 'probe']);
         assert.notEqual(frontSourceKey(commit), key, `the front source key ignores ${path}`);
     }
+});
+
+test('the kept license texts are exactly those PROVENANCE.json lists, with their digests, of locked crates', (context) => {
+    const kept = join(root, 'native-cli', 'qualification', 'licenses');
+    const locked = lockedComponents(join(root, 'native-cli'));
+    assert.deepEqual(keptLicenseProblems(kept, locked), []);
+
+    const copy = mkdtempSync(join(tmpdir(), 'erden-kept-licenses-'));
+    context.after(() => rmSync(copy, { recursive: true, force: true }));
+    function fresh() {
+        rmSync(copy, { recursive: true, force: true });
+        cpSync(kept, copy, { recursive: true });
+        return JSON.parse(readFileSync(join(copy, 'PROVENANCE.json'), 'utf8'));
+    }
+    const [component] = Object.keys(fresh());
+    const [file] = readdirSync(join(copy, component));
+
+    rmSync(join(copy, component, file));
+    assert.deepEqual(keptLicenseProblems(copy, locked), [
+        `licenses/PROVENANCE.json lists ${component}/${file}, which is missing`,
+    ]);
+
+    fresh();
+    writeFileSync(join(copy, component, 'NOTICE'), 'extra\n');
+    assert.deepEqual(keptLicenseProblems(copy, locked), [
+        `licenses/${component}/NOTICE is not listed in licenses/PROVENANCE.json`,
+    ]);
+
+    fresh();
+    writeFileSync(join(copy, component, file), 'changed\n');
+    assert.deepEqual(keptLicenseProblems(copy, locked), [
+        `licenses/${component}/${file} does not have its recorded SHA-256`,
+    ]);
+
+    fresh();
+    cpSync(join(copy, component), join(copy, 'unlisted@1.0.0'), { recursive: true });
+    assert.deepEqual(keptLicenseProblems(copy, locked), [
+        'licenses/unlisted@1.0.0/ has no component in licenses/PROVENANCE.json',
+    ]);
+
+    fresh();
+    const withoutComponent = new Set([...locked].filter((name) => name !== component));
+    assert.deepEqual(keptLicenseProblems(copy, withoutComponent), [
+        `licenses/PROVENANCE.json names ${component}, which native-cli/Cargo.lock no longer locks`,
+    ]);
 });
 
 test('an archive build takes a front only with its record, of its target, version and sources', (context) => {

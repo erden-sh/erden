@@ -1,0 +1,4 @@
+# @ask     Which functions are there?
+# @expect  rows < 1
+# @status  EXPECTED TO FAIL
+SELECT ?f WHERE { ?f a <https://example.invalid/erden/latency-gate/pass#ExportedFunction> }

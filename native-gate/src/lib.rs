@@ -4,11 +4,13 @@
 mod axiom;
 mod binstate;
 mod canonical;
+mod citations;
 mod closure;
 pub mod gate;
 pub mod heap;
 mod prov;
 mod rdfxml;
+mod shacl_support;
 pub mod recovery;
 #[rustfmt::skip]
 mod recovery_catalog;

@@ -19,7 +19,7 @@
         "properties": [
             {
                 "name": "erden:cargo-lock-sha256",
-                "value": "sha256:72af1818f75e76d58264b7b8d9015d0b7d1c37f3e5bb8e0a3300818d39330ffe"
+                "value": "sha256:2db46cf1633b6052be747a39110d92f79b5111f95ff7c3eedf2c474fd4b1dc02"
             },
             {
                 "name": "erden:targets",
@@ -2009,6 +2009,171 @@
             ]
         },
         {
+            "bom-ref": "pkg:cargo/oxiri@0.2.11",
+            "type": "library",
+            "name": "oxiri",
+            "version": "0.2.11",
+            "purl": "pkg:cargo/oxiri@0.2.11",
+            "licenses": [
+                {
+                    "expression": "MIT OR Apache-2.0"
+                }
+            ],
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/oxigraph/oxiri"
+                }
+            ],
+            "scope": "required",
+            "properties": [
+                {
+                    "name": "erden:linked",
+                    "value": "true"
+                },
+                {
+                    "name": "erden:locked-source",
+                    "value": "registry+https://github.com/rust-lang/crates.io-index"
+                },
+                {
+                    "name": "erden:selected-licenses",
+                    "value": "MIT"
+                }
+            ]
+        },
+        {
+            "bom-ref": "pkg:cargo/oxrdf@0.3.3",
+            "type": "library",
+            "name": "oxrdf",
+            "version": "0.3.3",
+            "purl": "pkg:cargo/oxrdf@0.3.3",
+            "licenses": [
+                {
+                    "expression": "MIT OR Apache-2.0"
+                }
+            ],
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/oxigraph/oxigraph/tree/main/lib/oxrdf"
+                }
+            ],
+            "scope": "required",
+            "properties": [
+                {
+                    "name": "erden:linked",
+                    "value": "true"
+                },
+                {
+                    "name": "erden:locked-source",
+                    "value": "registry+https://github.com/rust-lang/crates.io-index"
+                },
+                {
+                    "name": "erden:selected-licenses",
+                    "value": "MIT"
+                }
+            ]
+        },
+        {
+            "bom-ref": "pkg:cargo/peg-macros@0.8.6",
+            "type": "library",
+            "name": "peg-macros",
+            "version": "0.8.6",
+            "purl": "pkg:cargo/peg-macros@0.8.6",
+            "licenses": [
+                {
+                    "expression": "MIT"
+                }
+            ],
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/kevinmehall/rust-peg"
+                }
+            ],
+            "scope": "excluded",
+            "properties": [
+                {
+                    "name": "erden:linked",
+                    "value": "false"
+                },
+                {
+                    "name": "erden:locked-source",
+                    "value": "registry+https://github.com/rust-lang/crates.io-index"
+                },
+                {
+                    "name": "erden:selected-licenses",
+                    "value": "MIT"
+                }
+            ]
+        },
+        {
+            "bom-ref": "pkg:cargo/peg-runtime@0.8.6",
+            "type": "library",
+            "name": "peg-runtime",
+            "version": "0.8.6",
+            "purl": "pkg:cargo/peg-runtime@0.8.6",
+            "licenses": [
+                {
+                    "expression": "MIT"
+                }
+            ],
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/kevinmehall/rust-peg"
+                }
+            ],
+            "scope": "required",
+            "properties": [
+                {
+                    "name": "erden:linked",
+                    "value": "true"
+                },
+                {
+                    "name": "erden:locked-source",
+                    "value": "registry+https://github.com/rust-lang/crates.io-index"
+                },
+                {
+                    "name": "erden:selected-licenses",
+                    "value": "MIT"
+                }
+            ]
+        },
+        {
+            "bom-ref": "pkg:cargo/peg@0.8.6",
+            "type": "library",
+            "name": "peg",
+            "version": "0.8.6",
+            "purl": "pkg:cargo/peg@0.8.6",
+            "licenses": [
+                {
+                    "expression": "MIT"
+                }
+            ],
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/kevinmehall/rust-peg"
+                }
+            ],
+            "scope": "required",
+            "properties": [
+                {
+                    "name": "erden:linked",
+                    "value": "true"
+                },
+                {
+                    "name": "erden:locked-source",
+                    "value": "registry+https://github.com/rust-lang/crates.io-index"
+                },
+                {
+                    "name": "erden:selected-licenses",
+                    "value": "MIT"
+                }
+            ]
+        },
+        {
             "bom-ref": "pkg:cargo/percent-encoding@2.3.2",
             "type": "library",
             "name": "percent-encoding",
@@ -2104,6 +2269,39 @@
                 {
                     "name": "erden:selected-licenses",
                     "value": "Unicode-3.0"
+                }
+            ]
+        },
+        {
+            "bom-ref": "pkg:cargo/ppv-lite86@0.2.21",
+            "type": "library",
+            "name": "ppv-lite86",
+            "version": "0.2.21",
+            "purl": "pkg:cargo/ppv-lite86@0.2.21",
+            "licenses": [
+                {
+                    "expression": "MIT OR Apache-2.0"
+                }
+            ],
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/cryptocorrosion/cryptocorrosion"
+                }
+            ],
+            "scope": "required",
+            "properties": [
+                {
+                    "name": "erden:linked",
+                    "value": "true"
+                },
+                {
+                    "name": "erden:locked-source",
+                    "value": "registry+https://github.com/rust-lang/crates.io-index"
+                },
+                {
+                    "name": "erden:selected-licenses",
+                    "value": "MIT"
                 }
             ]
         },
@@ -2966,6 +3164,105 @@
             ]
         },
         {
+            "bom-ref": "pkg:cargo/rand@0.9.5",
+            "type": "library",
+            "name": "rand",
+            "version": "0.9.5",
+            "purl": "pkg:cargo/rand@0.9.5",
+            "licenses": [
+                {
+                    "expression": "MIT OR Apache-2.0"
+                }
+            ],
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/rust-random/rand"
+                }
+            ],
+            "scope": "required",
+            "properties": [
+                {
+                    "name": "erden:linked",
+                    "value": "true"
+                },
+                {
+                    "name": "erden:locked-source",
+                    "value": "registry+https://github.com/rust-lang/crates.io-index"
+                },
+                {
+                    "name": "erden:selected-licenses",
+                    "value": "MIT"
+                }
+            ]
+        },
+        {
+            "bom-ref": "pkg:cargo/rand_chacha@0.9.0",
+            "type": "library",
+            "name": "rand_chacha",
+            "version": "0.9.0",
+            "purl": "pkg:cargo/rand_chacha@0.9.0",
+            "licenses": [
+                {
+                    "expression": "MIT OR Apache-2.0"
+                }
+            ],
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/rust-random/rand"
+                }
+            ],
+            "scope": "required",
+            "properties": [
+                {
+                    "name": "erden:linked",
+                    "value": "true"
+                },
+                {
+                    "name": "erden:locked-source",
+                    "value": "registry+https://github.com/rust-lang/crates.io-index"
+                },
+                {
+                    "name": "erden:selected-licenses",
+                    "value": "MIT"
+                }
+            ]
+        },
+        {
+            "bom-ref": "pkg:cargo/rand_core@0.9.5",
+            "type": "library",
+            "name": "rand_core",
+            "version": "0.9.5",
+            "purl": "pkg:cargo/rand_core@0.9.5",
+            "licenses": [
+                {
+                    "expression": "MIT OR Apache-2.0"
+                }
+            ],
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/rust-random/rand"
+                }
+            ],
+            "scope": "required",
+            "properties": [
+                {
+                    "name": "erden:linked",
+                    "value": "true"
+                },
+                {
+                    "name": "erden:locked-source",
+                    "value": "registry+https://github.com/rust-lang/crates.io-index"
+                },
+                {
+                    "name": "erden:selected-licenses",
+                    "value": "MIT"
+                }
+            ]
+        },
+        {
             "bom-ref": "pkg:cargo/rayon-core@1.13.0",
             "type": "library",
             "name": "rayon-core",
@@ -3494,6 +3791,39 @@
             ]
         },
         {
+            "bom-ref": "pkg:cargo/spargebra@0.4.6",
+            "type": "library",
+            "name": "spargebra",
+            "version": "0.4.6",
+            "purl": "pkg:cargo/spargebra@0.4.6",
+            "licenses": [
+                {
+                    "expression": "MIT OR Apache-2.0"
+                }
+            ],
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/oxigraph/oxigraph/tree/main/lib/spargebra"
+                }
+            ],
+            "scope": "required",
+            "properties": [
+                {
+                    "name": "erden:linked",
+                    "value": "true"
+                },
+                {
+                    "name": "erden:locked-source",
+                    "value": "registry+https://github.com/rust-lang/crates.io-index"
+                },
+                {
+                    "name": "erden:selected-licenses",
+                    "value": "MIT"
+                }
+            ]
+        },
+        {
             "bom-ref": "pkg:cargo/stable_deref_trait@1.2.1",
             "type": "library",
             "name": "stable_deref_trait",
@@ -3647,6 +3977,72 @@
                 {
                     "name": "erden:linked",
                     "value": "false"
+                },
+                {
+                    "name": "erden:locked-source",
+                    "value": "registry+https://github.com/rust-lang/crates.io-index"
+                },
+                {
+                    "name": "erden:selected-licenses",
+                    "value": "MIT"
+                }
+            ]
+        },
+        {
+            "bom-ref": "pkg:cargo/thiserror-impl@2.0.21",
+            "type": "library",
+            "name": "thiserror-impl",
+            "version": "2.0.21",
+            "purl": "pkg:cargo/thiserror-impl@2.0.21",
+            "licenses": [
+                {
+                    "expression": "MIT OR Apache-2.0"
+                }
+            ],
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/dtolnay/thiserror"
+                }
+            ],
+            "scope": "excluded",
+            "properties": [
+                {
+                    "name": "erden:linked",
+                    "value": "false"
+                },
+                {
+                    "name": "erden:locked-source",
+                    "value": "registry+https://github.com/rust-lang/crates.io-index"
+                },
+                {
+                    "name": "erden:selected-licenses",
+                    "value": "MIT"
+                }
+            ]
+        },
+        {
+            "bom-ref": "pkg:cargo/thiserror@2.0.21",
+            "type": "library",
+            "name": "thiserror",
+            "version": "2.0.21",
+            "purl": "pkg:cargo/thiserror@2.0.21",
+            "licenses": [
+                {
+                    "expression": "MIT OR Apache-2.0"
+                }
+            ],
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/dtolnay/thiserror"
+                }
+            ],
+            "scope": "required",
+            "properties": [
+                {
+                    "name": "erden:linked",
+                    "value": "true"
                 },
                 {
                     "name": "erden:locked-source",

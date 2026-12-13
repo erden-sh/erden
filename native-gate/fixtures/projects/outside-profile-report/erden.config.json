@@ -1,0 +1,14 @@
+{
+    "schemaVersion": 1,
+    "canonicalIri": "https://example.invalid/erden/latency-gate/pass",
+    "alias": "@example/latency-gate-pass",
+    "ownedIriPrefixes": ["https://example.invalid/erden/latency-gate/pass#"],
+    "title": "Latency gate, outside the profile in report mode",
+    "description": "outsideProfile report: header and deprecation annotations and imports, one satisfied through the version IRI, are listed as unreasoned; a borrowed predicate and a property without a domain do not fail the core checks.",
+    "sources": {
+        "ontology": ["ontology.ttl"],
+        "competencyQuestions": ["question.rq"],
+        "shapes": ["shapes.ttl"]
+    },
+    "outsideProfile": "report"
+}

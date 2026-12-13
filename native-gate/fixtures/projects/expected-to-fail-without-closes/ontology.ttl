@@ -1,0 +1,38 @@
+@prefix gate: <https://example.invalid/erden/latency-gate/pass#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+<https://example.invalid/erden/latency-gate/pass> a owl:Ontology .
+
+gate:Module a owl:Class .
+gate:Function a owl:Class .
+gate:ExportedFunction a owl:Class ;
+    rdfs:subClassOf gate:Function .
+
+gate:moduleName a owl:DatatypeProperty ;
+    rdfs:domain gate:Module ;
+    rdfs:range xsd:string .
+
+gate:functionName a owl:DatatypeProperty ;
+    rdfs:domain gate:Function ;
+    rdfs:range xsd:string .
+
+gate:declares a owl:ObjectProperty ;
+    rdfs:domain gate:Module ;
+    rdfs:range gate:Function .
+
+gate:calls a owl:ObjectProperty ;
+    rdfs:domain gate:Function ;
+    rdfs:range gate:Function .
+
+gate:auth a gate:Module ;
+    gate:moduleName "src/auth" ;
+    gate:declares gate:login, gate:checkToken .
+
+gate:login a gate:ExportedFunction ;
+    gate:functionName "login" ;
+    gate:calls gate:checkToken .
+
+gate:checkToken a gate:Function ;
+    gate:functionName "checkToken" .

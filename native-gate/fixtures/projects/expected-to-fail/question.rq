@@ -1,0 +1,8 @@
+# @ask     Which functions are there?
+# @expect  rows < 1
+# @from    a wrong count.
+# @status  Expected to fail
+# @closes  https://example.invalid/issue/1
+PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+PREFIX gate: <https://example.invalid/erden/latency-gate/pass#>
+select * where { ?f rdf:type gate:Function }
