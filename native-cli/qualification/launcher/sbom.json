@@ -19,7 +19,7 @@
         "properties": [
             {
                 "name": "erden:cargo-lock-sha256",
-                "value": "sha256:8bd53dc9866021baf6b40ac4c518c5d02d5cd959566b4fcfe00e8f47c56a0213"
+                "value": "sha256:4e1621620d14a63f2b163afcaa380ad52c53eac383866eb8a22de59e9c513a61"
             },
             {
                 "name": "erden:targets",
@@ -882,7 +882,7 @@
                 },
                 {
                     "name": "erden:selected-licenses",
-                    "value": "Apache-2.0"
+                    "value": "MIT"
                 }
             ]
         }
