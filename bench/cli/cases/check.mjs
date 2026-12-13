@@ -112,7 +112,10 @@ export const CASES = [
         env: FLAG,
         expect: 'native',
     },
-    // Everything below is the Node.js CLI's.
+    // Everything below is the Node.js CLI's. The front verifies the engines beside the project inspection, so in the
+    // cases it hands off after that (no project here; unsorted prefixes and the manifest's flag below), the state
+    // comparison checks that it wrote no verification record before handing off.
+    { name: 'check outside a project', fixture: null, args: ['check', '--json'], env: FLAG, expect: 'node' },
     {
         name: 'check unsorted owned prefixes',
         prepare: (project) =>

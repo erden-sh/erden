@@ -1,0 +1,11 @@
+{
+    "schemaVersion": 1,
+    "canonicalIri": "https://example.invalid/erden/query-corpus/formats",
+    "alias": "@example/query-corpus-formats",
+    "ownedIriPrefixes": ["https://example.invalid/erden/query-corpus/formats#"],
+    "outsideProfile": "report",
+    "title": "Query corpus: Turtle, RDF/XML and JSON-LD sources together",
+    "sources": {
+        "ontology": ["ontology.ttl", "people.rdf", "Extra.OWL", "data.jsonld", "dir"]
+    }
+}

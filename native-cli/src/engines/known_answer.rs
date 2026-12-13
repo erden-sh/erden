@@ -1,0 +1,335 @@
+//! The engines' known-answer tests as the CLI's resolvers run them (`knownAnswer` in
+//! reasoner/distribution/src/index.js and shacl/distribution/src/index.js), for the commands whose answer includes one:
+//! `doctor` (both engines) and `init` (the reasoner, through the toolchain inspection of the lock).
+//!
+//! Where the CLI's resolvers and the packages they resolve are depends on the Node.js CLI a hand-off would run
+//! (src/node.rs): a checkout's `bin.js` imports them through each package's `node_modules`, and a release's single
+//! executable reads them under `<root>/lib/node_modules` (release/lib/bundle.mjs). The front answers only when those
+//! are the very engine packages it verifies to their pins (`super::verified`); the pinned binary's answer is then
+//! itself pinned byte for byte, and the front spawns it and holds it to that.
+
+use std::fs;
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+use sha2::{Digest, Sha256};
+
+use crate::generated::engines::{REASONER_PACKAGE, SHACL_PACKAGE};
+use crate::generated::known_answers::KnownAnswer;
+use crate::hex;
+use crate::node::Located;
+
+/// The resolver packages of the two engines and the platform packages they resolve, each by its real path.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Resolved {
+    pub reasoner_distribution: PathBuf,
+    pub shacl_distribution: PathBuf,
+    pub reasoner_package: PathBuf,
+    pub shacl_package: PathBuf,
+}
+
+/// The package directory `name` resolves to from a module in `directory`, as Node.js finds it: the first
+/// `node_modules/<name>` with a package.json, from `directory` up (skipping node_modules directories); its real path.
+fn resolve_package(directory: &Path, name: &str) -> Option<PathBuf> {
+    let mut current = Some(directory);
+    while let Some(at) = current {
+        // Node.js does not look for node_modules inside a node_modules directory.
+        let candidate = at.join("node_modules").join(name);
+        if at.file_name().is_none_or(|own| own != "node_modules")
+            && candidate.join("package.json").is_file()
+        {
+            return fs::canonicalize(candidate).ok();
+        }
+        current = at.parent();
+    }
+    None
+}
+
+/// The platform packages each resolver resolves from its `src/index.js`.
+fn with_platform_packages(
+    reasoner_distribution: PathBuf,
+    shacl_distribution: PathBuf,
+) -> Option<Resolved> {
+    let reasoner_package =
+        resolve_package(&reasoner_distribution.join("src"), REASONER_PACKAGE.name)?;
+    let shacl_package = resolve_package(&shacl_distribution.join("src"), SHACL_PACKAGE.name)?;
+    Some(Resolved {
+        reasoner_distribution,
+        shacl_distribution,
+        reasoner_package,
+        shacl_package,
+    })
+}
+
+/// From a checkout's `apps/cli/dist/bin.js` (its real path): the modules that import the resolvers are found as
+/// Node.js finds them, apps/cli/dist → @erden/project → @erden/ontology → @erden/{reasoner,shacl}-distribution.
+pub fn resolved_from_script(script: &Path) -> Option<Resolved> {
+    if script.file_name()? != "bin.js" {
+        return None;
+    }
+    let project = resolve_package(script.parent()?, "@erden/project")?;
+    let ontology = resolve_package(&project.join("dist"), "@erden/ontology")?;
+    let ontology = ontology.join("dist");
+    let reasoner_distribution =
+        resolve_package(&ontology.join("reasoner"), "@erden/reasoner-distribution")?;
+    let shacl_distribution =
+        resolve_package(&ontology.join("shacl-engine"), "@erden/shacl-distribution")?;
+    with_platform_packages(reasoner_distribution, shacl_distribution)
+}
+
+/// From a release root: the bundled resolvers read themselves as `<root>/lib/node_modules/@erden/<resolver>/src`.
+pub fn resolved_from_release(root: &Path) -> Option<Resolved> {
+    let modules = root.join("lib/node_modules/@erden");
+    let reasoner_distribution = fs::canonicalize(modules.join("reasoner-distribution")).ok()?;
+    let shacl_distribution = fs::canonicalize(modules.join("shacl-distribution")).ok()?;
+    with_platform_packages(reasoner_distribution, shacl_distribution)
+}
+
+/// The resolvers and engine packages the Node.js CLI would use, when they are the engine packages the front verifies
+/// (`super::packages`); None otherwise.
+pub fn resolved() -> Option<Resolved> {
+    let resolved = match crate::node::located()? {
+        Located::Script(script) => resolved_from_script(&fs::canonicalize(script).ok()?)?,
+        Located::Release(root) => resolved_from_release(&root)?,
+    };
+    let [reasoner, shacl] = super::packages()?;
+    (fs::canonicalize(reasoner).ok()? == resolved.reasoner_package
+        && fs::canonicalize(shacl).ok()? == resolved.shacl_package)
+        .then_some(resolved)
+}
+
+/// The resolver's known-answer fixture is a regular file (not a link) with its pinned digest.
+pub fn fixture(distribution: &Path, answer: &KnownAnswer) -> Option<()> {
+    let path = distribution.join("fixtures/known-answer.request.json");
+    if !fs::symlink_metadata(&path).ok()?.file_type().is_file() {
+        return None;
+    }
+    let bytes = fs::read(&path).ok()?;
+    (format!("sha256:{}", hex(&Sha256::digest(&bytes))) == answer.fixture_sha256).then_some(())
+}
+
+/// What a bounded run of a child gave: its exit status and everything it wrote.
+pub struct Ran {
+    pub status: std::process::ExitStatus,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+}
+
+/// Runs `command` with `input` on its standard input and waits at most `limit` for it to exit with both output pipes
+/// closed. Past the deadline the child is killed and reaped and the run is None, as is any failure to spawn, write
+/// or read. Each pipe is drained by a thread of its own, so a child that fills one pipe while the front reads the
+/// other cannot stall the run, and a thread left blocked by a grandchild holding a pipe open is not waited for.
+pub fn run_bounded(mut command: Command, input: &[u8], limit: Duration) -> Option<Ran> {
+    let deadline = Instant::now() + limit;
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .ok()?;
+    let (stdin, stdout, stderr) = (child.stdin.take(), child.stdout.take(), child.stderr.take());
+    let (sender, receiver) = mpsc::channel::<(u8, Option<Vec<u8>>)>();
+    let input = input.to_vec();
+    let written = sender.clone();
+    std::thread::spawn(move || {
+        let ok = stdin.and_then(|mut pipe| pipe.write_all(&input).ok());
+        let _ = written.send((0, ok.map(|()| Vec::new())));
+    });
+    for (index, pipe) in [
+        (1u8, stdout.map(|p| Box::new(p) as Box<dyn Read + Send>)),
+        (2u8, stderr.map(|p| Box::new(p) as Box<dyn Read + Send>)),
+    ] {
+        let sender = sender.clone();
+        std::thread::spawn(move || {
+            let bytes = pipe.and_then(|mut pipe| {
+                let mut bytes = Vec::new();
+                pipe.read_to_end(&mut bytes).ok().map(|_| bytes)
+            });
+            let _ = sender.send((index, bytes));
+        });
+    }
+    drop(sender);
+    let mut parts: [Option<Option<Vec<u8>>>; 3] = [None, None, None];
+    let mut finished = || -> Option<()> {
+        while parts.iter().any(Option::is_none) {
+            let remaining = deadline.checked_duration_since(Instant::now())?;
+            let (index, bytes) = receiver.recv_timeout(remaining).ok()?;
+            parts[usize::from(index)] = Some(bytes);
+        }
+        Some(())
+    };
+    let drained = finished();
+    let status = drained.and_then(|()| {
+        loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break Some(status),
+                Ok(None) if Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+                _ => break None,
+            }
+        }
+    });
+    let Some(status) = status else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return None;
+    };
+    let [written, stdout, stderr] = parts;
+    written??;
+    Some(Ran {
+        status,
+        stdout: stdout??,
+        stderr: stderr??,
+    })
+}
+
+/// Spawns `binary` (the platform package's, by its real path) with the request on standard input: it answers the
+/// pinned bytes, with nothing on standard error and exit status 0, within half the resolver's timeout (10 s for the
+/// reasoner, 30 s for SHACL). Past that the engine is killed and the command handed off, so the CLI runs its own test
+/// to its own limit and reports what it finds; the front never reports a failed or slow engine itself.
+pub fn passes(package: &Path, binary: &str, answer: &KnownAnswer) -> Option<()> {
+    let binary = fs::canonicalize(package.join(binary)).ok()?;
+    let ran = run_bounded(
+        Command::new(&binary),
+        answer.request.as_bytes(),
+        Duration::from_millis(answer.timeout_milliseconds / 2),
+    )?;
+    (ran.status.success()
+        && ran.stderr.is_empty()
+        && ran.stdout.len() == answer.response_bytes
+        && format!("sha256:{}", hex(&Sha256::digest(&ran.stdout))) == answer.response_sha256)
+        .then_some(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::Path;
+
+    use std::process::Command;
+    use std::time::{Duration, Instant};
+
+    use super::{Resolved, resolved_from_release, resolved_from_script, run_bounded};
+
+    /// An engine that stalls with its pipes open is killed at the deadline, and so is one that closes its pipes and
+    /// keeps running; a prompt one answers.
+    #[test]
+    fn enforces_the_deadline() {
+        let limit = Duration::from_millis(300);
+        for script in [
+            "sleep 3",
+            "exec >&- 2>&-; sleep 3",
+            "cat >/dev/null; sleep 3 & wait",
+        ] {
+            let mut command = Command::new("/bin/sh");
+            command.args(["-c", script]);
+            let started = Instant::now();
+            assert!(
+                run_bounded(command, b"request", limit).is_none(),
+                "{script}"
+            );
+            assert!(started.elapsed() < Duration::from_secs(5), "{script}");
+        }
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", "cat; printf err >&2"]);
+        let ran = run_bounded(command, b"request", Duration::from_secs(10)).unwrap();
+        assert!(ran.status.success());
+        assert_eq!(
+            (ran.stdout.as_slice(), ran.stderr.as_slice()),
+            (&b"request"[..], &b"err"[..])
+        );
+    }
+
+    fn package(path: &Path) {
+        fs::create_dir_all(path).unwrap();
+        fs::write(path.join("package.json"), b"{}").unwrap();
+    }
+
+    /// A checkout resolves through each package's node_modules (pnpm's links), a release under lib/node_modules.
+    #[test]
+    fn resolves_as_node_does() {
+        let base =
+            std::env::temp_dir().join(format!("erden-front-known-answer-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let checkout = base.join("checkout");
+        for path in [
+            "packages/project",
+            "packages/ontology",
+            "reasoner/distribution",
+            "shacl/distribution",
+        ] {
+            package(&checkout.join(path));
+        }
+        package(&checkout.join("reasoner/linux-x64-gnu"));
+        package(&checkout.join("shacl/linux-x64-gnu"));
+        let link = |from: &str, name: &str, to: &str| {
+            let at = checkout.join(from).join("node_modules").join(name);
+            fs::create_dir_all(at.parent().unwrap()).unwrap();
+            std::os::unix::fs::symlink(checkout.join(to), at).unwrap();
+        };
+        link("apps/cli", "@erden/project", "packages/project");
+        link("packages/project", "@erden/ontology", "packages/ontology");
+        link(
+            "packages/ontology",
+            "@erden/reasoner-distribution",
+            "reasoner/distribution",
+        );
+        link(
+            "packages/ontology",
+            "@erden/shacl-distribution",
+            "shacl/distribution",
+        );
+        link(
+            "reasoner/distribution",
+            "@erden/reasoner-linux-x64-gnu",
+            "reasoner/linux-x64-gnu",
+        );
+        link(
+            "shacl/distribution",
+            "@erden/shacl-linux-x64-gnu",
+            "shacl/linux-x64-gnu",
+        );
+        fs::create_dir_all(checkout.join("apps/cli/dist")).unwrap();
+        let checkout = fs::canonicalize(&checkout).unwrap();
+        let expected = Resolved {
+            reasoner_distribution: checkout.join("reasoner/distribution"),
+            shacl_distribution: checkout.join("shacl/distribution"),
+            reasoner_package: checkout.join("reasoner/linux-x64-gnu"),
+            shacl_package: checkout.join("shacl/linux-x64-gnu"),
+        };
+        assert_eq!(
+            resolved_from_script(&checkout.join("apps/cli/dist/bin.js")),
+            Some(expected)
+        );
+        assert_eq!(
+            resolved_from_script(&checkout.join("apps/cli/dist/main.js")),
+            None
+        );
+
+        let root = base.join("release");
+        let modules = root.join("lib/node_modules/@erden");
+        for name in [
+            "reasoner-distribution",
+            "shacl-distribution",
+            "reasoner-linux-x64-gnu",
+            "shacl-linux-x64-gnu",
+        ] {
+            package(&modules.join(name));
+        }
+        let modules = fs::canonicalize(&modules).unwrap();
+        assert_eq!(
+            resolved_from_release(&root),
+            Some(Resolved {
+                reasoner_distribution: modules.join("reasoner-distribution"),
+                shacl_distribution: modules.join("shacl-distribution"),
+                reasoner_package: modules.join("reasoner-linux-x64-gnu"),
+                shacl_package: modules.join("shacl-linux-x64-gnu"),
+            })
+        );
+        fs::remove_dir_all(&base).unwrap();
+    }
+}

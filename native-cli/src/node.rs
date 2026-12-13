@@ -81,6 +81,41 @@ fn locate_from(executable: &Path) -> Option<NodeCli> {
     None
 }
 
+/// Where the Node.js CLI that a hand-off would run is, for a command whose answer depends on the modules it would
+/// load (the engine resolvers): a checkout's entry script, or the root of the release whose single executable it is.
+#[cfg_attr(
+    not(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu")),
+    allow(dead_code)
+)]
+pub enum Located {
+    /// `node <script>`.
+    Script(PathBuf),
+    /// `<root>/lib/erden-node`, beside this front's `<root>/bin/erden`.
+    Release(PathBuf),
+}
+
+/// The Node.js CLI as [`Located`]; None when it was not found, or when `ERDEN_NODE_CLI` names a single executable other
+/// than this front's release's own.
+#[cfg_attr(
+    not(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu")),
+    allow(dead_code)
+)]
+pub fn located() -> Option<Located> {
+    match locate().ok()? {
+        NodeCli::Script(script) => Some(Located::Script(script)),
+        NodeCli::Executable(path) => {
+            let executable = std::fs::canonicalize(std::env::current_exe().ok()?).ok()?;
+            let root = crate::installation::release_root(
+                &executable,
+                cfg!(windows),
+                cfg!(any(windows, target_os = "macos")),
+            )?;
+            (path == crate::installation::release_node(root, cfg!(windows)))
+                .then(|| Located::Release(root.to_path_buf()))
+        }
+    }
+}
+
 fn command(cli: &NodeCli, arguments: &[OsString]) -> Command {
     let mut command = match cli {
         NodeCli::Script(path) => {

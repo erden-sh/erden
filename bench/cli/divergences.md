@@ -13,4 +13,5 @@ case that is identical, or a heading that names no case, fails it. Keep the list
 What differs, and why. Agreed in <PR or issue>. Removed when <condition>.
 -->
 
-There are no deliberate divergences.
+There are no deliberate divergences. Where the native query engine differs from the Node.js CLI's outside every case,
+and why: native-query/DIVERGENCES.md.

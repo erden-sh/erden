@@ -1,0 +1,8 @@
+{
+    "results": [
+        {
+            "outcome": "complete",
+            "text": "{\"head\":{\"vars\":[\"zoned\",\"offset\",\"local\",\"cast\"]},\"results\":{\"bindings\":[{\"zoned\":{\"type\":\"literal\",\"value\":\"2023-03-10T12:30:01Z\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#dateTime\"},\"local\":{\"type\":\"literal\",\"value\":\"2023-03-10T12:30:01\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#dateTime\"}}]}}"
+        }
+    ]
+}

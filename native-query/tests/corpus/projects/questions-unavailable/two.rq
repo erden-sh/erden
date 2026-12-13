@@ -1,0 +1,5 @@
+# @ask Which predicates are used?
+# @expect rows == 1
+# @from requirements.md#two
+# @regime asserted
+SELECT DISTINCT ?p WHERE { ?s ?p ?o }

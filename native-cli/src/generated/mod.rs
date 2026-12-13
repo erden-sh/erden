@@ -7,9 +7,15 @@
 
 pub mod check_report;
 pub mod check_text;
+pub mod completions;
+pub mod doctor;
 pub mod engines;
 pub mod flags;
 pub mod help;
+pub mod init;
+pub mod known_answers;
+pub mod lint;
 pub mod lock;
+pub mod query;
 pub mod recovery;
 pub mod telemetry;

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, posix, win32 } from 'node:path';
 
@@ -252,6 +252,39 @@ describe('QueryProject', () => {
                 posix.join(unixRoot, 'home', '.cache', 'erden', 'entailments', 'v1'),
             );
         }
+    });
+
+    it('reasons again over a kept entry whose provenance is not the current reasoner and profile', async () => {
+        const root = writeProject({ 'ontology.ttl': ONTOLOGY });
+        const directory = join(tempRoot(), 'cache');
+        const cache = makeNodeEntailmentCache(directory);
+        const reasoner = counting(nodeReasonerService);
+        const first = await prepare(root, {}, queryService(cache, reasoner.service));
+        expect(first.entailment).toMatchObject({ cached: false });
+        const [name] = readdirSync(directory).filter((item) => item.endsWith('.json'));
+        const file = join(directory, name as string);
+        const kept = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
+        const reasonerField = kept.reasoner as Record<string, unknown>;
+        const profileField = kept.profile as Record<string, unknown>;
+        const forged = [
+            { ...kept, reasoner: { ...reasonerField, version: '0.0.1' } },
+            { ...kept, reasoner: { ...reasonerField, calculusDigest: `sha256:${'0'.repeat(64)}` } },
+            { ...kept, reasoner: { ...reasonerField, name: 'another-reasoner' } },
+            { ...kept, profile: { ...profileField, id: 'another-profile' } },
+            { ...kept, profile: { ...profileField, digest: `sha256:${'0'.repeat(64)}` } },
+            { ...kept, inputDigest: 'forged' },
+            { ...kept, certificateDigest: 'forged' },
+        ];
+        for (const [index, entry] of forged.entries()) {
+            writeFileSync(file, JSON.stringify(entry));
+            const again = await prepare(root, {}, queryService(cache, reasoner.service));
+            expect(again.entailment).toMatchObject({ cached: false });
+            expect(reasoner.calls()).toBe(index + 2);
+        }
+        writeFileSync(file, JSON.stringify(kept));
+        const reused = await prepare(root, {}, queryService(cache, reasoner.service));
+        expect(reused.entailment).toMatchObject({ cached: true });
+        expect(reasoner.calls()).toBe(forged.length + 1);
     });
 
     it('answers from the sources that parse and names each one that does not', async () => {

@@ -1,0 +1,4 @@
+{
+    "exit": 0,
+    "stdout": "?f\t?name\t?callee\n<https://example.invalid/erden/latency-gate/pass#checkToken>\t\"checkToken\"\t\n<https://example.invalid/erden/latency-gate/pass#login>\t\"login\"\t<https://example.invalid/erden/latency-gate/pass#checkToken>\n"
+}

@@ -7,6 +7,9 @@
 //! - `help`, `--help`, `-h`, or no arguments: the CLI help;
 //! - `check --json` with the `nativeGate` future flag on (its default), and `check-native --json`, for the projects the
 //!   native gate checks (linux x64, glibc): the native gate's report, in process.
+//! - `query [project-dir] --file <path>` and `query [project-dir] --questions`, for the projects native-query reads
+//!   (linux x64, glibc): the answer, from the asserted dataset or the entailment cache, run by the front's own
+//!   executable as the query worker.
 //!
 //! Around the commands it answers it runs the CLI's telemetry and update-notice session (src/session.rs), as the
 //! Node.js CLI does around every command.
@@ -70,6 +73,13 @@ fn write(answer: &Answer) -> i32 {
 fn main() {
     let started = std::time::Instant::now();
     let arguments: Vec<OsString> = std::env::args_os().skip(1).collect();
+    // The front started as `erden query`'s worker (src/commands/query/local.rs runs its own executable so): it serves
+    // one batch of queries on its standard input and output, before anything else, with no session. Only a launch
+    // with the worker's token counts; the argument typed by hand is the Node.js CLI's unknown command.
+    #[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
+    if erden_query::worker::launched_as_worker(&arguments) {
+        std::process::exit(erden_query::worker::serve());
+    }
     let Outcome::Answered(answer) = commands::dispatch(&arguments) else {
         std::process::exit(node::run(&arguments));
     };

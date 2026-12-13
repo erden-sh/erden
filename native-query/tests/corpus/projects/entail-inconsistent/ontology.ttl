@@ -1,0 +1,10 @@
+@prefix e: <https://example.invalid/erden/query-corpus/entail-inconsistent#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+<https://example.invalid/erden/query-corpus/entail-inconsistent> a owl:Ontology .
+
+e:Cat a owl:Class .
+e:Dog a owl:Class ; owl:disjointWith e:Cat .
+e:Puppy a owl:Class ; rdfs:subClassOf e:Dog .
+e:odd a e:Cat , e:Puppy .

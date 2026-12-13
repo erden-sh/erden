@@ -1,0 +1,12 @@
+@prefix e: <https://example.invalid/erden/query-corpus/entail-refused#> .
+@prefix owl: <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+<https://example.invalid/erden/query-corpus/entail-refused> a owl:Ontology .
+
+e:A a owl:Class .
+e:B a owl:Class ; rdfs:subClassOf e:A .
+e:C a owl:Class .
+e:D a owl:Class ; owl:unionOf ( e:A e:C ) .
+e:E a owl:Class ; owl:complementOf e:A .
+e:x a e:B .
