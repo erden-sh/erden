@@ -1,0 +1,5 @@
+# @ask     Which functions are there?
+# @expect  rows >= 4
+# @from    a wrong count.
+PREFIX gate: <https://example.invalid/erden/latency-gate/pass#>
+SELECT DISTINCT ?f WHERE { ?f a gate:Function . }
