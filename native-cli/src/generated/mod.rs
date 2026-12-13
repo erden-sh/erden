@@ -10,4 +10,5 @@ pub mod flags;
 pub mod help;
 pub mod lock;
 pub mod recovery;
+pub mod store;
 pub mod telemetry;
