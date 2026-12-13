@@ -26,3 +26,7 @@ demo:ambiguousObservation ev:sourcePath "docs/a.md" ; ev:sourceRoot "default" , 
 demo:namedObservation ev:sourcePath "a.md" ; ev:sourceRoot "docs" .
 demo:other prov:wasGeneratedBy demo:namedObservation , demo:missingObservation .
 demo:twinObservation ev:sourcePath "docs/a.md" , "docs/a.md"@en .
+
+# Observations ordered by UTF-16 code units, as the check orders them: U+10000 sorts before U+FF21.
+<https://example.invalid/obs/Ａ> ev:sourcePath "../bad" .
+<https://example.invalid/obs/𐀀> ev:sourcePath "../bad" .

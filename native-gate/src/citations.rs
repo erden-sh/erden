@@ -13,7 +13,7 @@ use std::process::Command;
 
 use serde_json::{Value, json};
 
-use crate::canonical::cmp_utf16;
+use crate::canonical::{Utf16, cmp_utf16};
 use crate::turtle::{Object, Triple};
 
 const EVIDENCE: &str = "https://erden.sh/o/erden/evidence#";
@@ -182,10 +182,12 @@ pub fn validate(
     roots: &BTreeMap<String, String>,
 ) -> Citations {
     let source_path = format!("{EVIDENCE}sourcePath");
-    let observations: BTreeSet<&str> = asserted
+    // In the check's order, which numbers their fallback paths.
+    let observations: BTreeSet<Utf16<&str>> = asserted
         .iter()
         .filter(|triple| triple.predicate == source_path)
         .filter_map(subject_iri)
+        .map(Utf16)
         .collect();
     // subject -> predicate -> distinct objects, as RDF terms: a literal and a language-tagged
     // literal with the same text are two statements, as in the check's store.
@@ -221,14 +223,14 @@ pub fn validate(
                     .collect()
             })
             .unwrap_or_default();
-        found.sort();
+        found.sort_by(|left, right| cmp_utf16(left, right));
         found
     };
     let mut citations = Vec::new();
     let mut warnings = Vec::new();
     let mut conforms = true;
     let mut warned = 0;
-    for (citation_index, observation) in observations.iter().enumerate() {
+    for (citation_index, Utf16(observation)) in observations.iter().enumerate() {
         let mut diagnostics: Vec<(String, Vec<String>)> = Vec::new();
         // The check's `singularValue`: the distinct texts, one or none.
         let mut singular = |subject: &str, predicate: &str| -> Option<String> {

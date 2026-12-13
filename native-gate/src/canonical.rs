@@ -115,6 +115,24 @@ pub fn push_string(out: &mut String, text: &str) {
     out.push('"');
 }
 
+/// A string ordered as JavaScript orders strings (`<`, a default `sort`): by UTF-16 code units.
+/// A map or set whose order reaches a report is keyed by this, never by Rust's code-point order,
+/// which differs where a character above U+FFFF meets one in U+E000..U+FFFF.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Utf16<T>(pub T);
+
+impl<T: AsRef<str> + Eq> Ord for Utf16<T> {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        cmp_utf16(self.0.as_ref(), other.0.as_ref())
+    }
+}
+
+impl<T: AsRef<str> + Eq> PartialOrd for Utf16<T> {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
 /// JavaScript `<` on strings: unsigned UTF-16 code units.
 pub fn cmp_utf16(left: &str, right: &str) -> std::cmp::Ordering {
     // UTF-8 byte order and UTF-16 code-unit order agree on ASCII.

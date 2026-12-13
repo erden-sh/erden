@@ -10,7 +10,9 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
-use crate::canonical::{canonical, canonical_sha256, cmp_utf16, sha256_hex, sha256_prefixed};
+use crate::canonical::{
+    Utf16, canonical, canonical_sha256, cmp_utf16, sha256_hex, sha256_prefixed,
+};
 use crate::prov::{self, Prov};
 use crate::turtle::{Object, RDF_TYPE, Triple, graph_hash, ntriples, parse};
 
@@ -3159,7 +3161,7 @@ fn located_diagnostics(input: &Inconsistent<'_>) -> Result<Vec<Value>, Refusal> 
         .map(Vec::as_slice)
         .unwrap_or_default();
     // axiom id -> statement key -> files asserting it
-    let mut roots: HashMap<&str, BTreeMap<String, BTreeSet<&str>>> = HashMap::new();
+    let mut roots: HashMap<&str, BTreeMap<String, BTreeSet<Utf16<&str>>>> = HashMap::new();
     for ((triple, id), file) in input
         .ontology
         .iter()
@@ -3171,7 +3173,7 @@ fn located_diagnostics(input: &Inconsistent<'_>) -> Result<Vec<Value>, Refusal> 
                 .or_default()
                 .entry(quad_key(triple))
                 .or_default()
-                .insert(file);
+                .insert(Utf16(file));
         }
     }
     let mut located: HashMap<&str, HashMap<String, crate::turtle::Position>> = HashMap::new();
@@ -3193,7 +3195,8 @@ fn located_diagnostics(input: &Inconsistent<'_>) -> Result<Vec<Value>, Refusal> 
                 continue;
             };
             for (key, files) in statements {
-                let Some(chosen) = files.iter().next().copied() else {
+                // The first file in the check's order.
+                let Some(Utf16(chosen)) = files.iter().next().copied() else {
                     continue;
                 };
                 if !located.contains_key(chosen) {
@@ -4070,14 +4073,16 @@ fn unreasoned_section(
         return Ok(None);
     }
     // statement key -> (triple, group, construct, files)
-    let mut findings: BTreeMap<String, (&Triple, &str, &str, BTreeSet<&str>)> = BTreeMap::new();
+    // In the check's order: the first 20 of a group are its examples.
+    let mut findings: BTreeMap<Utf16<String>, (&Triple, &str, &str, BTreeSet<Utf16<&str>>)> =
+        BTreeMap::new();
     for (triple, file) in triples.iter().zip(files) {
         if let Some((group, construct)) = crate::axiom::reported(triple) {
             findings
-                .entry(quad_key(triple))
+                .entry(Utf16(quad_key(triple)))
                 .or_insert_with(|| (triple, group, construct, BTreeSet::new()))
                 .3
-                .insert(file);
+                .insert(Utf16(file));
         }
     }
     if findings.is_empty() {
@@ -4106,12 +4111,10 @@ fn unreasoned_section(
     let mut located: HashMap<&str, HashMap<String, crate::turtle::Position>> = HashMap::new();
     let mut groups: BTreeMap<String, Vec<Value>> = BTreeMap::new();
     let mut imports: Vec<(String, Value)> = Vec::new();
-    fn sorted_files<'f>(set: &BTreeSet<&'f str>) -> Vec<&'f str> {
-        let mut list: Vec<&str> = set.iter().copied().collect();
-        list.sort_by(|left, right| cmp_utf16(left, right));
-        list
+    fn sorted_files<'f>(set: &BTreeSet<Utf16<&'f str>>) -> Vec<&'f str> {
+        set.iter().map(|Utf16(file)| *file).collect()
     }
-    for (key, (triple, group, construct, asserting)) in &findings {
+    for (Utf16(key), (triple, group, construct, asserting)) in &findings {
         let subject = term_iri(&triple.subject).unwrap_or_default();
         let object = explained_term(&triple.object)
             .ok_or_else(|| Refusal::closed("this gate does not explain this unreasoned statement"))?;
@@ -4158,7 +4161,7 @@ fn unreasoned_section(
         });
         let examples = groups.entry(format!("{group}\u{0}{construct}")).or_default();
         if examples.len() < 20 {
-            let chosen = asserting.iter().next().copied().unwrap_or_default();
+            let chosen = asserting.iter().next().map_or("", |Utf16(file)| *file);
             if !located.contains_key(chosen) {
                 let file = project
                     .ontology_files
@@ -4234,7 +4237,7 @@ fn unreasoned_section(
             })
         })
         .collect();
-    imports.sort_by(|left, right| left.0.cmp(&right.0));
+    imports.sort_by(|left, right| cmp_utf16(&left.0, &right.0));
     Ok(Some(json!({
         "rules": {
             "id": "erden.profile-partition/v3",
@@ -4255,14 +4258,15 @@ fn undeclared_section(
     kinds: &HashMap<String, String>,
 ) -> Result<(Option<Value>, Vec<Value>), Refusal> {
     // property -> statement key -> files asserting it
-    let mut uses: BTreeMap<&str, BTreeMap<String, BTreeSet<&str>>> = BTreeMap::new();
+    let mut uses: BTreeMap<Utf16<&str>, BTreeMap<Utf16<String>, BTreeSet<Utf16<&str>>>> =
+        BTreeMap::new();
     for (triple, file) in triples.iter().zip(files) {
         if crate::axiom::undeclared(triple, kinds) {
-            uses.entry(triple.predicate.as_str())
+            uses.entry(Utf16(triple.predicate.as_str()))
                 .or_default()
-                .entry(quad_key(triple))
+                .entry(Utf16(quad_key(triple)))
                 .or_default()
-                .insert(file);
+                .insert(Utf16(file));
         }
     }
     if uses.is_empty() {
@@ -4271,16 +4275,18 @@ fn undeclared_section(
     let mut located: HashMap<&str, HashMap<String, crate::turtle::Position>> = HashMap::new();
     let mut items = Vec::new();
     let mut warnings = Vec::new();
-    for (property, statements) in &uses {
-        let mut all: Vec<&str> = statements.values().flatten().copied().collect();
-        all.sort_by(|left, right| cmp_utf16(left, right));
+    for (Utf16(property), statements) in &uses {
+        let mut all: Vec<Utf16<&str>> = statements.values().flatten().copied().collect();
+        all.sort();
         all.dedup();
-        let (first_key, first_files) = statements.iter().next().expect("one statement");
-        // Code-point order; the files that assert the first statement, the preferred one first.
-        let preferred = all.iter().min().copied();
+        let (Utf16(first_key), first_files) = statements.iter().next().expect("one statement");
+        // The check's order; the files that assert the first statement, the preferred one first.
+        let preferred = all.first().copied();
+        let all: Vec<&str> = all.iter().map(|Utf16(file)| *file).collect();
         let chosen = preferred
             .filter(|file| first_files.contains(file))
             .or_else(|| first_files.iter().next().copied())
+            .map(|Utf16(file)| file)
             .ok_or_else(|| Refusal::closed("an undeclared statement has no file"))?;
         if !located.contains_key(chosen) {
             let file = project

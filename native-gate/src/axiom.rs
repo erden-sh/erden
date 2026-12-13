@@ -505,7 +505,13 @@ impl Axiom {
                 iri(&triple.object, "an equivalent or disjoint class")?,
             ];
             // The check orders the classes by their expression key, the JSON of a named class.
-            classes.sort_by_key(|iri| serde_json::to_string(iri).unwrap_or_default());
+            // JavaScript order (UTF-16 code units), as everywhere the check sorts strings.
+            classes.sort_by(|left, right| {
+                crate::canonical::cmp_utf16(
+                    &serde_json::to_string(left).unwrap_or_default(),
+                    &serde_json::to_string(right).unwrap_or_default(),
+                )
+            });
             return Ok(Self::ClassRelation {
                 kind: if predicate == OWL_EQUIVALENT_CLASS {
                     "EquivalentClasses"
