@@ -451,5 +451,52 @@
                 }
             ]
         }
+    ],
+    "entailment": [
+        {
+            "name": "pass-default",
+            "project": "pass",
+            "regime": "default"
+        },
+        {
+            "name": "pass-entailed",
+            "project": "pass",
+            "regime": "entailed"
+        },
+        {
+            "name": "pass-asserted",
+            "project": "pass",
+            "regime": "asserted"
+        },
+        {
+            "name": "multi-default",
+            "project": "multi",
+            "regime": "default"
+        },
+        {
+            "name": "blanks-default",
+            "project": "entail-blanks",
+            "regime": "default"
+        },
+        {
+            "name": "report-default",
+            "project": "entail-report",
+            "regime": "default"
+        },
+        {
+            "name": "refused-entailed",
+            "project": "entail-refused",
+            "regime": "entailed"
+        },
+        {
+            "name": "inconsistent-default",
+            "project": "entail-inconsistent",
+            "regime": "default"
+        },
+        {
+            "name": "inconsistent-entailed",
+            "project": "entail-inconsistent",
+            "regime": "entailed"
+        }
     ]
 }

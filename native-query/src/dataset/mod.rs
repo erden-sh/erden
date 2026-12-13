@@ -7,6 +7,7 @@
 //! (UTF-16 code units); the declared graph holds every entry, each source's graph the entries it asserts. At the
 //! engine boundary a blank-node label becomes `b` plus the hex SHA-256 of the assembled label.
 
+pub mod entailment;
 pub mod project;
 pub mod term;
 pub mod turtle;
@@ -44,6 +45,34 @@ pub struct Dataset {
     pub source_graphs: Vec<String>,
     /// `quadCounts.declared`: the distinct asserted statements.
     pub declared: usize,
+    /// `quadCounts.inferred`: the inferred statements in the dataset (the entailed regime only).
+    pub inferred: usize,
+}
+
+impl Dataset {
+    /// Adds the inferred graph: `ntriples` as the entailment cache holds them (`localQueryNQuads` in
+    /// packages/ontology/src/local-query/dataset.ts), and the statement count the entry records.
+    pub fn add_inferred(&mut self, ntriples: &str, statements: usize) -> Result<(), Refusal> {
+        for line in ntriples.split('\n') {
+            if line.is_empty() {
+                continue;
+            }
+            // The Node.js CLI throws here; the caller runs it to report that.
+            let Some(statement) = line.strip_suffix(" .") else {
+                return Err(Refusal("an inferred line is not one N-Triples statement".into()));
+            };
+            self.nquads.push_str(statement);
+            self.nquads.push_str(" <");
+            self.nquads.push_str(INFERRED_GRAPH);
+            self.nquads.push_str("> .\n");
+        }
+        self.default_graph = vec![DECLARED_GRAPH.to_owned(), INFERRED_GRAPH.to_owned()];
+        let mut named_graphs = self.default_graph.clone();
+        named_graphs.extend(self.source_graphs.iter().cloned());
+        self.named_graphs = named_graphs;
+        self.inferred = statements;
+        Ok(())
+    }
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -142,6 +171,7 @@ pub fn assemble(sources: &[Source]) -> Result<Dataset, Refusal> {
         named_graphs,
         source_graphs,
         declared: provenance.len(),
+        inferred: 0,
     })
 }
 

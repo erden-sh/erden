@@ -82,7 +82,12 @@ pub enum Outcome {
 
 /// The worker's seed: the lowercase hex SHA-256 of the N-Quads.
 pub fn seed_hex(nquads: &str) -> String {
-    let digest = Sha256::digest(nquads.as_bytes());
+    seed_hex_bytes(nquads.as_bytes())
+}
+
+/// The lowercase hex SHA-256 of `bytes`.
+pub fn seed_hex_bytes(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
     let mut hex = String::with_capacity(64);
     for byte in digest {
         hex.push_str(&format!("{byte:02x}"));

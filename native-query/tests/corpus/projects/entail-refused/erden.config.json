@@ -1,0 +1,10 @@
+{
+    "schemaVersion": 1,
+    "canonicalIri": "https://example.invalid/erden/query-corpus/entail-refused",
+    "alias": "@example/query-corpus-entail-refused",
+    "ownedIriPrefixes": ["https://example.invalid/erden/query-corpus/entail-refused#"],
+    "title": "Query corpus: statements outside the reasoner's profile, refused",
+    "sources": {
+        "ontology": ["ontology.ttl"]
+    }
+}

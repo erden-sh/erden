@@ -22,6 +22,23 @@ pub struct PreparedProject {
     /// The manifest, relative to the project root.
     pub manifest_file: String,
     pub dataset: Dataset,
+    /// The manifest's `ownedIriPrefixes`, in order.
+    pub owned_iri_prefixes: Vec<String>,
+    /// The manifest's `outsideProfile` is `report` (otherwise the policy is `refuse`).
+    pub outside_profile_report: bool,
+    /// The ontology sources in assembly order, as the entailment cache key names them.
+    pub sources: Vec<SourceDescriptor>,
+}
+
+/// What the entailment cache key reads of one source descriptor besides the project's own fields.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SourceDescriptor {
+    pub id: String,
+    /// The absolute path the Node.js CLI reads the source from.
+    pub locator: String,
+    pub media_type: String,
+    /// `sha256:` and the hex SHA-256 of the file's bytes.
+    pub content_digest: String,
 }
 
 const MANIFEST: &str = "erden.config.json";
@@ -130,7 +147,23 @@ pub fn prepare_asserted(root: &Path) -> Result<PreparedProject, Refusal> {
         return refuse("the manifest has no ontology sources");
     }
 
+    let owned_iri_prefixes = match manifest.get("ownedIriPrefixes") {
+        Some(Value::Array(items)) => items
+            .iter()
+            .map(|item| item.as_str().map(str::to_owned))
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(|| Refusal("an owned IRI prefix is not a string".into()))?,
+        _ => return refuse("the manifest has no owned IRI prefixes"),
+    };
+    let outside_profile_report = match manifest.get("outsideProfile") {
+        None => false,
+        Some(Value::String(policy)) if policy == "report" => true,
+        Some(Value::String(policy)) if policy == "refuse" => false,
+        Some(_) => return refuse("the manifest's outsideProfile is outside the native slice"),
+    };
+
     let mut sources = Vec::new();
+    let mut descriptors = Vec::new();
     for (index, entry) in entries.iter().enumerate() {
         let Some(entry) = entry.as_str() else {
             return refuse("an ontology source is not a string");
@@ -146,7 +179,10 @@ pub fn prepare_asserted(root: &Path) -> Result<PreparedProject, Refusal> {
                 _ => return refuse(format!("{entry}: only Turtle and N-Triples are read natively")),
             };
             // The descriptor's media type comes from the suffix, which agrees with the extension here.
-            sources.push(read_source(&locator, id, syntax, canonical_iri)?);
+            let media_type = if syntax == Syntax::Turtle { "text/turtle" } else { "application/n-triples" };
+            let (source, descriptor) = read_source(&locator, id, syntax, canonical_iri, media_type)?;
+            sources.push(source);
+            descriptors.push(descriptor);
         } else {
             let listing = fs::read_dir(&locator).map_err(|error| Refusal(format!("{entry}: {error}")))?;
             let mut members: Vec<PathBuf> = Vec::new();
@@ -169,16 +205,40 @@ pub fn prepare_asserted(root: &Path) -> Result<PreparedProject, Refusal> {
                     return refuse("a file name is not UTF-8");
                 };
                 let id = format!("{id}:{}", name.replace('\\', "/"));
-                sources.push(read_source(&member, id, Syntax::Turtle, canonical_iri)?);
+                let (source, descriptor) = read_source(&member, id, Syntax::Turtle, canonical_iri, "text/turtle")?;
+                sources.push(source);
+                descriptors.push(descriptor);
             }
         }
     }
     let dataset = assemble(&sources)?;
-    Ok(PreparedProject { canonical_iri: canonical_iri.to_owned(), manifest_file: MANIFEST.to_owned(), dataset })
+    Ok(PreparedProject {
+        canonical_iri: canonical_iri.to_owned(),
+        manifest_file: MANIFEST.to_owned(),
+        dataset,
+        owned_iri_prefixes,
+        outside_profile_report,
+        sources: descriptors,
+    })
 }
 
-fn read_source(path: &Path, id: String, syntax: Syntax, base_iri: &str) -> Result<Source, Refusal> {
+fn read_source(
+    path: &Path,
+    id: String,
+    syntax: Syntax,
+    base_iri: &str,
+    media_type: &str,
+) -> Result<(Source, SourceDescriptor), Refusal> {
     regular_file(path)?;
     let bytes = fs::read(path).map_err(|error| Refusal(format!("{}: {error}", path.display())))?;
-    Ok(Source { id, syntax, base_iri: base_iri.to_owned(), text: decode(bytes, path)? })
+    let Some(locator) = path.to_str() else {
+        return refuse("a source path is not UTF-8");
+    };
+    let descriptor = SourceDescriptor {
+        id: id.clone(),
+        locator: locator.to_owned(),
+        media_type: media_type.to_owned(),
+        content_digest: format!("sha256:{}", crate::engine::seed_hex_bytes(&bytes)),
+    };
+    Ok((Source { id, syntax, base_iri: base_iri.to_owned(), text: decode(bytes, path)? }, descriptor))
 }

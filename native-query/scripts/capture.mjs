@@ -44,14 +44,8 @@ const LARGE_DATASET_BYTES = 256 * 1024;
 const GOLDENS = join(CRATE, 'tests/goldens');
 const BIN = join(REPO, 'apps/cli/dist/bin.js');
 
-const effectDirectory = realpathSync(join(REPO, 'packages/project/node_modules/effect'));
-const { Effect } = await import(pathToFileURL(join(effectDirectory, 'dist/index.js')).href);
-const { nodeQueryProjectService } = await import(pathToFileURL(join(REPO, 'packages/project/dist/index.js')).href);
-const { runLocalQuery, runLocalQueries } = await import(
-    pathToFileURL(join(REPO, 'packages/ontology/dist/local-query/index.js')).href
-);
-
-const corpus = JSON.parse(readFileSync(join(CORPUS, 'corpus.json'), 'utf8'));
+// Everything the Node.js modules read from the environment points into the scratch directory, before they load: the
+// query service resolves its entailment cache directory when it is created.
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'erden-query-capture-')));
 const environment = {
     PATH: process.env.PATH ?? '/usr/bin:/bin',
@@ -63,6 +57,24 @@ const environment = {
     ERDEN_NO_UPDATE_NOTIFIER: '1',
     DO_NOT_TRACK: '1',
 };
+for (const [name, value] of Object.entries(environment)) {
+    process.env[name] = value;
+}
+const ENTAILMENT_CACHE = join(scratch, 'cache', 'erden', 'entailments', 'v1');
+/** Entailment cases are captured at this path: the cache key names each source by its absolute path. */
+const ENTAILMENT_ROOT = '/tmp/erden-query-entailment';
+
+const effectDirectory = realpathSync(join(REPO, 'packages/project/node_modules/effect'));
+const { Effect } = await import(pathToFileURL(join(effectDirectory, 'dist/index.js')).href);
+const { nodeCurrentToolchainService } = await import(
+    pathToFileURL(join(REPO, 'packages/contracts/dist/index.js')).href
+);
+const { nodeQueryProjectService } = await import(pathToFileURL(join(REPO, 'packages/project/dist/index.js')).href);
+const { runLocalQuery, runLocalQueries } = await import(
+    pathToFileURL(join(REPO, 'packages/ontology/dist/local-query/index.js')).href
+);
+
+const corpus = JSON.parse(readFileSync(join(CORPUS, 'corpus.json'), 'utf8'));
 
 /** The same text the harness builds (src/harness.rs, `query_text`). */
 function queryText(spec) {
@@ -82,9 +94,10 @@ function queryText(spec) {
     throw new Error(`unknown generated query ${kind}`);
 }
 
-/** A corpus project in the scratch directory, with the modes the CLI requires. */
-function scratchProject(name) {
-    const target = join(scratch, 'projects', name);
+/** A corpus project in the scratch directory (or under `parent`), with the modes the CLI requires. */
+function scratchProject(name, parent = join(scratch, 'projects')) {
+    const target = join(parent, name);
+    rmSync(target, { recursive: true, force: true });
     cpSync(join(CORPUS, 'projects', name), target, { recursive: true });
     (function fix(path) {
         if (statSync(path).isDirectory()) {
@@ -102,6 +115,24 @@ function scratchProject(name) {
 function write(path, text) {
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, text, { mode: 0o644 });
+}
+
+/** The fields of a prepared query that native-query's `PreparedQuery::summary` gives. */
+function preparedSummary(prepared) {
+    return {
+        canonicalIri: prepared.canonicalIri,
+        manifestFile: prepared.manifestFile,
+        regime: prepared.regime,
+        entailment: prepared.entailment,
+        entailedUnavailable: prepared.entailedUnavailable,
+        reasons: prepared.reasons,
+        dataset: {
+            defaultGraph: prepared.dataset.defaultGraph,
+            namedGraphs: prepared.dataset.namedGraphs,
+            sourceGraphs: prepared.dataset.sourceGraphs,
+            quadCounts: prepared.dataset.quadCounts,
+        },
+    };
 }
 
 function json(value) {
@@ -234,6 +265,43 @@ try {
         write(join(GOLDENS, 'engine', `${item.name}.json`), json({ results: results.map(resultJson) }));
         process.stdout.write(`engine ${item.name}: ${results.map((result) => result.outcome).join(', ')}\n`);
     }
+
+    // The entailed regime: a cold run reasons and writes the cache; the warm run after it is what native-query
+    // answers (src/dataset/entailment.rs).
+    mkdirSync(ENTAILMENT_ROOT, { recursive: true });
+    const toolchain = await Effect.runPromise(nodeCurrentToolchainService.inspect());
+    write(join(GOLDENS, 'entailment', 'toolchain.json'), json({ reasoner: toolchain.reasoner }));
+    for (const item of corpus.entailment) {
+        const root = scratchProject(item.project, ENTAILMENT_ROOT);
+        rmSync(ENTAILMENT_CACHE, { recursive: true, force: true });
+        const options = { from: root, ...(item.regime === 'default' ? {} : { regime: item.regime }) };
+        const cold = await Effect.runPromise(nodeQueryProjectService.prepare(options));
+        const warm = await Effect.runPromise(nodeQueryProjectService.prepare(options));
+        let cacheFiles = {};
+        try {
+            cacheFiles = Object.fromEntries(
+                readdirSync(ENTAILMENT_CACHE)
+                    .sort()
+                    .map((name) => [name, readFileSync(join(ENTAILMENT_CACHE, name), 'utf8')]),
+            );
+        } catch {
+            cacheFiles = {};
+        }
+        write(
+            join(GOLDENS, 'entailment', `${item.name}.json`),
+            json({
+                root,
+                cacheFiles,
+                cold: preparedSummary(cold),
+                warm: preparedSummary(warm),
+                warmNquadsSha256: createHash('sha256').update(warm.dataset.nquads).digest('hex'),
+            }),
+        );
+        process.stdout.write(
+            `entailment ${item.name}: cold ${cold.regime} ${JSON.stringify(cold.reasons)}, warm ${warm.regime} cached=${String(warm.entailment?.cached)}, ${String(Object.keys(cacheFiles).length)} cache files\n`,
+        );
+    }
+    rmSync(ENTAILMENT_ROOT, { recursive: true, force: true });
 
     const now = await runLocalQuery({
         nquads: '',
