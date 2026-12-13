@@ -25,6 +25,7 @@ import {
     type ManifestDiagnostic,
     type SourceLocation,
 } from './diagnostics.js';
+import { isSpdxLicenseExpression, spdxLicenseExpressionMessage } from './license.js';
 import {
     declaredErdenToolsVersion,
     isExactToolsVersion,
@@ -80,6 +81,7 @@ const ROOT_FIELDS = [
     'dependencies',
     'description',
     'futureFlags',
+    'license',
     'lint',
     'outsideProfile',
     'provides',
@@ -737,6 +739,29 @@ function lintRuleDiagnostics(
     return diagnostics;
 }
 
+function licenseDiagnostics(
+    value: unknown,
+    locations: ReadonlyMap<string, SourceLocation>,
+    fallback: SourceLocation,
+): ReadonlyArray<ManifestDiagnostic> {
+    if (!isRecord(value) || !Object.hasOwn(value, 'license')) {
+        return [];
+    }
+    const license = value.license;
+    if (typeof license === 'string' && isSpdxLicenseExpression(license)) {
+        return [];
+    }
+    const path = ['license'];
+    return [
+        {
+            code: 'validation',
+            message: spdxLicenseExpressionMessage(license),
+            path,
+            location: locationForPath(locations, path, fallback),
+        },
+    ];
+}
+
 function futureFlagDiagnostics(
     value: unknown,
     locations: ReadonlyMap<string, SourceLocation>,
@@ -857,6 +882,7 @@ function normalizeManifest(raw: RawManifestV1Type): ManifestV1 {
         ownedIriPrefixes: Object.freeze([...raw.ownedIriPrefixes].sort(compareCodePoints)),
         ...(raw.title === undefined ? {} : { title: raw.title }),
         ...(raw.description === undefined ? {} : { description: raw.description }),
+        ...(raw.license === undefined ? {} : { license: raw.license }),
         ...(raw.registry === undefined ? {} : { registry: normalizeRegistryOrigin(raw.registry) }),
         ...(raw.outsideProfile === undefined ? {} : { outsideProfile: raw.outsideProfile }),
         ...(raw.provides === undefined || raw.provides.length === 0
@@ -904,6 +930,7 @@ function validateAndNormalizeManifest(
         ...dependencyIdentifierDiagnostics(value, locations, fallback),
         ...citationRootNameDiagnostics(value, locations, fallback),
         ...lintRuleDiagnostics(value, locations, fallback),
+        ...licenseDiagnostics(value, locations, fallback),
         ...futureFlagDiagnostics(value, locations, fallback),
     ];
     if (preliminary.length > 0) {

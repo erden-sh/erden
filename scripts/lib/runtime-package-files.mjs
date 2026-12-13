@@ -47,6 +47,7 @@ export const RUNTIME_DIST_FILES = new Map([
                 'constants',
                 'diagnostics',
                 'index',
+                'license',
                 'parsers',
                 'publication',
                 'registry-origin',
