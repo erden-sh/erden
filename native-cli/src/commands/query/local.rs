@@ -42,15 +42,16 @@ fn cache_directory() -> Option<std::path::PathBuf> {
     default_cache_directory(environment, home.as_deref())
 }
 
-/// The project root, when the CLI's project-state inspection takes the project as the native gate's does and the
-/// bundled reasoner is the pinned one (the CLI's toolchain inspection, before any local query).
-fn project_root(from: &str) -> Option<String> {
-    let (project, reasoner) = std::thread::scope(|scope| {
-        let reasoner = scope.spawn(engines::reasoner_verified);
-        (inspect::native_gate_project(from, None), reasoner.join().ok().flatten())
+/// The project root, when the CLI's project-state inspection takes the project as the native gate's does, and the
+/// engine verification records to keep once the front answers, when the CLI's toolchain inspection (before any local
+/// query) passes ([`engines::toolchain`]).
+fn project_root(from: &str) -> Option<(String, engines::Records)> {
+    let (project, toolchain) = std::thread::scope(|scope| {
+        let toolchain = scope.spawn(engines::toolchain);
+        (inspect::native_gate_project(from, None), toolchain.join().ok().flatten())
     });
-    reasoner?;
-    Some(project?.root)
+    let records = toolchain?;
+    Some((project?.root, records))
 }
 
 fn answer(output: CommandOutput) -> Answer {
@@ -105,7 +106,7 @@ pub fn run(arguments: &LocalArguments) -> Option<Answer> {
     let worker = WorkerCommand::current_exe().ok()?;
     match &arguments.source {
         Source::Questions(selection) => {
-            let root = project_root(&from)?;
+            let (root, records) = project_root(&from)?;
             let command = QuestionsOptions {
                 selection,
                 cwd: &cwd,
@@ -113,7 +114,10 @@ pub fn run(arguments: &LocalArguments) -> Option<Answer> {
                 timeout_seconds: arguments.timeout_seconds,
                 allow_incomplete: arguments.allow_incomplete,
             };
-            run_questions(Path::new(&root), &dataset, &command, &worker).ok().map(answer)
+            let answered = run_questions(Path::new(&root), &dataset, &command, &worker).ok().map(answer)?;
+            // The front answers: only now may the engine verification records be written (src/engines.rs).
+            records.keep();
+            Some(answered)
         }
         Source::File(file) => {
             let options = LocalQueryOptions {
@@ -145,8 +149,10 @@ pub fn run(arguments: &LocalArguments) -> Option<Answer> {
                 Err(refused) => return rendered(refused),
                 Ok(checked) => checked,
             };
-            let root = project_root(&from)?;
-            rendered(local::run_query(Path::new(&root), &dataset, &bytes, checked, &options, &worker).ok()?)
+            let (root, records) = project_root(&from)?;
+            let answered = rendered(local::run_query(Path::new(&root), &dataset, &bytes, checked, &options, &worker).ok()?)?;
+            records.keep();
+            Some(answered)
         }
     }
 }

@@ -1,9 +1,710 @@
-//! `erden init <dir>`: `initCommand` in apps/cli/src/main.ts. Not ported yet: every invocation is the Node.js CLI's.
+//! `erden init <dir>`: `initCommand` in apps/cli/src/main.ts and the init service of packages/project/src/init.
+//!
+//! Its usage errors are answered on every platform. A new project is written natively on linux-x64-gnu, when:
+//!
+//! - the identity is one the front vouches the CLI accepts as given: a canonical IRI and owned prefixes of the shape
+//!   `contracts::manifest::canonical_iri_shape` claims canonical, a scoped alias, no repeated prefix, lock scalars
+//!   within their limit (any other identity is the CLI's, valid or not);
+//! - the toolchain the lock names is the CLI's: the reasoner it would resolve is the front's verified engine, and its
+//!   known-answer test passes (src/engines/known_answer.rs), as the CLI's toolchain inspection runs it;
+//! - the target is decided before anything is written: every ancestor of its parent a directory and no link, the
+//!   parent its own real path and writable, the target absent, no entry of the parent the same name by case or Unicode
+//!   form (for an ASCII target name, where the front decides that exactly), the staging name within the name limit.
+//!
+//! Then the front writes as the CLI's transaction does: the files in a private staging directory beside the target,
+//! the target directory, the lock and ontology moved in, the manifest last, the staging directory removed. Once it
+//! starts writing it finishes as the CLI would, rolling back and reporting a failure. The refusals it answers before
+//! that are the ones whose causes it names exactly: the target exists, an ancestor is no directory, an ancestor is
+//! missing or cannot be read. The rest go to the CLI.
 
 use super::{Invocation, Outcome};
+use crate::contracts::recovery::usage_failure;
 
 pub const NAMES: &[&str] = &["init"];
 
-pub fn run(_invocation: &Invocation) -> Outcome {
-    Outcome::HandOff
+/// What `initCommand` parsed: the options of the init service and `--json`.
+#[cfg_attr(
+    not(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu")),
+    allow(dead_code)
+)]
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Options {
+    target: String,
+    format: Option<String>,
+    canonical_iri: Option<String>,
+    alias: Option<String>,
+    owned_iri_prefixes: Vec<String>,
+    json: bool,
+}
+
+/// `initCommand`'s argument loop with `requireValue` and `markOnce`: the options, or the usage error's message.
+fn parse(arguments: &[String]) -> Result<Options, String> {
+    let mut options = Options::default();
+    let mut positional = Vec::new();
+    let mut seen: Vec<&str> = Vec::new();
+    let mut mark_once = |flag: &'static str| {
+        if seen.contains(&flag) {
+            return Err(format!("{flag} may be specified only once"));
+        }
+        seen.push(flag);
+        Ok(())
+    };
+    let require_value = |index: usize, flag: &str| match arguments.get(index + 1) {
+        Some(value) if !value.starts_with('-') => Ok(value.clone()),
+        _ => Err(format!("{flag} requires a value")),
+    };
+    let mut index = 0;
+    while index < arguments.len() {
+        let argument = arguments[index].as_str();
+        match argument {
+            "--json" => {
+                mark_once("--json")?;
+                options.json = true;
+            }
+            "--format" => {
+                mark_once("--format")?;
+                let value = require_value(index, argument)?;
+                if !crate::generated::init::FORMATS.contains(&value.as_str()) {
+                    return Err(format!("unsupported manifest format: {value}"));
+                }
+                options.format = Some(value);
+                index += 1;
+            }
+            "--canonical-iri" => {
+                mark_once("--canonical-iri")?;
+                options.canonical_iri = Some(require_value(index, argument)?);
+                index += 1;
+            }
+            "--alias" => {
+                mark_once("--alias")?;
+                options.alias = Some(require_value(index, argument)?);
+                index += 1;
+            }
+            "--owned-prefix" => {
+                options
+                    .owned_iri_prefixes
+                    .push(require_value(index, argument)?);
+                index += 1;
+            }
+            _ if argument.starts_with('-') => return Err(format!("unknown init flag: {argument}")),
+            _ => positional.push(argument.to_owned()),
+        }
+        index += 1;
+    }
+    match <[String; 1]>::try_from(positional) {
+        Ok([target]) => {
+            options.target = target;
+            Ok(options)
+        }
+        Err(_) => Err("init requires exactly one target directory".to_owned()),
+    }
+}
+
+pub fn run(invocation: &Invocation) -> Outcome {
+    match parse(invocation.rest) {
+        Ok(options) => project::init(&options),
+        Err(message) => {
+            // `runCli` reads `--json` from every argument.
+            let json = invocation.rest.iter().any(|argument| argument == "--json");
+            match usage_failure("init", &message, json) {
+                Some(answer) => Outcome::Answered(answer),
+                None => Outcome::HandOff,
+            }
+        }
+    }
+}
+
+/// The project's files and reports, as the init service renders them.
+#[cfg_attr(
+    not(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu")),
+    allow(dead_code)
+)]
+mod render {
+    use serde::Serialize;
+    use sha2::{Digest, Sha256};
+
+    use crate::contracts::lock::empty_lock;
+    use crate::contracts::manifest::{Identity, canonical_iri_shape, scoped_alias};
+    use crate::generated::init::{
+        DEFAULT_ALIAS, DEFAULT_CANONICAL_IRI, DESCRIPTION, ONTOLOGY_FILE, ONTOLOGY_TEMPLATE,
+        REGISTRY, REPORT_SCHEMA, SCHEMA_URL, TITLE,
+    };
+    use crate::hex;
+    use crate::output::json_string;
+
+    /// `LOCKFILE_LIMITS.maxScalarBytes`: the canonical IRI and alias are lock scalars.
+    const MAX_LOCK_SCALAR_BYTES: usize = 1_024;
+
+    /// A new project's identity, normalized as `normalizeManifestV1` normalizes it.
+    #[derive(Debug, PartialEq, Eq)]
+    pub struct Project {
+        pub format: String,
+        pub canonical_iri: String,
+        pub alias: String,
+        /// Sorted, unique.
+        pub owned_iri_prefixes: Vec<String>,
+    }
+
+    /// The project of these options, when the front vouches that the CLI accepts them as given; None for any other.
+    pub fn project(
+        format: Option<&str>,
+        canonical_iri: Option<&str>,
+        alias: Option<&str>,
+        owned: &[String],
+    ) -> Option<Project> {
+        let canonical_iri = canonical_iri.unwrap_or(DEFAULT_CANONICAL_IRI);
+        let alias = alias.unwrap_or(DEFAULT_ALIAS);
+        let mut owned_iri_prefixes: Vec<String> = if owned.is_empty() {
+            vec![if canonical_iri.ends_with(['#', '/']) {
+                canonical_iri.to_owned()
+            } else {
+                format!("{canonical_iri}#")
+            }]
+        } else {
+            owned.to_vec()
+        };
+        // The shapes are ASCII, so byte order is the contract's code point order.
+        owned_iri_prefixes.sort_unstable();
+        let unique = owned_iri_prefixes.windows(2).all(|pair| pair[0] != pair[1]);
+        (canonical_iri_shape(canonical_iri)
+            && canonical_iri.len() <= MAX_LOCK_SCALAR_BYTES
+            && scoped_alias(alias)
+            && alias.len() <= MAX_LOCK_SCALAR_BYTES
+            && unique
+            && owned_iri_prefixes
+                .iter()
+                .all(|prefix| canonical_iri_shape(prefix)))
+        .then(|| Project {
+            format: format.unwrap_or("json").to_owned(),
+            canonical_iri: canonical_iri.to_owned(),
+            alias: alias.to_owned(),
+            owned_iri_prefixes,
+        })
+    }
+
+    /// `yamlQuoted` of packages/contracts/src/manifest/serializers.ts.
+    fn yaml_quoted(value: &str) -> String {
+        let mut out = String::new();
+        for character in json_string(value).chars() {
+            if matches!(character, '\u{7f}'..='\u{9f}' | '\u{fffe}' | '\u{ffff}') {
+                out.push_str(&format!("\\u{:04x}", u32::from(character)));
+            } else {
+                out.push(character);
+            }
+        }
+        out
+    }
+
+    /// `tomlQuoted`.
+    fn toml_quoted(value: &str) -> String {
+        json_string(value).replace('\u{7f}', "\\u007f")
+    }
+
+    /// The manifest file's name (`FORMAT_FILE`) and text (`serializeManifestV1`) of the init manifest.
+    pub fn manifest(project: &Project) -> (String, String) {
+        let file = format!("erden.config.{}", project.format);
+        let text = match project.format.as_str() {
+            "yml" | "yaml" => {
+                let mut lines = vec![
+                    "schemaVersion: 1".to_owned(),
+                    format!("canonicalIri: {}", yaml_quoted(&project.canonical_iri)),
+                    format!("alias: {}", yaml_quoted(&project.alias)),
+                    "ownedIriPrefixes:".to_owned(),
+                ];
+                lines.extend(
+                    project
+                        .owned_iri_prefixes
+                        .iter()
+                        .map(|prefix| format!("  - {}", yaml_quoted(prefix))),
+                );
+                lines.extend([
+                    format!("title: {}", yaml_quoted(TITLE)),
+                    format!("description: {}", yaml_quoted(DESCRIPTION)),
+                    format!("registry: {}", yaml_quoted(REGISTRY)),
+                    "sources:".to_owned(),
+                    "  ontology:".to_owned(),
+                    format!("    - {}", yaml_quoted(ONTOLOGY_FILE)),
+                ]);
+                format!("{}\n", lines.join("\n"))
+            }
+            "toml" => {
+                let prefixes: Vec<String> = project
+                    .owned_iri_prefixes
+                    .iter()
+                    .map(|prefix| toml_quoted(prefix))
+                    .collect();
+                [
+                    "schemaVersion = 1".to_owned(),
+                    format!("canonicalIri = {}", toml_quoted(&project.canonical_iri)),
+                    format!("alias = {}", toml_quoted(&project.alias)),
+                    format!("ownedIriPrefixes = [{}]", prefixes.join(", ")),
+                    format!("title = {}", toml_quoted(TITLE)),
+                    format!("description = {}", toml_quoted(DESCRIPTION)),
+                    format!("registry = {}", toml_quoted(REGISTRY)),
+                    String::new(),
+                    "[sources]".to_owned(),
+                    format!("ontology = [{}]\n", toml_quoted(ONTOLOGY_FILE)),
+                ]
+                .join("\n")
+            }
+            // json and jsonc: `JSON.stringify(canonicalObject(manifest, true), null, 2)`.
+            _ => {
+                let prefixes: Vec<String> = project
+                    .owned_iri_prefixes
+                    .iter()
+                    .map(|prefix| format!("    {}", json_string(prefix)))
+                    .collect();
+                format!(
+                    "{{\n  \"$schema\": {},\n  \"schemaVersion\": 1,\n  \"canonicalIri\": {},\n  \"alias\": {},\n  \"ownedIriPrefixes\": [\n{}\n  ],\n  \"title\": {},\n  \"description\": {},\n  \"registry\": {},\n  \"sources\": {{\n    \"ontology\": [\n      {}\n    ]\n  }}\n}}\n",
+                    json_string(SCHEMA_URL),
+                    json_string(&project.canonical_iri),
+                    json_string(&project.alias),
+                    prefixes.join(",\n"),
+                    json_string(TITLE),
+                    json_string(DESCRIPTION),
+                    json_string(REGISTRY),
+                    json_string(ONTOLOGY_FILE),
+                )
+            }
+        };
+        (file, text)
+    }
+
+    /// The template with each placeholder replaced in one pass, as `ontologyText`'s template literal fills it: a
+    /// value that itself contains a placeholder stays as it is.
+    pub fn fill(template: &str, values: &[(&str, &str)]) -> String {
+        let mut out = String::with_capacity(template.len());
+        let mut rest = template;
+        'scan: while !rest.is_empty() {
+            for (placeholder, value) in values {
+                if let Some(after) = rest.strip_prefix(placeholder) {
+                    out.push_str(value);
+                    rest = after;
+                    continue 'scan;
+                }
+            }
+            let next = rest.chars().next().map_or(1, char::len_utf8);
+            out.push_str(&rest[..next]);
+            rest = &rest[next..];
+        }
+        out
+    }
+
+    /// The three files, sorted by path: the manifest, the canonical empty lock and the ontology.
+    pub fn files(project: &Project) -> Vec<(String, Vec<u8>)> {
+        let (manifest_file, manifest_text) = manifest(project);
+        let lock = empty_lock(&Identity {
+            canonical_iri: project.canonical_iri.clone(),
+            alias: project.alias.clone(),
+            native_gate: None,
+        });
+        let ontology = fill(
+            ONTOLOGY_TEMPLATE,
+            &[
+                ("@@OWNED_PREFIX@@", &project.owned_iri_prefixes[0]),
+                ("@@CANONICAL_IRI@@", &project.canonical_iri),
+            ],
+        );
+        let mut files = vec![
+            (manifest_file, manifest_text.into_bytes()),
+            ("erden.lock".to_owned(), lock),
+            (ONTOLOGY_FILE.to_owned(), ontology.into_bytes()),
+        ];
+        files.sort_by(|left, right| left.0.cmp(&right.0));
+        files
+    }
+
+    /// `terminalText` of packages/project/src/init/render.ts: every escape is a `\uXXXX`.
+    pub fn terminal_text(value: &str) -> String {
+        let mut out = String::new();
+        for character in value.replace('\\', "\\\\").chars() {
+            if matches!(
+                character,
+                '\u{0}'..='\u{1f}'
+                    | '\u{7f}'..='\u{9f}'
+                    | '\u{61c}'
+                    | '\u{200e}'
+                    | '\u{200f}'
+                    | '\u{2028}'
+                    | '\u{2029}'
+                    | '\u{202a}'..='\u{202e}'
+                    | '\u{2066}'..='\u{206f}'
+            ) {
+                out.push_str(&format!("\\u{:04x}", u32::from(character)));
+            } else {
+                out.push(character);
+            }
+        }
+        out
+    }
+
+    /// `renderInitProjectReport`.
+    pub fn text_report(project: &Project, files: &[(String, Vec<u8>)]) -> String {
+        let mut out = format!(
+            "Initialized {} ({})\n",
+            terminal_text(&project.alias),
+            terminal_text(&project.canonical_iri)
+        );
+        for (path, _) in files {
+            out.push_str(&format!("- {}\n", terminal_text(path)));
+        }
+        out
+    }
+
+    #[derive(Serialize)]
+    struct ReportFile<'a> {
+        bytes: usize,
+        #[serde(rename = "contentDigest")]
+        content_digest: String,
+        path: &'a str,
+    }
+
+    #[derive(Serialize)]
+    struct ReportManifest<'a> {
+        alias: &'a str,
+        #[serde(rename = "canonicalIri")]
+        canonical_iri: &'a str,
+        file: &'a str,
+        format: &'a str,
+        #[serde(rename = "ownedIriPrefixes")]
+        owned_iri_prefixes: &'a [String],
+    }
+
+    #[derive(Serialize)]
+    struct Report<'a> {
+        files: Vec<ReportFile<'a>>,
+        manifest: ReportManifest<'a>,
+        outcome: &'a str,
+        schema: &'a str,
+    }
+
+    /// `encodeInitProjectReport`.
+    pub fn json_report(project: &Project, files: &[(String, Vec<u8>)]) -> Vec<u8> {
+        let (manifest_file, _) = manifest(project);
+        let mut out = crate::output::json(&Report {
+            files: files
+                .iter()
+                .map(|(path, bytes)| ReportFile {
+                    bytes: bytes.len(),
+                    content_digest: format!("sha256:{}", hex(&Sha256::digest(bytes))),
+                    path,
+                })
+                .collect(),
+            manifest: ReportManifest {
+                alias: &project.alias,
+                canonical_iri: &project.canonical_iri,
+                file: &manifest_file,
+                format: &project.format,
+                owned_iri_prefixes: &project.owned_iri_prefixes,
+            },
+            outcome: "initialized",
+            schema: REPORT_SCHEMA,
+        });
+        out.push(b'\n');
+        out
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::{files, json_report, project, text_report};
+        use crate::generated::init::SAMPLES;
+
+        /// Every sample of the CLI's own init service, byte for byte.
+        #[test]
+        fn renders_as_the_init_service() {
+            for sample in SAMPLES {
+                let owned: Vec<String> = sample
+                    .owned_iri_prefixes
+                    .iter()
+                    .map(|prefix| (*prefix).to_owned())
+                    .collect();
+                let project = project(
+                    Some(sample.format),
+                    sample.canonical_iri,
+                    sample.alias,
+                    &owned,
+                )
+                .expect("a sample the front vouches for");
+                let written = files(&project);
+                let expected: Vec<(String, Vec<u8>)> = sample
+                    .files
+                    .iter()
+                    .map(|(path, text)| ((*path).to_owned(), text.as_bytes().to_vec()))
+                    .collect();
+                assert_eq!(
+                    written, expected,
+                    "{} {:?}",
+                    sample.format, sample.canonical_iri
+                );
+                assert_eq!(text_report(&project, &written), sample.text);
+                assert_eq!(
+                    String::from_utf8(json_report(&project, &written)).unwrap(),
+                    sample.json
+                );
+            }
+        }
+
+        #[test]
+        fn leaves_other_identities_to_the_cli() {
+            let none: &[String] = &[];
+            assert!(project(None, Some("urn:example:x"), None, none).is_none());
+            assert!(project(None, Some("https://example.org/a b"), None, none).is_none());
+            assert!(project(None, None, Some("example/project"), none).is_none());
+            assert!(project(None, Some("https://example.org/x#y"), None, none).is_none());
+            let twice = [
+                "https://example.org/a#".to_owned(),
+                "https://example.org/a#".to_owned(),
+            ];
+            assert!(project(None, None, None, &twice).is_none());
+            let long = format!("https://example.org/{}", "a".repeat(1100));
+            assert!(project(None, Some(&long), None, none).is_none());
+        }
+    }
+}
+
+#[cfg(not(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu")))]
+mod project {
+    use super::{Options, Outcome};
+
+    pub fn init(_options: &Options) -> Outcome {
+        Outcome::HandOff
+    }
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
+mod transaction;
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
+mod project {
+    use std::fs;
+    use std::io;
+    use std::os::unix::ffi::OsStrExt;
+    use std::path::PathBuf;
+
+    use super::render::{self, terminal_text};
+    use super::transaction::{
+        self, InitError, Plan, RealOps, ascii_identity, errno_name, fs_cause,
+    };
+    use super::{Options, Outcome};
+    use crate::commands::Answer;
+    use crate::contracts::exit;
+    use crate::contracts::recovery::{Failure, has_recovery, write_failure};
+    use crate::paths;
+
+    /// The codes this command may report once it decides to write.
+    const CODES: &[&str] = &[
+        "INIT_PARENT_UNAVAILABLE",
+        "INIT_ROLLBACK_UNSAFE",
+        "INIT_TARGET_EXISTS",
+        "INIT_TRANSACTION_FAILED",
+    ];
+
+    /// What `fail` writes for `error` (`renderInitProjectError` and the recovery lines), as the answer.
+    fn failure(error: &InitError, json: bool) -> Option<Answer> {
+        let rendered = format!(
+            "Erden init failed [{}]: {}\n",
+            terminal_text(error.code),
+            terminal_text(error.message)
+        );
+        let stderr = write_failure(&Failure {
+            command: "init",
+            json,
+            code: error.code,
+            message: error.message,
+            exit_code: exit::OPERATIONAL,
+            rendered: &rendered,
+            causes: &error.causes,
+            ..Failure::default()
+        })?;
+        Some(Answer {
+            stdout: Vec::new(),
+            stderr,
+            code: exit::OPERATIONAL,
+            check_path: None,
+        })
+    }
+
+    pub fn init(options: &Options) -> Outcome {
+        decide(options).unwrap_or(Outcome::HandOff)
+    }
+
+    /// The outcome, or None to hand off. Every hand-off is decided before anything is written: the engine records
+    /// are kept, and the transaction started, only once the front answers.
+    fn decide(options: &Options) -> Option<Outcome> {
+        if !CODES.iter().all(|code| has_recovery(code)) {
+            return None;
+        }
+        let project = render::project(
+            options.format.as_deref(),
+            options.canonical_iri.as_deref(),
+            options.alias.as_deref(),
+            &options.owned_iri_prefixes,
+        )?;
+        let files = render::files(&project);
+        // The toolchain inspection of the lock: the reasoner the CLI would resolve, verified, and its known answer.
+        let records = crate::engines::toolchain()?;
+        let cwd = std::env::current_dir().ok()?;
+        let target = paths::resolve(cwd.to_str()?, &options.target);
+        let ready = target_ready(&target)?;
+        let answer = match ready {
+            Err(error) => failure(&error, options.json)?,
+            Ok((parent, ops, temp_token, ownership_token)) => {
+                let mut ops = ops;
+                records.keep();
+                let outputs: Vec<transaction::File> = files
+                    .iter()
+                    .map(|(path, bytes)| transaction::File { path, bytes })
+                    .collect();
+                let plan = Plan {
+                    parent: &parent,
+                    target: paths::basename(&target),
+                    temp_token: &temp_token,
+                    ownership_token: &ownership_token,
+                    files: &outputs,
+                };
+                return Some(Outcome::Answered(match transaction::commit(&mut ops, &plan) {
+                    Ok(()) => Answer::stdout(if options.json {
+                        render::json_report(&project, &files)
+                    } else {
+                        render::text_report(&project, &files).into_bytes()
+                    }),
+                    // The front has written: it answers as the CLI would, whatever happens.
+                    Err(error) => failure(&error, options.json).unwrap_or_else(|| Answer {
+                        stdout: Vec::new(),
+                        stderr: format!("Erden init failed [{}]: {}\n", error.code, error.message)
+                            .into_bytes(),
+                        code: exit::OPERATIONAL,
+                        check_path: None,
+                    }),
+                }));
+            }
+        };
+        records.keep();
+        Some(Outcome::Answered(answer))
+    }
+
+    /// The checks of the CLI's commit before its transaction: Some(Ok((parent, its handle, the two tokens))) to
+    /// write, Some(Err) for the CLI's refusal, None to hand off.
+    #[allow(clippy::type_complexity)]
+    fn target_ready(
+        target: &str,
+    ) -> Option<Result<(PathBuf, RealOps, String, String), InitError>> {
+        let name = paths::basename(target);
+        let parent = paths::dirname(target);
+        if name.is_empty() || !name.is_ascii() {
+            return None;
+        }
+        // Every ancestor of the parent, from the root, a directory and no link.
+        let mut ancestor = PathBuf::from("/");
+        for segment in parent.split('/').filter(|segment| !segment.is_empty()) {
+            ancestor.push(segment);
+            match fs::symlink_metadata(&ancestor) {
+                Ok(meta) if meta.file_type().is_dir() => {}
+                Ok(_) => {
+                    return Some(Err(InitError::new(
+                        "INIT_PARENT_UNAVAILABLE",
+                        "The target parent may not traverse a symbolic or reparse path",
+                        Vec::new(),
+                    )));
+                }
+                Err(error) => {
+                    // Only the errors the front names as Node.js does.
+                    errno_name(&error).filter(|code| {
+                        matches!(
+                            *code,
+                            "ENOENT" | "ENOTDIR" | "EACCES" | "ELOOP" | "ENAMETOOLONG"
+                        )
+                    })?;
+                    return Some(Err(InitError::new(
+                        "INIT_PARENT_UNAVAILABLE",
+                        "The target parent directory is unavailable",
+                        vec![fs_cause(&error, "lstat", &ancestor)],
+                    )));
+                }
+            }
+        }
+        let parent = PathBuf::from(parent);
+        if fs::canonicalize(&parent).ok()? != parent {
+            return None;
+        }
+        let target_path = parent.join(name);
+        match fs::symlink_metadata(&target_path) {
+            Ok(_) => {
+                return Some(Err(InitError::new(
+                    "INIT_TARGET_EXISTS",
+                    "The target already exists; Erden will not overwrite it",
+                    Vec::new(),
+                )));
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => {
+                errno_name(&error)?;
+                return Some(Err(InitError::new(
+                    "INIT_TRANSACTION_FAILED",
+                    "Could not inspect the init target",
+                    vec![fs_cause(&error, "lstat", &target_path)],
+                )));
+            }
+        }
+        let wanted = ascii_identity(name);
+        for entry in fs::read_dir(&parent).ok()? {
+            let entry = entry.ok()?;
+            let entry = String::from_utf8_lossy(entry.file_name().as_bytes()).into_owned();
+            if wanted.is_some() && ascii_identity(&entry) == wanted {
+                return Some(Err(InitError::new(
+                    "INIT_TARGET_EXISTS",
+                    "A portable-equivalent target already exists; Erden will not overwrite it",
+                    Vec::new(),
+                )));
+            }
+        }
+        let ops = RealOps::open(&parent).ok()?;
+        let temp_token = crate::session::random_uuid()?;
+        let ownership_token = crate::session::random_uuid()?;
+        Some(Ok((parent, ops, temp_token, ownership_token)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Options, parse};
+
+    fn arguments(values: &[&str]) -> Vec<String> {
+        values.iter().map(|value| (*value).to_owned()).collect()
+    }
+
+    #[test]
+    fn parses_as_init_command() {
+        assert_eq!(
+            parse(&arguments(&[
+                "p",
+                "--owned-prefix",
+                "a",
+                "--json",
+                "--owned-prefix",
+                "b",
+                "--format",
+                "toml"
+            ])),
+            Ok(Options {
+                target: "p".to_owned(),
+                format: Some("toml".to_owned()),
+                owned_iri_prefixes: vec!["a".to_owned(), "b".to_owned()],
+                json: true,
+                ..Options::default()
+            })
+        );
+        for (values, message) in [
+            (&["p", "--json", "--json"][..], "--json may be specified only once"),
+            (&["p", "--alias"][..], "--alias requires a value"),
+            (&["p", "--alias", "--json"][..], "--alias requires a value"),
+            (&["p", "--format", "xml"][..], "unsupported manifest format: xml"),
+            (&["--format", "json", "--format", "json", "p"][..], "--format may be specified only once"),
+            (&["p", "-x"][..], "unknown init flag: -x"),
+            (&[][..], "init requires exactly one target directory"),
+            (&["p", "q"][..], "init requires exactly one target directory"),
+        ] {
+            assert_eq!(parse(&arguments(values)), Err(message.to_owned()), "{values:?}");
+        }
+    }
 }
