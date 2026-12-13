@@ -122,6 +122,7 @@ export function testSteps({ scratch }) {
         cargo('shacl'),
         cargo('native-gate'),
         cargo('native-cli'),
+        cargo('native-package-format'),
         // reasoner-build.yml: the determinism request set, answered by each built binary (glibc and musl). The comparison is not run: it requires the answers of all six platforms.
         {
             name: 'reasoner determinism requests',

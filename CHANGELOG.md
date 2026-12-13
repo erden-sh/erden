@@ -154,6 +154,13 @@ Changes to the `erden` CLI that a user or a script can see. Each release's notes
 
 ### Fixed
 
+- **Package extraction never changes the mode of a swapped-in symlink's target.** Extraction set each created
+  directory's and staged file's mode by path and only then checked that the path was still what it created. Someone
+  with write access to the destination's parent could swap a directory or file for a symlink in that window, and the
+  mode change then applied to the symlink's target. The extraction still failed, but the target kept its new mode. A
+  directory is now opened without following a symlink and checked against the one extraction created before its mode
+  changes through that handle, and a staged file's mode changes through its own handle before it closes. This is a
+  local hardening: the swap needs write access to the parent directory.
 - **`erden query` works in the installed CLI.** In 0.3.0's release archives every local query (`--file`, `--stdin`,
   `--questions`, either regime) stopped with `LOCAL_QUERY_ENGINE_UNAVAILABLE` ("the query engine stopped without an
   answer"). `erden check`, which runs competency questions in the CLI's own thread, was not affected. The query

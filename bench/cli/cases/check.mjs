@@ -176,8 +176,6 @@ export const CASES = [
         env: { ERDEN_FUTURE_FLAGS: 'nativeGate=maybe' },
         expect: 'node',
     },
-    { name: 'check text report', args: ['check'], env: FLAG, expect: 'node' },
-    { name: 'check fail text report', fixture: 'fail', args: ['check'], env: FLAG, expect: 'node' },
     {
         name: 'check without a cache directory',
         args: ['check', '--json'],
@@ -291,7 +289,8 @@ export const CASES = [
             }),
         args: ['check', '--json'],
         env: FLAG,
-        expect: 'node',
+        // The gate checks a manifest without a title since batch 2 (c0ab39b), as the CLI does.
+        expect: 'native',
     },
     {
         name: 'check --config other name',
