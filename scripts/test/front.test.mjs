@@ -4,13 +4,14 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { test } from 'node:test';
 
 import { NOTICE_SETS, cargoLockDigest, noticeSetOf } from '../../native-cli/qualification/generate-notices.mjs';
 import { checkedFront } from '../../release/build-cli-archive.mjs';
 import {
     FRONT_BUILD_DEFINITION_PATHS,
+    FRONT_EXPORT_PATHS,
     FRONT_RECORD_SCHEMA,
     FRONT_SOURCE_DATE_EPOCH,
     builtAsDefined,
@@ -107,6 +108,85 @@ test('the committed front notices are of native-cli/Cargo.lock and name every ta
         assert.ok(sbom.components.length > 0, set);
     }
     assert.equal(NOTICE_SETS['x86_64-unknown-linux-gnu'], 'gate');
+});
+
+/**
+ * The crates native-cli builds from paths, transitively (normal and build dependencies, every target), each with the
+ * workspace manifest it inherits from, if any: repository-relative.
+ */
+function frontPathCrates() {
+    const crates = new Set();
+    const manifests = new Set();
+    const pending = ['native-cli'];
+    while (pending.length > 0) {
+        const crate = pending.pop();
+        if (crates.has(crate)) {
+            continue;
+        }
+        crates.add(crate);
+        const text = readFileSync(join(root, crate, 'Cargo.toml'), 'utf8');
+        if (/^[\w-]+(?:\.[\w-]+)*\.workspace\s*=\s*true/mu.test(text)) {
+            let directory = dirname(join(root, crate));
+            while (
+                !existsSync(join(directory, 'Cargo.toml')) ||
+                !/^\[workspace\]/mu.test(readFileSync(join(directory, 'Cargo.toml'), 'utf8'))
+            ) {
+                assert.notEqual(directory, root, `${crate} inherits from a workspace with no manifest`);
+                directory = dirname(directory);
+            }
+            manifests.add(relative(root, join(directory, 'Cargo.toml')));
+        }
+        let dependencies = false;
+        let table = false;
+        for (const line of text.split('\n')) {
+            const header = /^\[([^\]]+)\]\s*$/u.exec(line);
+            if (header !== null) {
+                const name = header[1].replace(/^target\.(?:'[^']*'|"[^"]*"|[^.]+)\./u, '');
+                dependencies = /^(?:build-)?dependencies$/u.test(name);
+                table = /^(?:build-)?dependencies\.[\w-]+$/u.test(name);
+                continue;
+            }
+            const path = /(?:^|[{,]\s*)path\s*=\s*"([^"]+)"/u.exec(line);
+            if (path !== null && (dependencies || table)) {
+                pending.push(relative(root, resolve(root, crate, path[1])));
+            }
+        }
+    }
+    return { crates: [...crates].sort(), manifests: [...manifests].sort() };
+}
+
+function exported(path) {
+    return FRONT_EXPORT_PATHS.some((entry) => path === entry || path.startsWith(`${entry}/`));
+}
+
+test('the front export and source key cover every crate native-cli builds from a path', (context) => {
+    const { crates, manifests } = frontPathCrates();
+    // The crates this guard is known to find: a new one must be exported, or the clean release build cannot resolve it.
+    for (const crate of ['native-gate', 'native-package-format', 'native-store']) {
+        assert.ok(crates.includes(crate), `${crate} is not found as a path dependency`);
+    }
+    for (const path of [...crates, ...manifests]) {
+        assert.ok(exported(path), `${path} is built by native-cli but missing from FRONT_EXPORT_PATHS`);
+    }
+    // The source key changes with any of them: a commit that differs from HEAD in one file there.
+    const directory = mkdtempSync(join(tmpdir(), 'erden-front-key-'));
+    context.after(() => rmSync(directory, { recursive: true, force: true }));
+    const env = { ...process.env, GIT_INDEX_FILE: join(directory, 'index') };
+    function git(args, input) {
+        return execFileSync('git', args, { cwd: root, env, encoding: 'utf8', input }).trim();
+    }
+    const head = git(['rev-parse', 'HEAD']);
+    const key = frontSourceKey(head);
+    const blob = git(['hash-object', '-w', '--stdin'], 'front source key probe\n');
+    // A file added in each crate, and each workspace manifest replaced.
+    const probes = [...crates.map((crate) => `${crate}/front-key-probe`), ...manifests];
+    for (const path of probes) {
+        git(['read-tree', head]);
+        git(['update-index', '--add', '--cacheinfo', `100644,${blob},${path}`]);
+        const tree = git(['write-tree']);
+        const commit = git(['commit-tree', tree, '-p', head, '-m', 'probe']);
+        assert.notEqual(frontSourceKey(commit), key, `the front source key ignores ${path}`);
+    }
 });
 
 test('an archive build takes a front only with its record, of its target, version and sources', (context) => {

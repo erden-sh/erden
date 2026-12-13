@@ -8,8 +8,9 @@
 // - macOS builds with the host's rustup 1.98.0 and is then signed ad hoc (`codesign -s -`), as the single executable is;
 // - paths are remapped (`/erden` for the export, `/cargo` for the Cargo home), Linux links with no build id, and
 //   SOURCE_DATE_EPOCH is fixed.
-// The export holds what the build reads: native-cli and native-gate, the engine crates the gate links (with their
-// workspace manifests) and apps/cli/package.json, whose version both crates compile in. The built front must print that
+// The export holds what the build reads: native-cli and every crate it reaches by path (native-gate, native-store,
+// native-package-format and the engine crates the gate links, with their workspace manifests) and
+// apps/cli/package.json, whose version both crates compile in. The built front must print that
 // version. Windows has no front: its archive keeps the single executable as bin\erden.exe.
 //
 // Usage: node release/build-front.mjs <target> --out <directory> [--commit <sha>] [--once]
@@ -59,6 +60,8 @@ export const FRONT_EXPORT_PATHS = Object.freeze([
     'apps/cli/package.json',
     'native-cli',
     'native-gate',
+    'native-package-format',
+    'native-store',
     'reasoner/Cargo.toml',
     'reasoner/erden-reasoner',
     'shacl/Cargo.toml',
