@@ -3,7 +3,7 @@ import type { BigIntStats } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, parse, resolve, sep } from 'node:path';
 
-import { Context, Effect } from 'effect';
+import { Context, Effect, Option } from 'effect';
 
 import {
     checkLockConsistency,
@@ -33,7 +33,7 @@ import {
     type ProjectDependencyStateFileSystemPort,
     type ProjectDependencyStateNodeOperations,
 } from './filesystem.js';
-import { acquireProjectInstallLock } from './install-lock.js';
+import { acquireProjectInstallLock, HeldProjectInstallLock, type ProjectInstallLease } from './install-lock.js';
 import type {
     InspectProjectDependencyStateInput,
     ProjectDependencyStateInspection,
@@ -943,7 +943,10 @@ async function recheckInternal(
     operations: ProjectDependencyStateNodeOperations,
     revision: InternalRevision,
     allowToken?: string,
+    held?: ProjectInstallLease,
 ): Promise<void> {
+    // A command that lost the project's install lock stops here, before its next irreversible step.
+    await held?.assertHeld();
     await recheckRoot(operations, revision.rootSnapshot);
     const scan = await scanResidues(operations, revision.root);
     if (allowToken === undefined) {
@@ -1039,6 +1042,7 @@ async function recheckPromise(
     input: RecheckProjectDependencyStateInput,
     fileSystem: ProjectDependencyStateFileSystemPort,
     signal: AbortSignal,
+    held?: ProjectInstallLease,
 ): Promise<void> {
     signal.throwIfAborted();
     let record: Readonly<Record<string, unknown>>;
@@ -1051,7 +1055,7 @@ async function recheckPromise(
             cause,
         );
     }
-    await recheckInternal(fileSystem.operations, internalRevision(record['revision']));
+    await recheckInternal(fileSystem.operations, internalRevision(record['revision']), undefined, held);
     signal.throwIfAborted();
 }
 
@@ -1943,12 +1947,13 @@ async function writePromise(
     input: WriteProjectDependencyStateInput,
     fileSystem: ProjectDependencyStateFileSystemPort,
     signal: AbortSignal,
+    held?: ProjectInstallLease,
 ): Promise<ProjectDependencyStateWriteResult> {
     signal.throwIfAborted();
     const next = nextState(input);
     const operations = fileSystem.operations;
     const revision = next.revision;
-    await recheckInternal(operations, revision);
+    await recheckInternal(operations, revision, undefined, held);
     const manifestChanged = !Buffer.from(revision.manifest.bytes).equals(Buffer.from(next.manifestBytes));
     const lockChanged = revision.lock === null || !Buffer.from(revision.lock.bytes).equals(Buffer.from(next.lockBytes));
     if (!manifestChanged && !lockChanged) {
@@ -1994,7 +1999,7 @@ async function writePromise(
             'lock',
             signal,
         );
-        await recheckInternal(operations, revision, token);
+        await recheckInternal(operations, revision, token, held);
         marker = Object.freeze({
             schema: MARKER_SCHEMA,
             token,
@@ -2027,7 +2032,7 @@ async function writePromise(
             'marker',
             signal,
         );
-        await recheckInternal(operations, revision, token);
+        await recheckInternal(operations, revision, token, held);
         signal.throwIfAborted();
         markerFile = await linkOwned(
             operations,
@@ -2056,7 +2061,7 @@ async function writePromise(
         async function guardActive(): Promise<void> {
             await assertActiveMarker(operations, revision.root, revision.rootSnapshot, authenticatedMarker, token);
         }
-        await recheckInternal(operations, revision, token);
+        await recheckInternal(operations, revision, token, held);
         await guardActive();
         signal.throwIfAborted();
         await guardActive();
@@ -2085,7 +2090,7 @@ async function writePromise(
             );
             await guardActive();
         }
-        await recheckInternal(operations, revision, token);
+        await recheckInternal(operations, revision, token, held);
         await guardActive();
         signal.throwIfAborted();
         if (revision.lock !== null) {
@@ -2318,7 +2323,7 @@ async function writePromise(
                 await clean(names.markerStage, markerStage, MAX_MARKER_BYTES, 'marker');
                 await clean(names.lockStage, lockStage, LOCKFILE_LIMITS.maxBytes, 'lock');
                 await clean(names.manifestStage, manifestStage, MAX_MANIFEST_BYTES, 'manifest');
-                await recheckInternal(operations, revision);
+                await recheckInternal(operations, revision, undefined, held);
             }
         } catch {
             unsafe = true;
@@ -2598,12 +2603,19 @@ export function makeProjectDependencyStateService(
     return Object.freeze({
         inspect: (input: InspectProjectDependencyStateInput) =>
             fromAbortablePromise(async (signal) => await inspectPromise(input, fileSystem, signal)),
+        // Inside `exclusive`, both first check that its lease still holds the project's install lock.
         recheck: (input: RecheckProjectDependencyStateInput) =>
-            fromAbortablePromise(async (signal) => {
-                await recheckPromise(input, fileSystem, signal);
-            }),
+            Effect.flatMap(Effect.serviceOption(HeldProjectInstallLock), (held) =>
+                fromAbortablePromise(async (signal) => {
+                    await recheckPromise(input, fileSystem, signal, Option.getOrUndefined(held));
+                }),
+            ),
         write: (input: WriteProjectDependencyStateInput) =>
-            fromAbortablePromise(async (signal) => await writePromise(input, fileSystem, signal)),
+            Effect.flatMap(Effect.serviceOption(HeldProjectInstallLock), (held) =>
+                fromAbortablePromise(
+                    async (signal) => await writePromise(input, fileSystem, signal, Option.getOrUndefined(held)),
+                ),
+            ),
         recover: (input: RecoverProjectDependencyStateInput) =>
             fromAbortablePromise(async (signal) => await recoverPromise(input, fileSystem, signal)),
         exclusive: <Value, Failure>(
@@ -2625,7 +2637,7 @@ export function makeProjectDependencyStateService(
                     const location = await discoverLocation(fileSystem.operations, options);
                     return await acquireProjectInstallLock(fileSystem.operations, location.projectRoot);
                 }),
-                (lease) => use(lease.projectRoot),
+                (lease) => use(lease.projectRoot).pipe(Effect.provideService(HeldProjectInstallLock, lease)),
                 (lease) =>
                     Effect.promise(async () => {
                         await lease.release();

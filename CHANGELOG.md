@@ -165,10 +165,12 @@ Changes to the `erden` CLI that a user or a script can see. Each release's notes
   on the same previous registration and leave a history no later install accepts: the second one now reports
   `STORE_REFERENCE_BUSY`, and running it again succeeds. Two identical installs of one project at once no longer leave
   the store blocked for every project with `STORE_ROLLBACK_UNSAFE`. Commands that change one project (`install`, `add`, `remove`,
-  `update`) no longer run at the same time: while one runs, another refuses with "Another Erden command is installing
-  or changing this project", instead of possibly leaving an older lock registered or installed over a newer one. The
-  lock is `.erden.install-lock.json` in the project root; one left by a command that stopped is taken over once its
-  process is gone or it is 10 minutes old. `erden store status` and `erden store prune` still read every registration and still refuse
+  `update`) no longer run at the same time: while one runs, another refuses with the new code `INSTALL_PROJECT_BUSY`
+  ("another erden install is running in this project; run it again when it finishes"), instead of possibly leaving an
+  older lock registered or installed over a newer one. The lock is `.erden.install-lock.json` in the project root; one
+  left by a command that stopped is taken over once its process is gone or it is 10 minutes old, through a takeover
+  claim next to it (`.erden.install-lock.json.*.claim-*`). An identical install killed while recovering no longer
+  leaves the store blocked. `erden store status` and `erden store prune` still read every registration and still refuse
   while any of them is corrupt or being written. An install that stopped partway through publishing no longer blocks
   every other project once it has been idle for 10 minutes. The store's layout does not change, so earlier releases
   keep working with it: a small cache next to the store (`$XDG_DATA_HOME/erden/store/v1.registration-index/`), safe to

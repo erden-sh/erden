@@ -308,7 +308,11 @@ function nodeForDigest(lock: LockfileV1, digest: string): LockPackageNode {
 
 function mapFailure(code: InstallProjectError['code'], message: string) {
     return (cause: unknown): InstallProjectError =>
-        isInstallProjectError(cause) ? cause : new InstallProjectError(code, message, cause);
+        isInstallProjectError(cause)
+            ? cause
+            : isProjectDependencyStateError(cause) && cause.code === 'PROJECT_DEPENDENCY_STATE_BUSY'
+              ? new InstallProjectError('INSTALL_PROJECT_BUSY', cause.message, cause)
+              : new InstallProjectError(code, message, cause);
 }
 
 function causedByUnavailableRegistry(cause: unknown): boolean {
@@ -722,6 +726,10 @@ function runInstallCommittedState(
                 return yield* Effect.fail(new InstallProjectUnavailableError(finalAvailability));
             }
         }
+        // Fetching can take long: the project's state (and install lock) is checked again before .erden changes.
+        yield* states
+            .recheck({ revision: state.revision })
+            .pipe(Effect.mapError(stateFailure('The project dependency state changed before materialization')));
         const materializedInput = yield* store
             .materialize({ storeRoot, projectRoot: project.projectRoot, lock })
             .pipe(
@@ -941,10 +949,8 @@ function installLockFailure(error: InstallProjectError | ProjectDependencyStateE
     if (!isProjectDependencyStateError(error)) {
         return error;
     }
-    // Another install or dependency change of this project is running: the store-failure code, whose recovery names a
-    // concurrent Erden process, as a concurrent registration already reports.
     return error.code === 'PROJECT_DEPENDENCY_STATE_BUSY'
-        ? new InstallProjectError('INSTALL_PROJECT_STORE_FAILURE', error.message, error)
+        ? new InstallProjectError('INSTALL_PROJECT_BUSY', error.message, error)
         : stateInspectFailure(error);
 }
 

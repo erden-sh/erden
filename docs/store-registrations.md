@@ -131,9 +131,13 @@ and checks that there is never more than one current head and that both manifest
 Two installs with the same manifest and lock build the same generation, so the same final name. If the other one
 published it first, the compare-and-swap finds this very generation as the head: the install retires its own stage
 and administration marker and reports the head as found (`hit`). Recovering an interrupted publication accepts a
-final of its generation that it did not link (another inode) when its stage still has the exact identity it was
-written with, which a link would have changed: that publication never linked, so its stage and marker are removed and
-the final is left alone. Before this, the loser kept the marker and every refresh in the store, of any project,
+final of its generation that it did not link (another inode, with the generation's bytes, checked against the marker):
+a link of its own would have given the final its stage's inode, and no other process removes a final while the marker
+is active, so that publication never linked. Its stage (if still there) and marker are removed and the final is left
+alone. Recovery needs nothing the previous attempt may have removed, so it can be killed at any step and run again:
+`store-registration-scope.test.ts` kills such an install at each of its 202 store calls after it holds the marker,
+recovery included, and checks that the next refresh of the project and of another one succeeds and leaves nothing
+behind, and that a final of that name with other bytes is still refused. Before this, the loser kept the marker and every refresh in the store, of any project,
 refused with `STORE_ROLLBACK_UNSAFE` until the marker was removed by hand (on main as well, through the failed link).
 
 - Two installs of different projects at once never see each other's entries. Their publications still serialize on
@@ -152,27 +156,55 @@ refused with `STORE_ROLLBACK_UNSAFE` until the marker was removed by hand (on ma
 
 Two commands that change one project (`install`, `add`, `remove`, `update`) never run at the same time. Each holds
 `.erden.install-lock.json` in the project root from reading the manifest and `erden.lock` until its install is
-registered and materialized, and refuses while another holds it: install with `INSTALL_PROJECT_STORE_FAILURE`, the
-dependency commands with `PROJECT_DEPENDENCIES_STATE_UNAVAILABLE`, both with the message "Another Erden command is
-installing or changing this project; run the command again when it finishes". A refused command has read and written
-nothing. Without it, an install that had read an older `erden.lock` could register it as the successor of a newer
-install's generation, or materialize it over the newer `.erden`, and then fail its final revision check, leaving both
-behind (on main as well).
+registered and materialized, and refuses while another holds it with `INSTALL_PROJECT_BUSY`: "another erden install is
+running in this project; run it again when it finishes". A refused command has read and written nothing. Without it,
+an install that had read an older `erden.lock` could register it as the successor of a newer install's generation, or
+materialize it over the newer `.erden`, and then fail its final revision check, leaving both behind (on main as well).
 
-The lock is created exclusively (`wx`) and holds `{"format":"erden.project-install-lock/v1","token","pid","hostname"}`.
-Its holder touches it every minute. It counts as abandoned when its process is gone (same host, no such process ID) or
-it has not been touched for 10 minutes, the store's rule for its own abandoned stages; an abandoned lock is removed only by a taker that holds the takeover sentinel `.erden.install-lock.json.break` (created
-`wx`), and only while the lock path still names the very file judged abandoned (same device, inode and mtime), after
-which the taker creates its own lock as usual. Nothing is renamed, so two takers never both win and a lock created
-meanwhile is never touched; a taker that crashes leaves only the sentinel, which the next taker removes once it is a
-minute old.
+The lock is created exclusively (`wx`) and holds `{"format":"erden.project-install-lock/v1","token","pid","hostname"}`;
+the token is the lock's nonce. If its record cannot be written (for example `ENOSPC`), the creator removes it. Its
+holder touches it every minute. It counts as abandoned when its process is gone (same host, no such process ID) or it
+has not been touched for 10 minutes, the store's rule for its own abandoned stages.
+
+Taking over. A lock is removed only by its holder or by the one taker holding the top claim of that very lock, and
+nothing is ever renamed over it, so the lock path changes only when the one process allowed to remove its file does
+so. A taker that judged a lock abandoned creates a claim `.erden.install-lock.json.<key>.claim-<level>` exclusively,
+with a record like the lock's; `<key>` is `t<nonce>` of the judged lock (`i<inode>-<mtime>` for one whose record was
+never written). If a claim of that key exists, the taker takes the next level only if that claim's holder is gone by
+the same rule, and is refused otherwise. Holding its claim, it re-reads the lock and removes it only if it is still the
+file it judged (device, inode, mtime and nonce); the judged file never comes back (a new lock is a new file), so every
+claim of that key is then garbage and the taker removes them, and creates its own lock as usual. A new holder also
+removes claims of any other key. A crashed taker leaves its claim, which the next taker passes by taking the next
+level.
+
+A holder checks that the lock path still names its file with its nonce before every irreversible step: every
+dependency-state recheck (before writing the manifest and `erden.lock`, before registering in the store, before
+materializing `.erden`), and at release, which removes the lock only if it is still its own. A command that lost its
+lock stops with `INSTALL_PROJECT_BUSY`.
+
+Why not a tombstone. Taking over by renaming the lock to a tombstone, checking the tombstone, and putting back a live
+lock moved by mistake (`link`, which never clobbers) leaves a gap: with three commands, A judges the dead lock
+abandoned; B takes it over, creates its lock and passes its check; A renames B's lock away; C creates a lock in the gap
+and passes its check; B and C both take their irreversible step. A check before a step cannot close that, since the
+check and the step are separate calls. `install-lock-model.test.ts` finds this counterexample.
+
+The protocol is written as step functions that yield one filesystem call at a time; the real lock runs them on the
+filesystem, and `install-lock-model.test.ts` runs them on an in-memory one and enumerates every interleaving of the
+commands' calls, a crash of any command before any call, and a failed record write, merging interleavings that reach
+the same files and the same call results. Each command acquires, twice checks and takes an irreversible step (a step
+of its own, after the check), and releases. It checks that no two commands take overlapping check-and-step windows,
+that whatever remains once all have finished or crashed belongs to a crashed one, and that a new command then
+acquires and releases and leaves nothing (at once, unless a remaining file has no complete record, which waits out
+the 10 minutes). Holders count as gone exactly when they crashed.
+
 The name starts with neither `.erden.dependencies.` nor `.erden.stage-`/`.erden.backup-`, so released CLIs, which do
 not know the lock, ignore it (and do not take it). Residual risk: a released CLI, or a hand edit of the manifest or
 `erden.lock` during an install, is not serialized; the install's final revision check then fails as before, and the
-registration and `.erden` it wrote stay until the next install. A holder stopped for 10 minutes (for example with
-SIGSTOP, or on another host sharing the project) can lose its lock. `project-install-lock.test.ts` stops an install
-before it registers and before it materializes, and checks that another install and a dependency change are refused
-without a trace, that the first completes with a consistent registration and `.erden`, and the crash and age rules.
+registration and `.erden` it wrote stay until the next install. A holder whose process ID is reused, or stopped for 10
+minutes (for example with SIGSTOP, or on another host sharing the project), can be judged gone while it runs; no lock
+kept in the filesystem can rule that out. `project-install-lock.test.ts` stops an install before it registers and
+before it materializes, and checks that another install and a dependency change are refused without a trace, that the
+first completes with a consistent registration and `.erden`, and the crash, claim, write-failure and age rules.
 
 ## Migration
 
@@ -190,7 +222,7 @@ verified the same way (a line counts only when the ID is the digest of its manif
 the named file's `lstat`), the same per-project
 lookup, the same rule for unreadable registrations (refuse under an ID the invocation computes, otherwise ignore with
 the warning) and boundary check for refresh, the same recovery of an abandoned administration stage,
-and the full scan for status and prune. It must also take the project install lock (same file, record and abandonment rule) around every
-command that changes a project. The cross-implementation diff (`bench/cli/diff.mjs`) should cover a store with
+and the full scan for status and prune. It must also take the project install lock (same file, record, claims and abandonment rule, and the ownership
+check before each irreversible step) around every command that changes a project, and report `INSTALL_PROJECT_BUSY`. The cross-implementation diff (`bench/cli/diff.mjs`) should cover a store with
 unrelated, corrupt and in-flight registrations, a project registered under a non-default manifest name, and a damaged
 cache.

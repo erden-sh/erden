@@ -798,6 +798,14 @@ export const ERROR_RECOVERY_CATALOG: Readonly<Record<string, ErrorRecoveryEntry>
             { description: 'Run init again', command: 'erden init <dir>' },
         ],
     },
+    INSTALL_PROJECT_BUSY: {
+        family: 'install',
+        cause: 'Another erden install, add, remove or update is running in this project and holds its install lock (.erden.install-lock.json). A lock left by a command that stopped is taken over once its process is gone, or once it has not been touched for 10 minutes.',
+        fix: [
+            { description: 'Wait for the other erden command in this project to finish' },
+            { description: 'Run your erden install, add, remove or update command again' },
+        ],
+    },
     INSTALL_PROJECT_FROZEN_LOCK_REQUIRED: {
         family: 'install',
         cause: 'With --frozen-lockfile, erden.lock is missing or does not match the manifest and the current Erden toolchain, and install may not rewrite it.',

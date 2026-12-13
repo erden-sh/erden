@@ -117,7 +117,11 @@ function lockSha(lock: LockfileV1): string {
 
 function mapFailure(code: ProjectDependenciesError['code'], message: string) {
     return (cause: unknown): ProjectDependenciesError =>
-        isProjectDependenciesError(cause) ? cause : new ProjectDependenciesError(code, message, cause);
+        isProjectDependenciesError(cause)
+            ? cause
+            : isProjectDependencyStateError(cause) && cause.code === 'PROJECT_DEPENDENCY_STATE_BUSY'
+              ? new ProjectDependenciesError('INSTALL_PROJECT_BUSY', cause.message, cause)
+              : new ProjectDependenciesError(code, message, cause);
 }
 
 function exactOptions(
@@ -301,12 +305,10 @@ function withProjectLock<Value>(
             Effect.mapError((error) =>
                 !isProjectDependencyStateError(error)
                     ? error
-                    : error.code === 'PROJECT_DEPENDENCY_STATE_BUSY'
-                      ? new ProjectDependenciesError('PROJECT_DEPENDENCIES_STATE_UNAVAILABLE', error.message, error)
-                      : mapFailure(
-                            'PROJECT_DEPENDENCIES_STATE_UNAVAILABLE',
-                            'The project dependency state could not be authenticated',
-                        )(error),
+                    : mapFailure(
+                          'PROJECT_DEPENDENCIES_STATE_UNAVAILABLE',
+                          'The project dependency state could not be authenticated',
+                      )(error),
             ),
         );
 }

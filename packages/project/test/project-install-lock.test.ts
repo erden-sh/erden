@@ -28,8 +28,6 @@ import {
     makeProjectDependenciesService,
     makeProjectDependencyStateService,
     PROJECT_INSTALL_LOCK,
-    renderInstallProjectError,
-    STALE_PROJECT_INSTALL_LOCK_BREAK_MILLISECONDS,
     STALE_PROJECT_INSTALL_LOCK_MILLISECONDS,
 } from '../src/index.js';
 import {
@@ -217,7 +215,7 @@ describe('the project install lock', () => {
         const project = await fixture('erden-install-lock-crashed-');
         await writeLock(project, {
             format: 'erden.project-install-lock/v1',
-            token: 'crashed',
+            token: 'crashed-holder',
             pid: exitedPid(),
             hostname: hostname(),
         });
@@ -240,11 +238,9 @@ describe('the project install lock', () => {
         const { install } = services(project, makeLocalPackageStore());
         await writeLock(project, record, STALE_PROJECT_INSTALL_LOCK_MILLISECONDS - 60_000);
         expect(await settle(install.install({ from: project.projectRoot }))).toMatchObject({
-            failure: 'INSTALL_PROJECT_STORE_FAILURE',
-            message: expect.stringContaining('Another Erden command is installing or changing this project') as unknown,
+            failure: 'INSTALL_PROJECT_BUSY',
+            message: 'another erden install is running in this project; run it again when it finishes',
         });
-        const refusal = await Effect.runPromise(install.install({ from: project.projectRoot }).pipe(Effect.flip));
-        expect(renderInstallProjectError(refusal)).toContain('run the command again when it finishes. A lock left by');
         expect(await heads(project)).toEqual([]);
         expect(await lockResidue(project)).toEqual([PROJECT_INSTALL_LOCK]);
         await writeLock(project, record, STALE_PROJECT_INSTALL_LOCK_MILLISECONDS + 60_000);
@@ -258,17 +254,17 @@ describe('the project install lock', () => {
         const project = await fixture('erden-install-lock-takers-');
         await writeLock(project, {
             format: 'erden.project-install-lock/v1',
-            token: 'crashed',
+            token: 'crashed-holder',
             pid: exitedPid(),
             hostname: hostname(),
         });
-        // The slow taker judges the lock abandoned, then stops right before taking the takeover sentinel.
+        // The slow taker judges the lock abandoned, then stops right before creating its takeover claim.
         const { promise: atSentinel, resolve: reach } = Promise.withResolvers<undefined>();
         const { promise: go, resolve: resume } = Promise.withResolvers<undefined>();
         const slowOperations = {
             ...operations,
             open: (async (path: Parameters<typeof operations.open>[0], ...rest: unknown[]) => {
-                if (String(path).endsWith(`${PROJECT_INSTALL_LOCK}.break`)) {
+                if (String(path).includes(`${PROJECT_INSTALL_LOCK}.tcrashed-holder.claim-`)) {
                     reach(undefined);
                     await go;
                 }
@@ -287,8 +283,8 @@ describe('the project install lock', () => {
         });
         const held = await fs.lstat(join(project.projectRoot, PROJECT_INSTALL_LOCK), { bigint: true });
         resume(undefined);
-        // The slow taker finds the path no longer names the file it judged abandoned: it removes nothing, and the
-        // new lock is live, so it is refused.
+        // The slow taker gets a claim of the lock it judged, finds the path no longer names that file, removes
+        // nothing but its claim, and is refused by the new live lock.
         expect(await slow).toMatchObject({ error: { code: 'PROJECT_DEPENDENCY_STATE_BUSY' } });
         const after = await fs.lstat(join(project.projectRoot, PROJECT_INSTALL_LOCK), { bigint: true });
         expect([after.dev, after.ino]).toEqual([held.dev, held.ino]);
@@ -297,24 +293,69 @@ describe('the project install lock', () => {
         expect(await lockResidue(project)).toEqual([]);
     });
 
-    it('clears a takeover sentinel left by a crashed taker once it is a minute old', async () => {
-        const project = await fixture('erden-install-lock-sentinel-');
+    it('takes over past a claim left by a crashed taker, and waits for a live one', async () => {
+        const project = await fixture('erden-install-lock-claims-');
         await writeLock(project, {
             format: 'erden.project-install-lock/v1',
-            token: 'crashed',
+            token: 'crashed-holder',
             pid: exitedPid(),
             hostname: hostname(),
         });
-        const sentinel = join(project.projectRoot, `${PROJECT_INSTALL_LOCK}.break`);
-        await fs.writeFile(sentinel, '');
+        function claim(level: number): string {
+            return join(project.projectRoot, `${PROJECT_INSTALL_LOCK}.tcrashed-holder.claim-${String(level)}`);
+        }
+        function claimRecord(pid: number): string {
+            return `${JSON.stringify({ format: 'erden.project-install-lock-claim/v1', token: 'claimer-token', pid, hostname: hostname() })}\n`;
+        }
+        // A live taker holds the top claim: wait for it.
+        await fs.writeFile(claim(0), claimRecord(exitedPid()));
+        await fs.writeFile(claim(1), claimRecord(process.pid));
         await expect(acquireProjectInstallLock(operations, project.projectRoot)).rejects.toMatchObject({
             code: 'PROJECT_DEPENDENCY_STATE_BUSY',
         });
-        const old = new Date(Date.now() - STALE_PROJECT_INSTALL_LOCK_BREAK_MILLISECONDS - 1000);
-        await fs.utimes(sentinel, old, old);
+        // Its taker crashed: the next level takes the lock over, and every claim of that lock goes with it.
+        await fs.writeFile(claim(1), claimRecord(exitedPid()));
         const lease = await acquireProjectInstallLock(operations, project.projectRoot);
+        expect(await lockResidue(project)).toEqual([PROJECT_INSTALL_LOCK]);
         await lease.release();
         expect(await lockResidue(project)).toEqual([]);
+    });
+
+    it('removes the lock it created when its record cannot be written', async () => {
+        const project = await fixture('erden-install-lock-enospc-');
+        let failed = false;
+        const full = {
+            ...operations,
+            write: async (...arguments_: Parameters<typeof operations.write>) => {
+                if (!failed) {
+                    failed = true;
+                    throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });
+                }
+                return await operations.write(...arguments_);
+            },
+        };
+        await expect(acquireProjectInstallLock(full, project.projectRoot)).rejects.toMatchObject({ code: 'ENOSPC' });
+        expect(await lockResidue(project)).toEqual([]);
+        const lease = await acquireProjectInstallLock(full, project.projectRoot);
+        await lease.release();
+        expect(await lockResidue(project)).toEqual([]);
+    });
+
+    it("notices a lock it no longer holds, and leaves the new holder's lock at release", async () => {
+        const project = await fixture('erden-install-lock-lost-');
+        const lease = await acquireProjectInstallLock(operations, project.projectRoot);
+        await lease.assertHeld();
+        const path = join(project.projectRoot, PROJECT_INSTALL_LOCK);
+        await fs.rm(path);
+        await writeLock(project, {
+            format: 'erden.project-install-lock/v1',
+            token: 'another-holder',
+            pid: process.pid,
+            hostname: hostname(),
+        });
+        await expect(lease.assertHeld()).rejects.toMatchObject({ code: 'PROJECT_DEPENDENCY_STATE_BUSY' });
+        await lease.release();
+        expect(JSON.parse(await fs.readFile(path, 'utf8'))).toMatchObject({ token: 'another-holder' });
     });
 
     it('treats a lock still being written (no record yet) as live until it is 10 minutes old', async () => {
@@ -342,14 +383,12 @@ describe('a second command while an install of the project is stopped', () => {
             const lockBefore = await fs.readFile(join(project.projectRoot, 'erden.lock'));
             const other = services(project, makeLocalPackageStore());
             expect(await settle(other.install.install({ from: project.projectRoot }))).toMatchObject({
-                failure: 'INSTALL_PROJECT_STORE_FAILURE',
-                message: expect.stringContaining(
-                    'Another Erden command is installing or changing this project',
-                ) as unknown,
+                failure: 'INSTALL_PROJECT_BUSY',
+                message: 'another erden install is running in this project; run it again when it finishes',
             });
             expect(
                 await settle(other.changes.remove({ identifier: '@example/absent', from: project.projectRoot })),
-            ).toMatchObject({ failure: 'PROJECT_DEPENDENCIES_STATE_UNAVAILABLE' });
+            ).toMatchObject({ failure: 'INSTALL_PROJECT_BUSY' });
             // Nothing the refused commands did is left: the files are as they were, and only the first install's
             // lock is in the project.
             expect(await fs.readFile(join(project.projectRoot, 'erden.config.json'))).toEqual(manifestBefore);
@@ -381,7 +420,7 @@ describe('a second command while an install of the project is stopped', () => {
             await stopping.reached;
             const other = services(project, makeLocalPackageStore());
             expect(await settle(other.install.install({ from: project.projectRoot }))).toMatchObject({
-                failure: 'INSTALL_PROJECT_STORE_FAILURE',
+                failure: 'INSTALL_PROJECT_BUSY',
             });
             stopping.release();
             expect(await first).toMatchObject({ value: { outcome: 'installed' } });

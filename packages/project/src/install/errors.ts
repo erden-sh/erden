@@ -11,7 +11,9 @@ export type InstallProjectErrorCode =
     | 'INSTALL_PROJECT_REGISTRY_UNAVAILABLE'
     | 'INSTALL_PROJECT_PACKAGES_UNAVAILABLE'
     | 'INSTALL_PROJECT_STORE_FAILURE'
-    | 'INSTALL_PROJECT_TRANSACTION_PENDING';
+    | 'INSTALL_PROJECT_TRANSACTION_PENDING'
+    /** Another erden install, add, remove or update holds this project's install lock. */
+    | 'INSTALL_PROJECT_BUSY';
 
 const installProjectErrors = new WeakSet<object>();
 
