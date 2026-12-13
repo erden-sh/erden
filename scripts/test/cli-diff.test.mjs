@@ -53,6 +53,30 @@ test('SPARQL JSON results compare their bindings as a multiset and the rest exac
     assert.ok(!same(results([a, b]), results([a, a]), 'sparql-json'));
     assert.ok(!same(results([a, b]), results([b, a], '["t"]'), 'sparql-json'));
     assert.ok(!same(results([a, b]), results([b, a], '["s"]', ''), 'sparql-json'));
+    // Only the order of the bindings is free: keys, whitespace and escapes are compared byte for byte.
+    const swappedKeys = '{"s":{"value":"b","type":"uri"}}';
+    assert.ok(!same(results([a, b]), results([swappedKeys, a]), 'sparql-json'));
+    assert.ok(!same(results([a, b]), results([b, a], '[ "s" ]'), 'sparql-json'));
+    assert.ok(
+        !same(
+            `{"head":{"vars":["s"]},"results":{"bindings":[${a}]}}\n`,
+            `{"results":{"bindings":[${a}]},"head":{"vars":["s"]}}\n`,
+            'sparql-json',
+        ),
+    );
+    const e = '{"s":{"type":"literal","value":"é"}}';
+    const escaped = '{"s":{"type":"literal","value":"\\u00e9"}}';
+    assert.ok(!same(results([a, e]), results([escaped, a]), 'sparql-json'));
+    // Pretty-printed results, and a binding holding a comma, a bracket and a quote.
+    const odd = '{"s":{"type":"literal","value":"x, ] \\" ["}}';
+    function pretty(bindings) {
+        return `{\n  "head": {"vars": ["s"]},\n  "results": {"bindings": [\n    ${bindings.join(',\n    ')}\n  ]}\n}\n`;
+    }
+    assert.ok(same(pretty([a, odd, b]), pretty([odd, b, a]), 'sparql-json'));
+    assert.ok(!same(pretty([a, odd, b]), pretty([odd, b, b]), 'sparql-json'));
+    // Two bindings arrays, or none, have no unordered form.
+    assert.ok(!same('{"results":{"bindings":[1,2]}}', '{"results":{"bindings":[2,1]}}\n', 'sparql-json'));
+    assert.ok(!same('{"head":{},"boolean":true}\n', '{"boolean":true,"head":{}}\n', 'sparql-json'));
 });
 
 test("the CLI's table compares its rows as a multiset and its header and footer exactly", () => {

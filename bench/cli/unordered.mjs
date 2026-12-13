@@ -5,8 +5,8 @@
 //
 // - csv: RFC 4180 records ending in CRLF; a quoted field may hold commas, quotes ("") and line breaks.
 // - tsv: records ending in LF (SPARQL TSV escapes line breaks inside terms).
-// - sparql-json: SPARQL JSON results; the document without its bindings is compared exactly (as parsed, then by its
-//   text after the closing brace), the bindings as a multiset.
+// - sparql-json: SPARQL JSON results; the text of each binding is a record, and the rest of the document (keys,
+//   whitespace and escapes included) is compared byte for byte.
 // - table: the CLI's table, a header line, one line per row, then `<n> row(s)` and the lines after it.
 //
 // An output that does not parse in its format has no unordered form: it is compared byte for byte (fail closed).
@@ -17,20 +17,6 @@ export const UNORDERED_FORMATS = Object.freeze(['csv', 'tsv', 'sparql-json', 'ta
 /** Byte order of two strings' UTF-8 encodings. */
 function byteOrder(left, right) {
     return Buffer.compare(Buffer.from(left, 'utf8'), Buffer.from(right, 'utf8'));
-}
-
-/** JSON with every object's keys sorted. */
-function sortedJson(value) {
-    if (Array.isArray(value)) {
-        return `[${value.map(sortedJson).join(',')}]`;
-    }
-    if (value !== null && typeof value === 'object') {
-        return `{${Object.keys(value)
-            .sort(byteOrder)
-            .map((key) => `${JSON.stringify(key)}:${sortedJson(value[key])}`)
-            .join(',')}}`;
-    }
-    return JSON.stringify(value);
 }
 
 /** RFC 4180 records, each with its CRLF terminator (the last may have none); undefined when not well-formed CSV. */
@@ -91,6 +77,102 @@ function lines(text) {
     return text.match(/[^\n]*\n|[^\n]+$/gu) ?? [];
 }
 
+const JSON_SPACE = ' \t\n\r';
+
+/**
+ * The parts of SPARQL JSON results, as raw text: everything up to the `[` of `results.bindings`, the text of each
+ * binding (trimmed of JSON whitespace), and the separators and text after the bindings. Only the order of the bindings
+ * is free; keys, whitespace and escapes compare byte for byte. Undefined unless the text is one JSON document with
+ * exactly one `results.bindings` array.
+ */
+function jsonParts(text) {
+    try {
+        JSON.parse(text);
+    } catch {
+        return undefined;
+    }
+    // A scan of the valid document: a stack of containers, each object with its last key.
+    const stack = [];
+    let found;
+    let index = 0;
+    while (index < text.length) {
+        const character = text[index];
+        if (character === '"') {
+            let end = index + 1;
+            while (text[end] !== '"') {
+                end += text[end] === '\\' ? 2 : 1;
+            }
+            const top = stack.at(-1);
+            if (top?.type === 'object' && top.expectKey) {
+                top.key = JSON.parse(text.slice(index, end + 1));
+                top.expectKey = false;
+            }
+            index = end + 1;
+            continue;
+        }
+        if (character === '{' || character === '[') {
+            const parent = stack.at(-1);
+            const path = parent === undefined ? [] : [...parent.path, parent.type === 'object' ? parent.key : null];
+            if (
+                character === '[' &&
+                path.length === 2 &&
+                path[0] === 'results' &&
+                path[1] === 'bindings' &&
+                stack[0]?.type === 'object'
+            ) {
+                if (found !== undefined) {
+                    return undefined;
+                }
+                found = { open: index, depth: stack.length + 1, commas: [], close: undefined };
+            }
+            stack.push({
+                type: character === '{' ? 'object' : 'array',
+                path,
+                expectKey: character === '{',
+                key: undefined,
+            });
+        } else if (character === '}' || character === ']') {
+            if (found?.depth === stack.length && character === ']' && found.close === undefined) {
+                found.close = index;
+            }
+            stack.pop();
+        } else if (character === ',') {
+            const top = stack.at(-1);
+            if (top.type === 'object') {
+                top.expectKey = true;
+            }
+            if (found?.depth === stack.length && found.close === undefined) {
+                found.commas.push(index);
+            }
+        }
+        index += 1;
+    }
+    if (found === undefined || found.close === undefined) {
+        return undefined;
+    }
+    const inner = text.slice(found.open + 1, found.close);
+    if ([...inner].every((character) => JSON_SPACE.includes(character))) {
+        return { before: [text.slice(0, found.open + 1)], records: [], after: [inner, text.slice(found.close)] };
+    }
+    const bounds = [found.open, ...found.commas, found.close];
+    const records = [];
+    const separators = [];
+    for (let at = 0; at + 1 < bounds.length; at += 1) {
+        const raw = text.slice(bounds[at] + 1, bounds[at + 1]);
+        let start = 0;
+        let end = raw.length;
+        while (start < end && JSON_SPACE.includes(raw[start])) {
+            start += 1;
+        }
+        while (end > start && JSON_SPACE.includes(raw[end - 1])) {
+            end -= 1;
+        }
+        records.push(raw.slice(start, end));
+        separators.push(raw.slice(0, start), raw.slice(end));
+    }
+    return { before: [text.slice(0, found.open + 1)], records, after: [...separators, text.slice(found.close)] };
+}
+
 /** The parts of an output: `before` and `after` compared exactly, `records` as a multiset; undefined if unparsable. */
 function parts(text, format) {
     switch (format) {
@@ -111,24 +193,8 @@ function parts(text, format) {
             }
             return { before: [records[0]], records: records.slice(1), after: [] };
         }
-        case 'sparql-json': {
-            const end = text.lastIndexOf('}');
-            let value;
-            try {
-                value = JSON.parse(text.slice(0, end + 1));
-            } catch {
-                return undefined;
-            }
-            if (value === null || typeof value !== 'object' || !Array.isArray(value.results?.bindings)) {
-                return undefined;
-            }
-            const { bindings, ...results } = value.results;
-            return {
-                before: [sortedJson({ ...value, results })],
-                records: bindings.map((binding) => sortedJson(binding)),
-                after: [text.slice(end + 1)],
-            };
-        }
+        case 'sparql-json':
+            return jsonParts(text);
         case 'table': {
             const all = lines(text);
             const count = all.findIndex((line) => /^\d+ rows?\n$/u.test(line));

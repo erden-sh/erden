@@ -27,7 +27,7 @@ and trap semantics. native-query/tests/corpus runs its corpus against goldens ca
    (`canonical` in src/harness.rs, scripts/canonical.mjs). The 404 goldens whose order changed (401 sweep answers and
    the three `pass-group-unordered` outputs) were re-derived from the native build, each checked to hold the same
    rows as Node's in another order, and a large sweep answer is kept as the SHA-256 of its canonical form.
-   bench/cli/diff.mjs compares its unordered query cases (`unordered: true`) the same way. Removed never: the Node.js
+   bench/cli/diff.mjs compares its unordered query cases (`unordered: <format>`) the same way. Removed never: the Node.js
    baseline is frozen.
 2. **Where deep nesting traps.** WebAssembly's 1 MiB stack traps (`LOCAL_QUERY_ENGINE_UNAVAILABLE: memory access out
 of bounds`) at a nesting depth that depends on the query's shape: 626 nested groups, 625 nested OPTIONALs, 1,549
