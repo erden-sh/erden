@@ -1,0 +1,961 @@
+{
+    "strings": [
+        {
+            "input": "",
+            "splitLines": [""],
+            "trim": "",
+            "trimStart": "",
+            "trimEnd": "",
+            "toLowerCase": "",
+            "extname": "",
+            "expectedToFail": false
+        },
+        {
+            "input": "a",
+            "splitLines": ["a"],
+            "trim": "a",
+            "trimStart": "a",
+            "trimEnd": "a",
+            "toLowerCase": "a",
+            "extname": "",
+            "expectedToFail": false
+        },
+        {
+            "input": "a\n",
+            "splitLines": ["a", ""],
+            "trim": "a",
+            "trimStart": "a\n",
+            "trimEnd": "a",
+            "toLowerCase": "a\n",
+            "extname": "",
+            "expectedToFail": false
+        },
+        {
+            "input": "a\r\n",
+            "splitLines": ["a", ""],
+            "trim": "a",
+            "trimStart": "a\r\n",
+            "trimEnd": "a",
+            "toLowerCase": "a\r\n",
+            "extname": "",
+            "expectedToFail": false
+        },
+        {
+            "input": "a\r",
+            "splitLines": ["a\r"],
+            "trim": "a",
+            "trimStart": "a\r",
+            "trimEnd": "a",
+            "toLowerCase": "a\r",
+            "extname": "",
+            "expectedToFail": false
+        },
+        {
+            "input": "\r",
+            "splitLines": ["\r"],
+            "trim": "",
+            "trimStart": "",
+            "trimEnd": "",
+            "toLowerCase": "\r",
+            "extname": "",
+            "expectedToFail": false
+        },
+        {
+            "input": "\n",
+            "splitLines": ["", ""],
+            "trim": "",
+            "trimStart": "",
+            "trimEnd": "",
+            "toLowerCase": "\n",
+            "extname": "",
+            "expectedToFail": false
+        },
+        {
+            "input": "\r\n",
+            "splitLines": ["", ""],
+            "trim": "",
+            "trimStart": "",
+            "trimEnd": "",
+            "toLowerCase": "\r\n",
+            "extname": "",
+            "expectedToFail": false
+        },
+        {
+            "input": "a\rb",
+            "splitLines": ["a\rb"],
+            "trim": "a\rb",
+            "trimStart": "a\rb",
+            "trimEnd": "a\rb",
+            "toLowerCase": "a\rb",
+            "extname": "",
+            "expectedToFail": false
+        },
+        {
+            "input": "a\r\r\n",
+            "splitLines": ["a\r", ""],
+            "trim": "a",
+            "trimStart": "a\r\r\n",
+            "trimEnd": "a",
+            "toLowerCase": "a\r\r\n",
+            "extname": "",
+            "expectedToFail": false
+        },
+        {
+            "input": "\r\n\r\n",
+            "splitLines": ["", "", ""],
+            "trim": "",
+            "trimStart": "",
+            "trimEnd": "",
+            "toLowerCase": "\r\n\r\n",
+            "extname": "",
+            "expectedToFail": false
+        },
+        {
+            "input": "\n\r",
+            "splitLines": ["", "\r"],
+            "trim": "",
+            "trimStart": "",
+            "trimEnd": "",
+            "toLowerCase": "\n\r",
+            "extname": "",
+            "expectedToFail": false
+        },
+        {
+            "input": "?x\n\"a\"\r",
+            "splitLines": ["?x", "\"a\"\r"],
+            "trim": "?x\n\"a\"",
+            "trimStart": "?x\n\"a\"\r",
+            "trimEnd": "?x\n\"a\"",
+            "toLowerCase": "?x\n\"a\"\r",
+            "extname": "",
+            "expectedToFail": false
+        },
+        {
+            "input": "?x\r\n\"a\"\r\n",
+            "splitLines": ["?x", "\"a\"", ""],
+            "trim": "?x\r\n\"a\"",
+            "trimStart": "?x\r\n\"a\"\r\n",
+            "trimEnd": "?x\r\n\"a\"",
+            "toLowerCase": "?x\r\n\"a\"\r\n",
+            "extname": "",
+            "expectedToFail": false
+        },
+        {
+            "input": "﻿?x\n\"a\"",
+            "splitLines": ["﻿?x", "\"a\""],
+            "trim": "?x\n\"a\"",
+            "trimStart": "?x\n\"a\"",
+            "trimEnd": "﻿?x\n\"a\"",
+            "toLowerCase": "﻿?x\n\"a\"",
+            "extname": "",
+            "expectedToFail": false
+        },
+        {
+            "input": "  a﻿ ",
+            "splitLines": ["  a﻿ "],
+            "trim": "a",
+            "trimStart": "a﻿ ",
+            "trimEnd": "  a",
+            "toLowerCase": "  a﻿ ",
+            "extname": "",
+            "expectedToFail": false
+        },
+        {
+            "input": "a᠎",
+            "splitLines": ["a᠎"],
+            "trim": "a᠎",
+            "trimStart": "a᠎",
+            "trimEnd": "a᠎",
+            "toLowerCase": "a᠎",
+            "extname": "",
+            "expectedToFail": false
+        },
+        {
+            "input": " 　x ",
+            "splitLines": [" 　x "],
+            "trim": "x",
+            "trimStart": "x ",
+            "trimEnd": " 　x",
+            "toLowerCase": " 　x ",
+            "extname": "",
+            "expectedToFail": false
+        },
+        {
+            "input": "\ta\t",
+            "splitLines": ["\ta\t"],
+            "trim": "a",
+            "trimStart": "a\t",
+            "trimEnd": "\ta",
+            "toLowerCase": "\ta\t",
+            "extname": "",
+            "expectedToFail": false
+        },
+        {
+            "input": "\u000ba\u000b",
+            "splitLines": ["\u000ba\u000b"],
+            "trim": "a",
+            "trimStart": "a\u000b",
+            "trimEnd": "\u000ba",
+            "toLowerCase": "\u000ba\u000b",
+            "extname": "",
+            "expectedToFail": false
+        },
+        {
+            "input": "\fa\f",
+            "splitLines": ["\fa\f"],
+            "trim": "a",
+            "trimStart": "a\f",
+            "trimEnd": "\fa",
+            "toLowerCase": "\fa\f",
+            "extname": "",
+            "expectedToFail": false
+        },
+        {
+            "input": " a ",
+            "splitLines": [" a "],
+            "trim": "a",
+            "trimStart": "a ",
+            "trimEnd": " a",
+            "toLowerCase": " a ",
+            "extname": "",
+            "expectedToFail": false
+        },
+        {
+            "input": " a ",
+            "splitLines": [" a "],
+            "trim": "a",
+            "trimStart": "a ",
+            "trimEnd": " a",
+            "toLowerCase": " a ",
+            "extname": "",
+            "expectedToFail": false
+        },
+        {
+            "input": " a ",
+            "splitLines": [" a "],
+            "trim": "a",
+            "trimStart": "a ",
+            "trimEnd": " a",
+            "toLowerCase": " a ",
+            "extname": "",
+            "expectedToFail": false
+        },
+        {
+            "input": " a ",
+            "splitLines": [" a "],
+            "trim": "a",
+            "trimStart": "a ",
+            "trimEnd": " a",
+            "toLowerCase": " a ",
+            "extname": "",
+            "expectedToFail": false
+        },
+        {
+            "input": " a ",
+            "splitLines": [" a "],
+            "trim": "a",
+            "trimStart": "a ",
+            "trimEnd": " a",
+            "toLowerCase": " a ",
+            "extname": "",
+            "expectedToFail": false
+        },
+        {
+            "input": " a ",
+            "splitLines": [" a "],
+            "trim": "a",
+            "trimStart": "a ",
+            "trimEnd": " a",
+            "toLowerCase": " a ",
+            "extname": "",
+            "expectedToFail": false
+        },
+        {
+            "input": " a ",
+            "splitLines": [" a "],
+            "trim": "a",
+            "trimStart": "a ",
+            "trimEnd": " a",
+            "toLowerCase": " a ",
+            "extname": "",
+            "expectedToFail": false
+        },
+        {
+            "input": " a ",
+            "splitLines": [" a "],
+            "trim": "a",
+            "trimStart": "a ",
+            "trimEnd": " a",
+            "toLowerCase": " a ",
+            "extname": "",
+            "expectedToFail": false
+        },
+        {
+            "input": "a.SRJ",
+            "splitLines": ["a.SRJ"],
+            "trim": "a.SRJ",
+            "trimStart": "a.SRJ",
+            "trimEnd": "a.SRJ",
+            "toLowerCase": "a.srj",
+            "extname": ".SRJ",
+            "expectedToFail": false
+        },
+        {
+            "input": "dir/a.TSV",
+            "splitLines": ["dir/a.TSV"],
+            "trim": "dir/a.TSV",
+            "trimStart": "dir/a.TSV",
+            "trimEnd": "dir/a.TSV",
+            "toLowerCase": "dir/a.tsv",
+            "extname": ".TSV",
+            "expectedToFail": false
+        },
+        {
+            "input": ".srj",
+            "splitLines": [".srj"],
+            "trim": ".srj",
+            "trimStart": ".srj",
+            "trimEnd": ".srj",
+            "toLowerCase": ".srj",
+            "extname": "",
+            "expectedToFail": false
+        },
+        {
+            "input": "..",
+            "splitLines": [".."],
+            "trim": "..",
+            "trimStart": "..",
+            "trimEnd": "..",
+            "toLowerCase": "..",
+            "extname": "",
+            "expectedToFail": false
+        },
+        {
+            "input": "..srj",
+            "splitLines": ["..srj"],
+            "trim": "..srj",
+            "trimStart": "..srj",
+            "trimEnd": "..srj",
+            "toLowerCase": "..srj",
+            "extname": ".srj",
+            "expectedToFail": false
+        },
+        {
+            "input": "a..",
+            "splitLines": ["a.."],
+            "trim": "a..",
+            "trimStart": "a..",
+            "trimEnd": "a..",
+            "toLowerCase": "a..",
+            "extname": ".",
+            "expectedToFail": false
+        },
+        {
+            "input": "a.srj/",
+            "splitLines": ["a.srj/"],
+            "trim": "a.srj/",
+            "trimStart": "a.srj/",
+            "trimEnd": "a.srj/",
+            "toLowerCase": "a.srj/",
+            "extname": ".srj",
+            "expectedToFail": false
+        },
+        {
+            "input": "a/.csv",
+            "splitLines": ["a/.csv"],
+            "trim": "a/.csv",
+            "trimStart": "a/.csv",
+            "trimEnd": "a/.csv",
+            "toLowerCase": "a/.csv",
+            "extname": "",
+            "expectedToFail": false
+        },
+        {
+            "input": "a.b.Csv",
+            "splitLines": ["a.b.Csv"],
+            "trim": "a.b.Csv",
+            "trimStart": "a.b.Csv",
+            "trimEnd": "a.b.Csv",
+            "toLowerCase": "a.b.csv",
+            "extname": ".Csv",
+            "expectedToFail": false
+        },
+        {
+            "input": "İ.SRJ",
+            "splitLines": ["İ.SRJ"],
+            "trim": "İ.SRJ",
+            "trimStart": "İ.SRJ",
+            "trimEnd": "İ.SRJ",
+            "toLowerCase": "i̇.srj",
+            "extname": ".SRJ",
+            "expectedToFail": false
+        },
+        {
+            "input": "ΟΔΟΣ",
+            "splitLines": ["ΟΔΟΣ"],
+            "trim": "ΟΔΟΣ",
+            "trimStart": "ΟΔΟΣ",
+            "trimEnd": "ΟΔΟΣ",
+            "toLowerCase": "οδος",
+            "extname": "",
+            "expectedToFail": false
+        },
+        {
+            "input": "expected to fail",
+            "splitLines": ["expected to fail"],
+            "trim": "expected to fail",
+            "trimStart": "expected to fail",
+            "trimEnd": "expected to fail",
+            "toLowerCase": "expected to fail",
+            "extname": "",
+            "expectedToFail": true
+        },
+        {
+            "input": "Status: Expected To Fail (#12)",
+            "splitLines": ["Status: Expected To Fail (#12)"],
+            "trim": "Status: Expected To Fail (#12)",
+            "trimStart": "Status: Expected To Fail (#12)",
+            "trimEnd": "Status: Expected To Fail (#12)",
+            "toLowerCase": "status: expected to fail (#12)",
+            "extname": "",
+            "expectedToFail": true
+        },
+        {
+            "input": "EXPECTED  TO FAIL",
+            "splitLines": ["EXPECTED  TO FAIL"],
+            "trim": "EXPECTED  TO FAIL",
+            "trimStart": "EXPECTED  TO FAIL",
+            "trimEnd": "EXPECTED  TO FAIL",
+            "toLowerCase": "expected  to fail",
+            "extname": "",
+            "expectedToFail": false
+        },
+        {
+            "input": "expected to faiL",
+            "splitLines": ["expected to faiL"],
+            "trim": "expected to faiL",
+            "trimStart": "expected to faiL",
+            "trimEnd": "expected to faiL",
+            "toLowerCase": "expected to fail",
+            "extname": "",
+            "expectedToFail": true
+        },
+        {
+            "input": "expected to faıl",
+            "splitLines": ["expected to faıl"],
+            "trim": "expected to faıl",
+            "trimStart": "expected to faıl",
+            "trimEnd": "expected to faıl",
+            "toLowerCase": "expected to faıl",
+            "extname": "",
+            "expectedToFail": false
+        },
+        {
+            "input": "ſexpected to fail",
+            "splitLines": ["ſexpected to fail"],
+            "trim": "ſexpected to fail",
+            "trimStart": "ſexpected to fail",
+            "trimEnd": "ſexpected to fail",
+            "toLowerCase": "ſexpected to fail",
+            "extname": "",
+            "expectedToFail": true
+        },
+        {
+            "input": "exKpected",
+            "splitLines": ["exKpected"],
+            "trim": "exKpected",
+            "trimStart": "exKpected",
+            "trimEnd": "exKpected",
+            "toLowerCase": "exkpected",
+            "extname": "",
+            "expectedToFail": false
+        }
+    ],
+    "whitespace": [
+        [0, false],
+        [1, false],
+        [2, false],
+        [3, false],
+        [4, false],
+        [5, false],
+        [6, false],
+        [7, false],
+        [8, false],
+        [9, true],
+        [10, true],
+        [11, true],
+        [12, true],
+        [13, true],
+        [14, false],
+        [15, false],
+        [16, false],
+        [17, false],
+        [18, false],
+        [19, false],
+        [20, false],
+        [21, false],
+        [22, false],
+        [23, false],
+        [24, false],
+        [25, false],
+        [26, false],
+        [27, false],
+        [28, false],
+        [29, false],
+        [30, false],
+        [31, false],
+        [32, true],
+        [33, false],
+        [34, false],
+        [35, false],
+        [36, false],
+        [37, false],
+        [38, false],
+        [39, false],
+        [40, false],
+        [41, false],
+        [42, false],
+        [43, false],
+        [44, false],
+        [45, false],
+        [46, false],
+        [47, false],
+        [48, false],
+        [49, false],
+        [50, false],
+        [51, false],
+        [52, false],
+        [53, false],
+        [54, false],
+        [55, false],
+        [56, false],
+        [57, false],
+        [58, false],
+        [59, false],
+        [60, false],
+        [61, false],
+        [62, false],
+        [63, false],
+        [64, false],
+        [65, false],
+        [66, false],
+        [67, false],
+        [68, false],
+        [69, false],
+        [70, false],
+        [71, false],
+        [72, false],
+        [73, false],
+        [74, false],
+        [75, false],
+        [76, false],
+        [77, false],
+        [78, false],
+        [79, false],
+        [80, false],
+        [81, false],
+        [82, false],
+        [83, false],
+        [84, false],
+        [85, false],
+        [86, false],
+        [87, false],
+        [88, false],
+        [89, false],
+        [90, false],
+        [91, false],
+        [92, false],
+        [93, false],
+        [94, false],
+        [95, false],
+        [96, false],
+        [97, false],
+        [98, false],
+        [99, false],
+        [100, false],
+        [101, false],
+        [102, false],
+        [103, false],
+        [104, false],
+        [105, false],
+        [106, false],
+        [107, false],
+        [108, false],
+        [109, false],
+        [110, false],
+        [111, false],
+        [112, false],
+        [113, false],
+        [114, false],
+        [115, false],
+        [116, false],
+        [117, false],
+        [118, false],
+        [119, false],
+        [120, false],
+        [121, false],
+        [122, false],
+        [123, false],
+        [124, false],
+        [125, false],
+        [126, false],
+        [127, false],
+        [133, false],
+        [160, true],
+        [5760, true],
+        [6158, false],
+        [8192, true],
+        [8193, true],
+        [8194, true],
+        [8195, true],
+        [8196, true],
+        [8197, true],
+        [8198, true],
+        [8199, true],
+        [8200, true],
+        [8201, true],
+        [8202, true],
+        [8203, false],
+        [8204, false],
+        [8205, false],
+        [8206, false],
+        [8207, false],
+        [8232, true],
+        [8233, true],
+        [8239, true],
+        [8287, true],
+        [12288, true],
+        [65279, true],
+        [65534, false]
+    ],
+    "metadata": [
+        {
+            "text": "# @ask  What?\n# @expect rows == 1\n# @from x\n# @regime asserted\nSELECT * {}",
+            "metadata": {
+                "ask": "What?",
+                "expect": "rows == 1",
+                "from": "x",
+                "status": null,
+                "closes": null,
+                "regime": "asserted"
+            },
+            "codes": []
+        },
+        {
+            "text": "# @ask  What?\r\n# @expect rows == 1\r\n# @from x\r\nSELECT * {}",
+            "metadata": {
+                "ask": "What?",
+                "expect": "rows == 1",
+                "from": "x",
+                "status": null,
+                "closes": null,
+                "regime": null
+            },
+            "codes": []
+        },
+        {
+            "text": "# @ask  What?\r# @expect rows == 1\n# @from x\n",
+            "metadata": {
+                "ask": "What?\r# @expect rows == 1",
+                "expect": null,
+                "from": "x",
+                "status": null,
+                "closes": null,
+                "regime": null
+            },
+            "codes": ["missing-expect"]
+        },
+        {
+            "text": "# @ask  What?\n#           more\n#  no\n# @from x\n# @expect rows == 1\r",
+            "metadata": {
+                "ask": "What? more",
+                "expect": "rows == 1",
+                "from": "x",
+                "status": null,
+                "closes": null,
+                "regime": null
+            },
+            "codes": []
+        },
+        {
+            "text": "# @ask  What?\n#          more\n# @from x\n# @expect results e.tsv ",
+            "metadata": {
+                "ask": "What? more",
+                "expect": "results e.tsv",
+                "from": "x",
+                "status": null,
+                "closes": null,
+                "regime": null
+            },
+            "codes": []
+        },
+        {
+            "text": "# @ask What?\n# @expect ﻿results e.tsv﻿\n# @from x",
+            "metadata": {
+                "ask": "What?",
+                "expect": "results e.tsv",
+                "from": "x",
+                "status": null,
+                "closes": null,
+                "regime": null
+            },
+            "codes": []
+        },
+        {
+            "text": "# @ask What?\n# @expect results e.tsv\n# @from x\n# @status expected to fail\n# @regime  asserted ",
+            "metadata": {
+                "ask": "What?",
+                "expect": "results e.tsv",
+                "from": "x",
+                "status": "expected to fail",
+                "closes": null,
+                "regime": "asserted"
+            },
+            "codes": ["missing-closes"]
+        },
+        {
+            "text": "# @ask What?\n# @expect rows >= 2\r\n# @from x\n# @regime asserted\r",
+            "metadata": {
+                "ask": "What?",
+                "expect": "rows >= 2",
+                "from": "x",
+                "status": null,
+                "closes": null,
+                "regime": "asserted"
+            },
+            "codes": []
+        }
+    ],
+    "expectations": [
+        {
+            "value": "rows == 1",
+            "expectation": {
+                "kind": "rows",
+                "operator": "==",
+                "count": 1
+            }
+        },
+        {
+            "value": " rows>=2 ",
+            "expectation": {
+                "kind": "rows",
+                "operator": ">=",
+                "count": 2
+            }
+        },
+        {
+            "value": "rows == ١",
+            "expectation": null
+        },
+        {
+            "value": "rows == 1\r",
+            "expectation": {
+                "kind": "rows",
+                "operator": "==",
+                "count": 1
+            }
+        },
+        {
+            "value": "results e.tsv\r",
+            "expectation": {
+                "kind": "results",
+                "file": "e.tsv"
+            }
+        },
+        {
+            "value": "results e.srj",
+            "expectation": {
+                "kind": "results",
+                "file": "e.srj"
+            }
+        },
+        {
+            "value": "results e.SRJ",
+            "expectation": {
+                "kind": "results",
+                "file": "e.SRJ"
+            }
+        },
+        {
+            "value": "results ..srj",
+            "expectation": {
+                "kind": "results",
+                "file": "..srj"
+            }
+        },
+        {
+            "value": "results .srj",
+            "expectation": null
+        },
+        {
+            "value": "contains a/b.csv",
+            "expectation": {
+                "kind": "contains",
+                "file": "a/b.csv"
+            }
+        },
+        {
+            "value": "results a/../b.csv",
+            "expectation": null
+        },
+        {
+            "value": "﻿results e.csv",
+            "expectation": {
+                "kind": "results",
+                "file": "e.csv"
+            }
+        }
+    ],
+    "judged": [
+        {
+            "file": "e.tsv",
+            "expected": "?x\n\"a\"\n",
+            "ok": true,
+            "reason": "results match: 1 rows, e.tsv"
+        },
+        {
+            "file": "e.tsv",
+            "expected": "?x\n\"a\"",
+            "ok": true,
+            "reason": "results match: 1 rows, e.tsv"
+        },
+        {
+            "file": "e.tsv",
+            "expected": "?x\n\"a\"\r",
+            "ok": false,
+            "reason": "results differ from e.tsv: 1 expected rows missing, 1 unexpected"
+        },
+        {
+            "file": "e.tsv",
+            "expected": "?x\r\n\"a\"\r\n",
+            "ok": true,
+            "reason": "results match: 1 rows, e.tsv"
+        },
+        {
+            "file": "e.tsv",
+            "expected": "?x\r\"a\"\r",
+            "ok": false,
+            "reason": "results differ: the variables differ"
+        },
+        {
+            "file": "e.tsv",
+            "expected": "﻿?x\n\"a\"\n",
+            "ok": true,
+            "reason": "results match: 1 rows, e.tsv"
+        },
+        {
+            "file": "e.tsv",
+            "expected": "?x\n\"a\"\n\n\n",
+            "ok": true,
+            "reason": "results match: 1 rows, e.tsv"
+        },
+        {
+            "file": "e.tsv",
+            "expected": "?x\n\"a\" \n",
+            "ok": false,
+            "reason": "results differ from e.tsv: 1 expected rows missing, 1 unexpected"
+        },
+        {
+            "file": "e.tsv",
+            "expected": "?x\n\"a\" \n",
+            "ok": false,
+            "reason": "results differ from e.tsv: 1 expected rows missing, 1 unexpected"
+        },
+        {
+            "file": "e.tsv",
+            "expected": "?x\n\"a\"﻿\n",
+            "ok": false,
+            "reason": "results differ from e.tsv: 1 expected rows missing, 1 unexpected"
+        },
+        {
+            "file": "e.tsv",
+            "expected": "?x\n\"a\" \n",
+            "ok": false,
+            "reason": "results differ from e.tsv: 1 expected rows missing, 1 unexpected"
+        },
+        {
+            "file": "e.csv",
+            "expected": "x\r\na\r\n",
+            "ok": true,
+            "reason": "results match: 1 rows, e.csv"
+        },
+        {
+            "file": "e.csv",
+            "expected": "x\na\n",
+            "ok": true,
+            "reason": "results match: 1 rows, e.csv"
+        },
+        {
+            "file": "e.csv",
+            "expected": "x\ra\r",
+            "ok": true,
+            "reason": "results match: 1 rows, e.csv"
+        },
+        {
+            "file": "e.csv",
+            "expected": "x\r\na",
+            "ok": true,
+            "reason": "results match: 1 rows, e.csv"
+        },
+        {
+            "file": "e.csv",
+            "expected": "﻿x\r\na\r\n",
+            "ok": true,
+            "reason": "results match: 1 rows, e.csv"
+        },
+        {
+            "file": "e.csv",
+            "expected": "x\r\na\r\n\r\n",
+            "ok": false,
+            "reason": "results differ from e.csv: 1 expected rows missing, 0 unexpected"
+        },
+        {
+            "file": "e.csv",
+            "expected": "x\r\n\"a\"\r\n",
+            "ok": true,
+            "reason": "results match: 1 rows, e.csv"
+        },
+        {
+            "file": "e.csv",
+            "expected": "x\r\na \r\n",
+            "ok": false,
+            "reason": "results differ from e.csv: 1 expected rows missing, 1 unexpected"
+        },
+        {
+            "file": "e.csv",
+            "expected": "x\r\na \r\n",
+            "ok": false,
+            "reason": "results differ from e.csv: 1 expected rows missing, 1 unexpected"
+        },
+        {
+            "file": "e.srj",
+            "expected": "{\"head\":{\"vars\":[\"x\"]},\"results\":{\"bindings\":[{\"x\":{\"type\":\"literal\",\"value\":\"a\"}}]}}\r",
+            "ok": true,
+            "reason": "results match: 1 rows, e.srj"
+        },
+        {
+            "file": "e.srj",
+            "expected": "﻿{\"head\":{\"vars\":[\"x\"]},\"results\":{\"bindings\":[{\"x\":{\"type\":\"literal\",\"value\":\"a\"}}]}}\n",
+            "ok": true,
+            "reason": "results match: 1 rows, e.srj"
+        },
+        {
+            "file": "e.srj",
+            "expected": " {\"head\":{\"vars\":[\"x\"]},\"results\":{\"bindings\":[{\"x\":{\"type\":\"literal\",\"value\":\"a\"}}]}}",
+            "ok": false,
+            "reason": "expected results file e.srj is not valid W3C results"
+        },
+        {
+            "file": "e.srj",
+            "expected": "﻿﻿{\"head\":{\"vars\":[\"x\"]},\"results\":{\"bindings\":[{\"x\":{\"type\":\"literal\",\"value\":\"a\"}}]}}",
+            "ok": false,
+            "reason": "expected results file e.srj is not valid W3C results"
+        },
+        {
+            "file": "e.srj",
+            "expected": " {\"head\":{\"vars\":[\"x\"]},\"results\":{\"bindings\":[{\"x\":{\"type\":\"literal\",\"value\":\"a\"}}]}}",
+            "ok": false,
+            "reason": "expected results file e.srj is not valid W3C results"
+        }
+    ]
+}

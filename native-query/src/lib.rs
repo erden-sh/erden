@@ -17,6 +17,7 @@ pub mod guarded;
 #[doc(hidden)]
 pub mod harness;
 pub mod js_json;
+pub mod js_string;
 pub mod local;
 pub mod questions;
 pub mod release_query;

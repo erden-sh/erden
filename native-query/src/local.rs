@@ -14,7 +14,7 @@ use crate::engine::{Format, Outcome, Query};
 use crate::js_json::{Json, quote, terminal_safe_json, terminal_text};
 use crate::questions::{CommandOutput, completeness, exit, label_lines, reason_text, regime_label};
 use crate::release_query::registry_refusal;
-use crate::scan::{Form, is_js_space, scan_sparql_query};
+use crate::scan::{Form, scan_sparql_query};
 use crate::worker::{WorkerCommand, run_batch};
 
 /// `MAXIMUM_LOCAL_QUERY_BYTES`.
@@ -479,13 +479,7 @@ fn render_sparql_table(results: &Json) -> Option<String> {
             .enumerate()
             .map(|(column, cell)| format!("{cell:<width$}", width = widths[column]))
             .collect();
-        // `trimEnd()`: JavaScript's white space and line terminators.
-        padded
-            .join(" | ")
-            .trim_end_matches(|character: char| {
-                u16::try_from(u32::from(character)).is_ok_and(is_js_space)
-            })
-            .to_owned()
+        crate::js_string::trim_end(&padded.join(" | ")).to_owned()
     };
     let mut table = String::new();
     if !columns.is_empty() {

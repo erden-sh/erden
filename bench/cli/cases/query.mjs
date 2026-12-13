@@ -30,6 +30,8 @@ const DIRECTED = { type: 'literal', value: 'x', 'xml:lang': 'ar', 'its:dir': 'rt
 function tripleResults(value, binding = (t) => ({ t, d: DIRECTED }), vars = ['t', 'd']) {
     return JSON.stringify({ head: { vars }, results: { bindings: [binding({ type: 'triple', value })] } });
 }
+const LITERAL_RESULTS =
+    '{"head":{"vars":["x"]},"results":{"bindings":[{"x":{"type":"literal","value":"a"}}]}}';
 const SYNTAX = 'SELEC ?x WHERE { ?x ?p ?o }\n';
 // Nine copies of the dataset joined: no answer within a second on either side.
 const SLOW = `SELECT (COUNT(*) AS ?n) WHERE { ${Array.from({ length: 9 }, (_, index) => `?s${String(index)} ?p${String(index)} ?o${String(index)} .`).join(' ')} }\n`;
@@ -39,14 +41,14 @@ function query(text, name = 'q.rq') {
     return (project) => writeFileSync(join(project, name), text);
 }
 
-/** A `prepare` that makes the project's question `text`, judged against `expected` as expected.srj. */
-function judged(text, expected) {
+/** A `prepare` that makes the project's question `text`, judged against `expected` as the file `file`. */
+function judged(text, expected, file = 'expected.srj') {
     return (project) => {
         writeFileSync(
             join(project, 'question.rq'),
-            `# @ask     Does the answer match its expected file?\n# @expect  results expected.srj\n# @from    the case's own expected file.\n# @regime  asserted\n${text}`,
+            `# @ask     Does the answer match its expected file?\n# @expect  results ${file}\n# @from    the case's own expected file.\n# @regime  asserted\n${text}`,
         );
-        writeFileSync(join(project, 'expected.srj'), expected);
+        writeFileSync(join(project, file), expected);
     };
 }
 
@@ -131,6 +133,46 @@ export const CASES = [
     ].map(([label, expected]) => ({
         name: `query question ask, ${label}`,
         prepare: judged('ASK { ?module a <https://example.invalid/erden/latency-gate/pass#Module> }\n', expected),
+        args: ['query', '--questions'],
+        expect: 'native',
+    })),
+    // Line ends, a byte order mark and JavaScript's white space in expected files: split(/\r?\n/u) keeps a carriage
+    // return no line feed follows, and a cell keeps any white space.
+    ...[
+        ['tsv, trailing newline', 'e.tsv', '?x\n"a"\n'],
+        ['tsv, no trailing newline', 'e.tsv', '?x\n"a"'],
+        ['tsv, bare CR at the end', 'e.tsv', '?x\n"a"\r'],
+        ['tsv, bare CR line ends', 'e.tsv', '?x\r"a"\r'],
+        ['tsv, CRLF', 'e.tsv', '?x\r\n"a"\r\n'],
+        ['tsv, BOM', 'e.tsv', '\ufeff?x\n"a"\n'],
+        ['tsv, NBSP', 'e.tsv', '?x\n"a"\u00a0\n'],
+        ['tsv, U+FEFF in a cell', 'e.tsv', '?x\n"a"\ufeff\n'],
+        ['tsv, U+2028', 'e.tsv', '?x\n"a"\u2028\n'],
+        ['csv, CRLF', 'e.csv', 'x\r\na\r\n'],
+        ['csv, bare CR', 'e.csv', 'x\ra\r'],
+        ['csv, no trailing newline', 'e.csv', 'x\r\na'],
+        ['csv, BOM', 'e.csv', '\ufeffx\r\na\r\n'],
+        ['csv, NBSP', 'e.csv', 'x\r\na\u00a0\r\n'],
+        ['csv, U+2028', 'e.csv', 'x\r\na\u2028\r\n'],
+        ['srj, trailing CR', 'e.srj', `${LITERAL_RESULTS}\r`],
+        ['srj, BOM', 'e.srj', `\ufeff${LITERAL_RESULTS}\n`],
+        ['srj, two BOMs', 'e.srj', `\ufeff\ufeff${LITERAL_RESULTS}`],
+        ['srj, NBSP', 'e.srj', `\u00a0${LITERAL_RESULTS}`],
+        ['srj, U+2028', 'e.srj', `\u2028${LITERAL_RESULTS}`],
+    ].map(([label, file, expected]) => ({
+        name: `query question expected ${label}`,
+        prepare: judged('SELECT ("a" AS ?x) WHERE {}\n', expected, file),
+        args: ['query', '--questions'],
+        expect: 'native',
+    })),
+    // The question's own metadata lines, split the same way.
+    ...[
+        ['CRLF', '# @ask     What?\r\n# @expect  rows == 1\r\n# @from    here.\r\n# @regime  asserted\r\n'],
+        ['bare CR', '# @ask     What?\r# @expect  rows == 1\n# @from    here.\n# @regime  asserted\n'],
+        ['NBSP', '# @ask\u00a0What?\n# @expect  rows ==\u00a01\u00a0\n# @from    here.\n# @regime \u00a0asserted\u2028\n'],
+    ].map(([label, metadata]) => ({
+        name: `query question metadata ${label}`,
+        prepare: query(`${metadata}SELECT ("a" AS ?x) WHERE {}\n`, 'question.rq'),
         args: ['query', '--questions'],
         expect: 'native',
     })),

@@ -17,7 +17,8 @@ use crate::dataset::term::compare_utf16;
 use crate::engine::{Format, Outcome, Query};
 use crate::guarded::read_regular_file;
 use crate::js_json::{JsParseError, Json, js_number, terminal_safe_json, terminal_text};
-use crate::scan::{Form, is_js_space, scan_sparql_query};
+use crate::js_string;
+use crate::scan::{Form, scan_sparql_query};
 use crate::worker::{WorkerCommand, run_batch};
 
 const DECLARED_GRAPH: &str = crate::dataset::DECLARED_GRAPH;
@@ -37,14 +38,6 @@ pub mod exit {
     pub const PARTIAL: i32 = 4;
 }
 
-fn js_trim(text: &str) -> &str {
-    text.trim_matches(|character: char| u16::try_from(u32::from(character)).is_ok_and(is_js_space))
-}
-
-fn is_js_space_char(character: char) -> bool {
-    u16::try_from(u32::from(character)).is_ok_and(is_js_space)
-}
-
 /// A question's `# @tag` values.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Metadata {
@@ -58,27 +51,25 @@ pub struct Metadata {
 
 /// `metadataValue`: the first line starting `# @tag`, trimmed, with continuation lines (`#` and ten or more blanks).
 fn metadata_value(text: &str, tag: &str) -> Option<String> {
-    let lines: Vec<&str> = text
-        .split('\n')
-        .map(|line| line.strip_suffix('\r').unwrap_or(line))
-        .collect();
+    let lines = js_string::split_lines(text);
     let marker = format!("# @{tag}");
     let index = lines.iter().position(|line| line.starts_with(&marker))?;
-    let mut value = js_trim(&lines[index][marker.len()..]).to_owned();
+    let mut value = js_string::trim(&lines[index][marker.len()..]).to_owned();
     for line in &lines[index + 1..] {
         let rest = match line.strip_prefix('#') {
             Some(rest) => rest,
             None => break,
         };
+        // `/^#\s{10,}/u.test(line)`, then `line.replace(/^#\s+/u, '')`.
         let blanks = rest
             .chars()
-            .take_while(|&character| is_js_space_char(character))
+            .take_while(|&character| js_string::is_whitespace(character))
             .count();
         if blanks < 10 {
             break;
         }
         value.push(' ');
-        value.push_str(rest.trim_start_matches(is_js_space_char));
+        value.push_str(js_string::trim_start(rest));
     }
     Some(value)
 }
@@ -99,10 +90,7 @@ enum ResultsFormat {
 
 /// `posix.extname(file).toLowerCase()` mapped to a W3C results format.
 fn expected_results_format(file: &str) -> Option<ResultsFormat> {
-    let base = file.rsplit('/').next().unwrap_or(file);
-    // `posix.extname`: from the last dot of the base name, unless that dot starts it.
-    let dot = base.rfind('.').filter(|&dot| dot > 0)?;
-    match base[dot..].to_lowercase().as_str() {
+    match js_string::to_lower_case(js_string::posix_extname(file)).as_str() {
         ".srj" | ".json" => Some(ResultsFormat::Json),
         ".csv" => Some(ResultsFormat::Csv),
         ".tsv" => Some(ResultsFormat::Tsv),
@@ -122,14 +110,14 @@ fn is_contained_path(file: &str) -> bool {
 
 /// `parseCompetencyQuestionExpectation`.
 pub fn parse_expectation(value: Option<&str>) -> Option<Expectation> {
-    let text = js_trim(value.unwrap_or(""));
+    let text = js_string::trim(value.unwrap_or(""));
     if let Some(rest) = text.strip_prefix("rows") {
-        let rest = rest.trim_start_matches(is_js_space_char);
+        let rest = rest.trim_start_matches(js_string::is_whitespace);
         let operator = ["==", ">=", "<=", ">", "<"]
             .into_iter()
             .find(|operator| rest.starts_with(operator));
         if let Some(operator) = operator {
-            let digits = rest[operator.len()..].trim_start_matches(is_js_space_char);
+            let digits = rest[operator.len()..].trim_start_matches(js_string::is_whitespace);
             if !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit()) {
                 return Some(Expectation::Rows {
                     operator,
@@ -143,8 +131,9 @@ pub fn parse_expectation(value: Option<&str>) -> Option<Expectation> {
         ("contains", text.strip_prefix("contains")),
     ] {
         let Some(rest) = rest else { continue };
-        let file = rest.trim_start_matches(is_js_space_char);
-        if file.len() == rest.len() || file.is_empty() || file.chars().any(is_js_space_char) {
+        let file = rest.trim_start_matches(js_string::is_whitespace);
+        if file.len() == rest.len() || file.is_empty() || file.chars().any(js_string::is_whitespace)
+        {
             continue;
         }
         if is_contained_path(file) && expected_results_format(file).is_some() {
@@ -164,7 +153,7 @@ pub fn parse_expectation(value: Option<&str>) -> Option<Expectation> {
 
 /// `questionRegime`: entailed unless `# @regime asserted`.
 pub fn question_regime(metadata: &Metadata) -> Regime {
-    if metadata.regime.as_deref().map(js_trim) == Some("asserted") {
+    if metadata.regime.as_deref().map(js_string::trim) == Some("asserted") {
         Regime::Asserted
     } else {
         Regime::Entailed
@@ -222,7 +211,7 @@ fn expected_to_fail(metadata: &Metadata) -> bool {
     metadata
         .status
         .as_deref()
-        .is_some_and(|status| status.to_ascii_uppercase().contains("EXPECTED TO FAIL"))
+        .is_some_and(js_string::contains_expected_to_fail)
 }
 
 /// `renderQuestion` with no placeholders (a root project's questions have none): every `{{ key }}` is missing and
@@ -235,11 +224,11 @@ pub fn render_question(text: &str) -> (String, Vec<String>) {
     let mut rest = text;
     while let Some(start) = rest.find("{{") {
         let after = &rest[start + 2..];
-        let inner = after.trim_start_matches(is_js_space_char);
+        let inner = after.trim_start_matches(js_string::is_whitespace);
         let key_length = inner
             .find(|character: char| !is_key(character))
             .unwrap_or(inner.len());
-        let tail = inner[key_length..].trim_start_matches(is_js_space_char);
+        let tail = inner[key_length..].trim_start_matches(js_string::is_whitespace);
         if key_length > 0 && tail.starts_with("}}") {
             let key = &inner[..key_length];
             out.push_str(&rest[..start]);
@@ -470,8 +459,7 @@ fn strictly_equal(left: &Json, right: &Json) -> bool {
 fn delimited_rows(text: &str, csv: bool) -> Vec<String> {
     let mut records: Vec<Vec<String>> = Vec::new();
     if !csv {
-        for line in text.split('\n') {
-            let line = line.strip_suffix('\r').unwrap_or(line);
+        for line in js_string::split_lines(text) {
             if !line.is_empty() {
                 records.push(line.split('\t').map(str::to_owned).collect());
             }
@@ -525,7 +513,8 @@ fn delimited_rows(text: &str, csv: bool) -> Vec<String> {
         .collect();
     order.sort_by(|(left, _), (right, _)| compare_utf16(left, right));
     let blank = |cell: &str| -> String {
-        let is_blank = cell.starts_with("_:") && (csv || !cell.chars().any(is_js_space_char));
+        let is_blank =
+            cell.starts_with("_:") && (csv || !cell.chars().any(js_string::is_whitespace));
         if is_blank {
             "_:".into()
         } else {
@@ -816,7 +805,7 @@ fn discover_questions(root: &Path) -> Result<Vec<Question>, Refusal> {
                 let item = item.map_err(|error| Refusal(error.to_string()))?;
                 if item.file_type().is_ok_and(|kind| kind.is_file())
                     && let Some(name) = item.file_name().to_str()
-                    && name.to_lowercase().ends_with(".rq")
+                    && js_string::to_lower_case(name).ends_with(".rq")
                 {
                     members.push(format!("{locator}/{name}"));
                 }
@@ -1446,6 +1435,78 @@ pub fn run_questions(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Node.js's `parseCompetencyQuestionMetadata`, `parseCompetencyQuestionExpectation` and `judgeQuestionAnswer`
+    /// for the cases in tests/goldens/js-strings.json (scripts/capture-js-strings.mjs).
+    #[test]
+    fn question_helpers_match_node() {
+        let golden: serde_json::Value =
+            serde_json::from_str(include_str!("../tests/goldens/js-strings.json")).unwrap();
+        let text = |value: &serde_json::Value| value.as_str().map(str::to_owned);
+        for case in golden["metadata"].as_array().unwrap() {
+            let (metadata, diagnostics) = parse_metadata(case["text"].as_str().unwrap());
+            let wanted = &case["metadata"];
+            assert_eq!(
+                metadata,
+                Metadata {
+                    ask: text(&wanted["ask"]),
+                    expect: text(&wanted["expect"]),
+                    from: text(&wanted["from"]),
+                    status: text(&wanted["status"]),
+                    closes: text(&wanted["closes"]),
+                    regime: text(&wanted["regime"]),
+                },
+                "{case}"
+            );
+            let codes: Vec<&str> = diagnostics.iter().map(|(code, _)| code.as_str()).collect();
+            assert_eq!(serde_json::json!(codes), case["codes"], "{case}");
+        }
+        for case in golden["expectations"].as_array().unwrap() {
+            let wanted = &case["expectation"];
+            let expected = match wanted["kind"].as_str() {
+                None => None,
+                Some("rows") => Some(Expectation::Rows {
+                    operator: ["==", ">=", "<=", ">", "<"]
+                        .into_iter()
+                        .find(|operator| wanted["operator"] == *operator)
+                        .unwrap(),
+                    count: wanted["count"].as_f64().unwrap(),
+                }),
+                Some("results") => Some(Expectation::Results {
+                    file: text(&wanted["file"]).unwrap(),
+                }),
+                Some(_) => Some(Expectation::Contains {
+                    file: text(&wanted["file"]).unwrap(),
+                }),
+            };
+            assert_eq!(
+                parse_expectation(case["value"].as_str()),
+                expected,
+                "{case}"
+            );
+        }
+        let answer = Answer {
+            json: Some(
+                r#"{"head":{"vars":["x"]},"results":{"bindings":[{"x":{"type":"literal","value":"a"}}]}}"#.into(),
+            ),
+            tsv: Some("?x\n\"a\"\n".into()),
+            csv: Some("x\r\na\r\n".into()),
+            ..Answer::default()
+        };
+        for case in golden["judged"].as_array().unwrap() {
+            let expect = format!("results {}", case["file"].as_str().unwrap());
+            let verdict = judge(
+                Some(&expect),
+                &answer,
+                Some(case["expected"].as_str().unwrap().as_bytes()),
+                false,
+            )
+            .ok()
+            .unwrap();
+            assert_eq!(verdict.ok, case["ok"], "{case}");
+            assert_eq!(verdict.reason, case["reason"], "{case}");
+        }
+    }
 
     /// `judgeQuestionAnswer` in Node.js on the same answer and files.
     #[test]
