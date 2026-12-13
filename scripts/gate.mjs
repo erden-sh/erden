@@ -15,7 +15,9 @@ import { join, resolve } from 'node:path';
 import { cacheRoot, hostTarget } from './engine-cache.mjs';
 import {
     ISOLATED_HOME_VARIABLE,
+    attributeChanges,
     changedEntries,
+    otherTestRuns,
     snapshotDirectories,
     toolchainEnvironment,
     userDirectoriesUnder,
@@ -254,6 +256,12 @@ export function normalizeModes(root = repository) {
     }
 }
 
+/** Up to 20 paths, one per line, and how many more. */
+function listed(paths) {
+    const shown = paths.slice(0, 20).map((path) => `  ${path}\n`);
+    return `${shown.join('')}${paths.length > 20 ? `  and ${String(paths.length - 20)} more\n` : ''}`;
+}
+
 function runStep(step, environment) {
     const started = Date.now();
     process.stdout.write(`\ngate: step ${step.name}\n`);
@@ -288,10 +296,19 @@ function main() {
     }
     normalizeModes();
     // Every step runs with a temporary home (scripts/lib/isolated-home.mjs), so no test reads or writes this user's
-    // Erden store, caches or configuration, or shares them with another gate. The guard at the end fails the run if
-    // they changed anyway; it can also catch an Erden the user ran during the gate, so a failure names the paths.
+    // Erden store, caches or configuration, or shares them with another gate. The guard at the end fails the run when
+    // they changed and the change is this run's: an entry that names this worktree or the run's temporary roots, or
+    // any change while no other worktree's test run was seen. A change made while another worktree's run was going
+    // (a branch without this isolation) only warns, naming that worktree.
     const real = userErdenDirectories(process.env);
     const before = snapshotDirectories(real);
+    const otherRuns = new Map();
+    function sampleOtherRuns() {
+        for (const run of otherTestRuns(repository)) {
+            otherRuns.set(run.pid, run);
+        }
+    }
+    sampleOtherRuns();
     const home = mkdtempSync(join(TEMPORARY, 'erden-gate-home-'));
     const environment = { ...process.env, PATH: path, TMPDIR: TEMPORARY };
     Object.assign(environment, toolchainEnvironment(environment, { pnpmStore: true }), userDirectoriesUnder(home), {
@@ -304,6 +321,7 @@ function main() {
     const started = Date.now();
     try {
         for (const step of steps) {
+            sampleOtherRuns();
             if (!runStep(step, environment)) {
                 failures.push(step.name);
                 if (step.fatal) {
@@ -319,15 +337,23 @@ function main() {
             process.stdout.write(`gate: could not remove the temporary home ${home}: ${String(error)}\n`);
         }
     }
+    sampleOtherRuns();
     const changed = changedEntries(before, snapshotDirectories(real));
     if (changed.length > 0) {
-        process.stdout.write(
-            `\ngate: the user's Erden directories changed during the run:\n${changed
-                .slice(0, 20)
-                .map((entry) => `  ${entry}\n`)
-                .join('')}${changed.length > 20 ? `  and ${String(changed.length - 20)} more\n` : ''}`,
-        );
-        failures.push("the user's Erden directories left unchanged");
+        const { ours, theirs, others } = attributeChanges({
+            changed,
+            ownRoots: [repository, home, scratch],
+            otherRuns: [...otherRuns.values()],
+        });
+        if (theirs.length > 0) {
+            process.stdout.write(
+                `\ngate: warning: the user's Erden directories changed while other worktrees' test runs were going (${others.join(', ')}); nothing ties these to this run:\n${listed(theirs)}`,
+            );
+        }
+        if (ours.length > 0) {
+            process.stdout.write(`\ngate: this run changed the user's Erden directories:\n${listed(ours)}`);
+            failures.push("the user's Erden directories left unchanged");
+        }
     }
     const seconds = Math.round((Date.now() - started) / 1000);
     if (failures.length > 0) {

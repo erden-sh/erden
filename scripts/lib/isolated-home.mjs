@@ -6,7 +6,16 @@
 // run apart; the toolchains the run needs (rustup, cargo, npm's and pnpm's stores, git's and docker's configuration)
 // keep their real locations, so a run neither rebuilds nor downloads them.
 import { spawnSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import {
+    existsSync,
+    lstatSync,
+    mkdirSync,
+    mkdtempSync,
+    readdirSync,
+    readFileSync,
+    readlinkSync,
+    rmSync,
+} from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -136,4 +145,81 @@ export function changedEntries(before, after) {
         }
     }
     return changed.sort();
+}
+
+/** Command lines of test runs that may write the user's Erden directories when they do not isolate their home. */
+const TEST_RUN =
+    /(?:^|[\s/])(?:gate\.mjs|vitest(?:\.mjs)?|test-cli-packed-install\.mjs|test-cli-archive\.mjs|test-clean-install\.mjs)(?:\s|$)/u;
+
+function isInside(path, root) {
+    return path === root || path.startsWith(root.endsWith('/') ? root : `${root}/`);
+}
+
+/**
+ * The test runs (gate.mjs, vitest and the CLI test scripts) of other worktrees running now, read from `proc`: each
+ * with its process id, working directory and command. A process whose working directory is inside `repository` is
+ * this run's own; a process this user cannot inspect is skipped.
+ */
+export function otherTestRuns(repository, proc = '/proc') {
+    const runs = [];
+    let names;
+    try {
+        names = readdirSync(proc);
+    } catch {
+        return runs;
+    }
+    for (const name of names) {
+        if (!/^\d+$/u.test(name) || Number(name) === process.pid) {
+            continue;
+        }
+        try {
+            const command = readFileSync(join(proc, name, 'cmdline'), 'utf8')
+                .split('\0')
+                .join(' ')
+                .trim();
+            if (!TEST_RUN.test(command)) {
+                continue;
+            }
+            const cwd = readlinkSync(join(proc, name, 'cwd'));
+            if (!isInside(cwd, repository)) {
+                runs.push({ pid: Number(name), cwd, command });
+            }
+        } catch {
+            // The process ended, or belongs to another user.
+        }
+    }
+    return runs;
+}
+
+/**
+ * Splits the changed entries of the user's Erden directories into this run's and other runs'. An entry is this run's
+ * when its path or (for a file up to 1 MiB) its content names one of `ownRoots` (the worktree, the run's temporary
+ * home and scratch): a store registration names its project root and manifest, a cache or state entry the paths it
+ * was made for. When no other worktree's test run was seen during the run, every change is this run's. Otherwise the
+ * rest are attributed to the other runs, by their working directories.
+ */
+export function attributeChanges({ changed, ownRoots, otherRuns, read = readSmallFile }) {
+    if (otherRuns.length === 0) {
+        return { ours: [...changed], theirs: [], others: [] };
+    }
+    const ours = [];
+    const theirs = [];
+    for (const path of changed) {
+        const content = read(path) ?? '';
+        if (ownRoots.some((root) => path.includes(root) || content.includes(root))) {
+            ours.push(path);
+        } else {
+            theirs.push(path);
+        }
+    }
+    return { ours, theirs, others: [...new Set(otherRuns.map((run) => run.cwd))].sort() };
+}
+
+function readSmallFile(path) {
+    try {
+        const stats = lstatSync(path);
+        return stats.isFile() && stats.size <= 1 << 20 ? readFileSync(path, 'utf8') : null;
+    } catch {
+        return null;
+    }
 }
