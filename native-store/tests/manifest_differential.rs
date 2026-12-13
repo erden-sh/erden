@@ -140,12 +140,6 @@ fn case_text(case: &Value) -> String {
     String::from_utf16_lossy(&units)
 }
 
-/// Cases whose difference is a known divergence of a port this one rests on, with the reason.
-const KNOWN_DIVERGENCES: &[(&str, &str)] = &[(
-    "raw-yaml/double-lone-surrogate",
-    "the YAML port holds U+FFFD for a lone surrogate from a \\u escape, so the title is well formed",
-)];
-
 #[test]
 fn parse_manifest_text_matches() {
     let mismatches = {
@@ -162,11 +156,6 @@ fn parse_manifest_text_matches() {
                 Err(error) => text_error_json(&error),
             };
             if actual != case["result"] {
-                if let Some((_, reason)) = KNOWN_DIVERGENCES.iter().find(|(name, _)| *name == label)
-                {
-                    eprintln!("known divergence {label}: {reason}");
-                    continue;
-                }
                 mismatches.push(format!(
                     "{label}\n  expected {}\n  actual   {}",
                     truncate(&case["result"].to_string()),

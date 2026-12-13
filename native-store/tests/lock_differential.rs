@@ -52,7 +52,7 @@ fn to_yaml_value(value: &Value) -> YamlValue {
         Value::Object(entries) => YamlValue::Map(
             entries
                 .iter()
-                .map(|(key, value)| (key.clone(), to_yaml_value(value)))
+                .map(|(key, value)| (erden_store::yaml::Key::new(key), to_yaml_value(value)))
                 .collect(),
         ),
     }

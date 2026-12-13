@@ -9,7 +9,11 @@ export interface ProjectLockNodeOperations {
     readonly realpath: typeof fs.realpath;
     readonly link: typeof fs.link;
     readonly unlink: typeof fs.unlink;
-    readonly chmod: typeof fs.chmod;
+    /**
+     * Sets a staged file's mode through its open handle (`fchmod`); `path` names it for diagnostics only. A path-based
+     * chmod would follow a symlink swapped in for the stage and change a file outside the project.
+     */
+    readonly chmod: (handle: FileHandle, mode: number, path: string) => Promise<void>;
     readonly read: (
         handle: FileHandle,
         buffer: Uint8Array,
@@ -41,7 +45,9 @@ const nodeOperations: ProjectLockNodeOperations = Object.freeze({
     realpath: fs.realpath,
     link: fs.link,
     unlink: fs.unlink,
-    chmod: fs.chmod,
+    chmod: async (handle: FileHandle, mode: number) => {
+        await handle.chmod(mode);
+    },
     read: async (handle: FileHandle, buffer: Uint8Array, offset: number, length: number, position: number) =>
         await handle.read(buffer, offset, length, position),
     write: async (handle: FileHandle, buffer: Uint8Array, offset: number, length: number) =>

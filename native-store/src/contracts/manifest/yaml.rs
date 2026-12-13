@@ -107,17 +107,21 @@ fn locations(
         match &node.kind {
             NodeKind::Map(pairs) => {
                 for pair in pairs {
-                    let NodeKind::Scalar(ScalarValue::String(key)) = &pair.key.kind else {
-                        diagnostics.push(ManifestDiagnostic::new(
+                    let key = match &pair.key.kind {
+                        NodeKind::Scalar(ScalarValue::String(key)) => js(key),
+                        NodeKind::Scalar(ScalarValue::IllFormed(units)) => units.clone(),
+                        _ => {
+                            diagnostics.push(ManifestDiagnostic::new(
                             DiagnosticCode::Syntax,
                             "YAML mapping keys must be strings; quote numeric, boolean, and other typed keys explicitly".to_owned(),
                             path.clone(),
                             location_at_offset(file_path, text, pair.key.range.0),
                         ));
-                        continue;
+                            continue;
+                        }
                     };
                     let mut child_path = path.clone();
-                    child_path.push(PathSegment::Key(js(key)));
+                    child_path.push(PathSegment::Key(key));
                     locations.insert(
                         child_path.clone(),
                         location_at_offset(file_path, text, pair.key.range.0),
@@ -155,17 +159,25 @@ fn to_js_value(value: &Value) -> JsValue {
         Value::Bool(value) => JsValue::Bool(*value),
         Value::Number(number) => JsValue::Number(*number),
         Value::String(text) => JsValue::String(js(text)),
+        Value::IllFormed(units) => JsValue::String(units.clone()),
         Value::Seq(items) => JsValue::Array(items.iter().map(to_js_value).collect()),
         Value::Map(entries) => {
             let mut object = JsObject::new();
             for (key, value) in entries {
-                object.set(js(key), to_js_value(value));
+                object.set(key.0.clone(), to_js_value(value));
             }
             JsValue::Object(object)
         }
-        // A `Date`, `Set` or `Map` is an object without own enumerable properties to the rules. A `Uint8Array`
-        // (`!!binary`, YAML 1.1 only) would show its bytes as index keys; the port does not keep them. A `Symbol`
-        // is neither a string, a boolean, an array nor an object, like the non-finite number that stands in for it.
+        // A `Buffer` (`!!binary`) is an object whose own enumerable properties are its indexes, each a byte.
+        Value::Bytes(bytes) => {
+            let mut object = JsObject::new();
+            for (index, byte) in bytes.iter().enumerate() {
+                object.set(js(&index.to_string()), JsValue::Number(f64::from(*byte)));
+            }
+            JsValue::Object(object)
+        }
+        // A `Date`, `Set` or `Map` is an object without own enumerable properties to the rules. A `Symbol` is
+        // neither a string, a boolean, an array nor an object, like the non-finite number that stands in for it.
         Value::Opaque(class) if class == "Symbol" => JsValue::Number(f64::NAN),
         Value::Opaque(_) => JsValue::Object(JsObject::new()),
     }

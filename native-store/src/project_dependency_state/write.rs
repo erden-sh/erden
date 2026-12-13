@@ -450,8 +450,11 @@ impl Place<'_> {
                 written_bytes = offset;
             }
             file.sync_all()?;
+            #[cfg(test)]
+            tests::after_stage_sync(&path);
             recheck_root(self.snapshot)?;
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(final_mode))?;
+            // Through the handle: a path-based chmod would follow a symlink swapped in for the stage.
+            file.set_permissions(std::fs::Permissions::from_mode(final_mode))?;
             recheck_root(self.snapshot)?;
             let written = read_file(&path, maximum, kind)?;
             if written.identity.dev != created_identity.dev
@@ -1562,4 +1565,72 @@ fn recover(input: &RecoverStateInput) -> StateOutcome<StateInspection> {
         serialization_format: marker.manifest_format,
     };
     inspect_at_location(&location, &input.toolchain, &input.cwd, tools_version)
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::{ManifestWrite, WriteStateInput, write_project_dependency_state};
+    use crate::contracts::lock::consistency::make_empty_lockfile;
+    use crate::project_dependency_state::{
+        InspectStateInput, inspect_project_dependency_state, lock_projection,
+    };
+    use crate::project_lock::tests::{scratch, set_after_stage_sync, toolchain};
+
+    pub(crate) fn after_stage_sync(path: &str) {
+        crate::project_lock::tests::after_stage_sync(path);
+    }
+
+    /// A symlink swapped in for a dependency transaction stage after its bytes are written must not have its
+    /// target's mode changed, and the transaction must not commit.
+    #[test]
+    fn stage_swap_leaves_the_symlink_target_alone() {
+        let directory = scratch("state-swap");
+        let project = directory.join("project");
+        std::fs::create_dir(&project).expect("project");
+        let manifest = "{\n  \"schemaVersion\": 1,\n  \"canonicalIri\": \"https://example.test/root\",\n  \"alias\": \"@example/root\",\n  \"ownedIriPrefixes\": [\"https://example.test/root#\"],\n  \"sources\": { \"ontology\": [\"ontology.ttl\"] }\n}\n";
+        std::fs::write(project.join("erden.config.json"), manifest).expect("manifest");
+        std::fs::set_permissions(
+            project.join("erden.config.json"),
+            std::fs::Permissions::from_mode(0o644),
+        )
+        .expect("mode");
+        let outside = directory.join("outside");
+        std::fs::write(&outside, "private\n").expect("outside");
+        std::fs::set_permissions(&outside, std::fs::Permissions::from_mode(0o600)).expect("mode");
+        let state = inspect_project_dependency_state(&InspectStateInput {
+            from: Some(project.to_string_lossy().into_owned()),
+            explicit_path: None,
+            cwd: directory.to_string_lossy().into_owned(),
+            toolchain: toolchain(),
+            tools_version: None,
+        })
+        .expect("inspect");
+        let lock = make_empty_lockfile(&lock_projection(&state.project.manifest), &toolchain())
+            .expect("lock");
+        let target = outside.to_string_lossy().into_owned();
+        set_after_stage_sync(Some(Box::new(move |path: &str| {
+            std::fs::remove_file(path).expect("unlink stage");
+            std::os::unix::fs::symlink(&target, path).expect("symlink");
+        })));
+        let result = write_project_dependency_state(
+            &WriteStateInput {
+                revision: &state.revision,
+                manifest: ManifestWrite::Preserve,
+                lock,
+            },
+            &mut || "tttttttttttttttt".to_owned(),
+        );
+        set_after_stage_sync(None);
+        assert!(result.is_err(), "a swapped stage must not commit");
+        let mode = std::fs::metadata(&outside)
+            .expect("outside")
+            .permissions()
+            .mode()
+            & 0o7777;
+        assert_eq!(mode, 0o600, "the symlink target's mode changed");
+        assert!(!project.join("erden.lock").exists());
+        let _ = std::fs::remove_dir_all(&directory);
+    }
 }

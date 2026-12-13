@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use erden_package_format::js::number_to_string;
 
-use super::{Document, Node, NodeKind, Pair, ScalarValue, SeqItem, ToJsError, Value};
+use super::{Document, Key, Node, NodeKind, Pair, ScalarValue, SeqItem, ToJsError, Value};
 
 struct AnchorData {
     count: i64,
@@ -223,7 +223,7 @@ impl<'a> Ctx<'a> {
     /// `addMergeToJSMap`: the entries of the source map (or of each map of a source sequence) that the map lacks.
     fn merge(
         &mut self,
-        map: &mut Vec<(String, Value)>,
+        map: &mut Vec<(Key, Value)>,
         value: Option<&'a Node>,
     ) -> Result<(), ToJsError> {
         let source = self.resolve_merge_source(value)?;
@@ -258,7 +258,7 @@ impl<'a> Ctx<'a> {
 
     fn merge_value(
         &mut self,
-        map: &mut Vec<(String, Value)>,
+        map: &mut Vec<(Key, Value)>,
         value: Option<&'a Node>,
     ) -> Result<(), ToJsError> {
         let source = self.resolve_merge_source(value)?;
@@ -291,11 +291,7 @@ impl<'a> Ctx<'a> {
         Ok(())
     }
 
-    fn add_pair(
-        &mut self,
-        map: &mut Vec<(String, Value)>,
-        pair: &'a Pair,
-    ) -> Result<(), ToJsError> {
+    fn add_pair(&mut self, map: &mut Vec<(Key, Value)>, pair: &'a Pair) -> Result<(), ToJsError> {
         if let NodeKind::Scalar(ScalarValue::Opaque(kind)) = &pair.key.kind
             && kind == "Symbol"
         {
@@ -325,26 +321,32 @@ fn same_value_zero(a: &Value, b: &Value) -> bool {
         (Value::Bool(x), Value::Bool(y)) => x == y,
         (Value::Number(x), Value::Number(y)) => x == y || (x.is_nan() && y.is_nan()),
         (Value::String(x), Value::String(y)) => x == y,
+        (Value::IllFormed(x), Value::IllFormed(y)) => x == y,
         _ => false,
     }
 }
 
 /// The property name JavaScript makes of a value (`String(value)`).
-fn property_name(value: &Value) -> String {
+fn property_name(value: &Value) -> Key {
     match value {
-        Value::Null => "null".to_owned(),
-        Value::Bool(b) => b.to_string(),
-        Value::Number(n) => number_to_string(*n),
-        Value::String(s) => s.clone(),
-        Value::Seq(_) => "[array]".to_owned(),
-        Value::Map(_) => "[object Object]".to_owned(),
-        Value::Opaque(kind) => format!("[object {kind}]"),
+        Value::Null => Key::new("null"),
+        Value::Bool(b) => Key::new(&b.to_string()),
+        Value::Number(n) => Key::new(&number_to_string(*n)),
+        Value::String(s) => Key::new(s),
+        Value::IllFormed(units) => Key(units.clone()),
+        Value::Seq(_) => Key::new("[array]"),
+        Value::Map(_) => Key::new("[object Object]"),
+        Value::Opaque(kind) => Key::new(&format!("[object {kind}]")),
+        // `String(buffer)`: UTF-8, invalid sequences replaced.
+        Value::Bytes(bytes) => Key::new(&String::from_utf8_lossy(bytes)),
     }
 }
 
 fn scalar(value: &ScalarValue) -> Value {
     match value {
         ScalarValue::Opaque(kind) => Value::Opaque(kind.clone()),
+        ScalarValue::Bytes(bytes) => Value::Bytes(bytes.clone()),
+        ScalarValue::IllFormed(units) => Value::IllFormed(units.clone()),
         ScalarValue::Null => Value::Null,
         ScalarValue::Bool(b) => Value::Bool(*b),
         ScalarValue::Number(n) => Value::Number(*n),
@@ -353,16 +355,17 @@ fn scalar(value: &ScalarValue) -> Value {
 }
 
 /// `stringifyKey`: the property name of a map key.
-fn string_key(key: &Node, js_key: &Value) -> String {
+fn string_key(key: &Node, js_key: &Value) -> Key {
     match js_key {
-        Value::Null => String::new(),
-        Value::Bool(b) => b.to_string(),
-        Value::Number(n) => number_to_string(*n),
-        Value::String(s) => s.clone(),
+        Value::Null => Key(Vec::new()),
+        Value::Bool(b) => Key::new(&b.to_string()),
+        Value::Number(n) => Key::new(&number_to_string(*n)),
+        Value::String(s) => Key::new(s),
+        Value::IllFormed(units) => Key(units.clone()),
         // The package stringifies a collection key as flow YAML; the port writes a close approximation.
-        Value::Seq(_) | Value::Map(_) | Value::Opaque(_) => match &key.kind {
-            NodeKind::Alias(source) => format!("*{source}"),
-            _ => flow_text(key),
+        Value::Seq(_) | Value::Map(_) | Value::Opaque(_) | Value::Bytes(_) => match &key.kind {
+            NodeKind::Alias(source) => Key::new(&format!("*{source}")),
+            _ => Key::new(&flow_text(key)),
         },
     }
 }
@@ -375,6 +378,8 @@ fn flow_text(node: &Node) -> String {
             ScalarValue::Number(n) => number_to_string(*n),
             ScalarValue::String(s) => s.clone(),
             ScalarValue::Opaque(kind) => kind.clone(),
+            ScalarValue::Bytes(_) => "Uint8Array".to_owned(),
+            ScalarValue::IllFormed(units) => String::from_utf16_lossy(units),
         },
         NodeKind::Alias(source) => format!("*{source}"),
         NodeKind::Seq(items) if items.is_empty() => "[]".to_owned(),

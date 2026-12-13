@@ -244,13 +244,22 @@ fn inspect_yaml_node(root: Option<&Node>) -> Result<(), LockfileError> {
             {
                 return Err(syntax("erden.lock exceeds the YAML scalar byte bound"));
             }
+            NodeKind::Scalar(ScalarValue::IllFormed(units))
+                if String::from_utf16_lossy(units).len() > limits::MAX_SCALAR_BYTES =>
+            {
+                return Err(syntax("erden.lock exceeds the YAML scalar byte bound"));
+            }
             NodeKind::Map(pairs) => {
                 for pair in pairs {
                     if pair.comment.is_some() || pair.comment_before.is_some() {
                         return Err(syntax("erden.lock does not allow YAML comments"));
                     }
-                    let NodeKind::Scalar(ScalarValue::String(key)) = &pair.key.kind else {
-                        return Err(syntax("erden.lock mapping keys must be strings"));
+                    let key = match &pair.key.kind {
+                        NodeKind::Scalar(ScalarValue::String(key)) => key.clone(),
+                        NodeKind::Scalar(ScalarValue::IllFormed(units)) => {
+                            String::from_utf16_lossy(units)
+                        }
+                        _ => return Err(syntax("erden.lock mapping keys must be strings")),
                     };
                     if pair.key.anchor.is_some() || pair.key.tag.is_some() {
                         return Err(syntax(

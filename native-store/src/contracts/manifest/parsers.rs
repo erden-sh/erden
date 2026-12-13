@@ -717,36 +717,58 @@ fn child(path: &[PathSegment], name: &str) -> ManifestPath {
     next
 }
 
-/// A string checked by filters: "Expected string" for another type, "Expected a valid value" when a filter fails.
+/// How many of a string schema's filters a value fails. Effect reports every failed filter, each as
+/// "Expected a valid value", so a value can earn several issues at one path.
+type Filters<'a> = &'a dyn Fn(&[u16]) -> usize;
+
+/// A string checked by filters: "Expected string" for another type, "Expected a valid value" per failed filter.
 fn decode_string(
     value: &JsValue,
     path: &[PathSegment],
     issues: &mut Issues,
-    filter: &dyn Fn(&str) -> bool,
+    filters: Filters<'_>,
 ) -> Option<String> {
     let Some(text) = value.as_str() else {
         issues.push(path, "Expected string");
         return None;
     };
-    match well_formed(text) {
-        Some(text) if filter(&text) => Some(text),
-        _ => {
-            issues.push(path, EXPECTED_VALID);
-            None
-        }
+    let failed = filters(text);
+    for _ in 0..failed {
+        issues.push(path, EXPECTED_VALID);
     }
+    if failed == 0 { well_formed(text) } else { None }
 }
 
-fn non_empty_trimmed(value: &str) -> bool {
-    !value.is_empty() && is_trimmed(value)
+/// `Schema.String.check(filter)`: one filter, which no string with a lone surrogate passes.
+fn one(filter: fn(&str) -> bool) -> impl Fn(&[u16]) -> usize {
+    move |units| usize::from(well_formed(units).is_none_or(|text| !filter(&text)))
 }
 
-fn manifest_path(value: &str) -> bool {
-    non_empty_trimmed(value) && !value.contains('\u{0}')
+/// `Schema.NonEmptyString.check(Schema.isTrimmed(), WellFormedUnicode)`, then `extra` if any. A lone surrogate
+/// is neither empty nor whitespace, so the other filters see it as they would U+FFFD.
+fn non_empty_trimmed_then(units: &[u16], extra: Option<fn(&str) -> bool>) -> usize {
+    let text = lossy(units);
+    usize::from(text.is_empty())
+        + usize::from(!is_trimmed(&text))
+        + usize::from(!super::value::is_well_formed(units))
+        + extra.map_or(0, |filter| usize::from(!filter(&text)))
 }
 
-fn semver_range(value: &str) -> bool {
-    non_empty_trimmed(value) && erden_package_format::version_order::is_supported_range(value)
+fn non_empty_trimmed(units: &[u16]) -> usize {
+    non_empty_trimmed_then(units, None)
+}
+
+/// `ManifestPath`.
+fn manifest_path(units: &[u16]) -> usize {
+    non_empty_trimmed_then(units, Some(|text| !text.contains('\u{0}')))
+}
+
+/// `SemverRange`.
+fn semver_range(units: &[u16]) -> usize {
+    non_empty_trimmed_then(
+        units,
+        Some(erden_package_format::version_order::is_supported_range),
+    )
 }
 
 /// `Schema.Array(item).check(filter)`: item issues first; the array's filter runs only on clean items.
@@ -754,7 +776,7 @@ fn decode_array(
     value: &JsValue,
     path: &[PathSegment],
     issues: &mut Issues,
-    item: &dyn Fn(&str) -> bool,
+    item: Filters<'_>,
     filter: &dyn Fn(&[String]) -> bool,
 ) -> Option<Vec<String>> {
     let JsValue::Array(items) = value else {
@@ -870,29 +892,30 @@ fn decode_raw(value: &JsValue) -> Result<RawManifest, Vec<(ManifestPath, String)
             value,
             &child(&root, "canonicalIri"),
             issues,
-            &is_canonical_ontology_iri,
+            &one(is_canonical_ontology_iri),
         )
     });
-    let alias = required(record, "alias", &root, issues)
-        .and_then(|value| decode_string(value, &child(&root, "alias"), issues, &is_scoped_alias));
+    let alias = required(record, "alias", &root, issues).and_then(|value| {
+        decode_string(value, &child(&root, "alias"), issues, &one(is_scoped_alias))
+    });
     let owned_iri_prefixes =
         required(record, "ownedIriPrefixes", &root, issues).and_then(|value| {
             decode_array(
                 value,
                 &child(&root, "ownedIriPrefixes"),
                 issues,
-                &is_canonical_ontology_iri,
+                &one(is_canonical_ontology_iri),
                 &|items| !items.is_empty() && unique(items),
             )
         });
-    let optional_string = |name: &str, issues: &mut Issues, filter: &dyn Fn(&str) -> bool| {
+    let optional_string = |name: &str, issues: &mut Issues, filter: Filters<'_>| {
         record
             .get(name)
             .map(|value| decode_string(value, &child(&root, name), issues, filter))
     };
     let title = optional_string("title", issues, &non_empty_trimmed);
     let description = optional_string("description", issues, &non_empty_trimmed);
-    let registry = optional_string("registry", issues, &is_registry_origin);
+    let registry = optional_string("registry", issues, &one(is_registry_origin));
     let outside_profile =
         record
             .get("outsideProfile")
@@ -912,7 +935,7 @@ fn decode_raw(value: &JsValue) -> Result<RawManifest, Vec<(ManifestPath, String)
             value,
             &child(&root, "provides"),
             issues,
-            &is_absolute_iri,
+            &one(is_absolute_iri),
             &unique,
         )
     });
@@ -923,7 +946,12 @@ fn decode_raw(value: &JsValue) -> Result<RawManifest, Vec<(ManifestPath, String)
             return None;
         };
         required(requires, "cli", &path, issues).and_then(|cli| {
-            decode_string(cli, &child(&path, "cli"), issues, &is_exact_tools_version)
+            decode_string(
+                cli,
+                &child(&path, "cli"),
+                issues,
+                &one(is_exact_tools_version),
+            )
         })
     });
     let sources = required(record, "sources", &root, issues).and_then(|value| {
@@ -965,7 +993,7 @@ fn decode_raw(value: &JsValue) -> Result<RawManifest, Vec<(ManifestPath, String)
             competency_questions: questions.unwrap_or(Some(Vec::new()))?,
         })
     });
-    let string_item = |filter: fn(&str) -> bool| {
+    let string_item = |filter: fn(&[u16]) -> usize| {
         move |value: &JsValue, path: &[PathSegment], issues: &mut Issues| {
             decode_string(value, path, issues, &filter)
         }

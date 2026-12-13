@@ -659,8 +659,12 @@ fn write_handle(path: &str, bytes: &[u8]) -> LockOutcome<AuthenticatedFile> {
             offset += wrote;
             written_bytes = offset;
         }
-        handle.take().expect("open").sync_all()?;
-        std::fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(0o644))?;
+        let stage = handle.take().expect("open");
+        stage.sync_all()?;
+        #[cfg(test)]
+        tests::after_stage_sync(path);
+        // Through the handle: a path-based chmod would follow a symlink swapped in for the stage.
+        stage.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(0o644))?;
         let written = read_handle(path, bytes.len() as u64)?;
         if created_identity.dev != written.identity.dev
             || created_identity.ino != written.identity.ino
@@ -1194,4 +1198,100 @@ fn write_transaction(
         ));
     }
     Ok(cleanup_residue)
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use std::cell::RefCell;
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::{InspectProjectLockInput, WriteProjectLockInput, write_project_lock};
+    use crate::contracts::lock::consistency::{ManifestLockProjection, make_empty_lockfile};
+    use crate::contracts::lock::{LockToolRequirement, LockToolchain};
+
+    type Hook = Box<dyn Fn(&str)>;
+
+    thread_local! {
+        static AFTER_SYNC: RefCell<Option<Hook>> = const { RefCell::new(None) };
+    }
+
+    /// Runs the test's hook between the stage's sync and its chmod: the window a symlink swap would use.
+    pub(crate) fn after_stage_sync(path: &str) {
+        AFTER_SYNC.with(|hook| {
+            if let Some(hook) = hook.borrow().as_ref() {
+                hook(path);
+            }
+        });
+    }
+
+    pub(crate) fn set_after_stage_sync(hook: Option<Hook>) {
+        AFTER_SYNC.with(|slot| *slot.borrow_mut() = hook);
+    }
+
+    pub(crate) fn scratch(name: &str) -> std::path::PathBuf {
+        let base =
+            std::env::var_os("TMPDIR").map_or_else(std::env::temp_dir, std::path::PathBuf::from);
+        let directory = base.join(format!("erden-store-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(&directory).expect("scratch");
+        directory
+    }
+
+    pub(crate) fn toolchain() -> LockToolchain {
+        LockToolchain {
+            validator: LockToolRequirement {
+                version: "1.0.0".to_owned(),
+                sha256: "a".repeat(64),
+            },
+            reasoner: LockToolRequirement {
+                version: "1.0.0".to_owned(),
+                sha256: "b".repeat(64),
+            },
+        }
+    }
+
+    /// A symlink swapped in for the stage after its bytes are written must not have its target's mode changed, and
+    /// the write must fail without publishing.
+    #[test]
+    fn stage_swap_leaves_the_symlink_target_alone() {
+        let directory = scratch("lock-swap");
+        let project = directory.join("project");
+        std::fs::create_dir(&project).expect("project");
+        let outside = directory.join("outside");
+        std::fs::write(&outside, "private\n").expect("outside");
+        std::fs::set_permissions(&outside, std::fs::Permissions::from_mode(0o600)).expect("mode");
+        let manifest = ManifestLockProjection {
+            canonical_iri: "https://example.test/root".to_owned(),
+            alias: "@example/root".to_owned(),
+            registry: None,
+            dependencies: Vec::new(),
+        };
+        let lock = make_empty_lockfile(&manifest, &toolchain()).expect("lock");
+        let target = outside.to_string_lossy().into_owned();
+        set_after_stage_sync(Some(Box::new(move |path: &str| {
+            std::fs::remove_file(path).expect("unlink stage");
+            std::os::unix::fs::symlink(&target, path).expect("symlink");
+        })));
+        let result = write_project_lock(
+            &WriteProjectLockInput {
+                project: InspectProjectLockInput {
+                    project_root: project.to_string_lossy().into_owned(),
+                    manifest,
+                    toolchain: toolchain(),
+                },
+                lock,
+            },
+            &mut || "tttttttttttttttt".to_owned(),
+        );
+        set_after_stage_sync(None);
+        assert!(result.is_err(), "a swapped stage must not publish");
+        let mode = std::fs::metadata(&outside)
+            .expect("outside")
+            .permissions()
+            .mode()
+            & 0o7777;
+        assert_eq!(mode, 0o600, "the symlink target's mode changed");
+        assert!(!project.join("erden.lock").exists());
+        let _ = std::fs::remove_dir_all(&directory);
+    }
 }

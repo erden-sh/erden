@@ -20,9 +20,11 @@
 //!   collections, so documents nested between about 1000 and 1870 levels can differ either way. Deep documents
 //!   are composed on a large-stack thread and the parser loops where the package recurses, so no depth overflows
 //!   the caller's stack.
-//! - The values of `!!binary`, `!!timestamp`, `!!merge`, `!!set` and `!!omap` are reported as
-//!   [`ScalarValue::Opaque`] / [`Value::Opaque`] with their JavaScript class, not built; `!!merge` keys do merge.
-//! - Strings with lone surrogates (only `\u` escapes make them) hold U+FFFD instead.
+//! - The values of `!!timestamp`, `!!merge`, `!!set` and `!!omap` are reported as [`ScalarValue::Opaque`] /
+//!   [`Value::Opaque`] with their JavaScript class, not built; `!!merge` keys do merge. A `!!binary` value is the
+//!   bytes of the `Buffer` the package builds ([`ScalarValue::Bytes`] / [`Value::Bytes`]).
+//! - A string with a lone surrogate (only a `\u` escape makes one) is [`ScalarValue::IllFormed`] /
+//!   [`Value::IllFormed`], its UTF-16 code units; a map key is a [`Key`], UTF-16 as JavaScript holds it.
 
 /// A parse error or warning: `YAMLError.code` (such as `DUPLICATE_KEY`), its `message` (as with `prettyErrors:
 /// false`) and `pos`.
@@ -41,9 +43,40 @@ pub enum ScalarValue {
     /// Integers and floats are JavaScript numbers (`intAsBigInt` is false).
     Number(f64),
     String(String),
-    /// A value of a known YAML 1.1 tag that the package builds as an object, named by its class: `Uint8Array`
-    /// (`!!binary`), `Date` (`!!timestamp`) or `Symbol` (`!!merge`).
+    /// A value of a known YAML 1.1 tag that the package builds as an object, named by its class: `Date`
+    /// (`!!timestamp`) or `Symbol` (`!!merge`).
     Opaque(String),
+    /// A `!!binary` value: the bytes of `Buffer.from(source, 'base64')`.
+    Bytes(Vec<u8>),
+    /// A string that is not well formed (it holds a lone surrogate): its UTF-16 code units.
+    IllFormed(Vec<u16>),
+}
+
+/// A JavaScript property name: UTF-16 code units, which may hold a lone surrogate.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Key(pub Vec<u16>);
+
+impl Key {
+    pub fn new(text: &str) -> Self {
+        Key(text.encode_utf16().collect())
+    }
+
+    /// The name with each lone surrogate as U+FFFD.
+    pub fn lossy(&self) -> String {
+        String::from_utf16_lossy(&self.0)
+    }
+}
+
+impl PartialEq<str> for Key {
+    fn eq(&self, other: &str) -> bool {
+        self.0.iter().copied().eq(other.encode_utf16())
+    }
+}
+
+impl PartialEq<&str> for Key {
+    fn eq(&self, other: &&str) -> bool {
+        *self == **other
+    }
 }
 
 /// `Pair`: a mapping entry. `value` is None where the package has `pair.value === null`.
@@ -105,10 +138,13 @@ pub enum Value {
     Number(f64),
     String(String),
     Seq(Vec<Value>),
-    Map(Vec<(String, Value)>),
-    /// A value that is not plain data, named by its class: `Uint8Array`, `Date`, `Symbol`, `Set` (`!!set`) or `Map`
-    /// (`!!omap`).
+    Map(Vec<(Key, Value)>),
+    /// A value that is not plain data, named by its class: `Date`, `Symbol`, `Set` (`!!set`) or `Map` (`!!omap`).
     Opaque(String),
+    /// A `Buffer` (`!!binary`), with its bytes: an object whose own enumerable properties are its indexes.
+    Bytes(Vec<u8>),
+    /// A string with a lone surrogate: its UTF-16 code units.
+    IllFormed(Vec<u16>),
 }
 
 /// The error `toJS` throws (for example an alias count past `maxAliasCount`): its message.

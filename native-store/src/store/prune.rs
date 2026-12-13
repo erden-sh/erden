@@ -293,9 +293,12 @@ pub fn write_verified_file(
         created = Some(identity(&file.metadata()?)?);
         file.write_all(bytes)?;
         file.sync_all()?;
-        drop(file);
         recheck_directory_root(&parent, &parent_snapshot)?;
-        chmod(path, mode)?;
+        // Through the handle: a path-based chmod would follow a symlink swapped in for the file.
+        file.set_permissions(
+            <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(mode),
+        )?;
+        drop(file);
         recheck_directory_root(&parent, &parent_snapshot)?;
         let read = read_file_verified(
             path,

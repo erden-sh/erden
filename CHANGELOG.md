@@ -146,6 +146,10 @@ Changes to the `erden` CLI that a user or a script can see. Each release's notes
 
 ### Fixed
 
+- **Writing `erden.lock` and the dependency transaction files no longer follows a swapped-in symlink.**
+  `erden install`, `add`, `remove` and `update` set the mode of each file they stage through the open file, not its
+  path. A symlink put in place of a staged file while the command ran could make it change the mode of the file the
+  link pointed at, even outside the project. The command still refuses such a swap, as before.
 - **Package extraction never changes the mode of a swapped-in symlink's target.** Extraction set each created
   directory's and staged file's mode by path and only then checked that the path was still what it created. Someone
   with write access to the destination's parent could swap a directory or file for a symlink in that window, and the

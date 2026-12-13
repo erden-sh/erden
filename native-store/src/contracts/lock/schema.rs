@@ -14,7 +14,7 @@ use crate::contracts::identity::{
     normalize_registry_origin,
 };
 use crate::js::{compare_utf16, is_safe_integer, is_sha256_hex, trim};
-use crate::yaml::Value;
+use crate::yaml::{Key, Value};
 
 pub(crate) const DOES_NOT_MATCH: &str =
     "The erden.lock document does not match the closed v1 schema";
@@ -224,12 +224,12 @@ pub fn decode_lock_package_node(node: &LockPackageNode) -> Result<(), LockfileEr
 // ---------------------------------------------------------------------------------------------------------------
 // Decoding a YAML value
 
-fn get<'a>(entries: &'a [(String, Value)], key: &str) -> Option<&'a Value> {
+fn get<'a>(entries: &'a [(Key, Value)], key: &str) -> Option<&'a Value> {
     // A repeated key cannot reach here (the YAML parse refuses duplicates); the last one would win in JavaScript.
     entries
         .iter()
         .rev()
-        .find(|(name, _)| name == key)
+        .find(|(name, _)| *name == *key)
         .map(|(_, value)| value)
 }
 
@@ -282,16 +282,18 @@ fn closed<'a>(value: &'a Value, keys: &[&str]) -> Option<Vec<&'a Value>> {
     Some(out)
 }
 
-fn string(value: &Value) -> Option<&str> {
+/// A string value as text, a lone surrogate read as U+FFFD (as the lock port has always read it).
+fn string(value: &Value) -> Option<std::borrow::Cow<'_, str>> {
     match value {
-        Value::String(text) => Some(text),
+        Value::String(text) => Some(std::borrow::Cow::Borrowed(text)),
+        Value::IllFormed(units) => Some(std::borrow::Cow::Owned(String::from_utf16_lossy(units))),
         _ => None,
     }
 }
 
 fn checked(value: &Value, rule: fn(&str) -> bool) -> Option<String> {
     let text = string(value)?;
-    rule(text).then(|| text.to_owned())
+    rule(&text).then(|| text.into_owned())
 }
 
 fn sha(value: &Value) -> Option<String> {
@@ -410,8 +412,10 @@ fn lockfile(value: &Value) -> Option<LockfileV1> {
     }
     let registry_origin = match fields[1] {
         Value::Null => None,
-        Value::String(origin) if lock_registry_origin(origin) == Ok(true) => Some(origin.clone()),
-        _ => return None,
+        value => match string(value) {
+            Some(origin) if lock_registry_origin(&origin) == Ok(true) => Some(origin.into_owned()),
+            _ => return None,
+        },
     };
     let root = closed(fields[3], &["canonicalIri", "alias"])?;
     let counts = closed(
@@ -445,8 +449,8 @@ fn lockfile(value: &Value) -> Option<LockfileV1> {
 pub fn decode_lockfile_structure(value: &Value) -> Result<LockfileV1, LockfileError> {
     preflight_value(value)?;
     if let Value::Map(entries) = value
-        && let Some(Value::String(origin)) = get(entries, "registryOrigin")
-        && !is_registry_origin(origin)
+        && let Some(origin) = get(entries, "registryOrigin").and_then(string)
+        && !is_registry_origin(&origin)
     {
         return Err(schema(UNSAFE));
     }
