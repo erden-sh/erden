@@ -304,25 +304,30 @@ fn build_object_marker(
     Ok(marker)
 }
 
-/// `protectExtractedPackage`.
-fn protect_extracted_package(package_root: &str, marker: &StoreObjectMarker) -> Outcome<()> {
+/// `protectExtractedPackage`: each mode through a handle checked against the identity the stage captured.
+fn protect_extracted_package(
+    stage_root: &str,
+    owned: &OwnedTree,
+    marker: &StoreObjectMarker,
+) -> Outcome<()> {
+    let logical = |path: &str| format!("{PACKAGE_DIRECTORY}/{path}");
     for file in &marker.files {
         let mode = if file.logical_mode == 0o755 {
             0o555
         } else {
             0o444
         };
-        chmod(&safe_join(package_root, &file.path)?, mode)?;
+        chmod_owned_path(owned, stage_root, &logical(&file.path), mode)?;
     }
-    chmod(&safe_join(package_root, GENERATED_MANIFEST_PATH)?, 0o444)?;
+    chmod_owned_path(owned, stage_root, &logical(GENERATED_MANIFEST_PATH), 0o444)?;
     let mut directories: Vec<String> = implied_directories(&marker.files).into_iter().collect();
     // A stable sort by descending depth; the set's order is the TypeScript's insertion order, which only matters
     // between directories of the same depth, where chmod order has no observable effect.
     directories.sort_by_key(|directory| std::cmp::Reverse(directory.split('/').count()));
     for directory in directories {
-        chmod(&safe_join(package_root, &directory)?, 0o555)?;
+        chmod_owned_path(owned, stage_root, &logical(&directory), 0o555)?;
     }
-    chmod(package_root, 0o555)
+    chmod_owned_path(owned, stage_root, PACKAGE_DIRECTORY, 0o555)
 }
 
 /// The part of `putPackage` and `repairPackage` that fills a reserved stage: the teed archive, the extracted and
@@ -392,8 +397,8 @@ fn fill_stage(
         ));
     }
     let marker = build_object_marker(expected, &validated)?;
-    chmod(&archive_path, 0o444)?;
-    protect_extracted_package(&join(stage_root, PACKAGE_DIRECTORY), &marker)?;
+    chmod_owned_path(owned, stage_root, ARCHIVE_FILE, 0o444)?;
+    protect_extracted_package(stage_root, owned, &marker)?;
     let marker_path = join(stage_root, STORE_MARKER);
     let mut handle = std::fs::OpenOptions::new()
         .write(true)
@@ -410,7 +415,7 @@ fn fill_stage(
         <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o444),
     )?;
     drop(handle);
-    chmod(stage_root, 0o555)?;
+    chmod_owned(stage_root, 0o555, &owned.root)?;
     Ok(marker)
 }
 

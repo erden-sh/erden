@@ -375,7 +375,7 @@ pub fn ensure_directory(ops: &Ops, path: &str, mode: u32) -> Outcome<Identity> {
             .recursive(true)
             .mode(mode)
             .create(path)?;
-        chmod(path, mode)?;
+        chmod_owned(path, mode, &identity(&lstat(path)?)?)?;
     }
     let meta = lstat(path)?;
     if !is_plain_dir(&meta) || !ops.mode_matches(&meta, mode) {
@@ -432,7 +432,11 @@ fn remove_stage_tree(root: &str) -> Outcome<()> {
                 "An abandoned object stage is not a plain tree",
             ));
         }
-        chmod(&path, if meta.is_dir() { 0o700 } else { 0o600 })?;
+        chmod_owned(
+            &path,
+            if meta.is_dir() { 0o700 } else { 0o600 },
+            &identity(&meta)?,
+        )?;
         if meta.is_dir() {
             for name in read_directory(&path)? {
                 pending.push(join(&path, &name));
@@ -930,7 +934,7 @@ fn remove_planned_object(ops: &Ops, quarantine: &str, entry: &ObjectPlanEntry) -
     if root.mode().to_string() != entry.identity.mode && !ops.mode_matches(&root, 0o700) {
         return Err(interrupted("A prune quarantine root mode changed"));
     }
-    chmod(quarantine, 0o700)?;
+    chmod_owned(quarantine, 0o700, &identity(&root)?)?;
     let mut directories: Vec<(&String, &ClosureEntry)> = actual
         .iter()
         .filter(|(_, item)| item.identity.kind == Kind::Directory)
@@ -941,7 +945,7 @@ fn remove_planned_object(ops: &Ops, quarantine: &str, entry: &ObjectPlanEntry) -
             .then_with(|| compare_utf16(left, right))
     });
     for (_, item) in &directories {
-        chmod(&item.path, 0o700)?;
+        chmod_owned(&item.path, 0o700, &item.identity)?;
     }
     let mut files: Vec<(&String, &ClosureEntry)> = actual
         .iter()

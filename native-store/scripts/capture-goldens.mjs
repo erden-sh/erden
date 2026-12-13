@@ -487,6 +487,19 @@ function textMutations(label, text) {
     add('comment-after-value', text.replace('\n', ' # x\n'));
     add('leading-space', ` ${text}`);
     add('tab-in-value', text.replace('lockfileVersion: 1', 'lockfileVersion:\t1'));
+    // A `\u` escape can spell a lone surrogate, which a JavaScript string keeps and every rule then sees.
+    add('lone-surrogate-key', text.replace('lockfileVersion: 1', '"lockfile\\ud800Version": 1'));
+    add('lone-surrogate-version-key', text.replace('lockfileVersion: 1', '"lockfileVersion\\udc00": 1'));
+    add(
+        'lone-surrogate-origin',
+        text.replace('"https://registry.example.org"', '"https://registry.example.org\\ud800"'),
+    );
+    add('lone-surrogate-root-iri', text.replace('"https://example.org/onto/"', '"https://example.org/onto/\\ud800"'));
+    add('lone-surrogate-root-alias', text.replace('"@acme/onto"', '"@acme/onto\\udc00"'));
+    add('lone-surrogate-identifier', text.replace('identifier: "@acme/base"', 'identifier: "@acme/base\\ud800"'));
+    add('lone-surrogate-requested', text.replace('"^1.0.0"', '"^1.0.0\\ud800"'));
+    add('lone-surrogate-version', text.replace('"1.2.0"', '"1.2.0\\ud800"'));
+    add('lone-surrogate-sha', text.replace(/"([0-9a-f]{64})"/u, '"$1\\ud800"'));
     add('as-json', `${JSON.stringify(contracts.parseLockfileSafe?.(text) ?? safeParse(text))}\n`);
     add('as-json-pretty', `${JSON.stringify(safeParse(text), null, 2)}\n`);
     add(

@@ -244,6 +244,7 @@ fn inspect_yaml_node(root: Option<&Node>) -> Result<(), LockfileError> {
             {
                 return Err(syntax("erden.lock exceeds the YAML scalar byte bound"));
             }
+            // Node.js counts a lone surrogate as the three UTF-8 bytes of U+FFFD, as the lossy text does.
             NodeKind::Scalar(ScalarValue::IllFormed(units))
                 if String::from_utf16_lossy(units).len() > limits::MAX_SCALAR_BYTES =>
             {
