@@ -20,13 +20,27 @@ pub struct Literal {
 impl Literal {
     /// `literal(value, namedNode(datatype))`: an `xsd:string` literal is a plain one.
     pub fn typed(value: String, datatype: String) -> Self {
-        Literal { value, language: String::new(), direction: String::new(), datatype }
+        Literal {
+            value,
+            language: String::new(),
+            direction: String::new(),
+            datatype,
+        }
     }
 
     pub fn tagged(value: String, language: String, direction: Option<String>) -> Self {
         let direction = direction.unwrap_or_default();
-        let datatype = if direction.is_empty() { RDF_LANG_STRING } else { RDF_DIR_LANG_STRING };
-        Literal { value, language, direction, datatype: datatype.to_owned() }
+        let datatype = if direction.is_empty() {
+            RDF_LANG_STRING
+        } else {
+            RDF_DIR_LANG_STRING
+        };
+        Literal {
+            value,
+            language,
+            direction,
+            datatype: datatype.to_owned(),
+        }
     }
 }
 
@@ -186,7 +200,12 @@ mod tests {
     fn writer_escapes_like_n3() {
         let mut line = String::new();
         let literal = Literal::typed("a\"\u{1a}\u{1}\u{1f600}".into(), XSD_STRING.into());
-        ntriples_line(&mut line, &Term::Iri("x:\u{1f600}".into()), &Term::Iri("x:p".into()), &Term::Literal(literal));
+        ntriples_line(
+            &mut line,
+            &Term::Iri("x:\u{1f600}".into()),
+            &Term::Iri("x:p".into()),
+            &Term::Literal(literal),
+        );
         assert_eq!(line, "<x:\\U0001f600> <x:p> \"a\\\"\u{1a}\\u0001\\U0001f600\" .");
     }
 }

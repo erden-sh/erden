@@ -8,6 +8,7 @@
 //! engine boundary a blank-node label becomes `b` plus the hex SHA-256 of the assembled label.
 
 pub mod entailment;
+pub mod formats;
 pub mod project;
 pub mod term;
 pub mod turtle;
@@ -16,8 +17,8 @@ use std::collections::HashMap;
 
 use sha2::{Digest, Sha256};
 
-pub use self::turtle::{Refusal, Syntax};
 use self::term::{Term, Triple, compare_utf16, ntriples_line, quad_key};
+pub use self::turtle::{Refusal, Syntax};
 
 /// The default graph of a local query: what the sources assert.
 pub const DECLARED_GRAPH: &str = "urn:erden:release-query:v1:graph:declared";
@@ -112,6 +113,16 @@ fn oxigraph_term(term: &Term) -> Term {
     }
 }
 
+/// `parseOntologySourceText`: one source's statements, with the parser its format names.
+pub fn parse_source(source: &Source) -> Result<Vec<Triple>, Refusal> {
+    let prefix = source_blank_prefix(&source.id);
+    match source.syntax {
+        Syntax::Turtle | Syntax::NTriples => turtle::parse(&source.text, source.syntax, &source.base_iri, &prefix),
+        Syntax::RdfXml => formats::parse(&source.text, formats::RDF_XML, &source.base_iri, &prefix),
+        Syntax::JsonLd => formats::parse(&source.text, formats::JSON_LD, &source.base_iri, &prefix),
+    }
+}
+
 /// Assembles the sources in order. Refuses when a source does not parse as this reader parses it.
 pub fn assemble(sources: &[Source]) -> Result<Dataset, Refusal> {
     struct Entry {
@@ -120,10 +131,12 @@ pub fn assemble(sources: &[Source]) -> Result<Dataset, Refusal> {
     }
     let mut entries: HashMap<String, Entry> = HashMap::new();
     for (index, source) in sources.iter().enumerate() {
-        let triples = turtle::parse(&source.text, source.syntax, &source.base_iri, &source_blank_prefix(&source.id))
-            .map_err(|refusal| Refusal(format!("{}: {refusal}", source.id)))?;
+        let triples = parse_source(source).map_err(|refusal| Refusal(format!("{}: {refusal}", source.id)))?;
         for triple in triples {
-            let entry = entries.entry(quad_key(&triple)).or_insert_with(|| Entry { triple, sources: Vec::new() });
+            let entry = entries.entry(quad_key(&triple)).or_insert_with(|| Entry {
+                triple,
+                sources: Vec::new(),
+            });
             if !entry.sources.contains(&index) {
                 entry.sources.push(index);
             }
@@ -137,13 +150,20 @@ pub fn assemble(sources: &[Source]) -> Result<Dataset, Refusal> {
     for (position, (_, entry)) in provenance.iter().enumerate() {
         let triple = &entry.triple;
         let mut line = String::new();
-        ntriples_line(&mut line, &oxigraph_term(&triple.subject), &triple.predicate, &oxigraph_term(&triple.object));
+        ntriples_line(
+            &mut line,
+            &oxigraph_term(&triple.subject),
+            &triple.predicate,
+            &oxigraph_term(&triple.object),
+        );
         lines.push(line);
         for &source in &entry.sources {
             by_source[source].push(position);
         }
     }
-    let mut source_order: Vec<usize> = (0..sources.len()).filter(|&index| !by_source[index].is_empty()).collect();
+    let mut source_order: Vec<usize> = (0..sources.len())
+        .filter(|&index| !by_source[index].is_empty())
+        .collect();
     source_order.sort_by(|&left, &right| compare_utf16(&sources[left].id, &sources[right].id));
 
     let mut nquads = String::new();
@@ -181,8 +201,17 @@ mod tests {
 
     #[test]
     fn source_graph_iris_encode_like_encode_uri_component() {
-        assert_eq!(source_graph_iri("root:ontology:0000"), "urn:erden:source:root:ontology:0000");
-        assert_eq!(source_graph_iri("root:ontology:0000:a b.ttl"), "urn:erden:source:root:ontology:0000:a%20b.ttl");
-        assert_eq!(source_graph_iri("root:ontology:0000:é.ttl"), "urn:erden:source:root:ontology:0000:%C3%A9.ttl");
+        assert_eq!(
+            source_graph_iri("root:ontology:0000"),
+            "urn:erden:source:root:ontology:0000"
+        );
+        assert_eq!(
+            source_graph_iri("root:ontology:0000:a b.ttl"),
+            "urn:erden:source:root:ontology:0000:a%20b.ttl"
+        );
+        assert_eq!(
+            source_graph_iri("root:ontology:0000:é.ttl"),
+            "urn:erden:source:root:ontology:0000:%C3%A9.ttl"
+        );
     }
 }

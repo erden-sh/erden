@@ -18,7 +18,10 @@ fn repository() -> PathBuf {
 fn read_text(path: &str) -> Vec<u16> {
     let bytes = std::fs::read(repository().join(path)).unwrap_or_else(|error| panic!("{path}: {error}"));
     // `readFileSync(path, 'utf8')`: the corpus files are valid UTF-8.
-    String::from_utf8(bytes).expect("UTF-8 corpus file").encode_utf16().collect()
+    String::from_utf8(bytes)
+        .expect("UTF-8 corpus file")
+        .encode_utf16()
+        .collect()
 }
 
 fn utf16(text: &str) -> Vec<u16> {
@@ -82,7 +85,11 @@ fn part(spec: &Value, index: u64, output: &mut Vec<u16>) {
     } else if let Some(unit) = spec.get("unit") {
         output.push(u16::try_from(unit.as_u64().expect("unit")).expect("UTF-16 unit"));
     } else if let Some(offset) = spec.get("index") {
-        output.extend((index + offset.as_u64().expect("index offset")).to_string().encode_utf16());
+        output.extend(
+            (index + offset.as_u64().expect("index offset"))
+                .to_string()
+                .encode_utf16(),
+        );
     } else if let Some(parts) = spec.get("concat") {
         for item in parts.as_array().expect("concat parts") {
             part(item, index, output);
@@ -133,7 +140,15 @@ fn expand(spec: &Value, output: &mut Vec<Case>) {
             .as_array()
             .expect("accepted fixtures")
             .iter()
-            .map(|name| read_text(directory.join("accepted").join(name.as_str().unwrap()).to_str().unwrap()))
+            .map(|name| {
+                read_text(
+                    directory
+                        .join("accepted")
+                        .join(name.as_str().unwrap())
+                        .to_str()
+                        .unwrap(),
+                )
+            })
             .collect();
         let fragments: Vec<Vec<u16>> = mutants["fragments"]
             .as_array()
@@ -192,7 +207,11 @@ fn run() {
         expand(spec, &mut texts);
     }
     let expected = golden["cases"].as_array().expect("golden cases");
-    assert_eq!(texts.len(), expected.len(), "corpus and goldens differ in size: recapture the goldens");
+    assert_eq!(
+        texts.len(),
+        expected.len(),
+        "corpus and goldens differ in size: recapture the goldens"
+    );
 
     let mut tally: BTreeMap<String, usize> = BTreeMap::new();
     let mut mismatches = Vec::new();
@@ -209,23 +228,54 @@ fn run() {
         if let Case::Text(text) = case
             && let Ok(string) = String::from_utf16(text)
         {
-            assert_eq!(outcome(&parse_release_query(&string)), actual, "case {index}: &str and UTF-16 differ");
-            assert_eq!(registry_refusal(&string).as_deref(), parsed.as_ref().err().map(|rejection| rejection.reason));
+            assert_eq!(
+                outcome(&parse_release_query(&string)),
+                actual,
+                "case {index}: &str and UTF-16 differ"
+            );
+            assert_eq!(
+                registry_refusal(&string).as_deref(),
+                parsed.as_ref().err().map(|rejection| rejection.reason)
+            );
         }
-        *tally.entry(actual.get("reason").and_then(Value::as_str).unwrap_or("accepted").to_owned()).or_default() += 1;
+        *tally
+            .entry(
+                actual
+                    .get("reason")
+                    .and_then(Value::as_str)
+                    .unwrap_or("accepted")
+                    .to_owned(),
+            )
+            .or_default() += 1;
         if &actual != expected {
-            mismatches.push(format!("case {index} {}\n  expected {expected}\n  actual   {actual}", preview(case)));
+            mismatches.push(format!(
+                "case {index} {}\n  expected {expected}\n  actual   {actual}",
+                preview(case)
+            ));
         }
     }
-    println!("release query corpus: {} cases, {} mismatches", texts.len(), mismatches.len());
+    println!(
+        "release query corpus: {} cases, {} mismatches",
+        texts.len(),
+        mismatches.len()
+    );
     for (key, count) in &tally {
         println!("  {key}: {count}");
     }
     for mismatch in mismatches.iter().take(40) {
         println!("{mismatch}");
     }
-    let unseen: Vec<&str> = REJECTION_REASONS.iter().copied().filter(|reason| !tally.contains_key(*reason)).collect();
-    assert!(mismatches.is_empty(), "{} of {} cases differ from the goldens", mismatches.len(), texts.len());
+    let unseen: Vec<&str> = REJECTION_REASONS
+        .iter()
+        .copied()
+        .filter(|reason| !tally.contains_key(*reason))
+        .collect();
+    assert!(
+        mismatches.is_empty(),
+        "{} of {} cases differ from the goldens",
+        mismatches.len(),
+        texts.len()
+    );
     assert!(unseen.is_empty(), "the corpus never hits {unseen:?}");
 }
 

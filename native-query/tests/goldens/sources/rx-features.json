@@ -1,0 +1,20 @@
+{
+    "outcome": "statements",
+    "lines": [
+        "<https://example.invalid/erden/query-corpus/sources#s> <https://example.invalid/x#attr> \"attribute value\"@en-us .",
+        "<https://example.invalid/erden/query-corpus/sources#s> <https://example.invalid/x#lang> \"hello\"@en-us .",
+        "<https://example.invalid/erden/query-corpus/sources#s> <https://example.invalid/x#typed> \"1.50\"^^<http://www.w3.org/2001/XMLSchema#decimal> .",
+        "<https://example.invalid/erden/query-corpus/sources#s> <https://example.invalid/x#blank> _:erden_c7e3f9e041e75231fad645a9894f8539b819f34c3b70c1dc066d111110c8565b_1 .",
+        "<https://example.invalid/erden/query-corpus/sources#s> <https://example.invalid/x#list> _:erden_c7e3f9e041e75231fad645a9894f8539b819f34c3b70c1dc066d111110c8565b_2 .",
+        "_:erden_c7e3f9e041e75231fad645a9894f8539b819f34c3b70c1dc066d111110c8565b_2 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> _:erden_c7e3f9e041e75231fad645a9894f8539b819f34c3b70c1dc066d111110c8565b_3 .",
+        "_:erden_c7e3f9e041e75231fad645a9894f8539b819f34c3b70c1dc066d111110c8565b_2 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> <https://example.invalid/erden/query-corpus/sources#a> .",
+        "_:erden_c7e3f9e041e75231fad645a9894f8539b819f34c3b70c1dc066d111110c8565b_3 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> .",
+        "_:erden_c7e3f9e041e75231fad645a9894f8539b819f34c3b70c1dc066d111110c8565b_3 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> <https://example.invalid/erden/query-corpus/sources#b> .",
+        "<https://example.invalid/erden/query-corpus/sources#s> <https://example.invalid/x#res> _:erden_c7e3f9e041e75231fad645a9894f8539b819f34c3b70c1dc066d111110c8565b_4 .",
+        "_:erden_c7e3f9e041e75231fad645a9894f8539b819f34c3b70c1dc066d111110c8565b_4 <https://example.invalid/x#inner> _:erden_c7e3f9e041e75231fad645a9894f8539b819f34c3b70c1dc066d111110c8565b_5 .",
+        "_:erden_c7e3f9e041e75231fad645a9894f8539b819f34c3b70c1dc066d111110c8565b_5 <https://example.invalid/x#deeper> \"x\"@en-us .",
+        "<https://example.invalid/erden/query-corpus/sources#s> <https://example.invalid/x#xml> \"<i xmlns:rdf=\\\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\\\" xmlns:ex=\\\"https://example.invalid/x#\\\">it</i>\"^^<http://www.w3.org/1999/02/22-rdf-syntax-ns#XMLLiteral> .",
+        "_:erden_c7e3f9e041e75231fad645a9894f8539b819f34c3b70c1dc066d111110c8565b_1 <https://example.invalid/x#rel> <https://example.invalid/other/rel> .",
+        "_:erden_c7e3f9e041e75231fad645a9894f8539b819f34c3b70c1dc066d111110c8565b_1 <https://example.invalid/x#self> _:erden_c7e3f9e041e75231fad645a9894f8539b819f34c3b70c1dc066d111110c8565b_1 ."
+    ]
+}

@@ -1,0 +1,5 @@
+{
+    "outcome": "error",
+    "code": "ONTOLOGY_SOURCE_REFUSED",
+    "reason": "xml-encoding-declaration"
+}

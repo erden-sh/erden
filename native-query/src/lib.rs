@@ -10,10 +10,10 @@ compile_error!("build with RUSTFLAGS --cfg getrandom_backend=\"custom\" (native-
 pub mod clock;
 pub mod dataset;
 pub mod engine;
-#[doc(hidden)]
-pub mod harness;
 pub mod entropy;
 pub mod guarded;
+#[doc(hidden)]
+pub mod harness;
 pub mod js_json;
 pub mod local;
 pub mod questions;

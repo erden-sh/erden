@@ -50,7 +50,10 @@ pub struct WorkerCommand {
 impl WorkerCommand {
     /// The running executable, started with [`WORKER_ARGUMENT`].
     pub fn current_exe() -> io::Result<Self> {
-        Ok(WorkerCommand { program: std::env::current_exe()?, args: vec![WORKER_ARGUMENT.into()] })
+        Ok(WorkerCommand {
+            program: std::env::current_exe()?,
+            args: vec![WORKER_ARGUMENT.into()],
+        })
     }
 }
 
@@ -80,7 +83,11 @@ enum Message {
 
 fn run_worker(command: &WorkerCommand, input: &[u8], count: usize, milliseconds: u64) -> Vec<Outcome> {
     let mut process = Command::new(&command.program);
-    process.args(&command.args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    process
+        .args(&command.args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     #[cfg(unix)]
     process.env_clear();
     let mut child = match process.spawn() {
@@ -151,7 +158,9 @@ fn run_worker(command: &WorkerCommand, input: &[u8], count: usize, milliseconds:
                     deadline = Instant::now() + budget;
                 }
                 None => {
-                    answers.push(Outcome::Unavailable("the query engine answered in an unknown form".into()));
+                    answers.push(Outcome::Unavailable(
+                        "the query engine answered in an unknown form".into(),
+                    ));
                     deadline = Instant::now() + budget;
                 }
             },
@@ -222,7 +231,11 @@ fn decode_answer(tag: u8, payload: &[u8]) -> Option<Decoded> {
         FRAME_COMPLETE => {
             let load = f64::from_le_bytes(take(&mut cursor, 8)?.try_into().ok()?);
             let query = f64::from_le_bytes(take(&mut cursor, 8)?.try_into().ok()?);
-            Decoded::Answer(Outcome::Complete { text, load_milliseconds: load, query_milliseconds: query })
+            Decoded::Answer(Outcome::Complete {
+                text,
+                load_milliseconds: load,
+                query_milliseconds: query,
+            })
         }
         FRAME_QUERY_ERROR => Decoded::Answer(Outcome::QueryError(text)),
         FRAME_LOAD_FAILED => Decoded::LoadFailed(text),
@@ -316,7 +329,12 @@ fn decode_batch(input: &[u8]) -> Option<Batch> {
             }
         }
         let [default_graph, named_graphs] = lists;
-        queries.push(Query { text, default_graph, named_graphs, format });
+        queries.push(Query {
+            text,
+            default_graph,
+            named_graphs,
+            format,
+        });
     }
     cursor.is_empty().then_some(Batch { seed, nquads, queries })
 }
@@ -339,8 +357,10 @@ pub fn serve() -> i32 {
         let _ = write_frame(&mut io::stdout().lock(), FRAME_TRAP, &payload);
         std::process::abort();
     }));
-    let thread = std::thread::Builder::new().name("erden-query".into()).stack_size(WORKER_STACK_BYTES).spawn(
-        move || {
+    let thread = std::thread::Builder::new()
+        .name("erden-query".into())
+        .stack_size(WORKER_STACK_BYTES)
+        .spawn(move || {
             let mut stdout = io::stdout().lock();
             engine::evaluate(&batch.seed, &batch.nquads, &batch.queries, |event| {
                 let mut payload = Vec::new();
@@ -349,7 +369,11 @@ pub fn serve() -> i32 {
                         put_string(&mut payload, &message);
                         FRAME_LOAD_FAILED
                     }
-                    Event::Answer(Outcome::Complete { text, load_milliseconds, query_milliseconds }) => {
+                    Event::Answer(Outcome::Complete {
+                        text,
+                        load_milliseconds,
+                        query_milliseconds,
+                    }) => {
                         put_string(&mut payload, &text);
                         payload.extend_from_slice(&load_milliseconds.to_le_bytes());
                         payload.extend_from_slice(&query_milliseconds.to_le_bytes());
@@ -365,8 +389,7 @@ pub fn serve() -> i32 {
                     std::process::exit(3);
                 }
             });
-        },
-    );
+        });
     match thread.map(std::thread::JoinHandle::join) {
         Ok(Ok(())) => 0,
         _ => 1,

@@ -39,18 +39,30 @@ fn questions_answer_as_the_node_cli() {
     for case in corpus["questions"].as_array().unwrap() {
         let name = case["name"].as_str().unwrap();
         let golden = read_json(&crate_path(&format!("tests/goldens/questions/{name}.json")));
-        let root = scratch_project(&crate_path("tests/corpus"), case["project"].as_str().unwrap(), &scratch.join(name))
-            .unwrap();
+        let root = scratch_project(
+            &crate_path("tests/corpus"),
+            case["project"].as_str().unwrap(),
+            &scratch.join(name),
+        )
+        .unwrap();
         let cache = scratch.join(name).join("cache");
         fs::create_dir_all(&cache).unwrap();
         for (file, text) in golden["cacheFiles"].as_object().unwrap() {
             fs::write(cache.join(file), text.as_str().unwrap()).unwrap();
         }
-        let args: Vec<&str> = case["args"].as_array().unwrap().iter().map(|arg| arg.as_str().unwrap()).collect();
-        let regime = args.iter().position(|arg| *arg == "--regime").map(|index| match args[index + 1] {
-            "asserted" => Regime::Asserted,
-            _ => Regime::Entailed,
-        });
+        let args: Vec<&str> = case["args"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|arg| arg.as_str().unwrap())
+            .collect();
+        let regime = args
+            .iter()
+            .position(|arg| *arg == "--regime")
+            .map(|index| match args[index + 1] {
+                "asserted" => Regime::Asserted,
+                _ => Regime::Entailed,
+            });
         let selection: Vec<String> = case
             .get("selection")
             .and_then(Value::as_array)
@@ -68,7 +80,10 @@ fn questions_answer_as_the_node_cli() {
             selection: &selection,
             cwd: &root_text,
             json: args.contains(&"--json"),
-            timeout_seconds: 60,
+            timeout_seconds: args
+                .iter()
+                .position(|arg| *arg == "--timeout")
+                .map_or(60, |index| args[index + 1].parse().unwrap()),
             allow_incomplete: args.contains(&"--allow-incomplete"),
         };
         let warm = &golden["warm"];
@@ -146,7 +161,9 @@ fn expected_results_through_a_link_or_a_fifo_cannot_be_read() {
             allow_incomplete: true,
         };
         let output = run_questions(&root, &dataset, &command, &worker).unwrap();
-        let unreadable = output.stdout.contains("expected results file expected/names.srj could not be read");
+        let unreadable = output
+            .stdout
+            .contains("expected results file expected/names.srj could not be read");
         assert_eq!(unreadable, kind != "regular", "{kind}: {}", output.stdout);
     }
     let _ = fs::remove_dir_all(&scratch);

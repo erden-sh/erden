@@ -225,10 +225,26 @@ mod tests {
 
     #[test]
     fn scans_like_the_node_cli() {
-        let scan = scan_sparql_query("# SELECT\nPREFIX a: <x:> CONSTRUCT { ?s a:b \"ORDER BY\" } WHERE { ?s ?p ?o } ORDER BY ?s");
-        assert_eq!(scan, SparqlScan { form: Some(Form::Construct), service: false, ordered: true });
+        let scan = scan_sparql_query(
+            "# SELECT\nPREFIX a: <x:> CONSTRUCT { ?s a:b \"ORDER BY\" } WHERE { ?s ?p ?o } ORDER BY ?s",
+        );
+        assert_eq!(
+            scan,
+            SparqlScan {
+                form: Some(Form::Construct),
+                service: false,
+                ordered: true
+            }
+        );
         let scan = scan_sparql_query("SELECT * WHERE { SERVICE <x:y> { ?s ?p ?o } { SELECT * WHERE {} ORDER BY ?s } }");
-        assert_eq!(scan, SparqlScan { form: Some(Form::Select), service: true, ordered: false });
+        assert_eq!(
+            scan,
+            SparqlScan {
+                form: Some(Form::Select),
+                service: true,
+                ordered: false
+            }
+        );
         assert_eq!(scan_sparql_query("insert data {}").form, Some(Form::Update));
         assert_eq!(scan_sparql_query("ſelect * {}").form, Some(Form::Select));
     }

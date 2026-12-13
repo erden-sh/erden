@@ -12,8 +12,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
-use super::project::{PreparedProject, prepare_asserted};
 use super::Refusal;
+use super::project::{PreparedProject, prepare_asserted};
 use crate::engine::seed_hex_bytes;
 use crate::guarded::read_regular_file;
 
@@ -94,7 +94,11 @@ pub struct PreparedQuery {
 
 impl PreparedQuery {
     pub fn regime(&self) -> &'static str {
-        if self.entailment.is_some() { "entailed" } else { "asserted" }
+        if self.entailment.is_some() {
+            "entailed"
+        } else {
+            "asserted"
+        }
     }
 
     /// The fields of `PreparedProjectQuery` the dataset and the labels come from, with the Node.js CLI's key names.
@@ -132,13 +136,21 @@ pub fn default_cache_directory(environment: impl Fn(&str) -> Option<String>, hom
     if cfg!(windows) {
         let local = environment("LOCALAPPDATA").filter(|local| !local.is_empty())?;
         let local = PathBuf::from(local);
-        return local.is_absolute().then(|| local.join("Erden").join("cache").join("entailments").join("v1"));
+        return local
+            .is_absolute()
+            .then(|| local.join("Erden").join("cache").join("entailments").join("v1"));
     }
     if let Some(xdg) = environment("XDG_CACHE_HOME").filter(|xdg| xdg.starts_with('/')) {
         return Some(PathBuf::from(posix_join(&[&xdg, "erden", "entailments", "v1"])));
     }
     let home = home.filter(|home| home.starts_with('/'))?;
-    Some(PathBuf::from(posix_join(&[home, ".cache", "erden", "entailments", "v1"])))
+    Some(PathBuf::from(posix_join(&[
+        home,
+        ".cache",
+        "erden",
+        "entailments",
+        "v1",
+    ])))
 }
 
 /// `path.posix.join` for an absolute first part and plain names: separators collapsed, no trailing one.
@@ -160,8 +172,16 @@ fn posix_join(parts: &[&str]) -> String {
 
 /// `entailmentCacheKey`: the reasoner's identity and, for every source in assembly order, its id, file, owner,
 /// format, base IRI, outside-profile policy and content digest.
-pub fn cache_key(project: &PreparedProject, reasoner: &ReasonerPin, locator_alias: Option<&(String, String)>) -> String {
-    let policy = if project.outside_profile_report { "report" } else { "refuse" };
+pub fn cache_key(
+    project: &PreparedProject,
+    reasoner: &ReasonerPin,
+    locator_alias: Option<&(String, String)>,
+) -> String {
+    let policy = if project.outside_profile_report {
+        "report"
+    } else {
+        "refuse"
+    };
     let sources: Vec<Value> = project
         .sources
         .iter()
@@ -276,8 +296,14 @@ fn decode_entailed(value: &Value, key: &str, pin: &ReasonerPin) -> Option<Entail
     }
     let statement_count = safe_integer(value.get("statementCount")?)?;
     let outside_profile_statements = safe_integer(value.get("outsideProfileStatements")?)?;
-    let input_digest = value.get("inputDigest")?.as_str().filter(|digest| qualified_digest(digest))?;
-    let certificate_digest = value.get("certificateDigest")?.as_str().filter(|digest| qualified_digest(digest))?;
+    let input_digest = value
+        .get("inputDigest")?
+        .as_str()
+        .filter(|digest| qualified_digest(digest))?;
+    let certificate_digest = value
+        .get("certificateDigest")?
+        .as_str()
+        .filter(|digest| qualified_digest(digest))?;
     let reasoner = value.get("reasoner")?;
     let profile = value.get("profile")?;
     let calculus = format!("sha256:{}", pin.sha256);
@@ -325,23 +351,38 @@ fn decode_unavailable(value: &Value, key: &str, limits: &ReasonerLimits) -> Opti
 /// refusal: the Node.js CLI reasons.
 pub fn prepare(root: &Path, options: &QueryOptions) -> Result<PreparedQuery, Refusal> {
     let mut project = prepare_asserted(root)?;
-    let mut prepared =
-        PreparedQuery { project: project.clone(), entailment: None, entailed_unavailable: false, reasons: Vec::new() };
+    let mut prepared = PreparedQuery {
+        project: project.clone(),
+        entailment: None,
+        entailed_unavailable: false,
+        reasons: Vec::new(),
+    };
     if options.regime == Some(Regime::Asserted) {
         return Ok(prepared);
     }
-    let Some(directory) = options.cache_directory.as_ref().filter(|directory| directory.is_absolute()) else {
-        return Err(Refusal("the entailment cache is disabled, so the Node.js CLI reasons".into()));
+    let Some(directory) = options
+        .cache_directory
+        .as_ref()
+        .filter(|directory| directory.is_absolute())
+    else {
+        return Err(Refusal(
+            "the entailment cache is disabled, so the Node.js CLI reasons".into(),
+        ));
     };
     let key = cache_key(&project, &options.reasoner, options.locator_alias.as_ref());
     let hex = &key["sha256:".len()..];
-    if let Some(entry) =
-        read_json(&directory.join(format!("{hex}.json")))?.and_then(|value| decode_entailed(&value, &key, &options.reasoner))
+    if let Some(entry) = read_json(&directory.join(format!("{hex}.json")))?
+        .and_then(|value| decode_entailed(&value, &key, &options.reasoner))
     {
-        project.dataset.add_inferred(&entry.ntriples, usize::try_from(entry.statement_count).unwrap_or(usize::MAX))?;
+        project.dataset.add_inferred(
+            &entry.ntriples,
+            usize::try_from(entry.statement_count).unwrap_or(usize::MAX),
+        )?;
         prepared.project = project;
         if entry.outside_profile_statements > 0 {
-            prepared.reasons.push(Reason::StatementsOutsideProfile { count: entry.outside_profile_statements });
+            prepared.reasons.push(Reason::StatementsOutsideProfile {
+                count: entry.outside_profile_statements,
+            });
         }
         prepared.entailment = Some(Entailment {
             reasoner: entry.reasoner,
@@ -358,7 +399,9 @@ pub fn prepare(root: &Path, options: &QueryOptions) -> Result<PreparedQuery, Ref
         prepared.entailed_unavailable = options.regime == Some(Regime::Entailed);
         return Ok(prepared);
     }
-    Err(Refusal("the entailment cache has no entry for these sources, so the Node.js CLI reasons".into()))
+    Err(Refusal(
+        "the entailment cache has no entry for these sources, so the Node.js CLI reasons".into(),
+    ))
 }
 
 #[cfg(test)]
@@ -371,13 +414,22 @@ mod tests {
             return;
         }
         let none = |_: &str| None;
-        assert_eq!(default_cache_directory(none, Some("/h")), Some(PathBuf::from("/h/.cache/erden/entailments/v1")));
+        assert_eq!(
+            default_cache_directory(none, Some("/h")),
+            Some(PathBuf::from("/h/.cache/erden/entailments/v1"))
+        );
         assert_eq!(default_cache_directory(none, Some("h")), None);
         assert_eq!(default_cache_directory(none, None), None);
         let xdg = |name: &str| (name == "XDG_CACHE_HOME").then(|| "/x//y/".to_owned());
-        assert_eq!(default_cache_directory(xdg, None), Some(PathBuf::from("/x/y/erden/entailments/v1")));
+        assert_eq!(
+            default_cache_directory(xdg, None),
+            Some(PathBuf::from("/x/y/erden/entailments/v1"))
+        );
         let relative = |name: &str| (name == "XDG_CACHE_HOME").then(|| "x".to_owned());
-        assert_eq!(default_cache_directory(relative, Some("/h")), Some(PathBuf::from("/h/.cache/erden/entailments/v1")));
+        assert_eq!(
+            default_cache_directory(relative, Some("/h")),
+            Some(PathBuf::from("/h/.cache/erden/entailments/v1"))
+        );
     }
 
     #[test]

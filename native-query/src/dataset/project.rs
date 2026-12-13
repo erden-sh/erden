@@ -1,8 +1,8 @@
 //! The asserted dataset of a project's own sources: the slice of `QueryProjectService.prepare({ regime: 'asserted' })`
 //! this crate reproduces. A project is in the slice when its manifest is an `erden.config.json` that declares no
-//! dependencies, its lock (if any) locks no packages, and every ontology selector names Turtle or N-Triples (a file,
-//! or a directory of Turtle files) that this reader parses. Anything else is refused, so the caller runs the Node.js
-//! CLI; a refusal's text is for logs, not for users.
+//! dependencies, its lock (if any) locks no packages, and every ontology selector names a Turtle, N-Triples, RDF/XML
+//! or JSON-LD file, or a directory of Turtle files, that this reader parses. Anything else is refused, so the caller
+//! runs the Node.js CLI; a refusal's text is for logs, not for users.
 //!
 //! Only what the dataset's bytes depend on is read here. The rest of the Node.js CLI's checks on a project (manifest
 //! schema, lock integrity, the current toolchain, path policy) stay with the caller.
@@ -13,8 +13,8 @@ use std::path::{Component, Path, PathBuf};
 use serde_json::Value;
 
 use super::term::compare_utf16;
-use crate::guarded::read_regular_file;
 use super::{Dataset, Refusal, Source, Syntax, assemble};
+use crate::guarded::read_regular_file;
 
 /// A project's asserted dataset and the fields of the answer that name the project.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,7 +43,12 @@ pub struct SourceDescriptor {
 }
 
 const MANIFEST: &str = "erden.config.json";
-const OTHER_MANIFESTS: [&str; 4] = ["erden.config.jsonc", "erden.config.yml", "erden.config.yaml", "erden.config.toml"];
+const OTHER_MANIFESTS: [&str; 4] = [
+    "erden.config.jsonc",
+    "erden.config.yml",
+    "erden.config.yaml",
+    "erden.config.toml",
+];
 
 fn refuse<T>(message: impl Into<String>) -> Result<T, Refusal> {
     Err(Refusal(message.into()))
@@ -69,13 +74,17 @@ fn regular_file(path: &Path) -> Result<fs::Metadata, Refusal> {
     Ok(metadata)
 }
 
-/// Strict UTF-8, one leading BOM removed: `new TextDecoder('utf-8', { fatal: true })`.
-fn decode(bytes: Vec<u8>, path: &Path) -> Result<String, Refusal> {
-    let mut text = String::from_utf8(bytes).map_err(|_| Refusal(format!("{} is not UTF-8", path.display())))?;
+/// Strict UTF-8, one leading BOM removed: `new TextDecoder('utf-8', { fatal: true, ignoreBOM: false })`.
+pub fn decode_source_text(bytes: Vec<u8>) -> Option<String> {
+    let mut text = String::from_utf8(bytes).ok()?;
     if text.starts_with('\u{feff}') {
         text.drain(..3);
     }
-    Ok(text)
+    Some(text)
+}
+
+fn decode(bytes: Vec<u8>, path: &Path) -> Result<String, Refusal> {
+    decode_source_text(bytes).ok_or_else(|| Refusal(format!("{} is not UTF-8", path.display())))
 }
 
 /// A manifest source entry as a relative path that stays inside the project.
@@ -84,7 +93,10 @@ fn relative_entry(entry: &str) -> Result<PathBuf, Refusal> {
         return refuse(format!("source {entry:?} is outside the native slice"));
     }
     let path = Path::new(entry);
-    if path.components().any(|component| !matches!(component, Component::Normal(_) | Component::CurDir)) {
+    if path
+        .components()
+        .any(|component| !matches!(component, Component::Normal(_) | Component::CurDir))
+    {
         return refuse(format!("source {entry:?} is outside the native slice"));
     }
     Ok(path.to_path_buf())
@@ -177,24 +189,30 @@ pub fn prepare_asserted(root: &Path) -> Result<PreparedProject, Refusal> {
         let id = format!("root:ontology:{index:04}");
         let extension = lower_extension(entry);
         if FILE_SELECTOR_EXTENSIONS.contains(&extension.as_str()) {
-            let syntax = match extension.as_str() {
-                ".ttl" => Syntax::Turtle,
-                ".nt" => Syntax::NTriples,
-                _ => return refuse(format!("{entry}: only Turtle and N-Triples are read natively")),
+            // `sourceMediaType`: the descriptor's media type comes from the suffix, which agrees with the extension
+            // here. TriG, N-Quads and N3 are refused by name (the Node.js CLI reports them).
+            let (syntax, media_type) = match extension.as_str() {
+                ".ttl" => (Syntax::Turtle, "text/turtle"),
+                ".nt" => (Syntax::NTriples, "application/n-triples"),
+                ".rdf" | ".owl" => (Syntax::RdfXml, "application/rdf+xml"),
+                ".jsonld" => (Syntax::JsonLd, "application/ld+json"),
+                _ => return refuse(format!("{entry}: TriG, N-Quads and N3 sources are refused by name")),
             };
-            // The descriptor's media type comes from the suffix, which agrees with the extension here.
-            let media_type = if syntax == Syntax::Turtle { "text/turtle" } else { "application/n-triples" };
             let (source, descriptor) = read_source(&locator, id, syntax, canonical_iri, media_type)?;
             sources.push(source);
             descriptors.push(descriptor);
         } else {
             let listing = fs::read_dir(&locator).map_err(|error| Refusal(format!("{entry}: {error}")))?;
             let mut members: Vec<PathBuf> = Vec::new();
+            // `isOntologyDirectoryMember`: a directory selector reads Turtle only, whatever else it holds.
             for item in listing {
                 let item = item.map_err(|error| Refusal(format!("{entry}: {error}")))?;
                 // `Dirent.isFile()`: a symbolic link is not a file.
                 if item.file_type().is_ok_and(|kind| kind.is_file())
-                    && item.file_name().to_str().is_some_and(|name| name.to_lowercase().ends_with(".ttl"))
+                    && item
+                        .file_name()
+                        .to_str()
+                        .is_some_and(|name| name.to_lowercase().ends_with(".ttl"))
                 {
                     members.push(item.path());
                 }
@@ -244,5 +262,13 @@ fn read_source(
         media_type: media_type.to_owned(),
         content_digest: format!("sha256:{}", crate::engine::seed_hex_bytes(&bytes)),
     };
-    Ok((Source { id, syntax, base_iri: base_iri.to_owned(), text: decode(bytes, path)? }, descriptor))
+    Ok((
+        Source {
+            id,
+            syntax,
+            base_iri: base_iri.to_owned(),
+            text: decode(bytes, path)?,
+        },
+        descriptor,
+    ))
 }

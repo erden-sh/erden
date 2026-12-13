@@ -22,7 +22,9 @@ thread_local! {
 pub fn seed_state(seed_hex: &str) -> [u32; 4] {
     let mut state = [0u32; 4];
     for (index, slot) in state.iter_mut().enumerate() {
-        let word = seed_hex.get(index * 8..index * 8 + 8).and_then(|text| u32::from_str_radix(text, 16).ok());
+        let word = seed_hex
+            .get(index * 8..index * 8 + 8)
+            .and_then(|text| u32::from_str_radix(text, 16).ok());
         *slot = match word {
             Some(0) | None => 0x9e37_79b9,
             Some(value) => value,

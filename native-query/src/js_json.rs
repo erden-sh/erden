@@ -15,7 +15,12 @@ pub enum Json {
 
 impl Json {
     pub fn object<const N: usize>(entries: [(&str, Json); N]) -> Self {
-        Self::Object(entries.into_iter().map(|(key, value)| (key.to_owned(), value)).collect())
+        Self::Object(
+            entries
+                .into_iter()
+                .map(|(key, value)| (key.to_owned(), value))
+                .collect(),
+        )
     }
 
     pub fn string(text: impl Into<String>) -> Self {
@@ -35,9 +40,11 @@ impl Json {
             serde_json::Value::Number(number) => Self::Integer(number.as_i64().unwrap_or_default()),
             serde_json::Value::String(text) => Self::String(text.clone()),
             serde_json::Value::Array(items) => Self::Array(items.iter().map(Self::from_value).collect()),
-            serde_json::Value::Object(map) => {
-                Self::Object(map.iter().map(|(key, value)| (key.clone(), Self::from_value(value))).collect())
-            }
+            serde_json::Value::Object(map) => Self::Object(
+                map.iter()
+                    .map(|(key, value)| (key.clone(), Self::from_value(value)))
+                    .collect(),
+            ),
         }
     }
 
@@ -328,9 +335,15 @@ mod tests {
         let value = Json::object([
             ("a", Json::Array(vec![])),
             ("b", Json::Object(vec![])),
-            ("c", Json::Array(vec![Json::Integer(1), Json::Null, Json::string("x\u{1}")])),
+            (
+                "c",
+                Json::Array(vec![Json::Integer(1), Json::Null, Json::string("x\u{1}")]),
+            ),
         ]);
-        assert_eq!(value.pretty(), "{\n  \"a\": [],\n  \"b\": {},\n  \"c\": [\n    1,\n    null,\n    \"x\\u0001\"\n  ]\n}");
+        assert_eq!(
+            value.pretty(),
+            "{\n  \"a\": [],\n  \"b\": {},\n  \"c\": [\n    1,\n    null,\n    \"x\\u0001\"\n  ]\n}"
+        );
         assert_eq!(terminal_text("a\\b\n\u{202e}"), "a\\\\b\\n\\u202e");
     }
 }

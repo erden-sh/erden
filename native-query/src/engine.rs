@@ -71,7 +71,11 @@ pub struct Query {
 /// What a query of a batch came to: `LocalQueryEngineResult`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Outcome {
-    Complete { text: String, load_milliseconds: f64, query_milliseconds: f64 },
+    Complete {
+        text: String,
+        load_milliseconds: f64,
+        query_milliseconds: f64,
+    },
     /// The engine refused the query: a syntax error, or an evaluation error. The message is the engine's.
     QueryError(String),
     TimeLimit,
@@ -188,7 +192,9 @@ fn run(store: &Store, query: &Query) -> Result<String, String> {
             let mut serializer = RdfSerializer::from_format(format).for_writer(Vec::new());
             for triple in triples {
                 let triple = triple.map_err(|error| error.to_string())?;
-                serializer.serialize_triple(&triple).map_err(|error| error.to_string())?;
+                serializer
+                    .serialize_triple(&triple)
+                    .map_err(|error| error.to_string())?;
             }
             utf8(serializer.finish().map_err(|error| error.to_string())?)
         }
@@ -232,6 +238,11 @@ pub fn run_in_process(nquads: &str, queries: &[Query], stack_bytes: usize) -> Ve
             })
             .expect("a query thread")
             .join()
-            .unwrap_or_else(|_| queries.iter().map(|_| Outcome::Unavailable("unreachable".into())).collect())
+            .unwrap_or_else(|_| {
+                queries
+                    .iter()
+                    .map(|_| Outcome::Unavailable("unreachable".into()))
+                    .collect()
+            })
     })
 }
