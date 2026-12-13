@@ -1,3 +1,6 @@
+// Ported code: part of the port of yaml 2.9.1 (the `yaml` package, https://github.com/eemeli/yaml),
+// Copyright Eemeli Aro, under the ISC License. The license text is in
+// native-cli/qualification/ported/yaml@2.9.1/LICENSE (PORTED.json).
 //! `parseDocument` (public-api.js): lexer, parser and composer over the text's UTF-16 code units, keeping the
 //! first document and flagging a second one.
 

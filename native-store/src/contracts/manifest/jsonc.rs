@@ -1,3 +1,6 @@
+// Ported code: a port of jsonc-parser 3.3.1 (https://github.com/microsoft/node-jsonc-parser),
+// Copyright (c) Microsoft, under the MIT License. The license text is in
+// native-cli/qualification/ported/jsonc-parser@3.3.1/LICENSE.md (PORTED.json).
 //! A port of jsonc-parser 3.3.1 (MIT, Microsoft): the scanner, `visit` and `parseTree` with their error recovery, and
 //! `getNodeValue`. Offsets are UTF-16 code units, as in JavaScript.
 

@@ -1,3 +1,6 @@
+// Ported code: part of the port of yaml 2.9.1 (the `yaml` package, https://github.com/eemeli/yaml),
+// Copyright Eemeli Aro, under the ISC License. The license text is in
+// native-cli/qualification/ported/yaml@2.9.1/LICENSE (PORTED.json).
 //! A port of the `yaml` npm package (eemeli/yaml 2.9.1, ISC) as Erden calls it: `parseDocument(text, { prettyErrors:
 //! false, strict: true, uniqueKeys: true, version: '1.2' })` with the core schema, then `document.toJS({ maxAliasCount
 //! })`. The lock codec and the YAML manifest parser both rest on it, so the errors, warnings, node decorations

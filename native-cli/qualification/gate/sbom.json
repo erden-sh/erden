@@ -22,6 +22,10 @@
                 "value": "sha256:2db46cf1633b6052be747a39110d92f79b5111f95ff7c3eedf2c474fd4b1dc02"
             },
             {
+                "name": "erden:ported-sha256",
+                "value": "sha256:9f94081f62311dcf0eae5ca26c0559fdd5f8bd96dcea6d4e7bd712eeeb5ff2f5"
+            },
+            {
                 "name": "erden:targets",
                 "value": "x86_64-unknown-linux-gnu"
             }
@@ -4744,6 +4748,192 @@
                 {
                     "name": "erden:selected-licenses",
                     "value": "Unicode-3.0"
+                }
+            ]
+        },
+        {
+            "bom-ref": "erden:ported/@iarna/toml@2.2.5",
+            "type": "library",
+            "name": "@iarna/toml",
+            "version": "2.2.5",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "ISC"
+                    }
+                }
+            ],
+            "copyright": "Copyright (c) 2016, Rebecca Turner",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/iarna/iarna-toml"
+                }
+            ],
+            "scope": "required",
+            "properties": [
+                {
+                    "name": "erden:ported-commit",
+                    "value": "9b386f8cda2617b76775808576dd83cc575faca6"
+                },
+                {
+                    "name": "erden:ported-into",
+                    "value": "native-store/src/contracts/manifest/toml.rs"
+                }
+            ]
+        },
+        {
+            "bom-ref": "erden:ported/jsonc-parser@3.3.1",
+            "type": "library",
+            "name": "jsonc-parser",
+            "version": "3.3.1",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "copyright": "Copyright (c) Microsoft",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/microsoft/node-jsonc-parser"
+                }
+            ],
+            "scope": "required",
+            "properties": [
+                {
+                    "name": "erden:ported-commit",
+                    "value": "3c9b4203d663061d87d4d34dd0004690aef94db5"
+                },
+                {
+                    "name": "erden:ported-into",
+                    "value": "native-store/src/contracts/manifest/jsonc.rs"
+                }
+            ]
+        },
+        {
+            "bom-ref": "erden:ported/n3@2.1.1",
+            "type": "library",
+            "name": "N3.js",
+            "version": "2.1.1",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "copyright": "Copyright ©2012–present Ruben Verborgh",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/rdfjs/N3.js"
+                }
+            ],
+            "scope": "required",
+            "properties": [
+                {
+                    "name": "erden:ported-commit",
+                    "value": "a2aefb9c207b1bc024effa7a7a18dca3b8df51c7"
+                },
+                {
+                    "name": "erden:ported-into",
+                    "value": "native-gate/src/turtle.rs"
+                }
+            ]
+        },
+        {
+            "bom-ref": "erden:ported/rdf-canonize@5.0.0",
+            "type": "library",
+            "name": "rdf-canonize",
+            "version": "5.0.0",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "BSD-3-Clause"
+                    }
+                }
+            ],
+            "copyright": "Copyright (c) 2016-2021, Digital Bazaar, Inc.",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/digitalbazaar/rdf-canonize"
+                }
+            ],
+            "scope": "required",
+            "properties": [
+                {
+                    "name": "erden:ported-commit",
+                    "value": "9502eee92d87e8685d96b9d325477d767c86fb83"
+                },
+                {
+                    "name": "erden:ported-into",
+                    "value": "native-gate/src/turtle.rs"
+                }
+            ]
+        },
+        {
+            "bom-ref": "erden:ported/semver@7.8.5",
+            "type": "library",
+            "name": "node-semver",
+            "version": "7.8.5",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "ISC"
+                    }
+                }
+            ],
+            "copyright": "Copyright (c) Isaac Z. Schlueter and Contributors",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/npm/node-semver"
+                }
+            ],
+            "scope": "required",
+            "properties": [
+                {
+                    "name": "erden:ported-commit",
+                    "value": "6e05b7637396ac66522cff8731f07cfe0ef49a29"
+                },
+                {
+                    "name": "erden:ported-into",
+                    "value": "native-package-format/src/semver.rs"
+                }
+            ]
+        },
+        {
+            "bom-ref": "erden:ported/yaml@2.9.1",
+            "type": "library",
+            "name": "yaml",
+            "version": "2.9.1",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "ISC"
+                    }
+                }
+            ],
+            "copyright": "Copyright Eemeli Aro",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/eemeli/yaml"
+                }
+            ],
+            "scope": "required",
+            "properties": [
+                {
+                    "name": "erden:ported-commit",
+                    "value": "1440ecd3d1bff41e4ac399f8f6839e810328bd16"
+                },
+                {
+                    "name": "erden:ported-into",
+                    "value": "native-store/src/yaml/compose.rs native-store/src/yaml/cst.rs native-store/src/yaml/lexer.rs native-store/src/yaml/mod.rs native-store/src/yaml/port.rs native-store/src/yaml/tojs.rs"
                 }
             ]
         }

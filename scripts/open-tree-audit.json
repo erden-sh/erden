@@ -122,6 +122,24 @@
         },
         {
             "check": "email",
+            "path": "native-cli/qualification/ported/",
+            "pattern": "me@re-becca\\.org|eemeli@gmail\\.com",
+            "reason": "the copyright lines of @iarna/toml's and yaml's license texts, kept byte for byte from upstream (ported/PORTED.json)"
+        },
+        {
+            "check": "email",
+            "path": "native-cli/qualification/gate/licenses/",
+            "pattern": "me@re-becca\\.org|eemeli@gmail\\.com",
+            "reason": "the gate notice set's copies of those ported license texts"
+        },
+        {
+            "check": "email",
+            "path": "native-cli/qualification/launcher/licenses/",
+            "pattern": "me@re-becca\\.org|eemeli@gmail\\.com",
+            "reason": "the launcher notice set's copies of those ported license texts"
+        },
+        {
+            "check": "email",
             "path": ".github/workflows/release.yml",
             "pattern": "git@github\\.com",
             "reason": "the SSH user in the clone URL the packages job pushes the Homebrew formula and the Scoop manifest with"

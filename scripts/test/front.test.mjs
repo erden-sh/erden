@@ -2,7 +2,7 @@
 // build takes it, its notices, and what the pins and npm packages say about it.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -323,25 +323,25 @@ test('every Rust file with third-party code is in PORTED.json, with its license 
     writeFileSync(
         join(copy, 'native-gate', 'src', 'extra.rs'),
         [
-            "//! Ported from js-yaml's loader.",
+            "//! Ported from serde_yml's loader.",
             '//! Ported from packages/project/src/check.ts, not ported from V8.',
             '//! A port of `@erden/package-format`.',
         ].join('\n'),
     );
     assert.deepEqual(portedProblems(copy), [
-        `native-gate/src/extra.rs:1 says code came from "js-yaml's loader.", which no ported/PORTED.json entry names`,
+        `native-gate/src/extra.rs:1 says code came from "serde_yml's loader.", which no ported/PORTED.json entry names`,
     ]);
 
     // A third-party npm package at an exact version, unless `mentions` explains the file.
     fresh();
-    writeFileSync(join(copy, 'native-gate', 'src', 'extra.rs'), '// As yaml 2.9.1 reads it.\n');
+    writeFileSync(join(copy, 'native-gate', 'src', 'extra.rs'), '// As typescript 7.0.2 reads it.\n');
     assert.deepEqual(portedProblems(copy), [
-        'native-gate/src/extra.rs:1 names yaml at an exact version, which no ported/PORTED.json entry names',
+        'native-gate/src/extra.rs:1 names typescript at an exact version, which no ported/PORTED.json entry names',
     ]);
     edit((ported) => {
-        ported.mentions.yaml = { 'native-gate/src/extra.rs': 'a test' };
+        ported.mentions.typescript = { 'native-gate/src/extra.rs': 'a test' };
     });
-    writeFileSync(join(copy, 'native-gate', 'src', 'extra.rs'), '// As yaml 2.9.1 reads it.\n');
+    writeFileSync(join(copy, 'native-gate', 'src', 'extra.rs'), '// As typescript 7.0.2 reads it.\n');
     assert.deepEqual(portedProblems(copy), []);
 
     // A listed file that is gone.
@@ -349,7 +349,14 @@ test('every Rust file with third-party code is in PORTED.json, with its license 
     rmSync(join(copy, 'native-package-format', 'src', 'semver.rs'));
     assert.deepEqual(portedProblems(copy), ['semver@7.8.5: native-package-format/src/semver.rs is missing']);
 
-    // A license text that is altered, missing or not listed.
+    // A license text that is altered, missing or not listed, a scoped package's included.
+    fresh();
+    writeFileSync(join(copy, 'native-cli', 'qualification', 'ported', '@iarna', 'toml@2.2.5', 'LICENSE'), 'changed\n');
+    mkdirSync(join(copy, 'native-cli', 'qualification', 'ported', '@iarna', 'toml@2.2.4'));
+    assert.deepEqual(portedProblems(copy), [
+        'ported/@iarna/toml@2.2.4 is not an entry of ported/PORTED.json',
+        '@iarna/toml@2.2.5: ported/@iarna/toml@2.2.5/LICENSE does not have its recorded SHA-256',
+    ]);
     fresh();
     writeFileSync(join(copy, 'native-cli', 'qualification', 'ported', 'n3@2.1.1', 'LICENSE.md'), 'changed\n');
     assert.deepEqual(portedProblems(copy), ['n3@2.1.1: ported/n3@2.1.1/LICENSE.md does not have its recorded SHA-256']);
@@ -390,10 +397,10 @@ test('each front notice set carries every ported entry of the crates it links, a
         portedDigest(root),
         'ported/PORTED.json changed: run node native-cli/qualification/generate-notices.mjs',
     );
-    // The gate front links the native gate and the engines; the launcher links the front alone.
+    // Both fronts link the store and the package format; the gate front also links the native gate and the engines.
     const linked = {
-        gate: ['erden-front', 'erden-gate', 'erden-reasoner', 'erden-shacl'],
-        launcher: ['erden-front'],
+        gate: ['erden-front', 'erden-gate', 'erden-package-format', 'erden-reasoner', 'erden-shacl', 'erden-store'],
+        launcher: ['erden-front', 'erden-package-format', 'erden-store'],
     };
     assert.deepEqual(Object.keys(index.ported).sort(), Object.keys(linked).sort());
     for (const [set, crates] of Object.entries(linked)) {
@@ -408,6 +415,11 @@ test('each front notice set carries every ported entry of the crates it links, a
     }
     assert.equal(index.ported.gate['n3@2.1.1'], 'MIT');
     assert.equal(index.ported.gate['rdf-canonize@5.0.0'], 'BSD-3-Clause');
+    for (const set of ['gate', 'launcher']) {
+        assert.equal(index.ported[set]['@iarna/toml@2.2.5'], 'ISC', set);
+        assert.equal(index.ported[set]['jsonc-parser@3.3.1'], 'MIT', set);
+        assert.equal(index.ported[set]['yaml@2.9.1'], 'ISC', set);
+    }
 
     const copy = mkdtempSync(join(tmpdir(), 'erden-ported-notices-'));
     context.after(() => rmSync(copy, { recursive: true, force: true }));

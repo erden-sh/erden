@@ -1,3 +1,6 @@
+// Ported code: part of the port of yaml 2.9.1 (the `yaml` package, https://github.com/eemeli/yaml),
+// Copyright Eemeli Aro, under the ISC License. The license text is in
+// native-cli/qualification/ported/yaml@2.9.1/LICENSE (PORTED.json).
 //! `Parser` (parse/parser.js): lexemes to CST tokens. The package's tokens are mutable objects shared by reference;
 //! here they are owned values on the parser stack, moved into their parent when popped.
 

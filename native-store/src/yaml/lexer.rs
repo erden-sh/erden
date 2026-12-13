@@ -1,3 +1,6 @@
+// Ported code: part of the port of yaml 2.9.1 (the `yaml` package, https://github.com/eemeli/yaml),
+// Copyright Eemeli Aro, under the ISC License. The license text is in
+// native-cli/qualification/ported/yaml@2.9.1/LICENSE (PORTED.json).
 //! `Lexer` (parse/lexer.js) for complete input (`atEnd` always true). The source is a UTF-16 buffer, as in
 //! JavaScript; three code units past the text stand for the lexer's control tokens.
 

@@ -2,6 +2,44 @@
     "comment": "Third-party code that Erden's Rust crates port, translate or closely follow, with the upstream license each port carries. One entry per upstream release, keyed `<npm or crate name>@<version>`: `project`, `repository`, `tag`, `commit` (the full commit the tag points to, which `commitSource` says how it was found), `license` (an SPDX id on the allowed code list in native-cli/qualification/ported.mjs), `copyright`, `licenseFiles` (each kept beside this file in `<key>/<name>`, taken byte for byte from `url`, the raw file at `commit`, with its `sha256`), `names` (the words that name this upstream in a comment, matched case-sensitively as whole words), `files` (every Rust file with code from it), `references` (Rust files that name it without code from it, each with why) and `description` (what was ported). `mentions` lists, per npm package, the Rust files whose comments give it at an exact version without code from it, each with why. generate-notices.mjs puts each entry whose files belong to a crate linked into a front in that front's THIRD-PARTY-NOTICES.md and licenses/, and scripts/test/front.test.mjs fails when a Rust comment names an upstream in a file the entry does not list, uses port wording for a source no entry names, or gives a third-party package at an exact version that neither an entry nor `mentions` covers. See native-cli/qualification/ported.mjs for every check.",
     "schemaVersion": 1,
     "entries": {
+        "@iarna/toml@2.2.5": {
+            "project": "@iarna/toml",
+            "repository": "https://github.com/iarna/iarna-toml",
+            "tag": "v2.2.5",
+            "commit": "9b386f8cda2617b76775808576dd83cc575faca6",
+            "commitSource": "tag v2.2.5, and the gitHead of @iarna/toml@2.2.5 on the npm registry",
+            "license": "ISC",
+            "copyright": "Copyright (c) 2016, Rebecca Turner",
+            "licenseFiles": {
+                "LICENSE": {
+                    "url": "https://raw.githubusercontent.com/iarna/iarna-toml/9b386f8cda2617b76775808576dd83cc575faca6/LICENSE",
+                    "sha256": "d4dc58571be1260e45f2fb8ab174e0a838c9ca361720e1b0e2ca020c037988b2"
+                }
+            },
+            "names": ["@iarna/toml", "iarna-toml"],
+            "files": ["native-store/src/contracts/manifest/toml.rs"],
+            "references": {},
+            "description": "The TOML parser of lib/parser.js and lib/toml-parser.js, as the state machine it is (one state function per state), with its error messages and positions, and the error formatting of parse-string.js and parse-pretty-error.js."
+        },
+        "jsonc-parser@3.3.1": {
+            "project": "jsonc-parser",
+            "repository": "https://github.com/microsoft/node-jsonc-parser",
+            "tag": "v3.3.1",
+            "commit": "3c9b4203d663061d87d4d34dd0004690aef94db5",
+            "commitSource": "tag v3.3.1; the npm registry records no gitHead for jsonc-parser@3.3.1 to corroborate it",
+            "license": "MIT",
+            "copyright": "Copyright (c) Microsoft",
+            "licenseFiles": {
+                "LICENSE.md": {
+                    "url": "https://raw.githubusercontent.com/microsoft/node-jsonc-parser/3c9b4203d663061d87d4d34dd0004690aef94db5/LICENSE.md",
+                    "sha256": "c3a24c02d678e5f0711623dcf3ab3f243b273c2633f638a1fa8e35fb7c7f8e4d"
+                }
+            },
+            "names": ["jsonc-parser"],
+            "files": ["native-store/src/contracts/manifest/jsonc.rs"],
+            "references": {},
+            "description": "The scanner of src/impl/scanner.ts, `visit` and `parseTree` of src/impl/parser.ts with their error recovery, and `getNodeValue`, over UTF-16 offsets."
+        },
         "n3@2.1.1": {
             "project": "N3.js",
             "repository": "https://github.com/rdfjs/N3.js",
@@ -60,9 +98,38 @@
             "files": ["native-package-format/src/semver.rs"],
             "references": {
                 "native-package-format/src/lib.rs": "Lists semver.rs among the crate's modules.",
-                "native-package-format/src/version_order.rs": "Calls semver.rs and says where node-semver's `compare` throws."
+                "native-package-format/src/version_order.rs": "Calls semver.rs and says where node-semver's `compare` throws.",
+                "native-store/src/contracts/manifest/rules.rs": "Calls erden-package-format's semver.rs and names the `semver.valid` call it stands for."
             },
             "description": "`valid`, `parse`, `compare`, `validRange` and `satisfies`: the regular expressions of internal/re.js, the version parsing and comparison of classes/semver.js, and the range parsing and matching of classes/range.js and classes/comparator.js."
+        },
+        "yaml@2.9.1": {
+            "project": "yaml",
+            "repository": "https://github.com/eemeli/yaml",
+            "tag": "v2.9.1",
+            "commit": "1440ecd3d1bff41e4ac399f8f6839e810328bd16",
+            "commitSource": "tag v2.9.1, and the gitHead of yaml@2.9.1 on the npm registry",
+            "license": "ISC",
+            "copyright": "Copyright Eemeli Aro",
+            "licenseFiles": {
+                "LICENSE": {
+                    "url": "https://raw.githubusercontent.com/eemeli/yaml/1440ecd3d1bff41e4ac399f8f6839e810328bd16/LICENSE",
+                    "sha256": "5bba27375d93e9119f76c1015f7672cf9ad5f70952296e0842fb2243d6376869"
+                }
+            },
+            "names": ["eemeli/yaml"],
+            "files": [
+                "native-store/src/yaml/compose.rs",
+                "native-store/src/yaml/cst.rs",
+                "native-store/src/yaml/lexer.rs",
+                "native-store/src/yaml/mod.rs",
+                "native-store/src/yaml/port.rs",
+                "native-store/src/yaml/tojs.rs"
+            ],
+            "references": {
+                "native-store/src/contracts/manifest/yaml.rs": "Parses YAML manifests with the port in native-store/src/yaml and says which package that port is of."
+            },
+            "description": "`parseDocument` and `document.toJS` for the options Erden passes: the lexer of parse/lexer.js, the CST parser of parse/parser.js, the composer of compose/*.js and doc/directives.js, and the value conversion of nodes/toJS.js, Alias.js and addPairToJSMap.js, with their errors, warnings and ranges."
         }
     },
     "mentions": {

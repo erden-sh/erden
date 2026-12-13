@@ -1,3 +1,6 @@
+// Ported code. The TOML parser below is a port of @iarna/toml 2.2.5 (https://github.com/iarna/iarna-toml,
+// lib/parser.js and lib/toml-parser.js), Copyright (c) 2016 Rebecca Turner, under the ISC License. The
+// license text is in native-cli/qualification/ported/@iarna/toml@2.2.5/LICENSE (PORTED.json).
 //! The TOML manifest syntax: parsers.ts `tomlSyntax`, `tomlLocations`, `tomlDuplicateKeyLocation` and
 //! `removeTomlMetadata`, over a port of @iarna/toml 2.2.5 (ISC): `lib/parser.js`, `lib/toml-parser.js`,
 //! `parse-string.js` and `parse-pretty-error.js`.
