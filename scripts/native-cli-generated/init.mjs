@@ -221,6 +221,11 @@ async function transactionCases({ project, recovery, Effect, files }) {
 }
 const FORMATS = Object.freeze(['json', 'jsonc', 'yml', 'yaml', 'toml']);
 
+/** The CLI's init transaction is captured on the real file system with POSIX faults (modes, links, renames over
+ * directories), which Windows does not reproduce; the front writes projects only on Unix. */
+export const CAPTURE_PLATFORM = 'posix';
+export const OUTPUTS = Object.freeze(['native-cli/src/generated/init.rs']);
+
 export async function render({ repository, load, rustRaw, HEADER }) {
     // The formats `initCommand` accepts (apps/cli/src/main.ts, not exported).
     const formats = /^const FORMATS = new Set<ManifestSerializationFormat>\(\[([^\]]*)\]\);$/mu.exec(

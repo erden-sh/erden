@@ -10,6 +10,10 @@
 //
 //   node scripts/generate-native-cli.mjs [--check]
 //
+// An area that captures POSIX file-system behavior (init.mjs runs the CLI's init transaction under faults) exports
+// `CAPTURE_PLATFORM = 'posix'` and the `OUTPUTS` it writes. Elsewhere (Windows) the driver neither renders nor writes
+// those outputs and --check skips them, saying so: they are verified where the front that uses them runs.
+//
 // It reads the built CLI and contracts (`pnpm run build:runtime` first). --check writes nothing and exits 1 when a file
 // differs from what it would write, or when native-cli/src/generated/ holds a file it does not write;
 // scripts/test/native-cli-generated.test.mjs runs the same comparison.
@@ -57,22 +61,66 @@ async function areas() {
     );
 }
 
-/** The file contents the generator writes, keyed by path relative to the repository root. */
+/** Whether an area's outputs can be captured on this platform (`process.platform`, read on each call). */
+function capturable(module) {
+    const platform = module.CAPTURE_PLATFORM ?? 'any';
+    if (platform === 'any') {
+        return true;
+    }
+    if (platform === 'posix') {
+        return process.platform !== 'win32';
+    }
+    throw new Error(`unknown CAPTURE_PLATFORM ${String(platform)}`);
+}
+
+/**
+ * The outputs of the areas this platform cannot capture, with the reason, keyed by path relative to the repository
+ * root.
+ */
+export async function skippedNativeCliSources() {
+    const skipped = {};
+    for (const { name, module } of await areas()) {
+        if (!capturable(module)) {
+            for (const path of module.OUTPUTS) {
+                skipped[path] =
+                    `${name}.mjs captures ${String(module.CAPTURE_PLATFORM)} file-system behavior, not ${process.platform}'s`;
+            }
+        }
+    }
+    return skipped;
+}
+
+/**
+ * The file contents the generator writes, keyed by path relative to the repository root. Skipped outputs
+ * (`skippedNativeCliSources`) are not among them, but the modules they hold are still in mod.rs.
+ */
 export async function renderNativeCliSources(repository = REPO) {
     function load(path) {
         return import(pathToFileURL(join(repository, path)).href);
     }
     const context = { repository, load, rustRaw, sha256, HEADER, CLI_VERSION_PLACEHOLDER };
     const files = {};
+    const skipped = [];
     for (const { name, module } of await areas()) {
-        for (const [path, contents] of Object.entries(await module.render(context))) {
+        if (!capturable(module)) {
+            skipped.push(...module.OUTPUTS);
+            continue;
+        }
+        const output = await module.render(context);
+        if (
+            module.OUTPUTS !== undefined &&
+            Object.keys(output).sort().join('\n') !== [...module.OUTPUTS].sort().join('\n')
+        ) {
+            throw new Error(`${name}.mjs writes other files than its OUTPUTS`);
+        }
+        for (const [path, contents] of Object.entries(output)) {
             if (path in files) {
                 throw new Error(`two areas write ${path} (the second is ${name})`);
             }
             files[path] = contents;
         }
     }
-    const modules = Object.keys(files)
+    const modules = [...Object.keys(files), ...skipped]
         .filter((path) => path.startsWith(`${GENERATED_DIRECTORY}/`) && path.endsWith('.rs'))
         .map((path) => path.slice(GENERATED_DIRECTORY.length + 1, -'.rs'.length))
         .sort();
@@ -92,9 +140,13 @@ function presentGenerated(repository) {
     return existsSync(directory) ? readdirSync(directory).map((name) => `${GENERATED_DIRECTORY}/${name}`) : [];
 }
 
-/** The paths whose contents differ from what the generator writes, and the generated files it no longer writes. */
+/**
+ * The paths whose contents differ from what the generator writes, and the generated files it no longer writes.
+ * Outputs this platform cannot capture are compared nowhere here; `skippedNativeCliSources` names them.
+ */
 export async function staleNativeCliSources(repository = REPO) {
     const rendered = await renderNativeCliSources(repository);
+    const skipped = await skippedNativeCliSources();
     const stale = [];
     for (const [path, contents] of Object.entries(rendered)) {
         let current;
@@ -108,7 +160,7 @@ export async function staleNativeCliSources(repository = REPO) {
         }
     }
     for (const path of presentGenerated(repository).sort()) {
-        if (!(path in rendered)) {
+        if (!(path in rendered) && !(path in skipped)) {
             stale.push(path);
         }
     }
@@ -116,6 +168,9 @@ export async function staleNativeCliSources(repository = REPO) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+    for (const [path, reason] of Object.entries(await skippedNativeCliSources())) {
+        process.stderr.write(`${path} is skipped: ${reason}\n`);
+    }
     if (process.argv.includes('--check')) {
         const stale = await staleNativeCliSources();
         for (const path of stale) {
@@ -124,8 +179,9 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
         process.exitCode = stale.length === 0 ? 0 : 1;
     } else {
         const rendered = await renderNativeCliSources();
+        const skipped = await skippedNativeCliSources();
         for (const path of presentGenerated(REPO)) {
-            if (!(path in rendered)) {
+            if (!(path in rendered) && !(path in skipped)) {
                 rmSync(join(REPO, path));
             }
         }
