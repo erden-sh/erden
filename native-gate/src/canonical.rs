@@ -27,7 +27,10 @@ pub fn is_array_index(key: &str) -> bool {
     let canonical = !key.is_empty()
         && key.bytes().all(|byte| byte.is_ascii_digit())
         && (key == "0" || !key.starts_with('0'));
-    canonical && key.parse::<u64>().is_ok_and(|index| index < u64::from(u32::MAX))
+    canonical
+        && key
+            .parse::<u64>()
+            .is_ok_and(|index| index < u64::from(u32::MAX))
 }
 
 /// SHA-256 of the canonical JSON document plus its trailing LF, as `sha256:<hex>`.
@@ -215,7 +218,18 @@ mod tests {
         for key in ["0", "1", "10", "4294967294"] {
             assert!(is_array_index(key), "{key}");
         }
-        for key in ["", "01", "00", "4294967295", "4294967296", "-1", "1.0", "+1", " 1", "1e3"] {
+        for key in [
+            "",
+            "01",
+            "00",
+            "4294967295",
+            "4294967296",
+            "-1",
+            "1.0",
+            "+1",
+            " 1",
+            "1e3",
+        ] {
             assert!(!is_array_index(key), "{key}");
         }
     }
@@ -235,7 +249,8 @@ mod tests {
             canonical(&value),
             r#"{"-1":7,"0":9,"01":6,"1.0":8,"10":2,"4294967294":5,"4294967295":4,"9":3,"b":1,"x":[{"1":0,"2":0}]}"#
         );
-        let plain = serde_json::json!({"outcome": "passed", "stages": {"a": [1, {"z": null, "y": true}]}});
+        let plain =
+            serde_json::json!({"outcome": "passed", "stages": {"a": [1, {"z": null, "y": true}]}});
         assert_eq!(canonical_js(&plain), canonical(&plain));
     }
 }

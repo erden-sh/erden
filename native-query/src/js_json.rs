@@ -147,7 +147,10 @@ pub fn is_array_index(key: &str) -> bool {
     let canonical = !key.is_empty()
         && key.bytes().all(|byte| byte.is_ascii_digit())
         && (key == "0" || !key.starts_with('0'));
-    canonical && key.parse::<u64>().is_ok_and(|index| index < u64::from(u32::MAX))
+    canonical
+        && key
+            .parse::<u64>()
+            .is_ok_and(|index| index < u64::from(u32::MAX))
 }
 
 /// `entries` in JavaScript property order: array indices ascending, then the other keys as they came.
@@ -407,25 +410,41 @@ mod tests {
         for key in ["0", "1", "10", "4294967294"] {
             assert!(is_array_index(key), "{key}");
         }
-        for key in ["", "01", "00", "4294967295", "4294967296", "-1", "1.0", "+1", " 1", "1e3", "\u{661}"] {
+        for key in [
+            "",
+            "01",
+            "00",
+            "4294967295",
+            "4294967296",
+            "-1",
+            "1.0",
+            "+1",
+            " 1",
+            "1e3",
+            "\u{661}",
+        ] {
             assert!(!is_array_index(key), "{key}");
         }
     }
 
-    /// `JSON.stringify(JSON.parse(text))` in Node.js, for each object here.
+    /// `JSON.stringify(JSON.parse(text))` in Node.js, for each object here (string values: this reader takes no
+    /// numbers).
     #[test]
     fn objects_follow_javascript_property_order() {
         for (text, expected) in [
             (
-                r#"{"b":1,"1":2,"a":3,"0":4}"#,
-                r#"{"0":4,"1":2,"b":1,"a":3}"#,
+                r#"{"b":"v1","1":"v2","a":"v3","0":"v4"}"#,
+                r#"{"0":"v4","1":"v2","b":"v1","a":"v3"}"#,
             ),
             (
-                r#"{"4294967295":1,"4294967294":2,"01":3,"-1":4,"1.0":5,"0":6}"#,
-                r#"{"0":6,"4294967294":2,"4294967295":1,"01":3,"-1":4,"1.0":5}"#,
+                r#"{"4294967295":"v1","4294967294":"v2","01":"v3","-1":"v4","1.0":"v5","0":"v6"}"#,
+                r#"{"0":"v6","4294967294":"v2","4294967295":"v1","01":"v3","-1":"v4","1.0":"v5"}"#,
             ),
-            (r#"{"10":1,"9":2,"x":{"2":3,"1":4}}"#, r#"{"9":2,"10":1,"x":{"1":4,"2":3}}"#),
-            (r#"{"1":1,"a":2,"1":3}"#, r#"{"1":3,"a":2}"#),
+            (
+                r#"{"10":"v1","9":"v2","x":{"2":"v3","1":"v4"}}"#,
+                r#"{"9":"v2","10":"v1","x":{"1":"v4","2":"v3"}}"#,
+            ),
+            (r#"{"1":"v1","a":"v2","1":"v3"}"#, r#"{"1":"v3","a":"v2"}"#),
         ] {
             let parsed = Json::parse(text).unwrap();
             assert_eq!(parsed.compact(), expected, "{text}");
