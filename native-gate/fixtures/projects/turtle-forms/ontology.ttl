@@ -1,0 +1,51 @@
+# A comment before the prefixes.
+PREFIX gate: <https://example.invalid/erden/latency-gate/pass#>
+prefix owl: <http://www.w3.org/2002/07/owl#>
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> . # after a prefix
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+<> a owl:Ontology .
+
+gate:Module a owl:Class .
+gate:Function a owl:Class .
+gate:ExportedFunction a owl:Class ;
+    rdfs:subClassOf gate:Function .
+
+gate:moduleName a owl:DatatypeProperty ;
+    rdfs:domain gate:Module ;
+    rdfs:range xsd:string .
+
+gate:functionName a owl:DatatypeProperty ;
+    rdfs:domain gate:Function ;
+    rdfs:range xsd:string .
+
+gate:weight a owl:DatatypeProperty ;
+    rdfs:domain gate:Function ;
+    rdfs:range xsd:decimal .
+
+gate:exported a owl:DatatypeProperty ;
+    rdfs:domain gate:Function ;
+    rdfs:range xsd:boolean .
+
+gate:declares a owl:ObjectProperty ;
+    rdfs:domain gate:Module ;
+    rdfs:range gate:Function .
+
+gate:calls a owl:ObjectProperty ;
+    rdfs:domain gate:Function ;
+    rdfs:range gate:Function .
+
+gate:auth a gate:Module ;
+    gate:moduleName """src/auth — the "sign in" module,
+on two lines""" ;
+    gate:declares gate:login, gate:checkToken .
+
+gate:login a gate:ExportedFunction ;
+    gate:functionName 'login' ;
+    gate:weight 1.5 ;
+    gate:exported true ;
+    gate:calls gate:checkToken .
+
+gate:checkToken a gate:Function ; # a comment inside a statement
+    gate:functionName "check\tToken é\U0001F600" ;
+    gate:weight -0.25 .

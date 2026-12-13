@@ -101,23 +101,37 @@ fn stamp_header(dir: &Path, prov_dir: &Path) -> Option<(String, Value)> {
 }
 
 /// The stored report, ignoring metadata. Used when bytes match but mtime moved.
+/// The stored report, when it was made by these engines and, given `content`, from inputs with
+/// that digest: a stamp written for other bytes is never replayed for these.
 pub fn stored_output(
     dir: &Path,
     prov_dir: &Path,
     reasoner_pin: &str,
     shacl_pin: &str,
+    content: Option<&str>,
 ) -> Option<CachedOutput> {
     let stamp = load_stamp(dir, prov_dir)?;
     if stamp["reasonerPin"] != reasoner_pin || stamp["shaclPin"] != shacl_pin {
         return None;
     }
+    if content.is_some_and(|content| stamp["content"].as_str() != Some(content)) {
+        return None;
+    }
     output_of(&stamp)
+}
+
+/// Remove the stored report of `dir`: called when a report is not stored, so no earlier report
+/// can be replayed for inputs it was not made from.
+pub fn forget_stamp(dir: &Path, prov_dir: &Path) {
+    let _ = fs::remove_file(stamp_path(dir, prov_dir));
 }
 
 pub struct StampWrite<'a> {
     pub dir: &'a Path,
     pub prov_dir: &'a Path,
     pub iri: &'a str,
+    /// A digest of the input bytes the report was made from.
+    pub content: &'a str,
     pub names: &'a [&'a str],
     pub reasoner_pin: &'a str,
     pub shacl_pin: &'a str,
@@ -131,6 +145,7 @@ pub fn save_stamp(write: &StampWrite<'_>) {
         dir,
         prov_dir,
         iri,
+        content,
         names,
         reasoner_pin,
         shacl_pin,
@@ -141,6 +156,8 @@ pub fn save_stamp(write: &StampWrite<'_>) {
     let mut files = Vec::new();
     for name in *names {
         let Ok(meta) = fs::metadata(dir.join(name)) else {
+            // A report that cannot be stamped leaves no earlier one behind.
+            forget_stamp(dir, prov_dir);
             return;
         };
         files.push(json!({
@@ -156,18 +173,22 @@ pub fn save_stamp(write: &StampWrite<'_>) {
     }
     let prov_meta = fs::metadata(prov_file(prov_dir, iri)).ok();
     let Some(prov_meta) = prov_meta else {
+        forget_stamp(dir, prov_dir);
         return;
     };
     if crate::binstate::enabled() {
         let meta = json!({
             "v": 1,
             "iri": iri,
+            "content": content,
             "reasonerPin": reasoner_pin,
             "shaclPin": shacl_pin,
             "prov": meta_json(&prov_meta),
             "files": files,
         });
-        crate::binstate::save_stamp(dir, prov_dir, &meta, stdout, stderr, *code);
+        if !crate::binstate::save_stamp(dir, prov_dir, &meta, stdout, stderr, *code) {
+            forget_stamp(dir, prov_dir);
+        }
         return;
     }
     // The report is stored as its own bytes after a one-line header, not as a JSON string: a
@@ -175,11 +196,13 @@ pub fn save_stamp(write: &StampWrite<'_>) {
     // the rest of the stamp. The digest covers the header and both outputs.
     let (Ok(stdout), Ok(stderr)) = (std::str::from_utf8(stdout), std::str::from_utf8(stderr))
     else {
+        forget_stamp(dir, prov_dir);
         return;
     };
     let header = json!({
         "v": STAMP_VERSION,
         "iri": iri,
+        "content": content,
         "reasonerPin": reasoner_pin,
         "shaclPin": shacl_pin,
         "prov": meta_json(&prov_meta),
@@ -194,7 +217,9 @@ pub fn save_stamp(write: &StampWrite<'_>) {
     text.push_str(stdout);
     text.push_str(stderr);
     let digest = sha256_hex(text.as_bytes());
-    crate::slice::write_state(&stamp_path(dir, prov_dir), &digest, &text);
+    if !crate::slice::write_state(&stamp_path(dir, prov_dir), &digest, &text) {
+        forget_stamp(dir, prov_dir);
+    }
 }
 
 fn load_stamp(dir: &Path, prov_dir: &Path) -> Option<Value> {
@@ -328,6 +353,7 @@ mod tests {
             dir,
             prov_dir,
             iri: IRI,
+            content: "c",
             names: &["a.ttl"],
             reasoner_pin: "r",
             shacl_pin: "s",
@@ -384,7 +410,7 @@ mod tests {
         let body = canonical(&old);
         fs::write(&path, format!("{}\n{body}", sha256_hex(body.as_bytes()))).expect("old stamp");
         assert!(tier1_meta(&dir, &prov_dir, "r", "s").is_none());
-        assert!(stored_output(&dir, &prov_dir, "r", "s").is_none());
+        assert!(stored_output(&dir, &prov_dir, "r", "s", None).is_none());
     }
 
     #[test]
@@ -410,7 +436,7 @@ mod tests {
                 tier1_meta(&dir, &prov_dir, "r", "s").is_none(),
                 "{out_shift} {err_shift}"
             );
-            assert!(stored_output(&dir, &prov_dir, "r", "s").is_none());
+            assert!(stored_output(&dir, &prov_dir, "r", "s", None).is_none());
         }
         // Trailing bytes after the outputs are refused too, even under a matching digest.
         save(&dir, &prov_dir, stdout.as_bytes(), stderr.as_bytes());

@@ -86,7 +86,7 @@ pub fn save(dir: &Path, iri: &str, value: &Value) {
     crate::gate::ph("ps_canonical");
     let digest = sha256_hex(body.as_bytes());
     crate::gate::ph("ps_sha");
-    crate::slice::write_state(&path(dir, iri), &digest, &body);
+    let _ = crate::slice::write_state(&path(dir, iri), &digest, &body);
 }
 
 pub fn write_trace(dir: &Path, iri: &str, line: &str) {
