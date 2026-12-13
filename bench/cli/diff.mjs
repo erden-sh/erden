@@ -35,8 +35,9 @@
 // BY): its standard output is parsed in that format and must hold the same records, in any order, with everything else
 // byte-identical (bench/cli/unordered.mjs; an output that does not parse is compared byte for byte).
 //
-// A case listed in bench/cli/divergences.md may differ only in its standard output (bench/cli/verdict.mjs): a
-// hand-off, the exit code, standard error, files and every other check still fail it.
+// A case listed in bench/cli/divergences.md may differ only in its standard output, and only by printing the exact
+// outputs the entry approves on each side (bench/cli/verdict.mjs): a hand-off, the exit code, standard error, files,
+// any other standard output and every other check still fail it.
 //
 // The session cases run the front from a release layout (`<root>/bin/erden`, with a stub `<root>/lib/erden-node` that
 // records how it was started, and the engine packages under `lib/node_modules`) against bench/cli/session-reference.mjs,
@@ -68,7 +69,7 @@ import { parseArgs } from 'node:util';
 
 import { FIXTURES, GATE, REPO, sha256 } from './helpers.mjs';
 import { sameUnordered, UNORDERED_FORMATS } from './unordered.mjs';
-import { settle, StdoutDifference } from './verdict.mjs';
+import { parseDivergences, settle, StdoutDifference } from './verdict.mjs';
 
 const BIN = join(REPO, 'apps/cli/dist/bin.js');
 
@@ -155,19 +156,13 @@ if (values.list) {
 }
 
 /**
- * The deliberate divergences: each `## <exact case name>` heading of bench/cli/divergences.md, outside comments. Such a case may differ
- * (it is reported as DIVERGES, not as a failure); a listed case that no longer differs, or that names no case, fails.
+ * The deliberate divergences of bench/cli/divergences.md (bench/cli/verdict.mjs): each case it lists, with the two
+ * standard outputs it approves. A listed case that names no case, or a session case, fails.
  */
-const DIVERGENCES = new Set(
-    readFileSync(join(REPO, 'bench/cli/divergences.md'), 'utf8')
-        .replace(/<!--[\s\S]*?-->/gu, '')
-        .split('\n')
-        .filter((line) => line.startsWith('## '))
-        .map((line) => line.slice(3).trim()),
-);
-for (const name of DIVERGENCES) {
-    if (![...CASES, ...SESSION_CASES].some((testCase) => testCase.name === name)) {
-        throw new Error(`bench/cli/divergences.md lists ${JSON.stringify(name)}, which names no case`);
+const DIVERGENCES = parseDivergences(readFileSync(join(REPO, 'bench/cli/divergences.md'), 'utf8'));
+for (const name of DIVERGENCES.keys()) {
+    if (!CASES.some((testCase) => testCase.name === name)) {
+        throw new Error(`bench/cli/divergences.md lists ${JSON.stringify(name)}, which names no single-run case`);
     }
 }
 
@@ -508,8 +503,8 @@ function triedHandOff(result) {
 const failures = [];
 const lines = [];
 /** A case's verdict (bench/cli/verdict.mjs): `same`, `DIFF`, or `DIVERGES` for a listed divergence. */
-function verdict(testCase, caseFailures) {
-    return settle(testCase.name, caseFailures, DIVERGENCES.has(testCase.name), failures);
+function verdict(testCase, caseFailures, stdouts = undefined) {
+    return settle(testCase.name, caseFailures, DIVERGENCES.get(testCase.name), failures, stdouts);
 }
 for (const testCase of selected) {
     const root = join(SCRATCH, 'case');
@@ -556,7 +551,7 @@ for (const testCase of selected) {
         caseFailures.push(`${testCase.name}: the front answered as ${answered}, expected ${testCase.expect}`);
     }
     lines.push(
-        `${verdict(testCase, caseFailures)}\t${answered}\texit ${String(node.runs[0].status)}\t${testCase.name}`,
+        `${verdict(testCase, caseFailures, { node: node.runs.map((run) => run.stdout), native: front.runs.map((run) => run.stdout) })}\t${answered}\texit ${String(node.runs[0].status)}\t${testCase.name}`,
     );
 }
 

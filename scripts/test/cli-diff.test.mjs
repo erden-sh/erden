@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { sameUnordered } from '../../bench/cli/unordered.mjs';
-import { settle, StdoutDifference } from '../../bench/cli/verdict.mjs';
+import { parseDivergences, settle, StdoutDifference } from '../../bench/cli/verdict.mjs';
 
 function same(left, right, format) {
     return sameUnordered(Buffer.from(left, 'utf8'), Buffer.from(right, 'utf8'), format);
@@ -77,6 +77,9 @@ test('SPARQL JSON results compare their bindings as a multiset and the rest exac
     // Two bindings arrays, or none, have no unordered form.
     assert.ok(!same('{"results":{"bindings":[1,2]}}', '{"results":{"bindings":[2,1]}}\n', 'sparql-json'));
     assert.ok(!same('{"head":{},"boolean":true}\n', '{"boolean":true,"head":{}}\n', 'sparql-json'));
+    // A repeated key has no unordered form.
+    const repeated = '{"s":{"type":"uri","value":"a","value":"c"}}';
+    assert.ok(!same(results([repeated, b]), results([b, repeated]), 'sparql-json'));
 });
 
 test("the CLI's table compares its rows as a multiset and its header and footer exactly", () => {
@@ -88,10 +91,16 @@ test("the CLI's table compares its rows as a multiset and its header and footer 
     assert.ok(!same(table(['<a> | 1\n']), table(['<a> | 1\n'], 'Incomplete\n'), 'table'));
 });
 
-test('a listed divergence exempts only a difference of standard output', () => {
+const APPROVED = { node: Buffer.from('n\r\n,\r\n'), native: Buffer.from('n\r\n1\r\n') };
+
+function stdouts(node = APPROVED.node, native = APPROVED.native) {
+    return { node: [Buffer.from(node)], native: [Buffer.from(native)] };
+}
+
+test('a listed divergence passes only with its two approved standard outputs and nothing else different', () => {
     const stdout = new StdoutDifference('case #1: stdout differs');
     const failures = [];
-    assert.equal(settle('case', [stdout], true, failures), 'DIVERGES');
+    assert.equal(settle('case', [stdout], APPROVED, failures, stdouts()), 'DIVERGES');
     assert.deepEqual(failures, []);
     for (const fatal of [
         'case: the front tried to start the Node.js CLI in a --no-hand-off case',
@@ -101,15 +110,50 @@ test('a listed divergence exempts only a difference of standard output', () => {
         'case: the front answered as node, expected native',
     ]) {
         const counted = [];
-        assert.equal(settle('case', [stdout, fatal], true, counted), 'DIFF', fatal);
+        assert.equal(settle('case', [stdout, fatal], APPROVED, counted, stdouts()), 'DIFF', fatal);
         assert.equal(counted.length, 1);
         assert.ok(counted[0].startsWith(fatal));
     }
-    const identical = [];
-    assert.equal(settle('case', [], true, identical), 'DIFF');
-    assert.match(identical[0], /listed in bench\/cli\/divergences\.md but identical/u);
+    // Empty, altered or swapped standard output on either side, identical outputs, or no runs to check.
+    for (const [node, native] of [
+        ['n\r\n,\r\n', ''],
+        ['n\r\n,\r\n', 'n\r\n2\r\n'],
+        ['n\r\n,\r\n', 'n\r\n1\n'],
+        ['', 'n\r\n1\r\n'],
+        ['n\r\n1\r\n', 'n\r\n,\r\n'],
+        ['n\r\n1\r\n', 'n\r\n1\r\n'],
+    ]) {
+        const counted = [];
+        const differences = node === native ? [] : [stdout];
+        assert.equal(settle('case', differences, APPROVED, counted, stdouts(node, native)), 'DIFF', node + native);
+        assert.match(counted.join('\n'), /stdout is not the approved one/u);
+    }
+    assert.equal(settle('case', [stdout], APPROVED, [], { node: [], native: [] }), 'DIFF');
     const unlisted = [];
-    assert.equal(settle('case', [stdout], false, unlisted), 'DIFF');
+    assert.equal(settle('case', [stdout], undefined, unlisted), 'DIFF');
     assert.deepEqual(unlisted, ['case #1: stdout differs']);
-    assert.equal(settle('case', [], false, []), 'same');
+    assert.equal(settle('case', [], undefined, []), 'same');
+});
+
+test('a divergences.md entry gives both approved outputs exactly', () => {
+    function entry(blocks) {
+        return `# Divergences\n\n<!--\n## example\n-->\n\n## case\n\nWhy.\n\n${blocks}`;
+    }
+    const node = '```node-stdout crlf\nn\n,\n```\n';
+    const native = '```native-stdout lf\nn\n1\n```\n';
+    const parsed = parseDivergences(entry(`${node}\n${native}`));
+    assert.deepEqual([...parsed.keys()], ['case']);
+    assert.ok(parsed.get('case').node.equals(Buffer.from('n\r\n,\r\n')));
+    assert.ok(parsed.get('case').native.equals(Buffer.from('n\n1\n')));
+    for (const markdown of [
+        entry(node),
+        entry(native),
+        entry(`${node}${node}${native}`),
+        entry(`${node}\n${node.replace('node-stdout', 'native-stdout')}`),
+        entry(`${node}${native.replace(' lf', '')}`),
+        entry(`${node}${native.replace(' lf', ' cr')}`),
+        entry(`${node}${native.replace('\n```\n', '\n')}`),
+    ]) {
+        assert.throws(() => parseDivergences(markdown), /divergences\.md/u, markdown);
+    }
 });

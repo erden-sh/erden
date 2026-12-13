@@ -73,7 +73,9 @@ modes, bytes) and the entries under home, cache and config are identical to the 
   across files. The fields are described at the top of `diff.mjs`.
 - A case that moves from `node` to `native` because you ported it: change its `expect`, nothing else.
 - Deliberate divergences: only with a `## <exact case name>` entry in `bench/cli/divergences.md` that says why, who
-  agreed, and what removes it. diff.mjs reports such a case as `DIVERGES`, and fails if it no longer differs.
+  agreed, and what removes it, and gives both approved standard outputs exactly (`node-stdout` and `native-stdout`
+  blocks). diff.mjs reports such a case as `DIVERGES` only when each side prints its approved output and nothing else
+  differs; anything else fails.
 - Run your area while iterating: `node bench/cli/diff.mjs --area <command>` (or `--only '<name>'`, repeatable).
 
 ## Generated tables

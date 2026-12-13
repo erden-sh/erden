@@ -83,7 +83,7 @@ const JSON_SPACE = ' \t\n\r';
  * The parts of SPARQL JSON results, as raw text: everything up to the `[` of `results.bindings`, the text of each
  * binding (trimmed of JSON whitespace), and the separators and text after the bindings. Only the order of the bindings
  * is free; keys, whitespace and escapes compare byte for byte. Undefined unless the text is one JSON document with
- * exactly one `results.bindings` array.
+ * exactly one `results.bindings` array, and no object repeats a key.
  */
 function jsonParts(text) {
     try {
@@ -105,6 +105,10 @@ function jsonParts(text) {
             const top = stack.at(-1);
             if (top?.type === 'object' && top.expectKey) {
                 top.key = JSON.parse(text.slice(index, end + 1));
+                if (top.keys.has(top.key)) {
+                    return undefined; // a repeated key, which JSON.parse would drop
+                }
+                top.keys.add(top.key);
                 top.expectKey = false;
             }
             index = end + 1;
@@ -129,6 +133,7 @@ function jsonParts(text) {
                 type: character === '{' ? 'object' : 'array',
                 path,
                 expectKey: character === '{',
+                keys: new Set(),
                 key: undefined,
             });
         } else if (character === '}' || character === ']') {
