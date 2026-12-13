@@ -286,7 +286,8 @@ pub fn report(shapes: &[Triple], files: &[(&str, &str)]) -> Result<Option<Vec<Va
             text,
             crate::turtle::Options {
                 base: None,
-                labels: crate::turtle::Labels::Source(&prefix),
+                // The check's locator labels: `<prefix>located_<n>` for an anonymous blank node.
+                labels: crate::turtle::Labels::Located(&prefix),
             },
         )
         .map_err(|error| error.message)?;

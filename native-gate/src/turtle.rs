@@ -69,9 +69,13 @@ pub struct Position {
 pub enum Labels<'a> {
     /// n3's process-wide counter: `n3-<n>`. Labeled blank nodes are refused.
     Counter(&'a mut u32),
-    /// A source prefix, as the check's ontology parse sets it.
+    /// A source prefix, as the check's ontology parse sets it: `<prefix><label>` for a labeled
+    /// blank node, `<prefix>/anonymous/<n>` for an anonymous one.
     #[allow(dead_code)]
     Source(&'a str),
+    /// The check's statement locator for texts outside assembly (`locateTurtleText`, used for
+    /// shapes): `<prefix><label>` for a labeled blank node, `<prefix>located_<n>` otherwise.
+    Located(&'a str),
 }
 
 pub struct Options<'a> {
@@ -866,6 +870,10 @@ impl<'a> Parser<'a> {
                 self.anonymous += 1;
                 format!("{prefix}/anonymous/{}", self.anonymous)
             }
+            Labels::Located(prefix) => {
+                self.anonymous += 1;
+                format!("{prefix}located_{}", self.anonymous)
+            }
         };
         Term {
             value: Object::Blank(label),
@@ -916,7 +924,7 @@ impl<'a> Parser<'a> {
             Kind::Blank(name) => {
                 return match &self.labels {
                     Labels::Counter(_) => fail("this gate does not read labeled blank nodes in shapes"),
-                    Labels::Source(prefix) => Ok(Term {
+                    Labels::Source(prefix) | Labels::Located(prefix) => Ok(Term {
                         value: Object::Blank(format!("{prefix}{name}")),
                         mark: Some(token.mark),
                     }),
