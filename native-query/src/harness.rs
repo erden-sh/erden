@@ -113,7 +113,7 @@ fn sorted_json(value: &Value) -> String {
     }
 }
 
-/// The CSV records of `text`: split at CRLF outside quoted fields.
+/// The CSV records of `text`, each with its CRLF (the last may have none): split at CRLF outside quoted fields.
 fn csv_records(text: &str) -> Vec<&str> {
     let mut records = Vec::new();
     let mut quoted = false;
@@ -124,8 +124,8 @@ fn csv_records(text: &str) -> Vec<&str> {
         match bytes[index] {
             b'"' => quoted = !quoted,
             b'\r' if !quoted && bytes.get(index + 1) == Some(&b'\n') => {
-                records.push(&text[start..index]);
                 index += 1;
+                records.push(&text[start..=index]);
                 start = index + 1;
             }
             _ => {}
@@ -138,43 +138,53 @@ fn csv_records(text: &str) -> Vec<&str> {
     records
 }
 
-/// The canonical form of an unordered answer: its header, then its rows sorted by their UTF-8 bytes, one per line.
-/// SPARQL JSON results: the head, then each binding, as JSON with sorted keys (a boolean answer is kept as it is). CSV
-/// and TSV: the header record, then the other records. N-Triples: the lines. scripts/canonical.mjs computes the same
-/// form for the digests of large sweep answers.
+/// The canonical form of an unordered answer: its header, then its rows sorted by their UTF-8 bytes, each part written
+/// as its byte length, `:` and its bytes. A row keeps its terminator, so a missing final line break or another line
+/// ending is a difference, not a reordering. SPARQL JSON results: the document without its bindings and the text after
+/// it, then each binding, as JSON with sorted keys. CSV and TSV: the header record, then the other records. N-Triples:
+/// the lines. Text that does not parse in its format is its own form. scripts/canonical.mjs computes the same form for
+/// the digests of large sweep answers.
 pub fn canonical(text: &str, format: Format) -> String {
     let (header, mut rows): (String, Vec<String>) = match format {
-        Format::Json => match serde_json::from_str::<Value>(text) {
-            Ok(value) if value.get("results").is_some() => (
-                sorted_json(&value["head"]),
-                value["results"]["bindings"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .map(sorted_json)
-                    .collect(),
-            ),
-            _ => return text.to_owned(),
-        },
-        Format::Csv | Format::Tsv => {
-            let records = if format == Format::Csv {
+        Format::Json => {
+            let document = text.trim_end();
+            match serde_json::from_str::<Value>(document) {
+                Ok(mut value) if value["results"]["bindings"].is_array() => {
+                    let bindings = value["results"]["bindings"].take();
+                    if let Some(results) = value["results"].as_object_mut() {
+                        results.remove("bindings");
+                    }
+                    (
+                        format!("{}{}", sorted_json(&value), &text[document.len()..]),
+                        bindings
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .map(sorted_json)
+                            .collect(),
+                    )
+                }
+                _ => return format!("bytes:{text}"),
+            }
+        }
+        Format::Csv | Format::Tsv | Format::NTriples => {
+            let records: Vec<&str> = if format == Format::Csv {
                 csv_records(text)
             } else {
-                text.split_terminator('\n').collect()
+                text.split_inclusive('\n').collect()
             };
             let mut records = records.into_iter().map(str::to_owned);
-            (records.next().unwrap_or_default(), records.collect())
+            if format == Format::NTriples {
+                (String::new(), records.collect())
+            } else {
+                (records.next().unwrap_or_default(), records.collect())
+            }
         }
-        Format::NTriples => (
-            String::new(),
-            text.split_terminator('\n').map(str::to_owned).collect(),
-        ),
     };
     rows.sort();
-    let mut out = header;
-    for row in rows {
-        out.push('\n');
-        out.push_str(&row);
+    let mut out = String::from("canonical:");
+    for part in std::iter::once(&header).chain(&rows) {
+        let _ = write!(out, "{}:{part}", part.len());
     }
     out
 }
@@ -727,5 +737,15 @@ mod tests {
             Format::NTriples
         ));
         assert!(!reordered("<a> <p> <b> .\n", "<a> <p> <c> .\n", Format::NTriples));
+        // A record keeps its terminator: a missing final line break or another line ending is not a reordering.
+        assert!(!reordered("?s\n<a>\n<b>\n", "?s\n<b>\n<a>", Format::Tsv));
+        assert!(!reordered("s\r\na\r\nb\r\n", "s\r\nb\r\na", Format::Csv));
+        assert!(!reordered(
+            "<a> <p> <b> .\n<b> <p> <c> .\n",
+            "<b> <p> <c> .\n<a> <p> <b> .",
+            Format::NTriples
+        ));
+        assert!(!reordered("?s\n<a>\n<b>\n", "?s\r\n<b>\r\n<a>\r\n", Format::Tsv));
+        assert!(!reordered(json, &format!("{swapped}\n"), Format::Json));
     }
 }
