@@ -1,0 +1,49 @@
+{
+    "root": "/tmp/erden-query-entailment/entail-refused",
+    "cacheFiles": {},
+    "cold": {
+        "canonicalIri": "https://example.invalid/erden/query-corpus/entail-refused",
+        "manifestFile": "erden.config.json",
+        "regime": "asserted",
+        "entailment": null,
+        "entailedUnavailable": true,
+        "reasons": [
+            {
+                "code": "entailment-unavailable",
+                "cause": "CHECK_OUTSIDE_PROFILE"
+            }
+        ],
+        "dataset": {
+            "defaultGraph": ["urn:erden:release-query:v1:graph:declared"],
+            "namedGraphs": ["urn:erden:release-query:v1:graph:declared", "urn:erden:source:root:ontology:0000"],
+            "sourceGraphs": ["urn:erden:source:root:ontology:0000"],
+            "quadCounts": {
+                "declared": 14,
+                "inferred": 0
+            }
+        }
+    },
+    "warm": {
+        "canonicalIri": "https://example.invalid/erden/query-corpus/entail-refused",
+        "manifestFile": "erden.config.json",
+        "regime": "asserted",
+        "entailment": null,
+        "entailedUnavailable": true,
+        "reasons": [
+            {
+                "code": "entailment-unavailable",
+                "cause": "CHECK_OUTSIDE_PROFILE"
+            }
+        ],
+        "dataset": {
+            "defaultGraph": ["urn:erden:release-query:v1:graph:declared"],
+            "namedGraphs": ["urn:erden:release-query:v1:graph:declared", "urn:erden:source:root:ontology:0000"],
+            "sourceGraphs": ["urn:erden:source:root:ontology:0000"],
+            "quadCounts": {
+                "declared": 14,
+                "inferred": 0
+            }
+        }
+    },
+    "warmNquadsSha256": "7a11bab58d642daa89ea93dd2a992f791e8a9d2a0191da84bc65065e984d444e"
+}

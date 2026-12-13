@@ -1,0 +1,4 @@
+# @ask Which things are of a type?
+# @expect rows >= 0
+# @from requirements.md#placeholder
+SELECT ?thing WHERE { ?thing a <{{ type }}> . FILTER(?thing != <{{other}}>) }

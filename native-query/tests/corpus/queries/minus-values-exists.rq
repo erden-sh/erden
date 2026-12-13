@@ -1,0 +1,8 @@
+PREFIX gate: <https://example.invalid/erden/latency-gate/pass#>
+SELECT ?s ?kind (EXISTS { ?s gate:calls ?any } AS ?calls) WHERE {
+  VALUES ?kind { gate:Function gate:ExportedFunction gate:Module }
+  ?s a ?kind .
+  MINUS { ?s gate:moduleName "nothing" }
+  FILTER NOT EXISTS { ?s gate:functionName "missing" }
+  { SELECT ?s WHERE { ?s ?p ?o } GROUP BY ?s HAVING (COUNT(*) > 1) }
+} ORDER BY ?s ?kind

@@ -1,0 +1,1 @@
+SELECT ?o WHERE { ?hub <https://example.invalid/erden/query-corpus/blanks#item> ?o } ORDER BY ?o OFFSET 4990

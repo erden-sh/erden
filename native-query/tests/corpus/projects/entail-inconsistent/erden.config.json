@@ -1,0 +1,10 @@
+{
+    "schemaVersion": 1,
+    "canonicalIri": "https://example.invalid/erden/query-corpus/entail-inconsistent",
+    "alias": "@example/query-corpus-entail-inconsistent",
+    "ownedIriPrefixes": ["https://example.invalid/erden/query-corpus/entail-inconsistent#"],
+    "title": "Query corpus: an inconsistent ontology",
+    "sources": {
+        "ontology": ["ontology.ttl"]
+    }
+}

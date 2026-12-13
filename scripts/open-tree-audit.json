@@ -125,6 +125,12 @@
             "path": ".github/workflows/release.yml",
             "pattern": "git@github\\.com",
             "reason": "the SSH user in the clone URL the packages job pushes the Homebrew formula and the Scoop manifest with"
+        },
+        {
+            "check": "email",
+            "path": "native-query/tests/goldens/release-query.json",
+            "pattern": "www\\.w3@en\\.org",
+            "reason": "a seeded mutation of a release query fixture: a language tag inserted into a W3C IRI"
         }
     ]
 }

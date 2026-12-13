@@ -1,0 +1,7 @@
+# Erden's seeded blank-node entropy: getrandom 0.3 calls `__getrandom_v03_custom` (src/entropy.rs), which serves the
+# xorshift stream of a local query worker while a seed is set and the operating system's entropy otherwise. Every
+# binary that links this crate needs the same cfg; RUSTFLAGS in the environment replaces it, so do not set RUSTFLAGS.
+[build]
+rustflags = ["--cfg", "getrandom_backend=\"custom\""]
+# Doc tests compile the crate with rustdoc, which reads rustdocflags, not rustflags.
+rustdocflags = ["--cfg", "getrandom_backend=\"custom\""]

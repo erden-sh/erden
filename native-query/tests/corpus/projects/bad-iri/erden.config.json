@@ -1,0 +1,10 @@
+{
+    "schemaVersion": 1,
+    "canonicalIri": "https://example.invalid/erden/query-corpus/bad-iri",
+    "alias": "@example/query-corpus-bad-iri",
+    "ownedIriPrefixes": ["https://example.invalid/erden/query-corpus/bad-iri#"],
+    "title": "Query corpus: a source n3 reads and the engine does not load",
+    "sources": {
+        "ontology": ["bad.ttl"]
+    }
+}

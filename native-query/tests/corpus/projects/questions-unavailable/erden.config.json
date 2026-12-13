@@ -1,0 +1,11 @@
+{
+    "schemaVersion": 1,
+    "canonicalIri": "https://example.invalid/erden/query-corpus/questions-unavailable",
+    "alias": "@example/query-corpus-questions-unavailable",
+    "ownedIriPrefixes": ["https://example.invalid/erden/query-corpus/questions-unavailable#"],
+    "title": "Query corpus: questions over a dataset the engine does not load",
+    "sources": {
+        "ontology": ["bad.ttl"],
+        "competencyQuestions": ["one.rq", "two.rq"]
+    }
+}

@@ -1,0 +1,11 @@
+{
+    "schemaVersion": 1,
+    "canonicalIri": "https://example.invalid/erden/query-corpus/questions-asserted",
+    "alias": "@example/query-corpus-questions-asserted",
+    "ownedIriPrefixes": ["https://example.invalid/erden/query-corpus/questions-asserted#"],
+    "title": "Query corpus: questions that all ask for the asserted regime",
+    "sources": {
+        "ontology": ["ontology.ttl"],
+        "competencyQuestions": ["one.rq", "two.rq"]
+    }
+}

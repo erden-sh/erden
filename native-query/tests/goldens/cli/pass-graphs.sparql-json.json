@@ -1,0 +1,4 @@
+{
+    "exit": 0,
+    "stdout": "{\"head\":{\"vars\":[\"g\",\"n\"]},\"results\":{\"bindings\":[{\"g\":{\"type\":\"uri\",\"value\":\"urn:erden:release-query:v1:graph:declared\"},\"n\":{\"type\":\"literal\",\"value\":\"26\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}},{\"g\":{\"type\":\"uri\",\"value\":\"urn:erden:source:root:ontology:0000\"},\"n\":{\"type\":\"literal\",\"value\":\"26\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}}]}}\n"
+}

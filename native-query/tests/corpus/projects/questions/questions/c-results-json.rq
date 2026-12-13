@@ -1,0 +1,5 @@
+# @ask What are the vehicles' names?
+# @expect results expected/names.srj
+# @from requirements.md#names
+PREFIX q: <https://example.invalid/erden/query-corpus/questions#>
+SELECT ?vehicle ?name WHERE { ?vehicle a q:Vehicle ; q:name ?name }

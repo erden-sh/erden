@@ -1,0 +1,39 @@
+{
+    "root": "/tmp/erden-query-entailment/pass",
+    "cacheFiles": {},
+    "cold": {
+        "canonicalIri": "https://example.invalid/erden/latency-gate/pass",
+        "manifestFile": "erden.config.json",
+        "regime": "asserted",
+        "entailment": null,
+        "entailedUnavailable": false,
+        "reasons": [],
+        "dataset": {
+            "defaultGraph": ["urn:erden:release-query:v1:graph:declared"],
+            "namedGraphs": ["urn:erden:release-query:v1:graph:declared", "urn:erden:source:root:ontology:0000"],
+            "sourceGraphs": ["urn:erden:source:root:ontology:0000"],
+            "quadCounts": {
+                "declared": 26,
+                "inferred": 0
+            }
+        }
+    },
+    "warm": {
+        "canonicalIri": "https://example.invalid/erden/latency-gate/pass",
+        "manifestFile": "erden.config.json",
+        "regime": "asserted",
+        "entailment": null,
+        "entailedUnavailable": false,
+        "reasons": [],
+        "dataset": {
+            "defaultGraph": ["urn:erden:release-query:v1:graph:declared"],
+            "namedGraphs": ["urn:erden:release-query:v1:graph:declared", "urn:erden:source:root:ontology:0000"],
+            "sourceGraphs": ["urn:erden:source:root:ontology:0000"],
+            "quadCounts": {
+                "declared": 26,
+                "inferred": 0
+            }
+        }
+    },
+    "warmNquadsSha256": "8729cb4f27bc17726a08ec56f69075195688790093234e343b820d085c4bb719"
+}

@@ -1,0 +1,4 @@
+{
+    "exit": 0,
+    "stdout": "c,super\r\nhttps://example.invalid/erden/latency-gate/pass#ExportedFunction,https://example.invalid/erden/latency-gate/pass#ExportedFunction\r\nhttps://example.invalid/erden/latency-gate/pass#ExportedFunction,https://example.invalid/erden/latency-gate/pass#Function\r\nhttps://example.invalid/erden/latency-gate/pass#Function,https://example.invalid/erden/latency-gate/pass#Function\r\nhttps://example.invalid/erden/latency-gate/pass#Module,https://example.invalid/erden/latency-gate/pass#Module\r\n"
+}

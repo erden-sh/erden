@@ -2,7 +2,7 @@
 // build takes it, its notices, and what the pins and npm packages say about it.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -20,6 +20,8 @@ import {
     FRONT_RECORD_SCHEMA,
     FRONT_SOURCE_DATE_EPOCH,
     builtAsDefined,
+    exportSource,
+    frontCargoConfiguration,
     FRONT_TARGETS,
     frontRustflagsRecord,
     frontSourceKey,
@@ -291,4 +293,88 @@ test('a platform package keeps lib/erden-node executable where the pins name a f
     ]);
     assert.deepEqual(executables('linux-x64', {}), ['bin/den', 'bin/erden']);
     assert.deepEqual(executables('win32-x64', { fronts: { 'linux-x64': {} } }), []);
+});
+
+// A front build refuses Cargo configuration that would reach it (release/build-front.mjs). A configuration file in
+// the exported tree would fail only there, on the release runners, so the export is made here from HEAD, without
+// compiling, and build-front's own discovery is run for every release platform's target.
+test('no Cargo configuration reaches a front build for any release target', () => {
+    const scratch = mkdtempSync(join(tmpdir(), 'erden-front-export-'));
+    try {
+        const exported = exportSource('HEAD', scratch, 'export');
+        assert.ok(existsSync(join(exported, 'native-query', 'Cargo.toml')), 'the export holds native-query');
+        const cargoHome = join(scratch, 'cargo-home');
+        const targets = Object.keys(RELEASE_PLATFORMS).map((platform) => RELEASE_PLATFORMS[platform].target);
+        for (const target of FRONT_TARGETS) {
+            assert.ok(targets.includes(target), `${target} is a release platform's target`);
+        }
+        // Linux gnu and musl, macOS, and Windows (which ships no front, and is checked all the same).
+        assert.deepEqual(
+            ['linux', 'apple-darwin', 'windows'].filter((name) => !targets.some((target) => target.includes(name))),
+            [],
+        );
+        for (const target of targets.sort()) {
+            assert.deepEqual(frontCargoConfiguration(target, exported, cargoHome), [], target);
+        }
+        // The guard finds a file there: the check above cannot pass by finding nothing anywhere.
+        mkdirSync(join(exported, 'native-cli', '.cargo'));
+        writeFileSync(join(exported, 'native-cli', '.cargo', 'config.toml'), '[build]\n');
+        for (const target of targets) {
+            assert.deepEqual(
+                frontCargoConfiguration(target, exported, cargoHome),
+                [join(exported, 'native-cli', '.cargo', 'config.toml')],
+                target,
+            );
+        }
+    } finally {
+        rmSync(scratch, { recursive: true, force: true });
+    }
+});
+
+// The crates native-query vendors (license-policy.json `vendored`): the Oxigraph license texts their READMEs link to
+// ship beside them with the source, as native-query/vendor/PROVENANCE.json records them, and the gate front's notices
+// and SBOM carry each as the published crate it was copied from, marked as a modified copy.
+test('vendored crates keep their license texts and reach the gate front notices', () => {
+    const vendor = join(root, 'native-query', 'vendor');
+    const provenance = JSON.parse(readFileSync(join(vendor, 'PROVENANCE.json'), 'utf8'));
+    for (const [name, file] of Object.entries(provenance.files)) {
+        assert.equal(sha256(readFileSync(join(vendor, name))), `sha256:${file.sha256}`, name);
+        assert.ok(file.url.includes(`/${provenance.commit}/${name}`), file.url);
+    }
+    const policy = JSON.parse(readFileSync(join(root, 'native-cli', 'qualification', 'license-policy.json'), 'utf8'));
+    assert.deepEqual(
+        Object.keys(provenance.crates).sort(),
+        Object.entries(policy.vendored)
+            .map(([name, entry]) => `${name}@${entry.version}`)
+            .sort(),
+    );
+    const notices = readFileSync(join(root, 'native-cli', 'qualification', 'gate', 'THIRD-PARTY-NOTICES.md'), 'utf8');
+    const sbom = JSON.parse(readFileSync(join(root, 'native-cli', 'qualification', 'gate', 'sbom.json'), 'utf8'));
+    for (const [key, crate] of Object.entries(provenance.crates)) {
+        const [name, version] = key.split('@');
+        const directory = join(vendor, crate.path);
+        for (const [file, digest] of Object.entries(crate.unchanged)) {
+            assert.equal(sha256(readFileSync(join(directory, file))), `sha256:${digest}`, `${key} ${file}`);
+        }
+        // The README's links to ../LICENSE-APACHE and ../LICENSE-MIT resolve to the kept texts.
+        for (const [, target] of readFileSync(join(directory, 'README.md'), 'utf8').matchAll(
+            /\]\((\.\.\/LICENSE-[A-Z]+)\)/gu,
+        )) {
+            assert.ok(Object.hasOwn(provenance.files, target.slice('../'.length)), `${key} links ${target}`);
+        }
+        const line = notices.split('\n').find((text) => text.startsWith(`- ${name} ${version}: `));
+        assert.ok(line !== undefined, `${key} in the gate notices`);
+        assert.ok(line.includes(`declared \`${crate.license}\``), line);
+        assert.ok(line.endsWith(`a modified copy kept at ${policy.vendored[name].path}`), line);
+        for (const file of Object.values(provenance.files)) {
+            assert.ok(line.includes(`licenses/${file.sha256}.txt`), `${key} carries ${file.url}`);
+            assert.ok(existsSync(join(root, 'native-cli', 'qualification', 'gate', 'licenses', `${file.sha256}.txt`)));
+        }
+        const component = sbom.components.find((item) => item.name === name && item.version === version);
+        assert.ok(component !== undefined, `${key} in the gate SBOM`);
+        assert.deepEqual(component.licenses, [{ expression: crate.license }]);
+        const properties = Object.fromEntries(component.properties.map((property) => [property.name, property.value]));
+        assert.equal(properties['erden:linked'], 'true');
+        assert.equal(properties['erden:vendored-copy'], policy.vendored[name].path);
+    }
 });

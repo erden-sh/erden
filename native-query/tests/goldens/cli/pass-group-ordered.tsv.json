@@ -1,0 +1,4 @@
+{
+    "exit": 0,
+    "stdout": "?type\t?n\n<http://www.w3.org/2002/07/owl#Class>\t3\n<http://www.w3.org/2002/07/owl#DatatypeProperty>\t2\n<http://www.w3.org/2002/07/owl#ObjectProperty>\t2\n<http://www.w3.org/2002/07/owl#Ontology>\t1\n<https://example.invalid/erden/latency-gate/pass#ExportedFunction>\t1\n<https://example.invalid/erden/latency-gate/pass#Function>\t1\n<https://example.invalid/erden/latency-gate/pass#Module>\t1\n"
+}

@@ -1,0 +1,10 @@
+{
+    "schemaVersion": 1,
+    "canonicalIri": "https://example.invalid/erden/query-corpus/blanks",
+    "alias": "@example/query-corpus-blanks",
+    "ownedIriPrefixes": ["https://example.invalid/erden/query-corpus/blanks#"],
+    "title": "Query corpus: many blank nodes and code-unit order",
+    "sources": {
+        "ontology": ["blanks.ttl"]
+    }
+}

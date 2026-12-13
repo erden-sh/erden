@@ -1,0 +1,11 @@
+{
+    "schemaVersion": 1,
+    "canonicalIri": "https://example.invalid/erden/query-corpus/entail-report",
+    "alias": "@example/query-corpus-entail-report",
+    "ownedIriPrefixes": ["https://example.invalid/erden/query-corpus/entail-report#"],
+    "title": "Query corpus: statements outside the reasoner's profile, reported",
+    "outsideProfile": "report",
+    "sources": {
+        "ontology": ["ontology.ttl"]
+    }
+}

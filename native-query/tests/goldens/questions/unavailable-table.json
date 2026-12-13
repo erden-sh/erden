@@ -1,0 +1,14 @@
+{
+    "root": "/tmp/erden-query-entailment/questions-unavailable",
+    "cacheFiles": {},
+    "cold": {
+        "exit": 3,
+        "stdout": "FAILED           one.rq: the query engine is unavailable: Parser error at line 1 between columns 1 and 69: Invalid IRI code point '' [asserted]\nFAILED           two.rq: the query engine is unavailable: Parser error at line 1 between columns 1 and 69: Invalid IRI code point '' [asserted]\n2 questions: 0 met, 2 failed, 0 partial\nRegime: asserted (simple entailment: what the files say)\nComplete\n",
+        "stderr": ""
+    },
+    "warm": {
+        "exit": 3,
+        "stdout": "FAILED           one.rq: the query engine is unavailable: Parser error at line 1 between columns 1 and 69: Invalid IRI code point '' [asserted]\nFAILED           two.rq: the query engine is unavailable: Parser error at line 1 between columns 1 and 69: Invalid IRI code point '' [asserted]\n2 questions: 0 met, 2 failed, 0 partial\nRegime: asserted (simple entailment: what the files say)\nComplete\n",
+        "stderr": ""
+    }
+}
