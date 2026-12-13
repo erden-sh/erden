@@ -1,0 +1,75 @@
+{
+    "root": "/tmp/erden-query-entailment/pass",
+    "cacheFiles": {
+        "d6fabb9dfabb00c4a692ff434fc605deb739311d980e60b2de620080dabe654b.json": "{\"schema\":\"erden.entailment-cache/v2\",\"key\":\"sha256:d6fabb9dfabb00c4a692ff434fc605deb739311d980e60b2de620080dabe654b\",\"outcome\":\"entailed\",\"reasoner\":{\"name\":\"erden-reasoner\",\"version\":\"0.3.0+purrdf.0.12.0.dfb1df7\",\"calculusDigest\":\"sha256:fc444990f8c8c180df359a6beca8811fa3f4f2382f590fcb2f2a56957c19529c\"},\"profile\":{\"id\":\"erden-required-constructs-v2\",\"digest\":\"sha256:ff36438e2500497ed8dc8b955cf7033c9bed781495c214793c0ba6859bbede5f\"},\"inputDigest\":\"sha256:c5a0dd0681814d26b17b2b08e2a9ef862e223b68a4a3dd416646c25ba0619ad1\",\"certificateDigest\":\"sha256:6d430f6f17556843b83acad4feb39089f089b0778b9318cd31f9abc41a6b3d1f\",\"outsideProfileStatements\":0,\"ntriples\":\"<https://example.invalid/erden/latency-gate/pass#login> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://example.invalid/erden/latency-gate/pass#Function> .\\n\",\"ntriplesSha256\":\"e4138d4e81aa7f3c2ba0cafabcee194c1684542cfdb8036f5856b0a1cdc7c259\",\"statementCount\":1}"
+    },
+    "cold": {
+        "canonicalIri": "https://example.invalid/erden/latency-gate/pass",
+        "manifestFile": "erden.config.json",
+        "regime": "entailed",
+        "entailment": {
+            "reasoner": {
+                "name": "erden-reasoner",
+                "version": "0.3.0+purrdf.0.12.0.dfb1df7",
+                "calculusDigest": "sha256:fc444990f8c8c180df359a6beca8811fa3f4f2382f590fcb2f2a56957c19529c"
+            },
+            "profile": {
+                "id": "erden-required-constructs-v2",
+                "digest": "sha256:ff36438e2500497ed8dc8b955cf7033c9bed781495c214793c0ba6859bbede5f"
+            },
+            "inputDigest": "sha256:c5a0dd0681814d26b17b2b08e2a9ef862e223b68a4a3dd416646c25ba0619ad1",
+            "certificateDigest": "sha256:6d430f6f17556843b83acad4feb39089f089b0778b9318cd31f9abc41a6b3d1f",
+            "cached": false
+        },
+        "entailedUnavailable": false,
+        "reasons": [],
+        "dataset": {
+            "defaultGraph": ["urn:erden:release-query:v1:graph:declared", "urn:erden:release-query:v1:graph:inferred"],
+            "namedGraphs": [
+                "urn:erden:release-query:v1:graph:declared",
+                "urn:erden:release-query:v1:graph:inferred",
+                "urn:erden:source:root:ontology:0000"
+            ],
+            "sourceGraphs": ["urn:erden:source:root:ontology:0000"],
+            "quadCounts": {
+                "declared": 26,
+                "inferred": 1
+            }
+        }
+    },
+    "warm": {
+        "canonicalIri": "https://example.invalid/erden/latency-gate/pass",
+        "manifestFile": "erden.config.json",
+        "regime": "entailed",
+        "entailment": {
+            "reasoner": {
+                "name": "erden-reasoner",
+                "version": "0.3.0+purrdf.0.12.0.dfb1df7",
+                "calculusDigest": "sha256:fc444990f8c8c180df359a6beca8811fa3f4f2382f590fcb2f2a56957c19529c"
+            },
+            "profile": {
+                "id": "erden-required-constructs-v2",
+                "digest": "sha256:ff36438e2500497ed8dc8b955cf7033c9bed781495c214793c0ba6859bbede5f"
+            },
+            "inputDigest": "sha256:c5a0dd0681814d26b17b2b08e2a9ef862e223b68a4a3dd416646c25ba0619ad1",
+            "certificateDigest": "sha256:6d430f6f17556843b83acad4feb39089f089b0778b9318cd31f9abc41a6b3d1f",
+            "cached": true
+        },
+        "entailedUnavailable": false,
+        "reasons": [],
+        "dataset": {
+            "defaultGraph": ["urn:erden:release-query:v1:graph:declared", "urn:erden:release-query:v1:graph:inferred"],
+            "namedGraphs": [
+                "urn:erden:release-query:v1:graph:declared",
+                "urn:erden:release-query:v1:graph:inferred",
+                "urn:erden:source:root:ontology:0000"
+            ],
+            "sourceGraphs": ["urn:erden:source:root:ontology:0000"],
+            "quadCounts": {
+                "declared": 26,
+                "inferred": 1
+            }
+        }
+    },
+    "warmNquadsSha256": "3823187cc924f745d6eec9e8d1a1ddcb7d36ff663f41904679c11c56ceb949c4"
+}

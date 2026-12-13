@@ -1,0 +1,4 @@
+{
+    "exit": 0,
+    "stdout": "{\"head\":{\"vars\":[\"t\",\"d\"]},\"results\":{\"bindings\":[{\"t\":{\"type\":\"triple\",\"value\":{\"subject\":{\"type\":\"uri\",\"value\":\"https://example.invalid/a\"},\"predicate\":{\"type\":\"uri\",\"value\":\"https://example.invalid/b\"},\"object\":{\"type\":\"literal\",\"value\":\"c\",\"xml:lang\":\"en\",\"its:dir\":\"ltr\"}}},\"d\":{\"type\":\"literal\",\"value\":\"x\",\"xml:lang\":\"ar\",\"its:dir\":\"rtl\"}}]}}\n"
+}

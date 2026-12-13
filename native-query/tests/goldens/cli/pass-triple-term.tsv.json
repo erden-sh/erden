@@ -1,0 +1,4 @@
+{
+    "exit": 0,
+    "stdout": "?t\t?d\n<<( <https://example.invalid/a> <https://example.invalid/b> \"c\"@en--ltr )>>\t\"x\"@ar--rtl\n"
+}

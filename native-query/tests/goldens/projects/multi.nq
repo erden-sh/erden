@@ -1,0 +1,38 @@
+_:ba182d45753af52222b93c3f1a8deb74be6b21b869d83756302027cccb280927c <https://example.invalid/erden/query-corpus/multi#q> "from one" <urn:erden:release-query:v1:graph:declared> .
+_:b6bcbcf00d0bc42bcf5142856c2e1cce95022b0c39131b2c5934a1fec16d2185a <https://example.invalid/erden/query-corpus/multi#q> "from b file" <urn:erden:release-query:v1:graph:declared> .
+_:b546645546db56cf788899ff9e341dad826528dfc2669dedcc9d1b5fb520add8b <https://example.invalid/erden/query-corpus/multi#q> "from nt" <urn:erden:release-query:v1:graph:declared> .
+_:bd1e4194b50b19040557a10735f185b75bc295c0eb5688204ed74dd5a18073262 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> _:bee4dc6a22b576c57eee76e8ef50987476d5b9c96b5cc0ef48039a83e18c8c4c5 <urn:erden:release-query:v1:graph:declared> .
+_:bd1e4194b50b19040557a10735f185b75bc295c0eb5688204ed74dd5a18073262 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> <https://example.invalid/erden/query-corpus/multi#a> <urn:erden:release-query:v1:graph:declared> .
+_:bee4dc6a22b576c57eee76e8ef50987476d5b9c96b5cc0ef48039a83e18c8c4c5 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> <urn:erden:release-query:v1:graph:declared> .
+_:bee4dc6a22b576c57eee76e8ef50987476d5b9c96b5cc0ef48039a83e18c8c4c5 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> <https://example.invalid/erden/query-corpus/multi#b> <urn:erden:release-query:v1:graph:declared> .
+_:b6f1b9b2a1310980b42ca2b1927205f312df07469930c3644d93526e3cb34f644 <https://example.invalid/erden/query-corpus/multi#r> "1"^^<http://www.w3.org/2001/XMLSchema#integer> <urn:erden:release-query:v1:graph:declared> .
+<https://example.invalid/erden/query-corpus/multi#a> <https://example.invalid/erden/query-corpus/multi#p> _:ba182d45753af52222b93c3f1a8deb74be6b21b869d83756302027cccb280927c <urn:erden:release-query:v1:graph:declared> .
+<https://example.invalid/erden/query-corpus/multi#a> <https://example.invalid/erden/query-corpus/multi#p> "nt literal"@en <urn:erden:release-query:v1:graph:declared> .
+<https://example.invalid/erden/query-corpus/multi#a> <https://example.invalid/erden/query-corpus/multi#p> <https://example.invalid/erden/query-corpus/multi#b> <urn:erden:release-query:v1:graph:declared> .
+<https://example.invalid/erden/query-corpus/multi#b> <https://example.invalid/erden/query-corpus/multi#label> "b file"@en-gb <urn:erden:release-query:v1:graph:declared> .
+<https://example.invalid/erden/query-corpus/multi#é> <https://example.invalid/erden/query-corpus/multi#list> _:bd1e4194b50b19040557a10735f185b75bc295c0eb5688204ed74dd5a18073262 <urn:erden:release-query:v1:graph:declared> .
+<https://example.invalid/erden/query-corpus/multi#é> <https://example.invalid/erden/query-corpus/multi#label> "accented file" <urn:erden:release-query:v1:graph:declared> .
+<https://example.invalid/erden/query-corpus/multi#dup> <https://example.invalid/erden/query-corpus/multi#p> _:b6f1b9b2a1310980b42ca2b1927205f312df07469930c3644d93526e3cb34f644 <urn:erden:release-query:v1:graph:declared> .
+<https://example.invalid/erden/query-corpus/multi#two> <https://example.invalid/erden/query-corpus/multi#p> "on one line" <urn:erden:release-query:v1:graph:declared> .
+<https://example.invalid/erden/query-corpus/multi#typed> <https://example.invalid/erden/query-corpus/multi#p> "3"^^<http://www.w3.org/2001/XMLSchema#integer> <urn:erden:release-query:v1:graph:declared> .
+<https://example.invalid/erden/query-corpus/multi#shared> <https://example.invalid/erden/query-corpus/multi#p> "same in two sources" <urn:erden:release-query:v1:graph:declared> .
+_:ba182d45753af52222b93c3f1a8deb74be6b21b869d83756302027cccb280927c <https://example.invalid/erden/query-corpus/multi#q> "from one" <urn:erden:source:root:ontology:0000> .
+_:b6f1b9b2a1310980b42ca2b1927205f312df07469930c3644d93526e3cb34f644 <https://example.invalid/erden/query-corpus/multi#r> "1"^^<http://www.w3.org/2001/XMLSchema#integer> <urn:erden:source:root:ontology:0000> .
+<https://example.invalid/erden/query-corpus/multi#a> <https://example.invalid/erden/query-corpus/multi#p> _:ba182d45753af52222b93c3f1a8deb74be6b21b869d83756302027cccb280927c <urn:erden:source:root:ontology:0000> .
+<https://example.invalid/erden/query-corpus/multi#a> <https://example.invalid/erden/query-corpus/multi#p> <https://example.invalid/erden/query-corpus/multi#b> <urn:erden:source:root:ontology:0000> .
+<https://example.invalid/erden/query-corpus/multi#dup> <https://example.invalid/erden/query-corpus/multi#p> _:b6f1b9b2a1310980b42ca2b1927205f312df07469930c3644d93526e3cb34f644 <urn:erden:source:root:ontology:0000> .
+<https://example.invalid/erden/query-corpus/multi#shared> <https://example.invalid/erden/query-corpus/multi#p> "same in two sources" <urn:erden:source:root:ontology:0000> .
+_:b546645546db56cf788899ff9e341dad826528dfc2669dedcc9d1b5fb520add8b <https://example.invalid/erden/query-corpus/multi#q> "from nt" <urn:erden:source:root:ontology:0001> .
+<https://example.invalid/erden/query-corpus/multi#a> <https://example.invalid/erden/query-corpus/multi#p> "nt literal"@en <urn:erden:source:root:ontology:0001> .
+<https://example.invalid/erden/query-corpus/multi#two> <https://example.invalid/erden/query-corpus/multi#p> "on one line" <urn:erden:source:root:ontology:0001> .
+<https://example.invalid/erden/query-corpus/multi#typed> <https://example.invalid/erden/query-corpus/multi#p> "3"^^<http://www.w3.org/2001/XMLSchema#integer> <urn:erden:source:root:ontology:0001> .
+<https://example.invalid/erden/query-corpus/multi#shared> <https://example.invalid/erden/query-corpus/multi#p> "same in two sources" <urn:erden:source:root:ontology:0001> .
+_:bd1e4194b50b19040557a10735f185b75bc295c0eb5688204ed74dd5a18073262 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> _:bee4dc6a22b576c57eee76e8ef50987476d5b9c96b5cc0ef48039a83e18c8c4c5 <urn:erden:source:root:ontology:0002:a-%C3%A9.ttl> .
+_:bd1e4194b50b19040557a10735f185b75bc295c0eb5688204ed74dd5a18073262 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> <https://example.invalid/erden/query-corpus/multi#a> <urn:erden:source:root:ontology:0002:a-%C3%A9.ttl> .
+_:bee4dc6a22b576c57eee76e8ef50987476d5b9c96b5cc0ef48039a83e18c8c4c5 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> <urn:erden:source:root:ontology:0002:a-%C3%A9.ttl> .
+_:bee4dc6a22b576c57eee76e8ef50987476d5b9c96b5cc0ef48039a83e18c8c4c5 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> <https://example.invalid/erden/query-corpus/multi#b> <urn:erden:source:root:ontology:0002:a-%C3%A9.ttl> .
+<https://example.invalid/erden/query-corpus/multi#é> <https://example.invalid/erden/query-corpus/multi#list> _:bd1e4194b50b19040557a10735f185b75bc295c0eb5688204ed74dd5a18073262 <urn:erden:source:root:ontology:0002:a-%C3%A9.ttl> .
+<https://example.invalid/erden/query-corpus/multi#é> <https://example.invalid/erden/query-corpus/multi#label> "accented file" <urn:erden:source:root:ontology:0002:a-%C3%A9.ttl> .
+_:b6bcbcf00d0bc42bcf5142856c2e1cce95022b0c39131b2c5934a1fec16d2185a <https://example.invalid/erden/query-corpus/multi#q> "from b file" <urn:erden:source:root:ontology:0002:b%20file.ttl> .
+<https://example.invalid/erden/query-corpus/multi#b> <https://example.invalid/erden/query-corpus/multi#label> "b file"@en-gb <urn:erden:source:root:ontology:0002:b%20file.ttl> .
+<https://example.invalid/erden/query-corpus/multi#shared> <https://example.invalid/erden/query-corpus/multi#p> "same in two sources" <urn:erden:source:root:ontology:0002:b%20file.ttl> .

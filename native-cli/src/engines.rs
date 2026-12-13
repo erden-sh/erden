@@ -97,7 +97,8 @@ pub enum Verification {
     Recorded,
 }
 
-/// The record of `binary`, opened as `file` and described by `meta` (its fstat), as verified against `pin`.
+/// The record of `binary`, opened as `file` and described by `meta` (its fstat), as verified against `pin`. Only the
+/// front writes and reads these records (compared as bytes), so serde_json's sorted keys are their format.
 fn record_text(binary: &Path, meta: &fs::Metadata, pin: &str) -> Option<String> {
     Some(
         json!({
@@ -308,6 +309,22 @@ pub fn verified() -> Option<Records> {
         let (_, shacl) = shacl?;
         Some(Records(reasoner.into_iter().chain(shacl).collect()))
     })
+}
+
+/// The CLI's toolchain inspection (`inspectNodeCurrentToolchain`, which `erden init` and `erden query` run first): the
+/// reasoner it would resolve, its known-answer fixture, both engines verified as [`verified`] does, and the
+/// reasoner's known answer. The records to write are returned, for the caller to keep once it answers.
+pub fn toolchain() -> Option<Records> {
+    use crate::generated::known_answers::REASONER_KNOWN_ANSWER;
+    let resolved = known_answer::resolved()?;
+    known_answer::fixture(&resolved.reasoner_distribution, &REASONER_KNOWN_ANSWER)?;
+    let records = verified()?;
+    known_answer::passes(
+        &resolved.reasoner_package,
+        REASONER_PACKAGE.binary,
+        &REASONER_KNOWN_ANSWER,
+    )?;
+    Some(records)
 }
 
 #[cfg(test)]

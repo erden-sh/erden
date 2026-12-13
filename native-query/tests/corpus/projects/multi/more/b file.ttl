@@ -1,0 +1,4 @@
+@prefix m: <https://example.invalid/erden/query-corpus/multi#> .
+m:shared m:p "same in two sources" .
+m:b m:label "b file"@en-GB .
+_:x m:q "from b file" .

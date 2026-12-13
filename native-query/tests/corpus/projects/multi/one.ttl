@@ -1,0 +1,5 @@
+@prefix m: <https://example.invalid/erden/query-corpus/multi#> .
+m:a m:p m:b , _:x .
+_:x m:q "from one" .
+m:shared m:p "same in two sources" .
+m:dup m:p [ m:r 1 ] .

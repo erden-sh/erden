@@ -1,0 +1,19 @@
+{
+    "canonicalIri": "https://example.invalid/erden/query-corpus/multi",
+    "manifestFile": "erden.config.json",
+    "defaultGraph": ["urn:erden:release-query:v1:graph:declared"],
+    "namedGraphs": [
+        "urn:erden:release-query:v1:graph:declared",
+        "urn:erden:source:root:ontology:0000",
+        "urn:erden:source:root:ontology:0001",
+        "urn:erden:source:root:ontology:0002:a-%C3%A9.ttl",
+        "urn:erden:source:root:ontology:0002:b%20file.ttl"
+    ],
+    "sourceGraphs": [
+        "urn:erden:source:root:ontology:0000",
+        "urn:erden:source:root:ontology:0001",
+        "urn:erden:source:root:ontology:0002:a-%C3%A9.ttl",
+        "urn:erden:source:root:ontology:0002:b%20file.ttl"
+    ],
+    "declared": 18
+}

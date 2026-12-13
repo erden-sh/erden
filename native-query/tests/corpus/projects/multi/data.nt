@@ -1,0 +1,4 @@
+<https://example.invalid/erden/query-corpus/multi#a> <https://example.invalid/erden/query-corpus/multi#p> "nt literal"@en .
+_:x <https://example.invalid/erden/query-corpus/multi#q> "from nt" .
+<https://example.invalid/erden/query-corpus/multi#shared> <https://example.invalid/erden/query-corpus/multi#p> "same in two sources" .
+<https://example.invalid/erden/query-corpus/multi#typed> <https://example.invalid/erden/query-corpus/multi#p> "3"^^<http://www.w3.org/2001/XMLSchema#integer> . <https://example.invalid/erden/query-corpus/multi#two> <https://example.invalid/erden/query-corpus/multi#p> "on one line" .

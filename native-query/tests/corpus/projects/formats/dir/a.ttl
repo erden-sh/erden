@@ -1,0 +1,2 @@
+@prefix ex: <https://example.invalid/erden/query-corpus/formats#> .
+ex:fromDirectory ex:name "a directory member" .

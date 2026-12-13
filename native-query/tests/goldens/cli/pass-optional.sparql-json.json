@@ -1,0 +1,4 @@
+{
+    "exit": 0,
+    "stdout": "{\"head\":{\"vars\":[\"f\",\"name\",\"callee\"]},\"results\":{\"bindings\":[{\"f\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/latency-gate/pass#checkToken\"},\"name\":{\"type\":\"literal\",\"value\":\"checkToken\"}},{\"f\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/latency-gate/pass#login\"},\"name\":{\"type\":\"literal\",\"value\":\"login\"},\"callee\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/latency-gate/pass#checkToken\"}}]}}\n"
+}

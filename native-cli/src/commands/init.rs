@@ -489,9 +489,6 @@ mod project {
     use crate::commands::Answer;
     use crate::contracts::exit;
     use crate::contracts::recovery::{Failure, has_recovery, write_failure};
-    use crate::engines::known_answer;
-    use crate::generated::engines::REASONER_PACKAGE;
-    use crate::generated::known_answers::REASONER_KNOWN_ANSWER;
     use crate::paths;
 
     /// The codes this command may report once it decides to write.
@@ -545,14 +542,7 @@ mod project {
         )?;
         let files = render::files(&project);
         // The toolchain inspection of the lock: the reasoner the CLI would resolve, verified, and its known answer.
-        let resolved = known_answer::resolved()?;
-        known_answer::fixture(&resolved.reasoner_distribution, &REASONER_KNOWN_ANSWER)?;
-        let records = crate::engines::verified()?;
-        known_answer::passes(
-            &resolved.reasoner_package,
-            REASONER_PACKAGE.binary,
-            &REASONER_KNOWN_ANSWER,
-        )?;
+        let records = crate::engines::toolchain()?;
         let cwd = std::env::current_dir().ok()?;
         let target = paths::resolve(cwd.to_str()?, &options.target);
         let ready = target_ready(&target)?;

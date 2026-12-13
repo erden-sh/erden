@@ -1,0 +1,10 @@
+{
+    "schemaVersion": 1,
+    "canonicalIri": "https://example.invalid/erden/query-corpus/features",
+    "alias": "@example/query-corpus-features",
+    "ownedIriPrefixes": ["https://example.invalid/erden/query-corpus/features#"],
+    "title": "Query corpus: Turtle features",
+    "sources": {
+        "ontology": ["features.ttl"]
+    }
+}

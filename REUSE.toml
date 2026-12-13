@@ -47,6 +47,30 @@ precedence = "override"
 SPDX-FileCopyrightText = ["2026 Ingenio Ventures Inc", "Isaac Z. Schlueter and Contributors"]
 SPDX-License-Identifier = "Apache-2.0 AND ISC"
 
+# The Turtle and N-Triples reader and the N-Triples term writer of native-query, ported from N3.js 2.1.1 (MIT), in
+# Apache-2.0 files (native-cli/qualification/ported/PORTED.json).
+[[annotations]]
+path = ["native-query/src/dataset/turtle.rs", "native-query/src/dataset/term.rs"]
+precedence = "override"
+SPDX-FileCopyrightText = ["2026 Ingenio Ventures Inc", "2012-present Ruben Verborgh"]
+SPDX-License-Identifier = "Apache-2.0 AND MIT"
+
+# Turtle lexer and parser ported from N3.js 2.1.1 (MIT), with canonical N-Quads serialization following rdf-canonize
+# 5.0.0 (BSD-3-Clause), in an Apache-2.0 file (native-cli/qualification/ported/PORTED.json).
+[[annotations]]
+path = "native-gate/src/turtle.rs"
+precedence = "override"
+SPDX-FileCopyrightText = ["2026 Ingenio Ventures Inc", "2012-present Ruben Verborgh", "2016-2021 Digital Bazaar, Inc."]
+SPDX-License-Identifier = "Apache-2.0 AND MIT AND BSD-3-Clause"
+
+# The upstream license texts of the code ported into Erden's Rust crates, byte for byte from each upstream's repository
+# at the commit native-cli/qualification/ported/PORTED.json records. Each stays under the terms it states.
+[[annotations]]
+path = "native-cli/qualification/ported/*/**"
+precedence = "override"
+SPDX-FileCopyrightText = "the respective upstream authors"
+SPDX-License-Identifier = "LicenseRef-Third-Party-Notices"
+
 # The standard MIT text, used for a dependency that ships no license file of its own (release/license-policy.json).
 [[annotations]]
 path = "release/licenses/MIT.txt"
@@ -61,6 +85,8 @@ SPDX-License-Identifier = "MIT"
 path = [
     "native-cli/qualification/gate/licenses/**",
     "native-cli/qualification/launcher/licenses/**",
+    "native-query/vendor/LICENSE-APACHE",
+    "native-query/vendor/LICENSE-MIT",
     "reasoner/qualification/licenses/**",
     "release/licenses/kept/*@*/**",
     "shacl/qualification/licenses/**",
@@ -68,3 +94,19 @@ path = [
 precedence = "override"
 SPDX-FileCopyrightText = "the respective upstream authors"
 SPDX-License-Identifier = "LicenseRef-Third-Party-Notices"
+
+# sparopt 0.3.6, the Oxigraph project's SPARQL optimizer, vendored with one change marked "Erden" in src/algebra.rs
+# (native-query/Cargo.toml says why). The change is Erden's, under the same terms.
+[[annotations]]
+path = "native-query/vendor/sparopt/**"
+precedence = "override"
+SPDX-FileCopyrightText = ["Tpt and the Oxigraph contributors", "2026 Ingenio Ventures Inc"]
+SPDX-License-Identifier = "MIT OR Apache-2.0"
+
+# spareval 0.2.6, the Oxigraph project's SPARQL evaluator, vendored with the changes marked "Erden" (src/wasm_order.rs
+# and src/eval.rs; native-query/Cargo.toml says why). The changes are Erden's, under the same terms.
+[[annotations]]
+path = "native-query/vendor/spareval/**"
+precedence = "override"
+SPDX-FileCopyrightText = ["Tpt and the Oxigraph contributors", "2026 Ingenio Ventures Inc"]
+SPDX-License-Identifier = "MIT OR Apache-2.0"

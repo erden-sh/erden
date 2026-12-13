@@ -1,0 +1,8 @@
+{
+  "head": { "vars": ["name", "vehicle"] },
+  "results": { "bindings": [
+    { "vehicle": { "type": "uri", "value": "https://example.invalid/erden/query-corpus/questions#mini" }, "name": { "type": "literal", "value": "Mini" } },
+    { "vehicle": { "type": "uri", "value": "https://example.invalid/erden/query-corpus/questions#actros" }, "name": { "type": "literal", "value": "Actros, heavy", "datatype": "http://www.w3.org/2001/XMLSchema#string" } },
+    { "vehicle": { "type": "uri", "value": "https://example.invalid/erden/query-corpus/questions#beetle" }, "name": { "type": "literal", "value": "Beetle" } }
+  ] }
+}

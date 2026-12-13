@@ -16,5 +16,6 @@ pub mod init;
 pub mod known_answers;
 pub mod lint;
 pub mod lock;
+pub mod query;
 pub mod recovery;
 pub mod telemetry;

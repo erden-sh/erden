@@ -1,0 +1,5 @@
+# @ask Which trucks?
+# @expect rows == 1
+# @regime sometimes
+PREFIX q: <https://example.invalid/erden/query-corpus/questions#>
+SELECT ?truck WHERE { ?truck a q:Truck }
