@@ -1,12 +1,15 @@
 //! `erden check` with the `nativeGate` future flag on (its default; `ERDEN_FUTURE_FLAGS` or the manifest's
 //! `futureFlags` turn it off), and `erden check-native`, for the projects the native gate checks (linux x64, glibc):
-//! the native gate's report, in process (src/commands/check/gate.rs), as JSON with `--json` and as text without it
-//! (src/commands/check/text.rs). A usage error and every project the gate does not take are the Node.js CLI's.
+//! the native gate's report, in process (src/commands/check/gate.rs), once the CLI's decoder would accept it
+//! (src/commands/check/report.rs), as JSON with `--json` and as text without it (src/commands/check/text.rs). A usage
+//! error, every project the gate does not take and every report the decoder would reject are the Node.js CLI's.
 
 use super::{Invocation, Outcome};
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
 mod gate;
+#[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
+mod report;
 #[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
 mod text;
 

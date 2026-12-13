@@ -66,8 +66,9 @@ const { values } = parseArgs({
  * The cases, from every bench/cli/cases/*.mjs, each with its `area` (the file name without .mjs). A case of `CASES`:
  * `fixture` is copied as the project (null: an empty project directory); `prepare` edits it; `cwd` is relative to the
  * scratch root (default `project`); `repeat` runs the command that many times in the same root and compares every run;
- * `prewarm` first runs the command once with the other implementation; `engines` and `records` are for the engine
- * verification cases (`side` below); `expect` is whether the front answers it itself (`native`) or runs the Node.js CLI
+ * `prewarm` first runs the command once with the other implementation; `restamp` first runs it once with the same
+ * implementation, then edits the report the native gate stored for it (`restamp` below); `engines` and `records` are
+ * for the engine verification cases (`side` below); `expect` is whether the front answers it itself (`native`) or runs the Node.js CLI
  * (`node`). A case of `SESSION_CASES` runs `runs` in sequence from a release layout (the session cases below).
  */
 const CASE_DIRECTORY = join(REPO, 'bench/cli/cases');
@@ -326,6 +327,49 @@ function compare(label, left, right, failures) {
     }
 }
 
+/** JSON with every object's keys sorted, as the native gate writes its state. */
+function sortedJson(value) {
+    if (Array.isArray(value)) {
+        return `[${value.map(sortedJson).join(',')}]`;
+    }
+    if (value !== null && typeof value === 'object') {
+        return `{${Object.keys(value)
+            .sort()
+            .map((key) => `${JSON.stringify(key)}:${sortedJson(value[key])}`)
+            .join(',')}}`;
+    }
+    return JSON.stringify(value);
+}
+
+/**
+ * Edits the reports the native gate stored under `cache` (native-gate/src/tier.rs: a stamp is the SHA-256 of its body,
+ * then the body, a header line and the stored stdout and stderr) with `edit({ stdout, code })`, which changes the
+ * report text or exit code in place, and writes each stamp back with a valid digest: the gate replays the edited
+ * report as its own.
+ */
+function restamp(cache, edit) {
+    const directory = join(cache, 'erden-native-gate/v1/prov');
+    const stamps = readdirSync(directory).filter((name) => name.endsWith('.stamp'));
+    if (stamps.length === 0) {
+        throw new Error(`no stored report under ${directory}`);
+    }
+    for (const name of stamps) {
+        const path = join(directory, name);
+        const text = readFileSync(path, 'utf8');
+        const body = text.slice(text.indexOf('\n') + 1);
+        const header = JSON.parse(body.slice(0, body.indexOf('\n')));
+        const outputs = Buffer.from(body.slice(body.indexOf('\n') + 1), 'utf8');
+        const stored = {
+            stdout: outputs.subarray(0, header.stdoutLen).toString('utf8'),
+            code: header.code,
+        };
+        const stderr = outputs.subarray(header.stdoutLen).toString('utf8');
+        edit(stored);
+        const rewritten = `${sortedJson({ ...header, code: stored.code, stdoutLen: Buffer.byteLength(stored.stdout) })}\n${stored.stdout}${stderr}`;
+        writeFileSync(path, `${sha256(rewritten)}\n${rewritten}`);
+    }
+}
+
 /** One implementation's runs of a case in a fresh root: the outputs, the files, and whether Node.js started. */
 function side(testCase, argv, other, root) {
     const project = makeRoot(root, testCase.fixture === undefined ? 'pass' : testCase.fixture);
@@ -334,6 +378,11 @@ function side(testCase, argv, other, root) {
     const cwd = join(root, testCase.cwd ?? 'project');
     if (testCase.prewarm) {
         run(other, testCase.args, { env, cwd });
+        rmSync(env.ERDEN_DIFF_MARK, { force: true });
+    }
+    if (testCase.restamp !== undefined) {
+        run(argv, testCase.args, { env, cwd });
+        restamp(env.XDG_CACHE_HOME, testCase.restamp);
         rmSync(env.ERDEN_DIFF_MARK, { force: true });
     }
     // An engine case runs the command once first on both sides, then changes the front's engines or records.

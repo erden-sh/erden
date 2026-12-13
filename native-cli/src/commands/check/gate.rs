@@ -7,9 +7,7 @@
 
 use std::path::Path;
 
-use serde_json::Value;
-
-use super::{CheckArguments, text};
+use super::{CheckArguments, report, text};
 use crate::commands::Answer;
 use crate::generated::flags::NATIVE_GATE_DEFAULT;
 use crate::{engines, inspect, paths};
@@ -145,57 +143,35 @@ pub fn run(arguments: &CheckArguments) -> Option<Answer> {
     erden_gate::gate::one_shot();
     erden_gate::heap::prefer_huge_pages();
     let output = erden_gate::gate::check(Path::new(&root)).ok()?;
-    if !arguments.json {
-        return text_answer(arguments.command, &output.stdout, output.code);
-    }
-    match output.code {
-        0 => Some(Answer {
-            stdout: output.stdout,
-            stderr: Vec::new(),
-            code: 0,
-            check_path: Some(CHECK_PATH),
-        }),
-        1 => {
-            // The stored stderr of a replayed report may come from another build; the line is written here, from
-            // the report, with this front's version.
-            let report: Value = serde_json::from_slice(&output.stdout).ok()?;
-            if report["outcome"] != "failed" {
-                return None;
-            }
-            let stderr = erden_gate::recovery::check_failed(arguments.command, &report)?;
-            Some(Answer {
-                stdout: output.stdout,
-                stderr,
-                code: 1,
-                check_path: Some(CHECK_PATH),
-            })
-        }
-        _ => None,
-    }
-}
-
-/// The text report of the gate's JSON report (src/commands/check/text.rs): on standard output, and when the project
-/// did not pass what to do about each failure on standard error.
-fn text_answer(command: &str, report: &[u8], code: i32) -> Option<Answer> {
-    let report: Value = serde_json::from_slice(report).ok()?;
-    let outcome = match code {
+    // The CLI decodes the gate's report, and refuses one its decoder rejects or whose exit code does not match its
+    // outcome (`runNativeGate` in packages/project/src/check/native-gate.ts). The front answers only from a report the
+    // decoder accepts, in the bytes the CLI writes for it (src/commands/check/report.rs): for any other, the Node.js
+    // CLI runs the gate again, reads the same stored report, and refuses it as it always does.
+    let outcome = match output.code {
         0 => "passed",
         1 => "failed",
         _ => return None,
     };
+    let report = report::decode(&output.stdout)?;
     if report["outcome"] != outcome {
         return None;
     }
-    let stdout = text::render_report(&report)?.into_bytes();
-    let stderr = if code == 0 {
-        Vec::new()
+    let stdout = if arguments.json {
+        output.stdout
     } else {
-        text::check_failed(command, &report)?
+        text::render_report(&report)?.into_bytes()
+    };
+    // What to do about each failure goes to standard error: the stored stderr of a replayed report may come from
+    // another build, so it is written here, from the report, with this front's version.
+    let stderr = match (output.code, arguments.json) {
+        (0, _) => Vec::new(),
+        (_, true) => erden_gate::recovery::check_failed(arguments.command, &report)?,
+        (_, false) => text::check_failed(arguments.command, &report)?,
     };
     Some(Answer {
         stdout,
         stderr,
-        code,
+        code: output.code,
         check_path: Some(CHECK_PATH),
     })
 }

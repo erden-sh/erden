@@ -3,7 +3,7 @@
 
 mod axiom;
 mod binstate;
-mod canonical;
+pub mod canonical;
 mod closure;
 pub mod gate;
 pub mod heap;
