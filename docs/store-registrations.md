@@ -31,10 +31,13 @@ registration's root to be its manifest's directory), and the ID is in every file
 of date, and prune leaves lines in place (a rewrite keeps only the IDs still in `registrations/` once the file has many
 more lines than that). The cache is read and written only through a directory and file that are not links, belong to
 the user and are not group- or world-writable (compared by identity after opening, `O_NOFOLLOW` where the platform has
-it); anything else reads as no cache. Every change (append, the rewrite's new file, its rename and cleanup) goes
-through the directory opened once without following a link (on Linux by `/proc/self/fd`, so a directory replaced
-afterwards is not followed), and only while its path still names that directory; after a failed check nothing is
-touched. A file over 32 MiB cannot be read, so the next scan replaces it with what it learns. Lines are appended with
+it); anything else reads as no cache. The cache is written only where a change can be made through the directory itself:
+on Linux, the directory is opened once without following a link, checked, and every create, rename and cleanup goes
+through `/proc/self/fd/<fd>` (checked to name that directory) and only while its path still names it; after a failed
+check nothing is touched. Node has no `openat`, so on macOS and Windows a check and a later pathname change could be
+redirected by a directory swapped in between; there the cache is only read, with the same checks, and never created,
+changed or removed. Outcomes are the same on every platform; those platforms read other projects' registrations on
+each refresh, as with no cache. A file over 32 MiB cannot be read, so the next scan replaces it with what it learns. Lines are appended with
 one write; a torn line does not parse and is skipped.
 
 ## Which commands read what

@@ -1647,11 +1647,32 @@ async function readRegistrationIndex(
 interface RegistrationIndexDirectory {
     readonly path: string;
     readonly identity: BigIntStats;
-    /** Where its entries are named: `/proc/self/fd/<fd>` on Linux, which resolves through the opened directory itself. */
+    /** `/proc/self/fd/<fd>`: names entries through the opened directory itself, whatever its path names now. */
     readonly base: string;
-    readonly handle: FileHandle | undefined;
+    readonly handle: FileHandle;
 }
 
+const PROCESS_DESCRIPTORS = '/proc/self/fd';
+
+/**
+ * Whether this process can name entries relative to an open directory, the capability every index write needs: on
+ * Linux, `/proc/self/fd/<fd>/<name>` resolves through the descriptor, not the directory's path. Node has no `openat`,
+ * and on macOS and Windows a check followed by a pathname create, rename or remove could be redirected by a directory
+ * swapped in between, so there the index is only read (with the same checks) and never written: those platforms get the
+ * speed of no index, with the same outcomes.
+ */
+async function directoryAnchorsAvailable(operations: StoreNodeOperations): Promise<boolean> {
+    if (process.platform !== 'linux') {
+        return false;
+    }
+    try {
+        return (await operations.lstat(PROCESS_DESCRIPTORS, { bigint: true })).isDirectory();
+    } catch {
+        return false;
+    }
+}
+
+/** Opens the index directory without following a link and checks it, with its anchor; null when it cannot be anchored. */
 async function openRegistrationIndexDirectory(
     operations: StoreNodeOperations,
     path: string,
@@ -1662,19 +1683,24 @@ async function openRegistrationIndexDirectory(
         if (!privateIndexEntry(identity, 'directory')) {
             return null;
         }
-        if (process.platform !== 'win32') {
-            handle = await operations.open(
-                path,
-                fsConstants.O_RDONLY | fsConstants.O_DIRECTORY | REGISTRATION_INDEX_NOFOLLOW,
-            );
-            const opened = await operations.stat(handle);
-            if (!privateIndexEntry(opened, 'directory') || !sameEntry(opened, identity)) {
-                await operations.close(handle);
-                return null;
-            }
+        handle = await operations.open(
+            path,
+            fsConstants.O_RDONLY | fsConstants.O_DIRECTORY | REGISTRATION_INDEX_NOFOLLOW,
+        );
+        const opened = await operations.stat(handle);
+        const base = `${PROCESS_DESCRIPTORS}/${String(handle.fd)}`;
+        // The anchor must name the very directory that was opened and checked.
+        // `/.` (not join, which drops it) makes lstat resolve the descriptor link to the directory it names.
+        const anchored = await operations.lstat(`${base}/.`, { bigint: true });
+        if (
+            !privateIndexEntry(opened, 'directory') ||
+            !sameEntry(opened, identity) ||
+            !anchored.isDirectory() ||
+            !sameEntry(anchored, opened)
+        ) {
+            await operations.close(handle);
+            return null;
         }
-        const proc = handle === undefined ? null : `/proc/self/fd/${String(handle.fd)}`;
-        const base = proc !== null && (await lstatOrNull(operations, proc)) !== null ? proc : path;
         return { path, identity, base, handle };
     } catch {
         if (handle !== undefined) {
@@ -1701,8 +1727,9 @@ async function registrationIndexDirectoryHolds(
  * Appends lines to the index in one write, or with `replace` writes a new index and renames it into place. Best
  * effort: a failure leaves the index as it was, which only costs later reads, and a torn or interleaved line does not
  * verify and is skipped. The directory is opened without following a link and checked once, and before each change
- * (create, rename, remove) its path must still name it; on Linux the change is made through the opened directory
- * itself, so a directory replaced after that check is not followed either. After a failed check nothing is touched.
+ * (create, rename, remove) its path must still name it, and the change is made through the opened directory itself
+ * (directoryAnchorsAvailable), so a directory replaced after that check is not followed either. After a failed check
+ * nothing is touched, and without that capability nothing is written at all.
  */
 async function writeRegistrationIndex(
     operations: StoreNodeOperations,
@@ -1711,6 +1738,9 @@ async function writeRegistrationIndex(
     replace = false,
 ): Promise<void> {
     if (entries.length === 0 && !replace) {
+        return;
+    }
+    if (!(await directoryAnchorsAvailable(operations))) {
         return;
     }
     const root = registrationIndexRoot(storeRoot);
@@ -1779,9 +1809,7 @@ async function writeRegistrationIndex(
         if (temporary && (await registrationIndexDirectoryHolds(operations, directory))) {
             await operations.rm(path, { force: true }).catch(() => undefined);
         }
-        if (directory.handle !== undefined) {
-            await operations.close(directory.handle).catch(() => undefined);
-        }
+        await operations.close(directory.handle).catch(() => undefined);
     }
 }
 

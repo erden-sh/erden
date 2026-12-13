@@ -164,7 +164,9 @@ Changes to the `erden` CLI that a user or a script can see. Each release's notes
   while any of them is corrupt or being written. An install that stopped partway through publishing no longer blocks
   every other project once it has been idle for 10 minutes. The store's layout does not change, so earlier releases
   keep working with it: a small cache next to the store (`$XDG_DATA_HOME/erden/store/v1.registration-index/`), safe to
-  delete, remembers which project each registration belongs to. See [docs/store-registrations.md](docs/store-registrations.md).
+  delete, remembers which project each registration belongs to. It is written only on Linux, where it can be changed
+  safely through its directory; on macOS and Windows it is read but never written, so there an install still reads
+  other projects' registrations, with the same results. See [docs/store-registrations.md](docs/store-registrations.md).
 - **Package extraction never changes the mode of a swapped-in symlink's target.** Extraction set each created
   directory's and staged file's mode by path and only then checked that the path was still what it created. Someone
   with write access to the destination's parent could swap a directory or file for a symlink in that window, and the
