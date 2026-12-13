@@ -22,6 +22,10 @@
                 "value": "sha256:2db46cf1633b6052be747a39110d92f79b5111f95ff7c3eedf2c474fd4b1dc02"
             },
             {
+                "name": "erden:ported-sha256",
+                "value": "sha256:63d0d4a756b113441ebc1f9e5249e0a836bd5b7f96ef7a68a24543b2714111b1"
+            },
+            {
                 "name": "erden:targets",
                 "value": "aarch64-apple-darwin aarch64-unknown-linux-gnu aarch64-unknown-linux-musl x86_64-unknown-linux-musl"
             }
