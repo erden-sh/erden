@@ -31,6 +31,7 @@ import { normalizeDeployedWorkspace, prepareLockedDeployment } from '../../relea
 import {
     dataOnlyProblems,
     declaredLicense,
+    installedPackages,
     keptLicenseFiles,
     packagePath,
     writeNpmNotices,
@@ -905,12 +906,67 @@ test('data-only problems name package paths with / on every platform', () => {
         writeFileSync(join(directory, 'lists', 'deep', 'index.js'), 'module.exports = 1;\n');
         mkdirSync(join(directory, 'assets', 'node_modules'), { recursive: true });
         // The walker as it runs on Windows: relative paths come back with backslashes.
-        const windowsLike = { relative: (from, to) => posix.relative(from, to).replaceAll('/', '\\'), sep: '\\' };
+        // Host paths are written the Windows way (C:\\... stays as it is, /tmp/... becomes \\tmp\\...) and compared by
+        // path.win32, so the test behaves the same on every OS.
+        const windowsLike = {
+            relative: (from, to) => win32.relative(from.replaceAll('/', '\\'), to.replaceAll('/', '\\')),
+            sep: win32.sep,
+        };
         const problems = dataOnlyProblems(directory, { name: 'data', version: '1.0.0' }, {}, windowsLike);
         assert.deepEqual(problems, [
             'it has a node_modules directory, assets/node_modules',
             'it ships lists/deep/index.js, which is not a data file',
         ]);
+    } finally {
+        rmSync(directory, { recursive: true, force: true });
+    }
+});
+
+test('data-only names are compared without regard to case', () => {
+    const directory = temporary('case-walk');
+    try {
+        function problemsWith(files) {
+            rmSync(directory, { recursive: true, force: true });
+            for (const [file, text] of Object.entries(files)) {
+                mkdirSync(join(directory, file, '..'), { recursive: true });
+                writeFileSync(join(directory, file), text);
+            }
+            return dataOnlyProblems(directory, { name: 'data', version: '1.0.0' });
+        }
+        assert.deepEqual(problemsWith({ 'index.json': '[]', 'lists/PACKAGE.JSON': '{}' }), [
+            'it ships lists/PACKAGE.JSON, a nested package.json',
+        ]);
+        assert.deepEqual(problemsWith({ 'index.json': '[]', 'Node_Modules/x/a.json': '{}' }), [
+            'it has a node_modules directory, Node_Modules',
+        ]);
+        assert.deepEqual(problemsWith({ 'index.json': '[]', '.BIN/a.json': '{}' }), ['it has a .bin directory, .BIN']);
+        assert.deepEqual(
+            problemsWith({ LICENSE: 'x', Copying: 'x', UNLICENSE: 'x', notice: 'x', 'A.JSON': '[]', 'b.Md': 'x' }),
+            [],
+        );
+        assert.deepEqual(problemsWith({ 'a.JS': 'x' }), ['it ships a.JS, which is not a data file']);
+        writeFileSync(join(directory, 'b.JSON'), '{}');
+        assert.deepEqual(dataOnlyProblems(directory, { name: 'data', version: '1.0.0', main: 'b.JSON' }), [
+            'it ships a.JS, which is not a data file',
+        ]);
+        assert.deepEqual(problemsWith({ 'data.json': '[]', 'DATA.JSON': '[]' }), [
+            'it ships DATA.JSON and data.json, whose names differ only by case',
+        ]);
+        // A file in a directory named NODE_MODULES is found as a package and checked like any other.
+        rmSync(directory, { recursive: true, force: true });
+        const modules = join(directory, 'node_modules');
+        mkdirSync(join(modules, 'outer', 'assets', 'NODE_MODULES', 'inner'), { recursive: true });
+        mkdirSync(join(modules, 'outer', 'Node_Modules', 'root'), { recursive: true });
+        writeFileSync(join(modules, 'outer', 'package.json'), JSON.stringify({ name: 'outer', version: '1.0.0' }));
+        writeFileSync(join(modules, 'outer', 'Node_Modules', 'root', 'PACKAGE.JSON'), '{}');
+        writeFileSync(
+            join(modules, 'outer', 'assets', 'NODE_MODULES', 'inner', 'package.json'),
+            JSON.stringify({ name: 'inner', version: '1.0.0' }),
+        );
+        assert.deepEqual(
+            installedPackages(modules).map((path) => packagePath(modules, path)),
+            ['outer', 'outer/Node_Modules/root', 'outer/assets/NODE_MODULES/inner'],
+        );
     } finally {
         rmSync(directory, { recursive: true, force: true });
     }

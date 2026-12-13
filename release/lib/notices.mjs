@@ -77,7 +77,7 @@ function entryTargets(value) {
  * or a directory, through its index, is loaded as code).
  */
 function entryProblem(directory, target) {
-    if (extname(target) !== '.json' || target.includes('*')) {
+    if (extname(target).toLowerCase() !== '.json' || target.includes('*')) {
         return 'which is not a .json file';
     }
     const path = join(directory, target);
@@ -134,12 +134,27 @@ export function packagePath(directory, child, paths = nodePath) {
 export function dataOnlyProblems(directory, manifest, policy = {}, paths = nodePath) {
     const problems = [];
     function visit(path) {
-        for (const entry of readdirSync(path, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+        const entries = readdirSync(path, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1));
+        // Windows and macOS file systems ignore case: names that differ only by case are one name there.
+        const byCase = new Map();
+        for (const entry of entries) {
+            const folded = entry.name.toLowerCase();
+            const other = byCase.get(folded);
+            if (other !== undefined) {
+                const names = [other, entry.name].map((item) => packagePath(directory, join(path, item), paths));
+                problems.push(`it ships ${names.join(' and ')}, whose names differ only by case`);
+            }
+            byCase.set(folded, entry.name);
+        }
+        for (const entry of entries) {
             const child = join(path, entry.name);
             const name = packagePath(directory, child, paths);
+            const folded = entry.name.toLowerCase();
             if (entry.isDirectory()) {
-                if (entry.name === 'node_modules') {
+                if (folded === 'node_modules') {
                     problems.push(`it has a node_modules directory, ${name}`);
+                } else if (folded === '.bin') {
+                    problems.push(`it has a .bin directory, ${name}`);
                 } else {
                     visit(child);
                 }
@@ -156,7 +171,7 @@ export function dataOnlyProblems(directory, manifest, policy = {}, paths = nodeP
                 const problem = dataContentProblem(name, readFileSync(child));
                 if (problem !== undefined) {
                     problems.push(problem);
-                } else if (entry.name === 'package.json' && path !== directory) {
+                } else if (folded === 'package.json' && path !== directory) {
                     // Node.js reads a nested package.json for the entry points of its directory.
                     problems.push(`it ships ${name}, a nested package.json`);
                 }
@@ -246,27 +261,25 @@ export function installedPackages(nodeModules) {
             const path = join(directory, entry.name);
             if (entry.name.startsWith('@')) {
                 visit(path);
-            } else if (existsSync(join(path, 'package.json'))) {
+            } else if (readdirSync(path).some((name) => name.toLowerCase() === 'package.json')) {
                 found.push(path);
-                visit(join(path, 'node_modules'));
-                nested(path, path);
+                nested(path);
             } else {
                 throw new Error(`${path} is in a node_modules directory but is not a package (it has no package.json)`);
             }
         }
     }
-    function nested(root, directory) {
+    // Windows and macOS file systems ignore case, so Node_Modules is a node_modules directory there.
+    function nested(directory) {
         for (const entry of readdirSync(directory, { withFileTypes: true })) {
             if (!entry.isDirectory()) {
                 continue;
             }
             const path = join(directory, entry.name);
-            if (entry.name === 'node_modules') {
-                if (directory !== root) {
-                    visit(path);
-                }
+            if (entry.name.toLowerCase() === 'node_modules') {
+                visit(path);
             } else {
-                nested(root, path);
+                nested(path);
             }
         }
     }
