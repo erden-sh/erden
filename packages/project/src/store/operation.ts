@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { BigIntStats } from 'node:fs';
+import { constants as fsConstants, type BigIntStats } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, parse, posix, relative, resolve, sep, win32 } from 'node:path';
 
@@ -107,12 +107,6 @@ const STORE_ADMIN_MARKER = '.erden.store-admin.transaction.json';
 const REGISTRATION_FINAL = /^([0-9a-f]{64})\.([0-9a-f]{64})\.json$/u;
 const REGISTRATION_STAGE = /^\.([0-9a-f]{64})\.([0-9a-f]{64})\.stage-([0-9A-Za-z_-]{16,128})\.json$/u;
 const REGISTRATION_PRUNE = /^\.([0-9a-f]{64})\.([0-9a-f]{64})\.prune-([0-9A-Za-z_-]{16,128})\.json$/u;
-/**
- * The registration index (docs/store-registrations.md). `index-v1` says every registration whose ID is not derived
- * from a default manifest filename has a root entry; `root-<rootKey>.<registrationId>` is one such empty entry.
- */
-const REGISTRATION_INDEX_MARKER = 'index-v1';
-const REGISTRATION_ROOT_ENTRY = /^root-([0-9a-f]{64})\.([0-9a-f]{64})$/u;
 const ADMIN_STAGE = /^\.erden\.store-admin\.stage-([0-9A-Za-z_-]{16,128})\.json$/u;
 const OBJECT_TRANSACTION = /^\.([0-9a-f]{64})\.(stage|backup|prune)-([0-9A-Za-z_-]{16,128})$/u;
 
@@ -1424,18 +1418,6 @@ function compareReferences(left: VerifiedProjectReference, right: VerifiedProjec
     );
 }
 
-function isRegistrationIndexName(name: string): boolean {
-    return name === REGISTRATION_INDEX_MARKER || REGISTRATION_ROOT_ENTRY.test(name);
-}
-
-/** An index entry is one empty regular file; anything else at its name needs repair. */
-async function assertRegistrationIndexEntry(operations: StoreNodeOperations, path: string): Promise<void> {
-    const stats = await lstatOrNull(operations, path);
-    if (stats === null || stats.isSymbolicLink() || !stats.isFile() || stats.size !== 0n) {
-        throw new LocalPackageStoreError('STORE_REFERENCE_INVALID', UNKNOWN_REGISTRATION_ENTRY);
-    }
-}
-
 /**
  * The full scan: every registration in the store, for `erden store status` and `erden store prune` only. Any
  * corrupt or busy registration anywhere is reported, and both commands refuse to act until the store is clean.
@@ -1445,11 +1427,7 @@ async function scanRegistrations(
     registrationsRoot: string,
 ): Promise<RegistrationScan> {
     const names = (await readDirectoryBounded(operations, registrationsRoot)).sort(compareCodePoints);
-    const indexNames = names.filter(isRegistrationIndexName);
-    if (
-        names.length - indexNames.length > LOCAL_PACKAGE_STORE_LIMITS.maxRegistrations * 2 ||
-        indexNames.length > LOCAL_PACKAGE_STORE_LIMITS.maxRegistrations + 1
-    ) {
+    if (names.length > LOCAL_PACKAGE_STORE_LIMITS.maxRegistrations * 2) {
         throw new LocalPackageStoreError(
             'STORE_REFERENCE_INVALID',
             'The store registration index exceeds its closed entry bound',
@@ -1468,10 +1446,6 @@ async function scanRegistrations(
             );
         }
         portable.add(key);
-        if (isRegistrationIndexName(name)) {
-            await assertRegistrationIndexEntry(operations, join(registrationsRoot, name));
-            continue;
-        }
         const stage = REGISTRATION_STAGE.exec(name);
         if (stage !== null) {
             busy.add(stage[1] as string);
@@ -1508,144 +1482,253 @@ async function scanRegistrations(
     });
 }
 
-/**
- * The registration IDs a root's default manifests have: one per filename that manifest discovery accepts. Only a
- * registration under any other ID (an explicit `--config` file with another name) needs a root entry in the index.
- */
+/** The registration IDs a root's default manifests have: one per filename that manifest discovery accepts. */
 function defaultRegistrationIds(pathStyle: 'posix' | 'win32', projectRoot: string): ReadonlyArray<string> {
     const paths = pathStyle === 'win32' ? win32 : posix;
     return MANIFEST_FILENAMES.map((filename) => registrationIdFor(pathStyle, paths.join(projectRoot, filename)));
 }
 
-function rootEntryName(pathStyle: 'posix' | 'win32', projectRoot: string, registrationId: string): string {
-    return `root-${registrationRootKeyFor(pathStyle, projectRoot)}.${registrationId}`;
-}
-
 /**
- * Whom a registrations/ entry belongs to, by the portable form of its name: a registration ID (final, stage or
- * prune quarantine) or a root key (index entry). Names that parse as neither belong to no project.
+ * The registration ID a registrations/ entry belongs to, by the portable form of its name (final, stage or prune
+ * quarantine: `<id>.` or `.<id>.`). A name that parses as neither belongs to no project.
  */
 function registrationEntryOwner(name: string): string | null {
     const key = portableNameKey(name);
-    if (key.startsWith('root-')) {
-        const rootKey = key.slice(5, 69);
-        return key.charAt(69) === '.' && SHA256.test(rootKey) ? `root:${rootKey}` : null;
-    }
     const offset = key.startsWith('.') ? 1 : 0;
     const registrationId = key.slice(offset, offset + 64);
-    return key.charAt(offset + 64) === '.' && SHA256.test(registrationId) ? `id:${registrationId}` : null;
+    return key.charAt(offset + 64) === '.' && SHA256.test(registrationId) ? registrationId : null;
 }
 
-/** This project's entries in a listing: its root entries and every entry of the given registration IDs. */
-function projectRegistrationNames(
-    listing: ReadonlyArray<string>,
-    rootKey: string,
-    registrationIds: ReadonlyArray<string>,
-): ReadonlyArray<string> {
-    const owners = new Set([`root:${rootKey}`, ...registrationIds.map((id) => `id:${id}`)]);
-    return listing
-        .filter((name) => {
-            const owner = registrationEntryOwner(name);
-            return owner !== null && owners.has(owner);
-        })
-        .sort(compareCodePoints);
-}
-
-interface ProjectRegistrationScan extends RegistrationScan {
-    /** The registration IDs this project's lookup read: defaults, indexed, current and `previous`-linked. */
-    readonly registrationIds: ReadonlyArray<string>;
-    /** Every registrations/ entry the lookup owns, sorted: compared again at the refresh boundary. */
-    readonly names: ReadonlyArray<string>;
-}
-
-/**
- * The per-project scan, used by every command that works on one project (install, add, remove, update and the rest
- * through registration refresh). It lists the registrations/ directory's names once, then reads only the entries that
- * can belong to this project root:
- *
- * - the registration IDs of every manifest filename discovery accepts in the root, and of the selected manifest;
- * - the IDs the index names for the root (`root-<rootKey>.<id>`, written for any other manifest name);
- * - and, transitively, the ID of every `previous` link of this root's generations, so a predecessor under another ID
- *   (a renamed manifest, another format) is authenticated, and one under another root still refuses.
- *
- * Corrupt, busy or unknown entries of those IDs refuse exactly as before. Entries of other projects are never opened,
- * so they cannot slow this project down or block it.
- *
- * Why this keeps the old concurrency guarantees. Every writer of a registration file follows the same protocol: the
- * root entry (when needed) and the stage are created first, then the store-wide administration marker is linked, then
- * the final name; prune quarantines only while it holds that marker. So any change that could alter this project's
- * answer creates, renames or removes an entry that this scan owns: a new generation of this project is a new final or
- * stage under one of these IDs; a newly used manifest name adds a root entry for this root before its stage exists. The
- * refresh compares this set of names, and re-reads the head, at its boundary (terminalRegistrationHead), so a change
- * between scan and boundary still refuses. Entries of other IDs cannot change which generation is this project's head
- * (`previous` links of other roots are never followed), so ignoring them loses nothing.
- *
- * - Two installs of different projects at once: each reads only its own entries, so neither one's stage or new final
- *   is visible to the other's scan or boundary check. Their publications still serialize on the store-wide
- *   administration marker (an exclusive link), so at most one publishes at a time. An install that starts while
- *   another's administration files exist recovers or refuses them exactly as before (that check stays store-wide),
- *   and when both reach the link, the loser reports STORE_REFERENCE_BUSY.
- * - An install concurrent with a prune: prune takes the administration marker before it changes anything, and an
- *   install refuses while that marker is a prune's and must link it to publish, so their writes never overlap. Prune
- *   records the digest of every registrations/ name when it plans and checks it again once it holds the marker; an
- *   entry an install adds after that (a root entry, a stage, a final) changes the digest, and prune stops. Prune
- *   still scans every registration and refuses any corrupt or busy one.
- *
- * Only what an install reads changed; what it writes, and when, is the same as before plus the root entry.
- */
-async function scanProjectRegistrations(
-    operations: StoreNodeOperations,
-    registrationsRoot: string,
-    pathStyle: 'posix' | 'win32',
-    projectRoot: string,
-    manifestPath: string,
-): Promise<ProjectRegistrationScan> {
-    const listing = await readDirectoryBounded(operations, registrationsRoot);
-    const rootKey = registrationRootKeyFor(pathStyle, projectRoot);
-    const byOwner = new Map<string, string[]>();
+function groupByRegistrationId(listing: ReadonlyArray<string>): Map<string, string[]> {
+    const groups = new Map<string, string[]>();
     for (const name of listing) {
         const owner = registrationEntryOwner(name);
         if (owner === null) {
             continue;
         }
-        const group = byOwner.get(owner);
+        const group = groups.get(owner);
         if (group === undefined) {
-            byOwner.set(owner, [name]);
+            groups.set(owner, [name]);
         } else {
             group.push(name);
         }
     }
+    return groups;
+}
+
+/**
+ * The registration index: a cache beside the store, `<storeRoot>.registration-index/roots-v1.txt`, one line
+ * `<registrationId> <rootKey>` per registration ID the CLI has seen (docs/store-registrations.md). It lives outside the
+ * store root because every released CLI refuses unknown entries inside it, and none of them lists the store's parent.
+ *
+ * Nothing depends on it for correctness. A registration ID is the digest of its manifest path, so its root never
+ * changes, and an ID that is in registrations/ but not in the index (written by an earlier release, or by a process
+ * that stopped before appending) is classified by reading one of its files and then appended. A missing, unreadable
+ * or malformed index only costs those reads.
+ */
+const REGISTRATION_INDEX_SUFFIX = '.registration-index';
+const REGISTRATION_INDEX_FILE = 'roots-v1.txt';
+const REGISTRATION_INDEX_LINE = /^([0-9a-f]{64}) ([0-9a-f]{64})$/u;
+const REGISTRATION_INDEX_MAX_BYTES = 64 * 1024 * 1024;
+/** Windows has no O_NOFOLLOW; the lstat comparison after opening covers it there. */
+const REGISTRATION_INDEX_NOFOLLOW: number = (fsConstants as Partial<Record<'O_NOFOLLOW', number>>).O_NOFOLLOW ?? 0;
+
+type RegistrationIndex = Map<string, Set<string>>;
+
+/** `<parent>/<storeName>.registration-index`: a sibling of the store root, never inside it, however it is spelled. */
+function registrationIndexRoot(storeRoot: string): string {
+    const root = resolve(storeRoot);
+    return join(dirname(root), `${basename(root)}${REGISTRATION_INDEX_SUFFIX}`);
+}
+
+async function readRegistrationIndex(operations: StoreNodeOperations, storeRoot: string): Promise<RegistrationIndex> {
+    const index: RegistrationIndex = new Map();
+    try {
+        const path = join(registrationIndexRoot(storeRoot), REGISTRATION_INDEX_FILE);
+        const stats = await operations.lstat(path, { bigint: true });
+        if (!stats.isFile() || stats.size > BigInt(REGISTRATION_INDEX_MAX_BYTES)) {
+            return index;
+        }
+        const text = (await operations.readFile(path)).toString('utf8');
+        for (const line of text.split('\n')) {
+            const entry = REGISTRATION_INDEX_LINE.exec(line);
+            if (entry === null) {
+                continue;
+            }
+            const roots = index.get(entry[1] as string);
+            if (roots === undefined) {
+                index.set(entry[1] as string, new Set([entry[2] as string]));
+            } else {
+                roots.add(entry[2] as string);
+            }
+        }
+    } catch {
+        /* a missing or unreadable cache is an empty one */
+    }
+    return index;
+}
+
+/** Appends lines in one write; a failure leaves the cache as it was, which only costs later reads. */
+async function appendRegistrationIndex(
+    operations: StoreNodeOperations,
+    storeRoot: string,
+    entries: ReadonlyArray<readonly [string, string]>,
+): Promise<void> {
+    if (entries.length === 0) {
+        return;
+    }
+    let handle: FileHandle | undefined;
+    try {
+        const root = registrationIndexRoot(storeRoot);
+        await ensureDirectory(operations, root, 0o700);
+        const path = join(root, REGISTRATION_INDEX_FILE);
+        // Never through a link: O_NOFOLLOW where the platform has it, and the opened file must be the one lstat sees.
+        handle = await operations.open(
+            path,
+            fsConstants.O_WRONLY | fsConstants.O_APPEND | fsConstants.O_CREAT | REGISTRATION_INDEX_NOFOLLOW,
+            0o600,
+        );
+        const opened = await operations.stat(handle);
+        const linked = await operations.lstat(path, { bigint: true });
+        if (
+            !opened.isFile() ||
+            !linked.isFile() ||
+            linked.dev !== opened.dev ||
+            linked.ino !== opened.ino ||
+            linked.nlink !== 1n
+        ) {
+            return;
+        }
+        await writeAll(
+            operations,
+            handle,
+            new TextEncoder().encode(entries.map(([id, rootKey]) => `${id} ${rootKey}\n`).join('')),
+        );
+        await operations.sync(handle);
+    } catch {
+        /* best effort: see readRegistrationIndex */
+    } finally {
+        if (handle !== undefined) {
+            await operations.close(handle).catch(() => undefined);
+        }
+    }
+}
+
+/**
+ * Classifies every registration ID in a listing that the index does not know, by reading the first of its files
+ * that authenticates, and adds it to the index in memory. Returns the new entries. An ID none of whose files
+ * authenticates stays unclassified: it proves no root, and store status and prune still refuse it.
+ */
+async function classifyUnindexed(
+    operations: StoreNodeOperations,
+    registrationsRoot: string,
+    groups: ReadonlyMap<string, ReadonlyArray<string>>,
+    index: RegistrationIndex,
+): Promise<ReadonlyArray<readonly [string, string]>> {
+    const added: Array<readonly [string, string]> = [];
+    for (const [registrationId, names] of groups) {
+        if (index.has(registrationId)) {
+            continue;
+        }
+        for (const name of [...names].sort(compareCodePoints)) {
+            const match =
+                REGISTRATION_FINAL.exec(name) ?? REGISTRATION_STAGE.exec(name) ?? REGISTRATION_PRUNE.exec(name);
+            if (match === null || match[1] !== registrationId) {
+                continue;
+            }
+            const reference = await readRegistration(
+                operations,
+                registrationsRoot,
+                name,
+                registrationId,
+                match[2] as string,
+            );
+            if (reference === null) {
+                continue;
+            }
+            const rootKey = registrationRootKeyFor(reference.marker.pathStyle, reference.marker.projectRoot);
+            index.set(registrationId, new Set([rootKey]));
+            added.push([registrationId, rootKey] as const);
+            break;
+        }
+    }
+    return added;
+}
+
+/** The IDs in a listing whose root, by the index, is this one. */
+function indexedProjectIds(
+    groups: ReadonlyMap<string, ReadonlyArray<string>>,
+    index: RegistrationIndex,
+    rootKey: string,
+): ReadonlyArray<string> {
+    return [...groups.keys()].filter((registrationId) => index.get(registrationId)?.has(rootKey) === true);
+}
+
+interface ProjectRegistrationScan extends RegistrationScan {
+    /** The registration IDs this project's lookup read: defaults, current, indexed and `previous`-linked. */
+    readonly registrationIds: ReadonlyArray<string>;
+    /** Every registrations/ entry of those IDs, sorted: compared again at the refresh boundary. */
+    readonly names: ReadonlyArray<string>;
+}
+
+/**
+ * The per-project scan, used by every command that works on one project (install, add, remove, update and the rest
+ * through registration refresh). It lists the registrations/ directory's names, then opens only the entries that can
+ * belong to this project root:
+ *
+ * - the registration IDs of every manifest filename discovery accepts in the root, and of the selected manifest;
+ * - the IDs the registration index maps to this root (any other manifest name, chosen with `--config`);
+ * - and, transitively, the ID of every `previous` link of this root's generations, so a predecessor under another ID
+ *   (a renamed manifest, another format) is authenticated, and one under another root still refuses.
+ *
+ * The listing is what finds them: registrations/ is flat, and a generation's file name carries its ID but not its
+ * root. Corrupt, busy or unknown entries of those IDs refuse exactly as before. Other projects' entries are opened
+ * only when the index does not know their ID yet (registrations an earlier release wrote, read once), so they cannot
+ * slow this project down or block it.
+ *
+ * Why this keeps the old concurrency guarantees. A change that could alter this project's head is a new, renamed or
+ * removed entry under one of this root's IDs, and the refresh compares the names of those IDs, and re-reads the head,
+ * at its boundary (terminalRegistrationHead), so a change between scan and boundary still refuses. A generation of this
+ * root under an ID the scan did not include (a concurrent install with another manifest name, or an earlier release)
+ * is found at the boundary too: its ID is in the boundary listing, and the index or a read of its file maps it to this
+ * root. Entries of other roots cannot change which generation is this project's head (`previous` links of other roots
+ * are never followed), so ignoring them loses nothing.
+ *
+ * - Two installs of different projects at once: neither one's entries belong to the other's IDs, so neither sees the
+ *   other's stage or new final. Their publications still serialize on the store-wide administration marker (an
+ *   exclusive link), so at most one publishes at a time. An install that starts while another's administration files
+ *   exist recovers or refuses them exactly as before (that check stays store-wide), and when both reach the link, the
+ *   loser reports STORE_REFERENCE_BUSY.
+ * - An install concurrent with a prune: prune takes the administration marker before it changes anything, and an
+ *   install refuses while that marker is a prune's and must link it to publish, so their writes never overlap. Prune
+ *   records the digest of every registrations/ name when it plans and checks it again once it holds the marker; an
+ *   entry an install adds after that changes the digest, and prune stops. Prune still scans every registration and
+ *   refuses any corrupt or busy one.
+ *
+ * The registrations/ layout and what an install writes there are unchanged; the index is a cache outside the store.
+ */
+async function scanProjectRegistrations(
+    operations: StoreNodeOperations,
+    storeRoot: string,
+    registrationsRoot: string,
+    pathStyle: 'posix' | 'win32',
+    projectRoot: string,
+    manifestPath: string,
+): Promise<ProjectRegistrationScan> {
+    const groups = groupByRegistrationId(await readDirectoryBounded(operations, registrationsRoot));
+    const index = await readRegistrationIndex(operations, storeRoot);
+    await appendRegistrationIndex(
+        operations,
+        storeRoot,
+        await classifyUnindexed(operations, registrationsRoot, groups, index),
+    );
+    const pending = [
+        ...defaultRegistrationIds(pathStyle, projectRoot),
+        registrationIdFor(pathStyle, manifestPath),
+        ...indexedProjectIds(groups, index, registrationRootKeyFor(pathStyle, projectRoot)),
+    ];
     const portable = new Set<string>();
     const names: string[] = [];
-    function own(group: ReadonlyArray<string>): ReadonlyArray<string> {
-        const sorted = [...group].sort(compareCodePoints);
-        for (const name of sorted) {
-            const key = portableNameKey(name);
-            if (portable.has(key)) {
-                throw new LocalPackageStoreError(
-                    'STORE_REFERENCE_INVALID',
-                    'A portable registration-name collision requires repair',
-                );
-            }
-            portable.add(key);
-            names.push(name);
-        }
-        if (names.length > LOCAL_PACKAGE_STORE_LIMITS.maxRegistrations * 2) {
-            throw new LocalPackageStoreError(
-                'STORE_REFERENCE_INVALID',
-                'The store registration index exceeds its closed entry bound',
-            );
-        }
-        return sorted;
-    }
-    const pending = [...defaultRegistrationIds(pathStyle, projectRoot), registrationIdFor(pathStyle, manifestPath)];
-    for (const name of own(byOwner.get(`root:${rootKey}`) ?? [])) {
-        const entry = REGISTRATION_ROOT_ENTRY.exec(name);
-        if (entry === null) {
-            throw new LocalPackageStoreError('STORE_REFERENCE_INVALID', UNKNOWN_REGISTRATION_ENTRY);
-        }
-        pending.push(entry[2] as string);
-    }
     const visited = new Set<string>();
     const references: VerifiedProjectReference[] = [];
     const corrupt = new Set<string>();
@@ -1655,7 +1738,22 @@ async function scanProjectRegistrations(
             continue;
         }
         visited.add(registrationId);
-        for (const name of own(byOwner.get(`id:${registrationId}`) ?? [])) {
+        for (const name of [...(groups.get(registrationId) ?? [])].sort(compareCodePoints)) {
+            const key = portableNameKey(name);
+            if (portable.has(key)) {
+                throw new LocalPackageStoreError(
+                    'STORE_REFERENCE_INVALID',
+                    'A portable registration-name collision requires repair',
+                );
+            }
+            portable.add(key);
+            names.push(name);
+            if (names.length > LOCAL_PACKAGE_STORE_LIMITS.maxRegistrations * 2) {
+                throw new LocalPackageStoreError(
+                    'STORE_REFERENCE_INVALID',
+                    'The store registration index exceeds its closed entry bound',
+                );
+            }
             if (REGISTRATION_STAGE.test(name) || REGISTRATION_PRUNE.test(name)) {
                 busy.add(registrationId);
                 continue;
@@ -1689,71 +1787,6 @@ async function scanProjectRegistrations(
         registrationIds: [...visited].sort(compareCodePoints),
         names: names.sort(compareCodePoints),
     });
-}
-
-/** Creates one empty, read-only index entry, or accepts the one that is already there. */
-async function ensureRegistrationIndexEntry(
-    operations: StoreNodeOperations,
-    registrationsRoot: string,
-    name: string,
-): Promise<void> {
-    const path = join(registrationsRoot, name);
-    if ((await lstatOrNull(operations, path)) === null) {
-        await assertNoPortableSibling(operations, registrationsRoot, name, false, 'STORE_REFERENCE_INVALID');
-        try {
-            await operations.close(await operations.open(path, 'wx', 0o600));
-        } catch (error) {
-            if (errorCode(error) !== 'EEXIST') {
-                throw error;
-            }
-        }
-    }
-    await assertRegistrationIndexEntry(operations, path);
-    const stats = await operations.lstat(path, { bigint: true });
-    if (!modeMatches(operations, stats, 0o444)) {
-        await operations.chmod(path, 0o444);
-    }
-}
-
-/**
- * Makes the registration index complete once per store. A store written by an earlier release has no `index-v1`
- * marker and may hold registrations under a non-default manifest name without a root entry. This reads every
- * registration once (final, stage and prune quarantine), writes the missing root entries, and then the marker. It
- * skips what it cannot read: a corrupt file belongs to no provable root, and the store-wide status and prune still
- * refuse it. An interrupted migration has no marker yet and starts again; every write is idempotent.
- */
-async function ensureRegistrationIndex(operations: StoreNodeOperations, registrationsRoot: string): Promise<void> {
-    const markerPath = join(registrationsRoot, REGISTRATION_INDEX_MARKER);
-    if ((await lstatOrNull(operations, markerPath)) !== null) {
-        await assertRegistrationIndexEntry(operations, markerPath);
-        return;
-    }
-    const listing = (await readDirectoryBounded(operations, registrationsRoot)).sort(compareCodePoints);
-    for (const name of listing) {
-        const match = REGISTRATION_FINAL.exec(name) ?? REGISTRATION_STAGE.exec(name) ?? REGISTRATION_PRUNE.exec(name);
-        if (match === null) {
-            continue;
-        }
-        const reference = await readRegistration(
-            operations,
-            registrationsRoot,
-            name,
-            match[1] as string,
-            match[2] as string,
-        );
-        if (reference === null) {
-            continue;
-        }
-        const { marker } = reference;
-        if (!defaultRegistrationIds(marker.pathStyle, marker.projectRoot).includes(marker.registrationId)) {
-            await ensureRegistrationIndexEntry(
-                operations,
-                registrationsRoot,
-                rootEntryName(marker.pathStyle, marker.projectRoot, marker.registrationId),
-            );
-        }
-    }
-    await ensureRegistrationIndexEntry(operations, registrationsRoot, REGISTRATION_INDEX_MARKER);
 }
 
 function registrationHead(
@@ -1822,6 +1855,7 @@ function registrationHead(
 
 async function terminalRegistrationHead(
     operations: StoreNodeOperations,
+    storeRoot: string,
     registrationsRoot: string,
     pathStyle: 'posix' | 'win32',
     projectRoot: string,
@@ -1831,7 +1865,14 @@ async function terminalRegistrationHead(
     expectedIdentity?: FileIdentity,
     allowLinkCtimeDrift = false,
 ): Promise<VerifiedProjectReference> {
-    const scan = await scanProjectRegistrations(operations, registrationsRoot, pathStyle, projectRoot, manifestPath);
+    const scan = await scanProjectRegistrations(
+        operations,
+        storeRoot,
+        registrationsRoot,
+        pathStyle,
+        projectRoot,
+        manifestPath,
+    );
     if (scan.corruptRegistrationIds.length !== 0 || scan.busyRegistrationIds.length !== 0) {
         throw new LocalPackageStoreError(
             'STORE_REFERENCE_INVALID',
@@ -1863,26 +1904,42 @@ async function terminalRegistrationHead(
             'The current registration generation changed before refresh completion',
         );
     }
-    const expectedNames = scan.names;
-    const finalNames = projectRegistrationNames(
-        await readDirectoryBounded(operations, registrationsRoot),
-        registrationRootKeyFor(pathStyle, projectRoot),
-        scan.registrationIds,
+    // One listing serves the boundary comparison and the head's portable-name check. A generation of this root under
+    // an ID the scan did not include (a concurrent install with another manifest name) is in this listing, and the
+    // index, or a read of its file, maps it to this root.
+    const boundary = await readDirectoryBounded(operations, registrationsRoot);
+    const groups = groupByRegistrationId(boundary);
+    const index = await readRegistrationIndex(operations, storeRoot);
+    await appendRegistrationIndex(
+        operations,
+        storeRoot,
+        await classifyUnindexed(operations, registrationsRoot, groups, index),
     );
-    if (expectedNames.length !== finalNames.length || expectedNames.some((name, index) => name !== finalNames[index])) {
+    const scanned = new Set(scan.registrationIds);
+    const expectedNames = scan.names;
+    const finalNames = [...groups]
+        .filter(([registrationId]) => scanned.has(registrationId))
+        .flatMap(([, names]) => names)
+        .sort(compareCodePoints);
+    if (
+        indexedProjectIds(groups, index, registrationRootKeyFor(pathStyle, projectRoot)).some(
+            (registrationId) => !scanned.has(registrationId),
+        ) ||
+        expectedNames.length !== finalNames.length ||
+        expectedNames.some((name, index_) => name !== finalNames[index_])
+    ) {
         throw new LocalPackageStoreError(
             'STORE_REFERENCE_INVALID',
             'The registration index changed at the refresh boundary',
         );
     }
     try {
-        await assertNoPortableSibling(
-            operations,
-            registrationsRoot,
-            basename(head.path),
-            true,
-            'STORE_REFERENCE_INVALID',
-        );
+        const headName = basename(head.path);
+        const headKey = portableNameKey(headName);
+        const collisions = boundary.filter((name) => portableNameKey(name) === headKey);
+        if (collisions.length !== 1 || collisions[0] !== headName) {
+            throw new Error('registration head name');
+        }
         const final = await readFileVerified(
             operations,
             head.path,
@@ -2439,8 +2496,14 @@ async function refreshProjectReferencePromise(
     if (recoveredAdministration.active !== null || recoveredAdministration.stageNames.length > 0) {
         throw new LocalPackageStoreError('STORE_REFERENCE_BUSY', 'A store administration transaction remains active');
     }
-    await ensureRegistrationIndex(operations, registrationsRoot);
-    const scan = await scanProjectRegistrations(operations, registrationsRoot, pathStyle, projectReal, manifestReal);
+    const scan = await scanProjectRegistrations(
+        operations,
+        input.storeRoot,
+        registrationsRoot,
+        pathStyle,
+        projectReal,
+        manifestReal,
+    );
     if (scan.corruptRegistrationIds.length > 0 || scan.busyRegistrationIds.length > 0) {
         throw new LocalPackageStoreError(
             'STORE_REFERENCE_INVALID',
@@ -2456,6 +2519,7 @@ async function refreshProjectReferencePromise(
         await recheckDirectoryRoot(operations, registrationsRoot, registrationsSnapshot);
         const terminalHead = await terminalRegistrationHead(
             operations,
+            input.storeRoot,
             registrationsRoot,
             pathStyle,
             projectReal,
@@ -2504,13 +2568,10 @@ async function refreshProjectReferencePromise(
     await assertNoPortableSibling(operations, registrationsRoot, finalName, false, 'STORE_REPAIR_REQUIRED');
     await assertNoPortableSibling(operations, input.storeRoot, adminStageName, false, 'STORE_REPAIR_REQUIRED');
     await assertNoPortableSibling(operations, input.storeRoot, STORE_ADMIN_MARKER, false, 'STORE_REPAIR_REQUIRED');
-    if (!defaultRegistrationIds(pathStyle, projectReal).includes(registrationId)) {
-        // Before the stage exists, so no generation under this ID is ever visible without its root entry.
-        await ensureRegistrationIndexEntry(
-            operations,
-            registrationsRoot,
-            rootEntryName(pathStyle, projectReal, registrationId),
-        );
+    const rootKey = registrationRootKeyFor(pathStyle, projectReal);
+    if ((await readRegistrationIndex(operations, input.storeRoot)).get(registrationId)?.has(rootKey) !== true) {
+        // A cache entry, so other projects' installs need not read this generation to learn its root.
+        await appendRegistrationIndex(operations, input.storeRoot, [[registrationId, rootKey] as const]);
     }
     let stage: Awaited<ReturnType<typeof writeVerifiedFile>> | undefined;
     let adminStage: Awaited<ReturnType<typeof writeVerifiedFile>> | undefined;
@@ -2629,6 +2690,7 @@ async function refreshProjectReferencePromise(
         await recheckDirectoryRoot(operations, registrationsRoot, registrationsSnapshot);
         const terminalHead = await terminalRegistrationHead(
             operations,
+            input.storeRoot,
             registrationsRoot,
             pathStyle,
             projectReal,

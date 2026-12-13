@@ -2,8 +2,9 @@
 // Install time beside other projects' registrations. A project's install reads only the registrations that can be
 // its own (docs/store-registrations.md), so its time should not grow with the number of unrelated projects in the
 // store. This seeds a fresh store with 0 and then 2,000 registrations of other projects (`--unrelated 0,2000`),
-// installs one empty project in each, and prints the median wall time of a repeat install (the lock is unchanged:
-// a registration hit) and of an install after a manifest edit (a new registration generation).
+// installs one empty project in each, and prints the wall time of the first install (it reads each seeded registration
+// once, as a store an earlier release wrote needs), then the median of a repeat install (the lock is unchanged: a
+// registration hit) and of an install after a manifest edit (a new registration generation).
 //
 // Build first: `pnpm run build:runtime`. Then, from the repository root: `node bench/store-registrations/run.mjs`.
 
@@ -100,7 +101,8 @@ function measure(count) {
         const lock = parseLockfile(readFileSync(join(projectRoot, 'erden.lock')));
         seed(join(environment.XDG_DATA_HOME, 'erden', 'store', 'v1'), base, lock, count);
         const install = ['install', projectRoot, '--offline', '--json'];
-        erden(environment, base, install);
+        // The first install after seeding is the cold one: it learns the roots of registrations it has not seen.
+        const cold = erden(environment, base, install);
         const hit = [];
         const registered = [];
         for (let run = 0; run < runs; run += 1) {
@@ -108,14 +110,16 @@ function measure(count) {
             appendFileSync(join(projectRoot, 'erden.config.json'), '\n');
             registered.push(erden(environment, base, install));
         }
-        return { count, hit: median(hit), registered: median(registered) };
+        return { count, cold, hit: median(hit), registered: median(registered) };
     } finally {
         rmSync(base, { recursive: true, force: true });
     }
 }
 
-process.stdout.write('unrelated_registrations\tinstall_hit_p50_ms\tinstall_registered_p50_ms\n');
+process.stdout.write('unrelated_registrations\tfirst_install_ms\tinstall_hit_p50_ms\tinstall_registered_p50_ms\n');
 for (const count of counts) {
     const result = measure(count);
-    process.stdout.write(`${String(result.count)}\t${result.hit.toFixed(1)}\t${result.registered.toFixed(1)}\n`);
+    process.stdout.write(
+        `${String(result.count)}\t${result.cold.toFixed(1)}\t${result.hit.toFixed(1)}\t${result.registered.toFixed(1)}\n`,
+    );
 }

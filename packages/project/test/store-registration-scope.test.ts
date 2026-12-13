@@ -186,6 +186,12 @@ function maintenance(project: Fixture) {
     );
 }
 
+/** The registration index lines: a cache beside the store, never inside it. */
+async function readIndex(project: Fixture): Promise<ReadonlyArray<string>> {
+    const text = await fs.readFile(join(`${project.storeRoot}.registration-index`, 'roots-v1.txt'), 'utf8');
+    return text.split('\n').filter((line) => line.length > 0);
+}
+
 async function readMarker(registrationsRoot: string, registrationId: string, generationSha256: string) {
     return decodeStoreProjectReferenceMarker(
         await fs.readFile(join(registrationsRoot, `${registrationId}.${generationSha256}.json`)),
@@ -198,6 +204,12 @@ describe('per-project registration lookup', () => {
         const first = await Effect.runPromise(makeLocalPackageStore().refreshProjectReference(refreshInput(project)));
         expect(first.status).toBe('registered');
         const unrelated = await writeUnrelated(project, 1000);
+        // Registrations no index-aware CLI wrote (as an earlier release would) are read once, to learn their roots.
+        const classifying = recordingStore(project.registrationsRoot);
+        expect((await Effect.runPromise(classifying.store.refreshProjectReference(refreshInput(project)))).status).toBe(
+            'hit',
+        );
+        expect(classifying.opened.length).toBeGreaterThanOrEqual(1001);
         const { store, opened } = recordingStore(project.registrationsRoot);
 
         const hit = await Effect.runPromise(store.refreshProjectReference(refreshInput(project)));
@@ -213,8 +225,11 @@ describe('per-project registration lookup', () => {
         });
 
         expect(opened.length).toBeGreaterThan(0);
-        expect(opened.filter((name) => !name.includes(first.registrationId))).toEqual([]);
-        const unrelatedNames = new Set([...unrelated.names, unrelated.corruptName, unrelated.stageName]);
+        expect(opened.filter((name) => !name.includes(first.registrationId) && name !== unrelated.corruptName)).toEqual(
+            [],
+        );
+        // The corrupt file proves no root, so each lookup tries it again; nothing else of another project is opened.
+        const unrelatedNames = new Set([...unrelated.names, unrelated.stageName]);
         expect(opened.filter((name) => unrelatedNames.has(name))).toEqual([]);
     }, 60_000);
 
@@ -268,15 +283,17 @@ describe('per-project registration lookup', () => {
         });
     });
 
-    it('follows the head registered under another manifest name through its root entry', async () => {
+    it('follows the head registered under another manifest name through the index', async () => {
         const project = await fixture('erden-store-scope-renamed-');
         await fs.copyFile(join(project.projectRoot, 'erden.config.json'), join(project.projectRoot, 'custom.json'));
         const store = makeLocalPackageStore();
         const custom = await Effect.runPromise(store.refreshProjectReference(refreshInput(project, 'custom.json')));
         expect(custom.status).toBe('registered');
-        const rootEntry = `root-${registrationRootKeyFor(PATH_STYLE, project.projectRoot)}.${custom.registrationId}`;
-        expect((await fs.readdir(project.registrationsRoot)).sort()).toEqual(
-            ['index-v1', rootEntry, `${custom.registrationId}.${custom.generationSha256}.json`].sort(),
+        expect(await fs.readdir(project.registrationsRoot)).toEqual([
+            `${custom.registrationId}.${custom.generationSha256}.json`,
+        ]);
+        expect(await readIndex(project)).toContain(
+            `${custom.registrationId} ${registrationRootKeyFor(PATH_STYLE, project.projectRoot)}`,
         );
         await writeUnrelated(project, 2);
 
@@ -297,7 +314,7 @@ describe('per-project registration lookup', () => {
         );
     });
 
-    it('indexes a store written by an earlier release once, so a renamed manifest keeps one history', async () => {
+    it('learns the roots of the registrations of an earlier release, so a renamed manifest keeps one history', async () => {
         const project = await fixture('erden-store-scope-migration-');
         await writeUnrelated(project, 5);
         const legacyDefault = referenceMarker(project, project.projectRoot, 'erden.config.json');
@@ -322,13 +339,13 @@ describe('per-project registration lookup', () => {
                 generationSha256: storeProjectReferenceGenerationSha256(legacyCustom),
             },
         });
-        const names = await fs.readdir(project.registrationsRoot);
-        expect(names).toContain('index-v1');
-        expect(names.filter((name) => name.startsWith('root-')).sort()).toEqual(
-            [
-                `root-${registrationRootKeyFor(PATH_STYLE, project.projectRoot)}.${legacyCustom.registrationId}`,
-                `root-${registrationRootKeyFor(PATH_STYLE, join(project.root, 'other'))}.${otherCustom.registrationId}`,
-            ].sort(),
+        expect((await fs.readdir(project.registrationsRoot)).every((name) => name.endsWith('.json'))).toBe(true);
+        const index = await readIndex(project);
+        expect(index).toContain(
+            `${legacyCustom.registrationId} ${registrationRootKeyFor(PATH_STYLE, project.projectRoot)}`,
+        );
+        expect(index).toContain(
+            `${otherCustom.registrationId} ${registrationRootKeyFor(PATH_STYLE, join(project.root, 'other'))}`,
         );
     });
 
