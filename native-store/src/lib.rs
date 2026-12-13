@@ -6,6 +6,7 @@
 //! TypeScript by `scripts/capture-goldens.mjs`; `scripts/differential-fs.mjs` drives both implementations on the same
 //! fixture stores and projects.
 
+pub mod commit;
 pub mod contracts;
 pub mod dependencies;
 pub mod js;

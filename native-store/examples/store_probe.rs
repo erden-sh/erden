@@ -3,6 +3,7 @@
 
 use std::io::Read;
 
+use erden_store::commit::Committed;
 use erden_store::contracts::lock::LockToolchain;
 use erden_store::store::StoreError;
 use erden_store::store::error::Cause;
@@ -10,6 +11,9 @@ use erden_store::store::fsops::Ops;
 use erden_store::store::marker::StoreProjectReferenceMarker;
 use erden_store::store::object::inspect_store_index;
 use serde_json::{Value, json};
+
+/// The probe drives each operation the differential asks for: it has no hand-off to decide.
+const COMMITTED: Committed = Committed::after_decision();
 
 fn error(error: &StoreError) -> Value {
     json!({ "error": { "code": error.code.as_str(), "message": error.message, "causes": causes(&error.causes) } })
@@ -329,6 +333,7 @@ fn main() {
             }
         }
         "inspectPackage" => match erden_store::store::txn::inspect_package(
+            &COMMITTED,
             &ops,
             str_of(&request, "storeRoot"),
             str_of(&request, "archiveSha256"),
@@ -338,6 +343,7 @@ fn main() {
             Err(failure) => error(&failure),
         },
         "verifyLockAvailability" => match erden_store::store::txn::verify_lock_availability(
+            &COMMITTED,
             &ops,
             str_of(&request, "storeRoot"),
             &lock_of(&request),
@@ -534,9 +540,9 @@ fn main() {
         "storeStatus" | "storePrune" => {
             use erden_store::project_dependency_state::NodeStateInspector;
             use erden_store::store_maintenance::{
-                StoreMaintenanceRuntime, encode_store_prune_report, encode_store_status_report,
-                render_store_maintenance_error, render_store_prune_report,
-                render_store_status_report, store_prune, store_status,
+                PruneMode, StoreMaintenanceRuntime, encode_store_prune_report,
+                encode_store_status_report, render_store_maintenance_error,
+                render_store_prune_report, render_store_status_report, store_prune, store_status,
             };
             let store_root = request["storeRoot"].as_str().expect("storeRoot").to_owned();
             let toolchain = toolchain_of(&request);
@@ -577,7 +583,11 @@ fn main() {
                 match store_prune(
                     &states,
                     &mut runtime,
-                    request["dryRun"].as_bool().unwrap_or(false),
+                    if request["dryRun"].as_bool().unwrap_or(false) {
+                        PruneMode::DryRun
+                    } else {
+                        PruneMode::Prune(&COMMITTED)
+                    },
                 ) {
                     Ok(report) => json!({ "ok": {
                         "json": encode_store_prune_report(&report),
@@ -644,17 +654,20 @@ fn main() {
                 .and_then(Value::as_str)
                 .map(str::to_owned);
             let outcome = if op == "recoverDependencyState" {
-                recover_project_dependency_state(&RecoverStateInput {
-                    from,
-                    explicit_path,
-                    project_root: request
-                        .get("projectRoot")
-                        .and_then(Value::as_str)
-                        .map(str::to_owned),
-                    cwd,
-                    toolchain: toolchain_of(&request),
-                    tools_version: None,
-                })
+                recover_project_dependency_state(
+                    &COMMITTED,
+                    &RecoverStateInput {
+                        from,
+                        explicit_path,
+                        project_root: request
+                            .get("projectRoot")
+                            .and_then(Value::as_str)
+                            .map(str::to_owned),
+                        cwd,
+                        toolchain: toolchain_of(&request),
+                        tools_version: None,
+                    },
+                )
                 .map(|state| state_summary(&state))
             } else {
                 inspect_project_dependency_state(&InspectStateInput {
@@ -687,6 +700,7 @@ fn main() {
                     };
                     let token = request["token"].as_str().expect("token").to_owned();
                     write_project_dependency_state(
+                        &COMMITTED,
                         &WriteStateInput {
                             revision: &inspection.revision,
                             manifest,
@@ -901,7 +915,7 @@ fn install_environment(request: &Value) -> Value {
                 offline: request["offline"].as_bool().unwrap_or(false),
                 frozen_lockfile: request["frozenLockfile"].as_bool().unwrap_or(false),
             };
-            match install_project(&options, &registry, &mut runtime) {
+            match install_project(&COMMITTED, &options, &registry, &mut runtime) {
                 Ok(report) => {
                     json!({ "ok": { "json": encode_install_report(&report), "text": render_install_report(&report) } })
                 }
@@ -914,7 +928,12 @@ fn install_environment(request: &Value) -> Value {
             }
         }
         "updateDependencies" => {
-            match update_project_dependencies(&dependency_options, &registry, &mut runtime) {
+            match update_project_dependencies(
+                &COMMITTED,
+                &dependency_options,
+                &registry,
+                &mut runtime,
+            ) {
                 Ok(report) => {
                     json!({ "ok": { "json": encode_update_report(&report), "text": render_update_report(&report) } })
                 }
@@ -928,9 +947,9 @@ fn install_environment(request: &Value) -> Value {
         }
         op => {
             let result = if op == "addDependency" {
-                add_project_dependency(&dependency_options, &registry, &mut runtime)
+                add_project_dependency(&COMMITTED, &dependency_options, &registry, &mut runtime)
             } else {
-                remove_project_dependency(&dependency_options, &registry, &mut runtime)
+                remove_project_dependency(&COMMITTED, &dependency_options, &registry, &mut runtime)
             };
             match result {
                 Ok(report) => {

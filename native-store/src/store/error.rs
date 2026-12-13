@@ -129,6 +129,55 @@ impl<T> Syscall<T> for std::io::Result<T> {
     }
 }
 
+/// A file's descriptor operations, each failing with the system call Node.js names in its message ([`Syscall`]). The
+/// store uses these instead of the standard methods, which native-store's clippy.toml disallows: an untagged failure
+/// would lose Node.js's message.
+#[cfg(unix)]
+pub trait Descriptor {
+    /// `filehandle.sync()`.
+    fn fsync(&self) -> std::io::Result<()>;
+    /// `filehandle.chmod(mode)`.
+    fn fchmod(&self, mode: u32) -> std::io::Result<()>;
+    /// `filehandle.stat()`.
+    fn fstat(&self) -> std::io::Result<std::fs::Metadata>;
+    /// One `filehandle.read()` into `buffer`.
+    fn read_some(&self, buffer: &mut [u8]) -> std::io::Result<usize>;
+    /// One `filehandle.write()` of `bytes`.
+    fn write_some(&self, bytes: &[u8]) -> std::io::Result<usize>;
+    /// `filehandle.write()` until every byte of `bytes` is written.
+    fn write_every(&self, bytes: &[u8]) -> std::io::Result<()>;
+}
+
+#[cfg(unix)]
+#[allow(clippy::disallowed_methods)]
+impl Descriptor for std::fs::File {
+    fn fsync(&self) -> std::io::Result<()> {
+        self.sync_all().syscall("fsync")
+    }
+
+    fn fchmod(&self, mode: u32) -> std::io::Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+        self.set_permissions(std::fs::Permissions::from_mode(mode))
+            .syscall("fchmod")
+    }
+
+    fn fstat(&self) -> std::io::Result<std::fs::Metadata> {
+        self.metadata().syscall("fstat")
+    }
+
+    fn read_some(&self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        std::io::Read::read(&mut &*self, buffer).syscall("read")
+    }
+
+    fn write_some(&self, bytes: &[u8]) -> std::io::Result<usize> {
+        std::io::Write::write(&mut &*self, bytes).syscall("write")
+    }
+
+    fn write_every(&self, bytes: &[u8]) -> std::io::Result<()> {
+        std::io::Write::write_all(&mut &*self, bytes).syscall("write")
+    }
+}
+
 /// libuv's name and description of a Linux errno (`util.getSystemErrorMap()`, src/store/system_errors.rs).
 #[cfg(unix)]
 fn system_error(errno: i32) -> (&'static str, &'static str) {

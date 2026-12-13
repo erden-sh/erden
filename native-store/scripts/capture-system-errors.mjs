@@ -56,8 +56,11 @@ async function message(operation) {
 async function probes() {
     const readOnly = await promises.open('/dev/null', 'r');
     const writeOnly = await promises.open('/dev/null', 'w');
+    const full = await promises.open('/dev/full', 'w');
     try {
         return {
+            // A device with no space left.
+            enospc: await message(() => full.write(Buffer.from('x'))),
             // A descriptor that does not support synchronization.
             fsync: await message(() => readOnly.sync()),
             // A descriptor not open for writing, and one not open for reading.
@@ -67,6 +70,7 @@ async function probes() {
     } finally {
         await readOnly.close();
         await writeOnly.close();
+        await full.close();
     }
 }
 

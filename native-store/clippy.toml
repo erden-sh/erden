@@ -1,0 +1,14 @@
+# A failed descriptor operation must carry the system call Node.js names in its message: the store calls them through
+# `store::error::Descriptor`, never directly (src/store/error.rs).
+disallowed-methods = [
+    { path = "std::fs::File::sync_all", reason = "use Descriptor::fsync, which tags the syscall" },
+    { path = "std::fs::File::sync_data", reason = "use Descriptor::fsync, which tags the syscall" },
+    { path = "std::fs::File::set_permissions", reason = "use Descriptor::fchmod, which tags the syscall" },
+    { path = "std::fs::File::metadata", reason = "use Descriptor::fstat, which tags the syscall" },
+    { path = "std::fs::File::set_len", reason = "add a tagged Descriptor method" },
+    { path = "std::io::Read::read", reason = "use Descriptor::read_some, which tags the syscall" },
+    { path = "std::io::Read::read_exact", reason = "use Descriptor::read_some, which tags the syscall" },
+    { path = "std::io::Read::read_to_end", reason = "use Descriptor::read_some, which tags the syscall" },
+    { path = "std::io::Write::write", reason = "use Descriptor::write_some, which tags the syscall" },
+    { path = "std::io::Write::write_all", reason = "use Descriptor::write_every, which tags the syscall" },
+]

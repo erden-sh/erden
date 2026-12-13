@@ -1,10 +1,9 @@
 //! `pruneStore` (store/operation.ts): plan, publish the administration marker, quarantine and delete, and resume an
 //! interrupted prune from its marker. Each step re-proves the filesystem against the authenticated plan.
 
-use crate::store::error::Syscall;
+use crate::store::error::Descriptor;
 use std::collections::{BTreeSet, HashMap};
 use std::fs::OpenOptions;
-use std::io::Write;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 
 use super::admin::{
@@ -286,20 +285,17 @@ pub fn write_verified_file(
     assert_no_portable_sibling(&parent, &name, false, StoreErrorCode::StoreRepairRequired)?;
     let mut created: Option<Identity> = None;
     let attempt = (|| -> Outcome<(String, Identity)> {
-        let mut file = OpenOptions::new()
+        let file = OpenOptions::new()
             .write(true)
             .create_new(true)
             .mode(0o600)
             .open(path)?;
-        created = Some(identity(&file.metadata().syscall("fstat")?)?);
-        file.write_all(bytes).syscall("write")?;
-        file.sync_all().syscall("fsync")?;
+        created = Some(identity(&file.fstat()?)?);
+        file.write_every(bytes)?;
+        file.fsync()?;
         recheck_directory_root(&parent, &parent_snapshot)?;
         // Through the handle: a path-based chmod would follow a symlink swapped in for the file.
-        file.set_permissions(
-            <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(mode),
-        )
-        .syscall("fchmod")?;
+        file.fchmod(mode)?;
         drop(file);
         recheck_directory_root(&parent, &parent_snapshot)?;
         let read = read_file_verified(

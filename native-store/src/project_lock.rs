@@ -1,9 +1,9 @@
 //! packages/project/src/project-lock: reading the project's `erden.lock` with the root, residue and identity checks
 //! of `ProjectLockService.inspect`.
 
-use crate::store::error::Syscall;
+use crate::store::error::Descriptor;
 use std::fs::{File, Metadata};
-use std::io::{self, Read};
+use std::io;
 use std::os::unix::fs::MetadataExt;
 
 use crate::contracts::lock::consistency::{
@@ -386,8 +386,8 @@ pub fn read_handle(path: &str, maximum: u64) -> LockOutcome<AuthenticatedFile> {
             "erden.lock exceeds the closed byte bound",
         ));
     }
-    let mut file = File::open(path)?;
-    let opened = file.metadata().syscall("fstat")?;
+    let file = File::open(path)?;
+    let opened = file.fstat()?;
     if !same_identity(&expected, &opened) || opened.size() > maximum {
         return Err(coded(
             ProjectLockErrorCode::Invalid,
@@ -397,7 +397,7 @@ pub fn read_handle(path: &str, maximum: u64) -> LockOutcome<AuthenticatedFile> {
     let mut bytes = vec![0u8; opened.size() as usize];
     let mut offset = 0;
     while offset < bytes.len() {
-        let read = file.read(&mut bytes[offset..]).syscall("read")?;
+        let read = file.read_some(&mut bytes[offset..])?;
         if read == 0 {
             return Err(coded(
                 ProjectLockErrorCode::IoFailure,
@@ -406,7 +406,7 @@ pub fn read_handle(path: &str, maximum: u64) -> LockOutcome<AuthenticatedFile> {
         }
         offset += read;
     }
-    let after_handle = identity(&file.metadata().syscall("fstat")?)?;
+    let after_handle = identity(&file.fstat()?)?;
     let after_path = identity(&lstat(path)?)?;
     if expected != after_handle || expected != after_path {
         return Err(coded(
@@ -617,7 +617,6 @@ fn remove_created_file(path: &str, created: &LockIdentity, expected_prefix: &[u8
 
 /// `writeHandle`.
 fn write_handle(path: &str, bytes: &[u8]) -> LockOutcome<AuthenticatedFile> {
-    use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
     let mut file = match std::fs::OpenOptions::new()
         .write(true)
@@ -639,7 +638,7 @@ fn write_handle(path: &str, bytes: &[u8]) -> LockOutcome<AuthenticatedFile> {
     let mut written_bytes = 0usize;
     let mut handle = Some(&mut file);
     let mut body = || -> LockOutcome<AuthenticatedFile> {
-        let opened = handle.as_ref().expect("open").metadata()?;
+        let opened = handle.as_ref().expect("open").fstat()?;
         if !opened.is_file() {
             return Err(coded_err(
                 ProjectLockErrorCode::IoFailure,
@@ -650,7 +649,10 @@ fn write_handle(path: &str, bytes: &[u8]) -> LockOutcome<AuthenticatedFile> {
         created = Some(created_identity);
         let mut offset = 0;
         while offset < bytes.len() {
-            let wrote = handle.as_mut().expect("open").write(&bytes[offset..])?;
+            let wrote = handle
+                .as_mut()
+                .expect("open")
+                .write_some(&bytes[offset..])?;
             if wrote == 0 {
                 return Err(coded_err(
                     ProjectLockErrorCode::IoFailure,
@@ -661,13 +663,11 @@ fn write_handle(path: &str, bytes: &[u8]) -> LockOutcome<AuthenticatedFile> {
             written_bytes = offset;
         }
         let stage = handle.take().expect("open");
-        stage.sync_all().syscall("fsync")?;
+        stage.fsync()?;
         #[cfg(test)]
         tests::after_stage_sync(path);
         // Through the handle: a path-based chmod would follow a symlink swapped in for the stage.
-        stage
-            .set_permissions(std::os::unix::fs::PermissionsExt::from_mode(0o644))
-            .syscall("fchmod")?;
+        stage.fchmod(0o644)?;
         let written = read_handle(path, bytes.len() as u64)?;
         if created_identity.dev != written.identity.dev
             || created_identity.ino != written.identity.ino

@@ -2,11 +2,11 @@
 //! reads and closures. Each keeps the TypeScript's checks and their order, since which check fails first decides the
 //! error a caller reports.
 
-use crate::store::error::Syscall;
+use crate::store::error::Descriptor;
 use std::collections::HashMap;
 use std::fs::{self, File, Metadata};
-use std::io::{self, Read};
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::io;
+use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
 use super::error::{Cause, StoreError, StoreErrorCode};
@@ -233,12 +233,10 @@ pub fn chmod_owned(path: &str, mode: u32, expected: &Identity) -> Outcome<()> {
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
         .open(path)?;
-    if !same_identity(expected, &handle.metadata().syscall("fstat")?) {
+    if !same_identity(expected, &handle.fstat()?) {
         return plain("an owned entry changed before its mode was set");
     }
-    handle
-        .set_permissions(fs::Permissions::from_mode(mode))
-        .syscall("fchmod")?;
+    handle.fchmod(mode)?;
     Ok(())
 }
 
@@ -454,7 +452,7 @@ fn read_handle_bytes(
     expected_size: Option<u64>,
     maximum: u64,
 ) -> Outcome<VerifiedRead> {
-    let before = file.metadata().syscall("fstat")?;
+    let before = file.fstat()?;
     if !before.is_file() {
         return plain("not file");
     }
@@ -466,13 +464,13 @@ fn read_handle_bytes(
     let mut offset = 0usize;
     while offset < bytes.len() {
         let end = (offset + 65536).min(bytes.len());
-        let read = file.read(&mut bytes[offset..end]).syscall("read")?;
+        let read = file.read_some(&mut bytes[offset..end])?;
         if read == 0 {
             return plain("short read");
         }
         offset += read;
     }
-    let after = file.metadata().syscall("fstat")?;
+    let after = file.fstat()?;
     let captured = identity(&before)?;
     if !same_identity(&captured, &after)
         || before.size() != after.size()
@@ -504,7 +502,7 @@ pub fn read_file_verified(
         return plain("file path identity or size");
     }
     let mut file = File::open(Path::new(path))?;
-    let opened = file.metadata().syscall("fstat")?;
+    let opened = file.fstat()?;
     let before_identity = identity(&before)?;
     if !same_identity(&before_identity, &opened) {
         return plain("opened a different file");

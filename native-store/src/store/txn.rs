@@ -10,6 +10,7 @@ use super::fsops::*;
 use super::marker::StoreObjectMarker;
 use super::object::{VerifiedObject, assert_absolute_root, verify_object_at};
 use super::prune::{reclaim_stale_object_stages, scan_admin};
+use crate::commit::Committed;
 use crate::contracts::lock::{LockfileV1, decode_lockfile_value};
 use crate::js::{compare_utf16, is_sha256_hex};
 
@@ -267,13 +268,26 @@ pub fn assert_store_administration_idle(store_root: &str) -> Outcome<()> {
 // ---------------------------------------------------------------------------------------------------------------
 // Object inspection
 
-/// `hasObjectTransactionResidue`: reclaims the digest's stale stages, then reports any stage or backup left.
+/// Whether an object inspection may reclaim the stale stages it finds (the TypeScript always does), or only reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reclaim {
+    /// `hasObjectTransactionResidue`: a stage older than ten minutes is deleted first.
+    Stale,
+    /// Nothing is written: every stage or backup, stale or not, counts as residue (busy, where the object is missing).
+    Never,
+}
+
+/// `hasObjectTransactionResidue`: reclaims the digest's stale stages (with [`Reclaim::Stale`]), then reports any stage
+/// or backup left.
 pub fn has_object_transaction_residue(
     objects_root: &str,
     archive_sha256: &str,
     now_ms: i128,
+    reclaim: Reclaim,
 ) -> Outcome<bool> {
-    reclaim_stale_object_stages(objects_root, Some(archive_sha256), now_ms)?;
+    if reclaim == Reclaim::Stale {
+        reclaim_stale_object_stages(objects_root, Some(archive_sha256), now_ms)?;
+    }
     let exact_stage = format!(".{archive_sha256}.stage-");
     let exact_backup = format!(".{archive_sha256}.backup-");
     let folded_stage = portable_name_key(&exact_stage);
@@ -335,6 +349,7 @@ pub fn inspect_object(
     store_root: &str,
     archive_sha256: &str,
     now_ms: i128,
+    reclaim: Reclaim,
 ) -> Outcome<(PackageInspection, Option<VerifiedObject>)> {
     if !is_sha256_hex(archive_sha256) {
         return Err(store_fail(
@@ -369,7 +384,7 @@ pub fn inspect_object(
         StoreErrorCode::StoreRootUnavailable,
         Some(0o700),
     )?;
-    let busy = has_object_transaction_residue(&objects, archive_sha256, now_ms)?;
+    let busy = has_object_transaction_residue(&objects, archive_sha256, now_ms, reclaim)?;
     let finish = |exact_object_exists: bool| -> Outcome<()> {
         assert_no_portable_sibling(
             &objects,
@@ -415,8 +430,10 @@ pub fn inspect_object(
     }
 }
 
-/// `inspectPackage`. `now_ms` is the clock the stale-stage reclamation reads.
+/// `inspectPackage`. `now_ms` is the clock the stale-stage reclamation reads; reclaiming deletes, so it takes the
+/// commit token.
 pub fn inspect_package(
+    _committed: &Committed,
     ops: &Ops,
     store_root: &str,
     archive_sha256: &str,
@@ -433,7 +450,8 @@ pub fn inspect_package(
                 Some(0o700),
             )?),
         };
-        let (inspection, _) = inspect_object(ops, &store_root, archive_sha256, now_ms)?;
+        let (inspection, _) =
+            inspect_object(ops, &store_root, archive_sha256, now_ms, Reclaim::Stale)?;
         if let Some(snapshot) = &snapshot {
             recheck_directory_root(&store_root, snapshot)?;
         }
@@ -460,6 +478,7 @@ pub(crate) fn availability(
     store_root: &str,
     lock: &LockfileV1,
     now_ms: i128,
+    reclaim: Reclaim,
 ) -> Outcome<(LockAvailability, HashMap<String, StoreObjectMarker>)> {
     let root_meta = lstat_or_null(store_root)?;
     let store_snapshot = match root_meta {
@@ -498,7 +517,7 @@ pub(crate) fn availability(
         .collect();
     digests.sort_by(|left, right| compare_utf16(left, right));
     for digest in &digests {
-        let (inspection, object) = inspect_object(ops, store_root, digest, now_ms)?;
+        let (inspection, object) = inspect_object(ops, store_root, digest, now_ms, reclaim)?;
         match inspection.status {
             "missing" => missing.push(digest.clone()),
             "busy" => busy.push(digest.clone()),
@@ -562,16 +581,38 @@ pub(crate) fn decode_lock(lock: &LockfileV1) -> Outcome<LockfileV1> {
     decode_lockfile_value(lock.clone()).map_err(|_| Fail::Plain("lock decode"))
 }
 
-/// `verifyLockAvailability`. `now_ms` is the clock the stale-stage reclamation reads.
+/// `verifyLockAvailability`. `now_ms` is the clock the stale-stage reclamation reads; reclaiming deletes, so it takes
+/// the commit token.
 pub fn verify_lock_availability(
+    _committed: &Committed,
     ops: &Ops,
     store_root: &str,
     lock: &LockfileV1,
     now_ms: i128,
 ) -> Result<LockAvailability, StoreError> {
+    lock_availability(ops, store_root, lock, now_ms, Reclaim::Stale)
+}
+
+/// `verifyLockAvailability` without writing anything: a stale stage is not reclaimed. A residue counts only where its
+/// object is missing, and the lock is unavailable then either way, so the answer is [`verify_lock_availability`]'s.
+pub fn inspect_lock_availability(
+    ops: &Ops,
+    store_root: &str,
+    lock: &LockfileV1,
+) -> Result<LockAvailability, StoreError> {
+    lock_availability(ops, store_root, lock, 0, Reclaim::Never)
+}
+
+fn lock_availability(
+    ops: &Ops,
+    store_root: &str,
+    lock: &LockfileV1,
+    now_ms: i128,
+    reclaim: Reclaim,
+) -> Result<LockAvailability, StoreError> {
     let lock = decode_lock(lock).map_err(Fail::into_store_error)?;
     let store_root = assert_absolute_root(store_root, "The store root")?;
-    availability(ops, &store_root, &lock, now_ms)
+    availability(ops, &store_root, &lock, now_ms, reclaim)
         .map(|(availability, _)| availability)
         .map_err(Fail::into_store_error)
 }

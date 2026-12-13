@@ -2,7 +2,7 @@
 //! `erden.lock` together under an active transaction marker, and `recover` finishes or rolls back a transaction a
 //! crash left behind.
 
-use crate::store::error::Syscall;
+use crate::store::error::Descriptor;
 use sha2::{Digest, Sha256};
 
 use super::*;
@@ -406,8 +406,7 @@ impl Place<'_> {
         maximum: u64,
         kind: DocumentKind,
     ) -> StateOutcome<StateFile> {
-        use std::io::Write;
-        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        use std::os::unix::fs::OpenOptionsExt;
         let path = join(self.root, name);
         recheck_root(self.snapshot)?;
         if assert_canonical_entry(self.root, name, false)? {
@@ -416,7 +415,7 @@ impl Place<'_> {
                 "A dependency transaction reservation already exists",
             ));
         }
-        let mut file = match std::fs::OpenOptions::new()
+        let file = match std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
             .mode(0o600)
@@ -437,7 +436,7 @@ impl Place<'_> {
         let mut created: Option<LockIdentity> = None;
         let mut written_bytes = 0usize;
         let result = (|| -> StateOutcome<StateFile> {
-            let opened = file.metadata().syscall("fstat")?;
+            let opened = file.fstat()?;
             if !opened.is_file() {
                 return Err(StateFail::Other(None));
             }
@@ -445,20 +444,19 @@ impl Place<'_> {
             created = Some(created_identity);
             let mut offset = 0;
             while offset < bytes.len() {
-                let wrote = file.write(&bytes[offset..])?;
+                let wrote = file.write_some(&bytes[offset..])?;
                 if wrote == 0 {
                     return Err(StateFail::Other(None));
                 }
                 offset += wrote;
                 written_bytes = offset;
             }
-            file.sync_all().syscall("fsync")?;
+            file.fsync()?;
             #[cfg(test)]
             tests::after_stage_sync(&path);
             recheck_root(self.snapshot)?;
             // Through the handle: a path-based chmod would follow a symlink swapped in for the stage.
-            file.set_permissions(std::fs::Permissions::from_mode(final_mode))
-                .syscall("fchmod")?;
+            file.fchmod(final_mode)?;
             recheck_root(self.snapshot)?;
             let written = read_file(&path, maximum, kind)?;
             if written.identity.dev != created_identity.dev
@@ -1033,6 +1031,7 @@ fn verify_restored_revision(revision: &StateRevision) -> StateOutcome<()> {
 
 /// `ProjectDependencyStateService.write`; `token` is the filesystem port's transaction-token source.
 pub fn write_project_dependency_state(
+    _committed: &crate::commit::Committed,
     input: &WriteStateInput<'_>,
     token: &mut dyn FnMut() -> String,
 ) -> Result<StateWriteResult, StateError> {
@@ -1403,6 +1402,7 @@ fn locate_recovery_root(
 
 /// `ProjectDependencyStateService.recover`.
 pub fn recover_project_dependency_state(
+    _committed: &crate::commit::Committed,
     input: &RecoverStateInput,
 ) -> Result<StateInspection, StateError> {
     recover(input).map_err(StateFail::into_error)
@@ -1624,6 +1624,7 @@ pub(crate) mod tests {
             std::os::unix::fs::symlink(&target, path).expect("symlink");
         })));
         let result = write_project_dependency_state(
+            &crate::commit::Committed::after_decision(),
             &WriteStateInput {
                 revision: &state.revision,
                 manifest: ManifestWrite::Preserve,

@@ -6,7 +6,7 @@
 //! `ioctl(FICLONE)` on Linux and unsupported elsewhere (Node uses `clonefile` on macOS), so clone counts can differ on
 //! macOS; on Linux they agree, and on a filesystem without reflinks (ext4) both fall through to hardlinks.
 
-use crate::store::error::Syscall;
+use crate::store::error::Descriptor;
 use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
@@ -109,7 +109,9 @@ fn hardlink_unsupported(error: &io::Error) -> bool {
 }
 
 /// libuv's `uv_fs_copyfile` with `COPYFILE_EXCL` (and `COPYFILE_FICLONE_FORCE` when `clone`): the destination is
-/// created exclusively with the source's mode and unlinked again when the copy fails.
+/// created exclusively with the source's mode and unlinked again when the copy fails. Node.js reports any failure in
+/// it as `copyfile` with both paths, which `causesBelow` blanks, so its descriptor operations are not tagged.
+#[allow(clippy::disallowed_methods)]
 fn copy_file(source: &str, destination: &str, clone: bool) -> io::Result<()> {
     let input = File::open(source)?;
     let mode = input.metadata()?.mode() & 0o7777;
@@ -119,9 +121,7 @@ fn copy_file(source: &str, destination: &str, clone: bool) -> io::Result<()> {
         .mode(mode)
         .open(destination)?;
     let copied = (|| -> io::Result<()> {
-        output
-            .set_permissions(fs::Permissions::from_mode(mode))
-            .syscall("fchmod")?;
+        output.set_permissions(fs::Permissions::from_mode(mode))?;
         if clone {
             clone_into(&input, &output)
         } else {
@@ -542,7 +542,7 @@ fn run(
     if lstat_or_null(store_root)?.is_some() {
         assert_store_administration_idle(store_root)?;
     }
-    let (available, objects) = availability(ops, store_root, lock, effects.now_ms)?;
+    let (available, objects) = availability(ops, store_root, lock, effects.now_ms, Reclaim::Stale)?;
     if available.status != "available" {
         if !available.busy.is_empty() {
             return Err(store_fail(
@@ -678,21 +678,18 @@ fn run(
             INSTALL_DIRECTORY_MODE,
         )?;
         let marker_path = join(&stage_root, INSTALL_MARKER);
-        let mut handle = OpenOptions::new()
+        let handle = OpenOptions::new()
             .write(true)
             .create_new(true)
             .mode(0o600)
             .open(&marker_path)?;
-        owned.entries.insert(
-            INSTALL_MARKER.to_owned(),
-            identity(&handle.metadata().syscall("fstat")?)?,
-        );
-        io::Write::write_all(&mut handle, &encode_install_marker(&marker)?).syscall("write")?;
-        handle.sync_all().syscall("fsync")?;
+        owned
+            .entries
+            .insert(INSTALL_MARKER.to_owned(), identity(&handle.fstat()?)?);
+        handle.write_every(&encode_install_marker(&marker)?)?;
+        handle.fsync()?;
         // Through the handle: a path-based chmod would follow a symlink swapped in for the marker.
-        handle
-            .set_permissions(fs::Permissions::from_mode(0o444))
-            .syscall("fchmod")?;
+        handle.fchmod(0o444)?;
         drop(handle);
         chmod_owned(&stage_root, INSTALL_DIRECTORY_MODE, &owned.root)?;
         recheck_directory_root(project_root, &project_snapshot)?;

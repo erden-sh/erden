@@ -4,6 +4,7 @@
 
 use sha2::{Digest, Sha256};
 
+use crate::commit::Committed;
 use crate::contracts::lock::consistency::make_empty_lockfile;
 use crate::contracts::lock::{LockToolchain, LockfileV1, serialize_lockfile_bytes};
 use crate::contracts::manifest::rules::MANIFEST_FILENAMES;
@@ -450,6 +451,7 @@ pub struct InstallRegistry<'a> {
 
 /// `InstallProjectService.install`.
 pub fn install_project(
+    committed: &Committed,
     options: &InstallOptions,
     registry: &InstallRegistry<'_>,
     runtime: &mut InstallRuntime<'_>,
@@ -470,14 +472,17 @@ pub fn install_project(
     let mut state = match inspect_project_dependency_state(&selection) {
         Ok(state) => state,
         Err(cause) if cause.code == StateErrorCode::TransactionPresent => {
-            recover_project_dependency_state(&RecoverStateInput {
-                from: selection.from.clone(),
-                explicit_path: selection.explicit_path.clone(),
-                project_root: None,
-                cwd: selection.cwd.clone(),
-                toolchain: toolchain.clone(),
-                tools_version: selection.tools_version.clone(),
-            })
+            recover_project_dependency_state(
+                committed,
+                &RecoverStateInput {
+                    from: selection.from.clone(),
+                    explicit_path: selection.explicit_path.clone(),
+                    project_root: None,
+                    cwd: selection.cwd.clone(),
+                    toolchain: toolchain.clone(),
+                    tools_version: selection.tools_version.clone(),
+                },
+            )
             .map_err(|recovery_error| {
                 let residue = runtime
                     .transaction_residue
@@ -554,6 +559,7 @@ pub fn install_project(
             .lock
         };
         let written = write_project_dependency_state(
+            committed,
             &WriteStateInput {
                 revision: &state.revision,
                 manifest: ManifestWrite::Preserve,
@@ -581,6 +587,7 @@ pub fn install_project(
     };
     state = prepared_state;
     install_committed(
+        committed,
         &state,
         &toolchain,
         options,
@@ -599,6 +606,7 @@ pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
 
 /// `runInstallCommittedState`.
 pub(crate) fn install_committed(
+    committed: &Committed,
     state: &StateInspection,
     toolchain: &LockToolchain,
     options: &InstallOptions,
@@ -612,6 +620,7 @@ pub(crate) fn install_committed(
         ));
     };
     let outcome = install_locked(
+        committed,
         state,
         lock,
         toolchain,
@@ -627,7 +636,9 @@ pub(crate) fn install_committed(
     outcome
 }
 
+#[allow(clippy::too_many_arguments)]
 fn install_locked(
+    committed: &Committed,
     state: &StateInspection,
     lock: &LockfileV1,
     toolchain: &LockToolchain,
@@ -674,10 +685,13 @@ fn install_locked(
         lock_invalid("The project dependency state changed while its store reference was refreshed")
             .caused_by(cause.chain())
     })?;
-    let availability = verify_lock_availability(&ops, &store_root, lock, (runtime.now_ms)())
-        .map_err(|cause| {
-            store_failure("The local package store could not be verified").caused_by(cause.chain())
-        })?;
+    let availability =
+        verify_lock_availability(committed, &ops, &store_root, lock, (runtime.now_ms)()).map_err(
+            |cause| {
+                store_failure("The local package store could not be verified")
+                    .caused_by(cause.chain())
+            },
+        )?;
     if !availability.busy.is_empty() || (options.offline && availability.status == "unavailable") {
         return Err(unavailable(&availability));
     }
@@ -746,12 +760,11 @@ fn install_locked(
             }
         }
         let final_availability =
-            verify_lock_availability(&ops, &store_root, lock, (runtime.now_ms)()).map_err(
-                |cause| {
+            verify_lock_availability(committed, &ops, &store_root, lock, (runtime.now_ms)())
+                .map_err(|cause| {
                     store_failure("The acquired package closure could not be reverified")
                         .caused_by(cause.chain())
-                },
-            )?;
+                })?;
         if final_availability.status == "unavailable" {
             return Err(unavailable(&final_availability));
         }

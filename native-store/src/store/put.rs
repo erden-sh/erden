@@ -5,10 +5,9 @@
 //! Divergences: there is no `AbortSignal`; the extractor's transaction token is drawn from the same injected token
 //! source as the store's (the TypeScript's port has a separate `extractionOperations.token`).
 
-use crate::store::error::Syscall;
+use crate::store::error::Descriptor;
 use std::cell::RefCell;
 use std::fs::File;
-use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
 
 use erden_package_format::codec::{PACKAGE_CODEC_LIMITS, SourceChunk, ValidatedArchive};
@@ -232,8 +231,8 @@ fn tee<'a>(source: ArchiveSource, state: &'a Tee) -> impl Iterator<Item = Source
                     }
                     state
                         .file
-                        .borrow_mut()
-                        .write_all(&chunk)
+                        .borrow()
+                        .write_every(&chunk)
                         .map_err(|error| error.to_string())?;
                     if let Some(hash) = state.hash.borrow_mut().as_mut() {
                         hash.update(&chunk);
@@ -246,7 +245,7 @@ fn tee<'a>(source: ArchiveSource, state: &'a Tee) -> impl Iterator<Item = Source
                     state
                         .file
                         .borrow()
-                        .sync_all()
+                        .fsync()
                         .map_err(|error| error.to_string())?;
                     if let Some(hash) = state.hash.borrow_mut().take() {
                         *state.digest.borrow_mut() = Some(crate::js::hex(&hash.finalize()));
@@ -348,10 +347,9 @@ fn fill_stage(
         .create_new(true)
         .mode(0o600)
         .open(&archive_path)?;
-    owned.entries.insert(
-        ARCHIVE_FILE.to_owned(),
-        identity(&file.metadata().syscall("fstat")?)?,
-    );
+    owned
+        .entries
+        .insert(ARCHIVE_FILE.to_owned(), identity(&file.fstat()?)?);
     let state = Tee {
         file: RefCell::new(file),
         bytes: RefCell::new(0),
@@ -402,25 +400,18 @@ fn fill_stage(
     chmod_owned_path(owned, stage_root, ARCHIVE_FILE, 0o444)?;
     protect_extracted_package(stage_root, owned, &marker)?;
     let marker_path = join(stage_root, STORE_MARKER);
-    let mut handle = std::fs::OpenOptions::new()
+    let handle = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .mode(0o600)
         .open(&marker_path)?;
-    owned.entries.insert(
-        STORE_MARKER.to_owned(),
-        identity(&handle.metadata().syscall("fstat")?)?,
-    );
-    handle
-        .write_all(&encode_store_object_marker(&marker)?)
-        .syscall("write")?;
-    handle.sync_all().syscall("fsync")?;
+    owned
+        .entries
+        .insert(STORE_MARKER.to_owned(), identity(&handle.fstat()?)?);
+    handle.write_every(&encode_store_object_marker(&marker)?)?;
+    handle.fsync()?;
     // Through the handle: a path-based chmod would follow a symlink swapped in for the marker.
-    handle
-        .set_permissions(
-            <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o444),
-        )
-        .syscall("fchmod")?;
+    handle.fchmod(0o444)?;
     drop(handle);
     chmod_owned(stage_root, 0o555, &owned.root)?;
     Ok(marker)
@@ -471,7 +462,8 @@ fn put(
         StoreErrorCode::StoreRootUnavailable,
         Some(0o700),
     )?;
-    let (inspection, object) = inspect_object(ops, store_root, sha, effects.now_ms)?;
+    let (inspection, object) =
+        inspect_object(ops, store_root, sha, effects.now_ms, Reclaim::Stale)?;
     match inspection.status {
         "available" => {
             let Some(object) = object.filter(|object| expected.matches(&object.marker)) else {
@@ -683,13 +675,14 @@ fn repair(
         StoreErrorCode::StoreRootUnavailable,
         Some(0o700),
     )?;
-    if has_object_transaction_residue(&objects_root, sha, effects.now_ms)? {
+    if has_object_transaction_residue(&objects_root, sha, effects.now_ms, Reclaim::Stale)? {
         return Err(store_fail(
             StoreErrorCode::StoreObjectBusy,
             "The corrupt store object already has transaction residue",
         ));
     }
-    let (inspection, object) = inspect_object(ops, store_root, sha, effects.now_ms)?;
+    let (inspection, object) =
+        inspect_object(ops, store_root, sha, effects.now_ms, Reclaim::Stale)?;
     match inspection.status {
         "missing" => {
             return Err(store_fail(

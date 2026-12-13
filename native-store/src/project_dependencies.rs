@@ -6,6 +6,7 @@ use std::cmp::Ordering;
 
 use erden_package_format::version_order::{compare_versions, is_supported_range};
 
+use crate::commit::Committed;
 use crate::contracts::identity::{is_canonical_ontology_iri, is_scoped_alias};
 use crate::contracts::lock::projection::{ProjectionInput, manifest_dependency_projection_sha256};
 use crate::contracts::lock::{
@@ -404,7 +405,9 @@ fn resolution_refinement(cause: &DependencyResolutionError) -> Box<DependenciesE
 }
 
 /// The installation and its committed-not-installed refinement (`installAfterCommit`).
+#[allow(clippy::too_many_arguments)]
 fn install_after_commit(
+    committed: &Committed,
     state: &StateInspection,
     toolchain: &LockToolchain,
     store_root: Option<&String>,
@@ -414,6 +417,7 @@ fn install_after_commit(
     code: DependenciesErrorCode,
 ) -> Outcome<InstallReport> {
     install_committed(
+        committed,
         state,
         toolchain,
         &InstallOptions {
@@ -806,6 +810,7 @@ fn dependency<'a>(manifest: &'a ManifestV1, identifier: &str) -> Option<&'a Stri
 }
 
 fn write_state(
+    committed: &Committed,
     state: &StateInspection,
     manifest: ManifestWrite,
     lock: LockfileV1,
@@ -813,6 +818,7 @@ fn write_state(
     runtime: &mut InstallRuntime<'_>,
 ) -> Outcome<StateWriteResult> {
     let written = write_project_dependency_state(
+        committed,
         &WriteStateInput {
             revision: &state.revision,
             manifest,
@@ -825,6 +831,7 @@ fn write_state(
 }
 
 fn committed_install(
+    committed: &Committed,
     write: &StateWriteResult,
     toolchain: &LockToolchain,
     options: &DependencyOptions,
@@ -832,6 +839,7 @@ fn committed_install(
     runtime: &mut InstallRuntime<'_>,
 ) -> Outcome<InstallReport> {
     install_after_commit(
+        committed,
         &write.state,
         toolchain,
         options.store_root.as_ref(),
@@ -849,6 +857,7 @@ fn manifest_format(state: &StateInspection) -> &'static str {
 
 /// `ProjectDependenciesService.add`.
 pub fn add_project_dependency(
+    committed: &Committed,
     options: &DependencyOptions,
     registry: &InstallRegistry<'_>,
     runtime: &mut InstallRuntime<'_>,
@@ -905,6 +914,7 @@ pub fn add_project_dependency(
         )?;
         recheck_before_healing(&state)?;
         let installation = install_after_commit(
+            committed,
             &state,
             &toolchain,
             options.store_root.as_ref(),
@@ -987,13 +997,15 @@ pub fn add_project_dependency(
     let (lock, added) = plan;
     let changes = package_changes(before.as_ref(), &lock);
     let write = write_state(
+        committed,
         &state,
         ManifestWrite::Replace(Box::new(next)),
         lock,
         "The dependency manifest and lock could not be committed",
         runtime,
     )?;
-    let installation = committed_install(&write, &toolchain, options, registry, runtime)?;
+    let installation =
+        committed_install(committed, &write, &toolchain, options, registry, runtime)?;
     let mut warnings = vec!["full-graph-reresolved"];
     if manifest_format(&state) == "jsonc" {
         warnings.push("jsonc-presentation-lost");
@@ -1013,6 +1025,7 @@ pub fn add_project_dependency(
 
 /// `ProjectDependenciesService.remove`.
 pub fn remove_project_dependency(
+    committed: &Committed,
     options: &DependencyOptions,
     registry: &InstallRegistry<'_>,
     runtime: &mut InstallRuntime<'_>,
@@ -1087,13 +1100,15 @@ pub fn remove_project_dependency(
     let (lock, direct, previous_range, manifest, pruned) = plan;
     let changes = package_changes(Some(&lock), &pruned);
     let write = write_state(
+        committed,
         &state,
         ManifestWrite::Replace(Box::new(manifest)),
         pruned,
         "The dependency manifest and lock could not be committed",
         runtime,
     )?;
-    let installation = committed_install(&write, &toolchain, options, registry, runtime)?;
+    let installation =
+        committed_install(committed, &write, &toolchain, options, registry, runtime)?;
     Ok(DependenciesReport {
         operation: "remove",
         project_canonical_iri: write.state.project.manifest.canonical_iri.clone(),
@@ -1147,6 +1162,7 @@ fn update_report_valid(report: &UpdateReport) -> bool {
 
 /// `ProjectDependenciesService.update`.
 pub fn update_project_dependencies(
+    committed: &Committed,
     options: &DependencyOptions,
     registry: &InstallRegistry<'_>,
     runtime: &mut InstallRuntime<'_>,
@@ -1258,6 +1274,7 @@ pub fn update_project_dependencies(
     if changes.is_empty() {
         recheck_before_healing(&state)?;
         let installation = install_after_commit(
+            committed,
             &state,
             &toolchain,
             options.store_root.as_ref(),
@@ -1281,13 +1298,15 @@ pub fn update_project_dependencies(
         };
     }
     let write = write_state(
+        committed,
         &state,
         ManifestWrite::Preserve,
         lock,
         "The updated lock could not be committed",
         runtime,
     )?;
-    let installation = committed_install(&write, &toolchain, options, registry, runtime)?;
+    let installation =
+        committed_install(committed, &write, &toolchain, options, registry, runtime)?;
     let report = make(
         &write.state,
         "written",

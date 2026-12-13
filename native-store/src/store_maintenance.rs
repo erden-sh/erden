@@ -785,12 +785,20 @@ fn retired_of(result: &PruneStoreResult) -> Vec<Registration> {
     retired
 }
 
+/// What `store prune` does: plan only (`--dry-run`, which writes nothing), or prune, which takes the commit token.
+#[derive(Debug, Clone, Copy)]
+pub enum PruneMode<'a> {
+    DryRun,
+    Prune(&'a crate::commit::Committed),
+}
+
 /// `StoreMaintenanceService.prune`.
 pub fn store_prune<S: ProjectStateInspector>(
     states: &S,
     runtime: &mut StoreMaintenanceRuntime<'_>,
-    dry_run: bool,
+    mode: PruneMode<'_>,
 ) -> Result<StorePruneReport, StoreMaintenanceError> {
+    let dry_run = matches!(mode, PruneMode::DryRun);
     let store_root = default_store_root(runtime)?;
     let blocked = |message: &str| fail(StoreMaintenanceErrorCode::PruneBlocked, message);
     let mut status = run_store_status(states, runtime, &store_root)?;

@@ -4,9 +4,9 @@
 
 pub mod write;
 
-use crate::store::error::Syscall;
+use crate::store::error::Descriptor;
 use std::fs::{File, Metadata};
-use std::io::{self, Read};
+use std::io;
 use std::os::unix::fs::MetadataExt;
 
 use crate::contracts::lock::consistency::{ManifestLockProjection, check_lock_consistency};
@@ -401,8 +401,8 @@ pub fn read_file(path: &str, maximum: u64, kind: DocumentKind) -> StateOutcome<S
             &format!("The project {name} exceeds its closed byte bound"),
         ));
     }
-    let mut file = File::open(path)?;
-    let opened = file.metadata().syscall("fstat")?;
+    let file = File::open(path)?;
+    let opened = file.fstat()?;
     if !same_node(&expected, &opened) || opened.size() > maximum {
         return Err(fail(
             StateErrorCode::StaleRevision,
@@ -412,7 +412,7 @@ pub fn read_file(path: &str, maximum: u64, kind: DocumentKind) -> StateOutcome<S
     let mut bytes = vec![0u8; opened.size() as usize];
     let mut offset = 0;
     while offset < bytes.len() {
-        let read = file.read(&mut bytes[offset..]).syscall("read")?;
+        let read = file.read_some(&mut bytes[offset..])?;
         if read == 0 {
             return Err(fail(
                 StateErrorCode::IoFailure,
@@ -421,7 +421,7 @@ pub fn read_file(path: &str, maximum: u64, kind: DocumentKind) -> StateOutcome<S
         }
         offset += read;
     }
-    let after_handle = identity(&file.metadata().syscall("fstat")?)?;
+    let after_handle = identity(&file.fstat()?)?;
     let after_path = identity(&lstat(path)?)?;
     if expected != after_handle || expected != after_path {
         return Err(fail(
