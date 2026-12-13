@@ -889,13 +889,15 @@ fn posix_resolve(base: &str, item: &str) -> String {
     format!("/{}", segments.join("/"))
 }
 
-/// `relativeFile`.
+/// `relativeFile` of apps/cli/src/local-query.ts: the locator relative to the root with backslashes as slashes, or
+/// the locator itself where it is the root or outside it. Locators here are resolved paths, so `relative` is the part
+/// after the root.
 fn relative_file(root: &str, locator: &str) -> String {
     match locator
         .strip_prefix(root)
         .and_then(|rest| rest.strip_prefix('/'))
     {
-        Some(rest) if !rest.is_empty() => rest.to_owned(),
+        Some(rest) if !rest.is_empty() => portable_locator(rest),
         _ => locator.to_owned(),
     }
 }
