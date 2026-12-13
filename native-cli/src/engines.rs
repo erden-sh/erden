@@ -36,6 +36,13 @@ use crate::generated::engines::{EnginePackage, REASONER_PACKAGE, SHACL_PACKAGE};
 use crate::hex;
 use crate::session;
 
+pub mod known_answer;
+
+/// The reasoner and SHACL engine package directories the front holds to its pins, as [`verified`] finds them.
+pub fn packages() -> Option<[PathBuf; 2]> {
+    engine_packages()
+}
+
 fn engine_packages() -> Option<[PathBuf; 2]> {
     engine_packages_of(&fs::canonicalize(std::env::current_exe().ok()?).ok()?)
 }

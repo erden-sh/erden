@@ -7,9 +7,11 @@
 
 pub mod check_report;
 pub mod check_text;
+pub mod doctor;
 pub mod engines;
 pub mod flags;
 pub mod help;
+pub mod known_answers;
 pub mod lock;
 pub mod recovery;
 pub mod store;
