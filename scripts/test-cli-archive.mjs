@@ -35,8 +35,8 @@ import { portedNoticeProblems } from '../native-cli/qualification/ported.mjs';
 import { frontTargetOf, testFront } from '../release/build-front.mjs';
 import { RELEASE_PLATFORMS, hostPlatform } from '../release/lib/platforms.mjs';
 import { SEA_FUSE } from '../release/lib/sea.mjs';
+import { fetchTarballs } from '../release/third-party-ip/fetch.mjs';
 import { checkDeterminism, mutationSuite } from '../release/third-party-ip/mutations.mjs';
-import { pnpmStorePath } from '../release/third-party-ip/sources.mjs';
 
 import { reasonerUnpinned, stalePinsAdvice } from './lib/engine-pins.mjs';
 
@@ -254,7 +254,9 @@ try {
     for (const workspace of ['reasoner', 'shacl', ...(frontTarget === undefined ? [] : ['native-cli'])]) {
         run('cargo', ['fetch', '--locked'], { cwd: join(root, workspace) });
     }
-    const ip = { source: root, tree, facts, store: pnpmStorePath(root) };
+    const ip = { source: root, tree, facts };
+    // The tarballs of the packages the tree ships, into the evaluator's cache (the network only on a cold cache).
+    fetchTarballs(ip);
     checkDeterminism(ip);
     const { base, results } = mutationSuite(ip);
     const wrong = results.filter((result) => !result.ok);

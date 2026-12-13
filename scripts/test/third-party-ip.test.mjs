@@ -2,13 +2,14 @@
 // the closed banned list, the entry schemas and their pinning, the license-file cross-check, and the pnpm store reader.
 // The evaluator itself is proven on a built tree by scripts/test-cli-archive.mjs (release/third-party-ip/mutations.mjs).
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
+import { gzipSync } from 'node:zlib';
 
 import { canonicalJson, linkedCrates, readCargoLock } from '../../release/third-party-ip/evaluate.mjs';
 import {
-    contradictionProblems,
     duplicateKeys,
     entryFor,
     entryProblems,
@@ -18,7 +19,14 @@ import {
     parseStrictJson,
     staleEntryFor,
 } from '../../release/third-party-ip/licenses.mjs';
-import { pnpmStore, pnpmStorePath } from '../../release/third-party-ip/sources.mjs';
+import { integrityOf, npmTarballs, tarballUrl } from '../../release/third-party-ip/sources.mjs';
+import {
+    completeLicenses,
+    hasCopyrightLine,
+    licenseFileProblems,
+    licenseTitles,
+    namedLicenses,
+} from '../../release/third-party-ip/texts.mjs';
 
 const root = resolve(import.meta.dirname, '../..');
 const policy = loadPolicy();
@@ -185,26 +193,160 @@ test('an entry needs every field of its schema and applies only to its exact com
     }
 });
 
-test('license files are cross-checked with the declared expression', () => {
-    const mit = readFileSync(join(root, 'release/licenses/MIT.txt'), 'utf8');
-    assert.deepEqual(contradictionProblems('MIT', ['MIT'], [['LICENSE', mit]], policy), []);
-    assert.deepEqual(contradictionProblems('MIT OR LGPL-2.1-or-later', ['MIT'], [['LICENSE', mit]], policy), []);
-    assert.deepEqual(contradictionProblems('Apache-2.0', ['Apache-2.0'], [['LICENSE', mit]], policy), [
-        'LICENSE is MIT or MIT-0 text, which Apache-2.0 does not name',
-        'no license file has the complete Apache-2.0 text',
+test('license files are read by SPDX template, title and name, and every license-like file is classified', () => {
+    const mit = `Copyright (c) 2026 Example Authors\n\n${readFileSync(join(root, 'release/licenses/MIT.txt'), 'utf8').replace(/^Copyright.*\n/mu, '')}`;
+    const apache = readFileSync(join(root, 'LICENSES/Apache-2.0.txt'), 'utf8');
+    function problems(declared, selected, files, options = {}) {
+        return licenseFileProblems({
+            declared,
+            selected,
+            files: files.map(([name, text, extra = {}]) => ({ name, bytes: Buffer.from(text), own: true, ...extra })),
+            policy,
+            incorporated: true,
+            ported: false,
+            ...options,
+        }).problems.map((problem) => problem.rule);
+    }
+    assert.deepEqual(completeLicenses(mit), ['MIT']);
+    assert.deepEqual(completeLicenses(apache), ['Apache-2.0']);
+    assert.deepEqual(problems('MIT', ['MIT'], [['LICENSE', mit]]), []);
+    assert.deepEqual(problems('MIT OR LGPL-2.1-or-later', ['MIT'], [['LICENSE', mit]]), []);
+    // Another license's text contradicts the declaration, and the selected one's terms are missing.
+    assert.deepEqual(problems('Apache-2.0', ['Apache-2.0'], [['LICENSE', mit]]), [
+        'license-contradiction',
+        'license-text-missing',
     ]);
+    // A fragment is not the complete terms, has no copyright line, and is a license file in no class.
+    assert.deepEqual(problems('MIT', ['MIT'], [['LICENSE', 'Permission is hereby granted, free of charge']]), [
+        'license-unknown',
+        'license-text-missing',
+        'license-text-missing',
+    ]);
+    // MIT needs its copyright line kept.
+    assert.deepEqual(problems('MIT', ['MIT'], [['LICENSE', mit.replace(/^Copyright.*\n/mu, '')]]), [
+        'license-text-missing',
+    ]);
+    assert.equal(hasCopyrightLine('Copyright (c) Microsoft'), true);
+    assert.equal(hasCopyrightLine('The above copyright notice and this permission notice'), false);
+    // An extra license file of a banned family, or an SPDX line in no class, is refused.
+    const gpl = 'GNU GENERAL PUBLIC LICENSE\nVersion 3, 29 June 2007\n\nEveryone is permitted to copy...';
+    assert.deepEqual(
+        problems(
+            'MIT',
+            ['MIT'],
+            [
+                ['LICENSE', mit],
+                ['LICENSE-GPL', gpl],
+            ],
+        ),
+        ['license-banned'],
+    );
+    // REUSE-IgnoreStart
+    assert.deepEqual(
+        problems(
+            'MIT',
+            ['MIT'],
+            [
+                ['LICENSE', mit],
+                ['src/lib.rs', '// SPDX-License-Identifier: LicenseRef-Proprietary\n', { source: true, own: false }],
+            ],
+        ),
+        ['license-unknown'],
+    );
+    // REUSE-IgnoreEnd
+    // The MPL text names the GNU GPL in passing: it is not a GPL text.
+    assert.deepEqual(
+        licenseTitles(
+            'Mozilla Public License Version 2.0\n...either the GNU General Public License, Version 2.0, the GNU Lesser',
+            policy,
+        ).map((title) => title.identifier),
+        ['MPL-2.0'],
+    );
+    assert.deepEqual(
+        licenseTitles('GNU LESSER GENERAL PUBLIC LICENSE\nVersion 2.1, February 1999', policy).map(
+            (title) => title.identifier,
+        ),
+        ['LGPL-2.1-only'],
+    );
+    // A pointer file names the licenses it refers to.
+    assert.deepEqual(namedLicenses('This project is dual-licensed under the Unlicense and MIT licenses.', policy), [
+        'MIT',
+        'Unlicense',
+    ]);
+    assert.deepEqual(
+        problems(
+            'Unlicense OR MIT',
+            ['MIT'],
+            [
+                ['COPYING', 'This project is dual-licensed under the Unlicense and MIT licenses.'],
+                ['LICENSE-MIT', mit],
+            ],
+        ),
+        [],
+    );
+    // A notice file is read for titles and SPDX lines only.
+    assert.deepEqual(
+        problems(
+            'MIT',
+            ['MIT'],
+            [
+                ['LICENSE', mit],
+                ['NOTICE', 'Example\nCopyright 2026 Example'],
+            ],
+        ),
+        [],
+    );
 });
 
-test('the pnpm store gives a locked package its verified files, and nothing for another integrity', () => {
-    const store = pnpmStorePath(root);
-    const lock = readFileSync(join(root, 'pnpm-lock.yaml'), 'utf8');
-    const integrity = /^ {2}n3@2\.1\.1:\n {4}resolution: \{integrity: (\S+)\}/mu.exec(lock)?.[1];
-    assert.ok(integrity !== undefined, 'pnpm-lock.yaml locks n3@2.1.1');
-    const npm = pnpmStore({ store, source: root });
-    const files = npm.files('n3', '2.1.1', integrity);
-    assert.equal(JSON.parse(files.get('package.json').toString('utf8')).version, '2.1.1');
-    assert.ok(files.has('LICENSE.md'));
-    assert.throws(() => npm.files('n3', '2.1.1', `sha512-${'A'.repeat(86)}==`), /no package indexed/u);
+test('a package is read from its tarball only when the tarball is of the lockfile integrity', (context) => {
+    /** A one-entry-per-file ustar archive, as npm packs one. */
+    function tar(files) {
+        const blocks = [];
+        for (const [path, text] of files) {
+            const body = Buffer.from(text);
+            const header = Buffer.alloc(512);
+            header.write(path, 0);
+            header.write('0000644\0', 100);
+            header.write('0000000\0', 108);
+            header.write('0000000\0', 116);
+            header.write(`${body.length.toString(8).padStart(11, '0')}\0`, 124);
+            header.write('00000000000\0', 136);
+            header.write('        ', 148);
+            header.write('0', 156);
+            header.write('ustar\0', 257);
+            header.write('00', 263);
+            const sum = header.reduce((total, byte) => total + byte, 0);
+            header.write(`${sum.toString(8).padStart(6, '0')}\0 `, 148);
+            blocks.push(header, body, Buffer.alloc((512 - (body.length % 512)) % 512));
+        }
+        return Buffer.concat([...blocks, Buffer.alloc(1024)]);
+    }
+    const tarball = gzipSync(
+        tar([
+            ['package/package.json', '{"name":"fixture","version":"1.0.0"}'],
+            ['package/LICENSE', 'MIT'],
+        ]),
+    );
+    const integrity = integrityOf(tarball);
+    const cache = mkdtempSync(join(tmpdir(), 'erden-npm-cache-'));
+    context.after(() => rmSync(cache, { recursive: true, force: true }));
+    const hex = Buffer.from(integrity.slice('sha512-'.length), 'base64').toString('hex');
+    // Not cached, and no fetch: refused (the evaluation never touches the network).
+    assert.throws(() => npmTarballs({ cache }).files('fixture', '1.0.0', integrity), /is not in/u);
+    writeFileSync(join(cache, `${hex}.tgz`), tarball);
+    const files = npmTarballs({ cache }).files('fixture', '1.0.0', integrity);
+    assert.deepEqual([...files.keys()], ['package.json', 'LICENSE']);
+    // One byte changed in the cached tarball: not of its integrity.
+    const flipped = Buffer.from(tarball);
+    flipped[flipped.length - 20] ^= 1;
+    writeFileSync(join(cache, `${hex}.tgz`), flipped);
+    assert.throws(() => npmTarballs({ cache }).files('fixture', '1.0.0', integrity), /not of its lockfile integrity/u);
+    // Only SHA-512 is accepted.
+    assert.throws(() => npmTarballs({ cache }).files('fixture', '1.0.0', 'sha1-AAAA'), /not a SHA-512/u);
+    assert.equal(
+        tarballUrl('@scope/name', '1.2.3', 'https://registry.npmjs.org/'),
+        'https://registry.npmjs.org/@scope/name/-/name-1.2.3.tgz',
+    );
 });
 
 test('linked crates follow normal edges only, and mark what only a procedural macro reaches', () => {

@@ -7,19 +7,28 @@
 //   Two controls must pass: `MIT OR LGPL-2.1-or-later` on a linked crate (it selects MIT), and an MPL-2.0 crate with
 //   an exact copyleftExceptions entry (and a resolution entry for its MIT and Apache texts, which contradict MPL-2.0).
 //
-// Usage: node release/third-party-ip/mutations.mjs --tree <dir> --facts <dir> [--source <repository>] [--store <dir>]
+// Usage: node release/third-party-ip/mutations.mjs --tree <dir> --facts <dir> [--source <repository>] [--npm-cache <dir>]
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
-import { brokenRules, canonicalJson, cargoMetadata, cargoTree, evaluate, readPnpmLock } from './evaluate.mjs';
+import {
+    brokenRules,
+    canonicalJson,
+    cargoMetadata,
+    cargoTree,
+    evaluate,
+    readPnpmLock,
+    rebuildExecutable,
+} from './evaluate.mjs';
 import { loadPolicy } from './licenses.mjs';
-import { crateSources, pnpmStore, pnpmStorePath, sha256 } from './sources.mjs';
+import { crateSources, npmCachePath, npmTarballs, pinnedNodeExecutable, sha256 } from './sources.mjs';
+import { TEMPLATES } from './texts.mjs';
 
 /** Runs the evaluator CLI twice, each in its own process, and refuses unless the two reports are the same bytes. */
-export function checkDeterminism({ source, tree, facts, store }) {
+export function checkDeterminism({ source, tree, facts, npmCache = npmCachePath(source) }) {
     const work = mkdtempSync(join(tmpdir(), 'erden-third-party-ip-'));
     try {
         const reports = ['a', 'b'].map((label) => {
@@ -34,8 +43,8 @@ export function checkDeterminism({ source, tree, facts, store }) {
                     tree,
                     '--facts',
                     facts,
-                    '--store',
-                    store,
+                    '--npm-cache',
+                    npmCache,
                     '--out',
                     out,
                 ],
@@ -55,6 +64,16 @@ export function checkDeterminism({ source, tree, facts, store }) {
     }
 }
 
+/** A license's text as its SPDX template gives it: every variable part as written, every optional part kept. */
+function templateText(id) {
+    return readFileSync(join(TEMPLATES, `${id}.template.txt`), 'utf8')
+        .replaceAll(
+            /<<var;(?:[a-zA-Z]+="(?:[^"\\]|\\.)*";?)*?original="((?:[^"\\]|\\.)*)"(?:;[a-zA-Z]+="(?:[^"\\]|\\.)*")*>>/gu,
+            '$1',
+        )
+        .replaceAll(/<<(?:beginOptional|endOptional)(?:;[^>]*)?>>/gu, '');
+}
+
 function clone(value) {
     return JSON.parse(JSON.stringify(value));
 }
@@ -63,11 +82,11 @@ function clone(value) {
  * The mutation suite over the real inputs. Returns `{ base, results }`: the unmutated report, and per mutation its
  * name, the rule it must break, the rules it broke and whether that is exactly its own (`ok`).
  */
-export function mutationSuite({ source, tree, facts, store }) {
+export function mutationSuite({ source, tree, facts, npmCache = npmCachePath(source) }) {
     // The real inputs, read once and shared: each mutation replaces one of them with a changed copy.
     const policy = loadPolicy(join(source, 'release/third-party-ip/policy.json'));
     const pnpmLock = readPnpmLock(source);
-    const npm = pnpmStore({ store, source });
+    const npm = npmTarballs({ cache: npmCache });
     const crates = crateSources();
     const metadataCache = new Map();
     function metadata(workspace, target) {
@@ -90,7 +109,32 @@ export function mutationSuite({ source, tree, facts, store }) {
         }
         return graphCache.get(key);
     }
-    const real = { source, tree, facts, store, policy, pnpmLock, npm, crates, metadata, cargoTree: graph };
+    // The executable's rebuild and the pinned Node.js, once: every mutation shares them.
+    const rebuilt = new Map();
+    function rebuild(node, blob, os) {
+        const key = `${node}\0${blob}\0${os}`;
+        if (!rebuilt.has(key)) {
+            rebuilt.set(key, rebuildExecutable(node, blob, os));
+        }
+        return rebuilt.get(key);
+    }
+    const pinnedNode = pinnedNodeExecutable({
+        source,
+        platform: JSON.parse(readFileSync(join(facts, 'facts.json'), 'utf8')).platform,
+    });
+    const real = {
+        source,
+        tree,
+        facts,
+        pinnedNode,
+        rebuildExecutable: rebuild,
+        policy,
+        pnpmLock,
+        npm,
+        crates,
+        metadata,
+        cargoTree: graph,
+    };
     function run(changes = {}) {
         return evaluate({ ...real, ...changes });
     }
@@ -116,6 +160,14 @@ export function mutationSuite({ source, tree, facts, store }) {
             item.license.files[0].kind === 'license',
     );
     const anyCrate = linked[0];
+    // A crate with exactly an Apache-2.0 and an MIT text (aead today): declared Apache-2.0 alone, its MIT text
+    // contradicts the declaration while the Apache terms stay complete.
+    const dual = linked.find(
+        (item) =>
+            item.license.files.length === 2 &&
+            item.license.files.some((file) => file.name === 'LICENSE-APACHE') &&
+            item.license.files.some((file) => file.name === 'LICENSE-MIT'),
+    );
     const bundledOnly = base.components.find(
         (item) =>
             item.ecosystem === 'npm' &&
@@ -207,6 +259,50 @@ export function mutationSuite({ source, tree, facts, store }) {
             }
         };
     }
+    /** The crate sources with `change` applied to a copy of the published files of crate `item`. */
+    function withCrateFiles(item, change) {
+        return {
+            ...crates,
+            registry(name, version, checksum) {
+                const files = crates.registry(name, version, checksum);
+                if (name !== item.name || version !== item.version) {
+                    return files;
+                }
+                const copy = new Map(files);
+                change(copy);
+                return copy;
+            },
+        };
+    }
+    /**
+     * Texts added to each notices set of `sets` (a file the build wrote: the tree and a copy of the facts both have it),
+     * as `{ facts, restore }` changes.
+     */
+    function withNotices(sets, texts) {
+        const copy = mkdtempSync(join(tmpdir(), 'erden-third-party-ip-facts-'));
+        const recorded = JSON.parse(readFileSync(join(facts, 'facts.json'), 'utf8'));
+        const paths = sets.flatMap((set) =>
+            texts.map((text) => {
+                const bytes = Buffer.from(text.replaceAll('\r\n', '\n'), 'utf8');
+                const path = `${set}/licenses/${sha256(bytes)}.txt`;
+                writeFileSync(join(tree, path), bytes);
+                recorded.files.push({ path, origin: 'notices' });
+                return path;
+            }),
+        );
+        writeFileSync(join(copy, 'facts.json'), JSON.stringify(recorded));
+        writeFileSync(join(copy, 'bundle.cjs'), readFileSync(join(facts, 'bundle.cjs')));
+        writeFileSync(join(copy, 'erden.blob'), readFileSync(join(facts, 'erden.blob')));
+        return {
+            facts: copy,
+            restore() {
+                for (const path of paths) {
+                    rmSync(join(tree, path), { force: true });
+                }
+                rmSync(copy, { recursive: true, force: true });
+            },
+        };
+    }
     function crateId(item) {
         return `${item.name}@${item.version}`;
     }
@@ -224,6 +320,36 @@ export function mutationSuite({ source, tree, facts, store }) {
         };
     }
 
+    function resolution(item, problem, license) {
+        return {
+            ecosystem: 'cargo',
+            component: crateId(item),
+            checksum: item.checksum,
+            problem,
+            license,
+            evidence: 'none: a test entry',
+            approved: '2026-12-13',
+        };
+    }
+    function ccByEntry(item) {
+        return {
+            ecosystem: 'cargo',
+            component: crateId(item),
+            checksum: item.checksum,
+            license: 'CC-BY-4.0',
+            reason: 'none: a test entry',
+            approved: '2026-12-13',
+        };
+    }
+    const executablePath = JSON.parse(readFileSync(join(facts, 'facts.json'), 'utf8')).executable.path;
+    function noticeSets(item) {
+        return item.license.notices.map((notice) => notice.set);
+    }
+    const MPL_TEXT = templateText('MPL-2.0');
+    const GPL_TEXT =
+        'GNU GENERAL PUBLIC LICENSE\nVersion 3, 29 June 2007\n\nCopyright (C) 2007 Free Software Foundation, Inc.\n';
+    const MIT_FRAGMENT =
+        'MIT License\n\nCopyright (c) 2026 Example Authors\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software.\n';
     const mutations = [
         {
             name: `an MPL-2.0-only crate linked (${crateId(anyCrate)})`,
@@ -264,9 +390,9 @@ export function mutationSuite({ source, tree, facts, store }) {
             }),
         },
         {
-            name: `a license file that contradicts the declared license (${crateId(mitOnly)}: MIT text, Apache-2.0 declared)`,
+            name: `a license file that contradicts the declared license (${crateId(dual)}: Apache-2.0 declared, and its MIT text)`,
             rule: 'license-contradiction',
-            changes: () => ({ metadata: relicensed(crateId(mitOnly), 'Apache-2.0') }),
+            changes: () => ({ metadata: relicensed(crateId(dual), 'Apache-2.0') }),
         },
         ...['MIT OR GPL-3.0-only', 'MIT OR EPL-2.0'].map((license) => ({
             name: `${license} declared (${crateId(anyCrate)})`,
@@ -320,6 +446,100 @@ export function mutationSuite({ source, tree, facts, store }) {
                 return { policyTexts: { [path]: repeated } };
             },
         },
+        {
+            name: `a resolution naming GPL-3.0-only as the license that applies (${crateId(mitOnly)})`,
+            rule: 'license-banned',
+            changes: () => ({
+                policy: { ...policy, resolutions: [resolution(mitOnly, 'license-contradiction', 'GPL-3.0-only')] },
+            }),
+        },
+        {
+            name: `a LICENSE-GPL beside the MIT text (${crateId(mitOnly)}), shipped in its notices`,
+            rule: 'license-banned',
+            changes: () => ({
+                crates: withCrateFiles(mitOnly, (files) => files.set('LICENSE-GPL', Buffer.from(GPL_TEXT))),
+                ...withNotices(noticeSets(mitOnly), [GPL_TEXT]),
+            }),
+        },
+        // REUSE-IgnoreStart
+        {
+            name: `an SPDX-License-Identifier: LicenseRef-Proprietary line in a source of ${crateId(mitOnly)}`,
+            rule: 'license-unknown',
+            changes: () => ({
+                crates: withCrateFiles(mitOnly, (files) =>
+                    files.set(
+                        'src/proprietary.rs',
+                        Buffer.from('// SPDX-License-Identifier: LicenseRef-Proprietary\n'),
+                    ),
+                ),
+            }),
+        },
+        // REUSE-IgnoreEnd
+        {
+            name: `MIT terms cut short, with the copyright line and title kept (${crateId(mitOnly)}), shipped in its notices`,
+            rule: 'license-text-missing',
+            changes: () => {
+                const [name] = mitOnly.license.files.map((file) => file.name);
+                return {
+                    crates: withCrateFiles(mitOnly, (files) => files.set(name, Buffer.from(MIT_FRAGMENT))),
+                    ...withNotices(noticeSets(mitOnly), [MIT_FRAGMENT]),
+                };
+            },
+        },
+        {
+            name: `no license declared (${crateId(anyCrate)})`,
+            rule: 'license-undeclared',
+            changes: () => ({ metadata: relicensed(crateId(anyCrate), null) }),
+        },
+        {
+            name: `MIT AND declared (${crateId(anyCrate)})`,
+            rule: 'license-unparseable',
+            changes: () => ({ metadata: relicensed(crateId(anyCrate), 'MIT AND') }),
+        },
+        {
+            name: `CC-BY-4.0 declared for a linked crate (${crateId(anyCrate)})`,
+            rule: 'cc-by-on-code',
+            changes: () => ({ metadata: relicensed(crateId(anyCrate), 'CC-BY-4.0') }),
+        },
+        {
+            name: `a ccByOnCode entry without its reason (${crateId(mitOnly)})`,
+            rule: 'entry-incomplete',
+            changes: () => {
+                const incomplete = ccByEntry(mitOnly);
+                delete incomplete.reason;
+                return { policy: { ...policy, ccByOnCode: [incomplete] } };
+            },
+        },
+        {
+            name: `one byte changed in ${bundledOnly.name}@${bundledOnly.version}'s cached tarball`,
+            rule: 'component-unverified',
+            changes: () => {
+                const copy = mkdtempSync(join(tmpdir(), 'erden-third-party-ip-npm-'));
+                cpSync(npmCache, copy, { recursive: true });
+                const hex = Buffer.from(bundledOnly.checksum.slice('sha512-'.length), 'base64').toString('hex');
+                const path = join(copy, `${hex}.tgz`);
+                const bytes = readFileSync(path);
+                bytes[bytes.length >> 1] ^= 1;
+                writeFileSync(path, bytes);
+                return {
+                    npm: npmTarballs({ cache: copy }),
+                    restore: () => rmSync(copy, { recursive: true, force: true }),
+                };
+            },
+        },
+        {
+            name: 'one byte appended to the single executable (lib/erden-node)',
+            rule: 'closure-unattributed',
+            tree: () =>
+                inTree(executablePath, (full, original) =>
+                    writeFileSync(full, Buffer.concat([original, Buffer.from([0])])),
+                ),
+        },
+        {
+            name: 'the den launcher replaced (bin/den)',
+            rule: 'closure-unattributed',
+            tree: () => inTree('bin/den', (full) => writeFileSync(full, '#!/bin/sh\nexec /tmp/elsewhere "$@"\n')),
+        },
         // Controls: these must pass.
         {
             name: `MIT OR LGPL-2.1-or-later declared (${crateId(mitOnly)}), which selects MIT`,
@@ -327,25 +547,18 @@ export function mutationSuite({ source, tree, facts, store }) {
             changes: () => ({ metadata: relicensed(crateId(mitOnly), 'MIT OR LGPL-2.1-or-later') }),
         },
         {
-            name: `an MPL-2.0 crate with an exact copyleftExceptions entry and a resolution of its texts (${crateId(anyCrate)})`,
+            name: `an MPL-2.0 crate with its MPL-2.0 text, shipped in its notices, and an exact copyleftExceptions entry (${crateId(anyCrate)})`,
             rule: null,
             changes: () => ({
                 metadata: relicensed(crateId(anyCrate), 'MPL-2.0'),
-                policy: {
-                    ...policy,
-                    copyleftExceptions: [exception(anyCrate, anyCrate.version)],
-                    resolutions: [
-                        {
-                            ecosystem: 'cargo',
-                            component: crateId(anyCrate),
-                            checksum: anyCrate.checksum,
-                            problem: 'license-contradiction',
-                            license: 'MPL-2.0',
-                            evidence: 'none: a test entry',
-                            approved: '2026-12-13',
-                        },
-                    ],
-                },
+                crates: withCrateFiles(anyCrate, (files) => {
+                    for (const file of anyCrate.license.files) {
+                        files.delete(file.name);
+                    }
+                    files.set('LICENSE', Buffer.from(MPL_TEXT));
+                }),
+                ...withNotices(noticeSets(anyCrate), [MPL_TEXT]),
+                policy: { ...policy, copyleftExceptions: [exception(anyCrate, anyCrate.version)] },
             }),
         },
     ];
@@ -355,12 +568,17 @@ export function mutationSuite({ source, tree, facts, store }) {
             results.push({ name: mutation.name, rule: mutation.rule, broken: null, ok: false });
             continue;
         }
-        const restore = mutation.tree?.();
+        const restores = [mutation.tree?.()];
         let report;
         try {
-            report = run(mutation.changes?.() ?? {});
+            const changes = mutation.changes?.() ?? {};
+            restores.push(changes.restore);
+            delete changes.restore;
+            report = run(changes);
         } finally {
-            restore?.();
+            for (const restore of restores) {
+                restore?.();
+            }
         }
         const broken = brokenRules(report);
         const expected = mutation.rule === null ? [] : [mutation.rule];
@@ -385,7 +603,7 @@ function main() {
             tree: { type: 'string' },
             facts: { type: 'string' },
             source: { type: 'string', default: resolve(import.meta.dirname, '..', '..') },
-            store: { type: 'string' },
+            'npm-cache': { type: 'string' },
         },
     });
     const source = resolve(values.source);
@@ -393,7 +611,7 @@ function main() {
         source,
         tree: resolve(values.tree),
         facts: resolve(values.facts),
-        store: values.store ?? pnpmStorePath(source),
+        npmCache: values['npm-cache'] ?? npmCachePath(source),
     };
     checkDeterminism(inputs);
     const { base, results } = mutationSuite(inputs);

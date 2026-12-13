@@ -15,7 +15,7 @@
 // - verbatim: every third-party file shipped under lib/node_modules, compared byte for byte with the package's
 //   verified published files.
 // - ported: the entries of native-cli/qualification/ported/PORTED.json, when present.
-// An npm package's files are read from the pnpm store by pnpm-lock.yaml's integrity (sources.mjs), a crate's from its
+// An npm package's files are read from its tarball, whose SHA-512 must be pnpm-lock.yaml's integrity (sources.mjs), a crate's from its
 // `.crate` archive checked against Cargo.lock's checksum, or from Cargo's git database at the locked commit.
 //
 // Closure: every file of the tree must be one the build wrote (facts.json `files`) and be attributed, as built by us
@@ -23,27 +23,28 @@
 // Rust toolchain's code, the crates inside oxigraph's WebAssembly, esbuild's helpers, the V8 code cache, ...) is
 // listed in every report as unattributed by design, never passed over.
 //
-// Usage: node release/third-party-ip/evaluate.mjs --tree <dir> --facts <dir> [--source <repository>] [--store <pnpm
-//        store>] [--out <report>]
-import { execFileSync } from 'node:child_process';
-import { existsSync, lstatSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+// Usage: node release/third-party-ip/evaluate.mjs --tree <dir> --facts <dir> [--source <repository>] [--npm-cache
+//        <dir>] [--out <report>]
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, lstatSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import { extname, join, relative, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 
+import { POSIX_DEN, WINDOWS_DEN } from '../lib/sea.mjs';
+
 import {
     ENTRY_LISTS,
-    contradictionProblems,
-    detectLicenses,
     entryFor,
     entryProblems,
     judgeLicense,
     licenseClass,
     duplicateKeys,
-    markerKey,
     staleEntryFor,
 } from './licenses.mjs';
-import { crateSources, pnpmStore, pnpmStorePath, sha256 } from './sources.mjs';
+import { crateSources, npmCachePath, npmTarballs, pinnedNodeExecutable, sha256 } from './sources.mjs';
+import { hasCompleteText, licenseFileProblems } from './texts.mjs';
 
 export const REPORT_SCHEMA = 'erden.third-party-ip-report/v1';
 export const FACTS_SCHEMA = 'erden.third-party-ip-facts/v1';
@@ -338,8 +339,22 @@ function isNoticeName(name) {
     );
 }
 
-function textPairs(files) {
-    return files.map((file) => [file.name, file.bytes.toString('utf8')]);
+/** The SHA-256 of the executable `node` and `blob` rebuild into (rebuild-sea.mjs), in a temporary directory. */
+export function rebuildExecutable(node, blob, os) {
+    const work = mkdtempSync(join(tmpdir(), 'erden-third-party-ip-sea-'));
+    try {
+        const result = spawnSync(
+            process.execPath,
+            [join(import.meta.dirname, 'rebuild-sea.mjs'), node, blob, os, join(work, 'erden-node')],
+            { encoding: 'utf8', maxBuffer: 1 << 24 },
+        );
+        if (result.status !== 0) {
+            throw new Error(`rebuild-sea.mjs failed: ${result.stderr}`);
+        }
+        return result.stdout.trim();
+    } finally {
+        rmSync(work, { recursive: true, force: true });
+    }
 }
 
 /**
@@ -347,7 +362,7 @@ function textPairs(files) {
  * - `source`: the repository the archive was built from (lockfiles, policies, kept texts, PORTED.json);
  * - `tree`: the archive tree; `facts`: the build facts directory (facts.json and bundle.cjs, from build-cli-archive.mjs
  *   --facts);
- * - `store`: the pnpm store (default: `pnpm store path` in `source`);
+ * - `npmCache`: the npm tarball cache (default: sources.mjs npmCachePath in `source`, filled by fetch.mjs);
  * - optional replacements, for the tests and the mutation suite: `policy`, `policyTexts` (by path in `source`), `pnpmLock`, `cargoLocks` (by workspace),
  *   `metadata(workspace, target)`, `cargoTree(workspace, target)` ({ normal, noProcMacro }), `npm` ({ files(name, version, integrity) }), `crates` (crateSources), `ported`
  *   (the PORTED.json object, or null for none).
@@ -400,7 +415,7 @@ export function evaluate(inputs) {
             ? cargoMetadata(join(source, workspace), target)
             : inputs.metadata(workspace, target);
     }
-    const npm = inputs.npm ?? pnpmStore({ store: inputs.store ?? pnpmStorePath(source), source });
+    const npm = inputs.npm ?? npmTarballs({ cache: inputs.npmCache ?? npmCachePath(source) });
     const crates = inputs.crates ?? crateSources();
     let ported = null;
     if (inputs.ported !== undefined) {
@@ -438,6 +453,69 @@ export function evaluate(inputs) {
     if (sha256(bundle) !== facts.bundle.sha256) {
         throw new Error('bundle.cjs is not the bundle facts.json describes');
     }
+    // The single executable, every byte accounted for: rebuilt from the Node.js executable it was built from (which
+    // must be the one release/node-runtime.json pins) and the blob, by the build's own steps, it must equal the shipped
+    // one; the blob must be the SEA header, the bundle (bundle.cjs) and the V8 code cache, and nothing else.
+    const executableSpans = [];
+    function singleExecutableProblems(full) {
+        const recorded = facts.executable;
+        const problems = [];
+        const blobPath = join(factsDirectory, 'erden.blob');
+        if (recorded === undefined || !existsSync(blobPath)) {
+            return ['the facts give no inputs of the single executable (facts.json executable, erden.blob)'];
+        }
+        const blob = readFileSync(blobPath);
+        if (sha256(blob) !== recorded.blob.sha256) {
+            return ['erden.blob is not the blob the build injected'];
+        }
+        const at = blob.indexOf(bundle);
+        const end = at + bundle.length;
+        if (
+            at < 8 ||
+            blob.readBigUInt64LE(at - 8) !== BigInt(bundle.length) ||
+            end + 8 > blob.length ||
+            blob.readBigUInt64LE(end) !== BigInt(blob.length - end - 8)
+        ) {
+            return ['the blob is not the SEA header, the bundle and the code cache'];
+        }
+        let node;
+        try {
+            node =
+                inputs.pinnedNode ??
+                pinnedNodeExecutable({ source, platform: facts.platform, cache: inputs.nodeCache });
+        } catch (error) {
+            return [`its Node.js is not verified: ${error.message}`];
+        }
+        if (node.sha256 !== recorded.node.sha256) {
+            problems.push(
+                `it was built from a Node.js executable that is not ${node.file}'s (release/node-runtime.json)`,
+            );
+        }
+        const rebuilt = (inputs.rebuildExecutable ?? rebuildExecutable)(recorded.node.path, blobPath, recorded.os);
+        const shipped = readFileSync(full);
+        if (rebuilt !== sha256(shipped)) {
+            problems.push('it is not the executable its Node.js and blob rebuild into: bytes no input accounts for');
+        }
+        const offset = shipped.indexOf(blob);
+        executableSpans.push(
+            {
+                name: 'Node.js',
+                description: `the ${node.file} executable (${recorded.prepared?.mode ?? 'as built'}), stage 2`,
+                sha256: recorded.node.sha256,
+            },
+            { name: 'SEA header', offset, length: at, sha256: sha256(blob.subarray(0, at)) },
+            { name: 'bundle', offset: offset + at, length: bundle.length, sha256: sha256(bundle) },
+            {
+                name: 'V8 code cache',
+                description: 'stage 2',
+                offset: offset + end + 8,
+                length: blob.length - end - 8,
+                sha256: sha256(blob.subarray(end + 8)),
+            },
+        );
+        return problems;
+    }
+
     for (const path of treeFiles) {
         const origin = written.get(path);
         const full = join(tree, path);
@@ -455,7 +533,12 @@ export function evaluate(inputs) {
             // Generated by the notices writers; what they must hold is checked per component below.
             attribution.set(path, 'generated: third-party notices');
         } else if (origin === 'launcher') {
-            attribution.set(path, 'built: the den launcher (release/lib/sea.mjs)');
+            const expected = path.endsWith('.cmd') ? WINDOWS_DEN : POSIX_DEN;
+            if (readFileSync(full).equals(Buffer.from(expected, 'utf8'))) {
+                attribution.set(path, 'built: the den launcher, byte for byte (release/lib/sea.mjs)');
+            } else {
+                fail('closure-unattributed', path, 'not the den launcher release/lib/sea.mjs writes');
+            }
         } else if (origin === 'front') {
             if (`sha256:${sha256(readFileSync(full))}` === facts.front?.sha256) {
                 attribution.set(path, `built: the native front for ${facts.front.target}, as its build record pins`);
@@ -463,13 +546,16 @@ export function evaluate(inputs) {
                 fail('closure-unattributed', path, 'not the front its build record pins');
             }
         } else if (origin === 'single-executable') {
-            if (readFileSync(full).includes(bundle)) {
+            const problems = singleExecutableProblems(full);
+            if (problems.length === 0) {
                 attribution.set(
                     path,
-                    'built: the pinned Node.js with our bundle injected (Node.js and the code cache: stage 2)',
+                    'built: the pinned Node.js with the blob injected, rebuilt byte for byte (spans: executable.spans)',
                 );
             } else {
-                fail('closure-unattributed', path, 'the single executable does not hold the bundle the facts describe');
+                for (const problem of problems) {
+                    fail('closure-unattributed', path, problem);
+                }
             }
         } else if (origin === 'sidecar') {
             const match = /^lib\/node_modules\/((?:@[^/]+\/)?[^/]+)\/(.+)$/u.exec(path);
@@ -523,8 +609,9 @@ export function evaluate(inputs) {
             }
             published = npm.files(name, manifest.version, integrity);
             item.published = published;
-            item.verified = { by: 'pnpm-lock.yaml integrity, through the pnpm store', integrity };
+            item.verified = { by: 'pnpm-lock.yaml integrity (SHA-512) of the published tarball', integrity };
         } catch (error) {
+            item.unverified = true;
             fail('component-unverified', `npm:${name}@${manifest.version}`, error.message);
         }
         const verbatim = [];
@@ -576,7 +663,7 @@ export function evaluate(inputs) {
             }
             const published = npm.files(name, version, integrity);
             item.published = published;
-            item.verified = { by: 'pnpm-lock.yaml integrity, through the pnpm store', integrity };
+            item.verified = { by: 'pnpm-lock.yaml integrity (SHA-512) of the published tarball', integrity };
             for (const input of list) {
                 const original = published.get(input.path);
                 if (original === undefined || sha256(original) !== input.sha256) {
@@ -584,6 +671,7 @@ export function evaluate(inputs) {
                 }
             }
         } catch (error) {
+            item.unverified = true;
             fail('component-unverified', `npm:${key}`, error.message);
         }
         item.contributions.push({
@@ -836,6 +924,49 @@ export function evaluate(inputs) {
                 return { name: text.name, bytes };
             });
         }
+        // The files whose SPDX-License-Identifier lines are read too: what the archive ships of a package (bundled or
+        // verbatim), and every Rust source of a crate.
+        const sources = [];
+        if (item.ecosystem === 'npm' && item.published !== undefined) {
+            for (const path of new Set([...(item.bundledFiles ?? []), ...(item.verbatimFiles ?? [])])) {
+                if (item.published.has(path) && !files.some((file) => file.name === path)) {
+                    sources.push({ name: path, bytes: item.published.get(path), source: true });
+                }
+            }
+        } else if (item.ecosystem === 'cargo' && item.published !== undefined) {
+            for (const [path, bytes] of item.published) {
+                if (path.endsWith('.rs')) {
+                    sources.push({ name: path, bytes, source: true });
+                }
+            }
+        } else if (item.ecosystem === 'cargo' && item.git !== undefined) {
+            const prefix = item.git.crateDirectory === '' ? '' : `${item.git.crateDirectory}/`;
+            for (const path of [...item.git.files.keys()].sort(compareStrings)) {
+                if (path.startsWith(prefix) && path.endsWith('.rs')) {
+                    sources.push({ name: path, bytes: item.git.read(path), source: true });
+                }
+            }
+        }
+        // Material a crate's licenses/inventory.json (PurRDF's format) lists with paths the crate does not contain
+        // (its test fixtures stay in the repository) ships nothing: its notices are carried, but not read as the
+        // crate's licenses.
+        const absent = new Set();
+        const inventory = files.find((file) => /(?:^|\/)licenses\/inventory\.json$/u.test(file.name));
+        if (inventory !== undefined && item.ecosystem === 'cargo') {
+            const directory = inventory.name.slice(0, -'inventory.json'.length);
+            const paths = [...(item.published?.keys() ?? item.git?.files.keys() ?? [])];
+            for (const material of JSON.parse(inventory.bytes.toString('utf8')).components ?? []) {
+                const present = (material.paths ?? []).some((glob) => {
+                    const prefix = glob.replace(/\*.*$/u, '').replace(/^crates\/[^/]+\//u, '');
+                    return paths.some((path) => path.startsWith(prefix) || path.includes(`/${prefix}`));
+                });
+                if (!present) {
+                    for (const notice of material.notices ?? []) {
+                        absent.add(`${directory}${notice}`);
+                    }
+                }
+            }
+        }
         const kinds = [...new Set(item.contributions.map((contribution) => contribution.kind))].sort(compareStrings);
         const incorporated = kinds.some((kind) => ['linked', 'bundled', 'embedded', 'ported'].includes(kind));
         const use = incorporated ? 'incorporated' : 'redistributed';
@@ -847,48 +978,63 @@ export function evaluate(inputs) {
                     DATA_EXTENSIONS.includes(extname(path).toLowerCase()) || DATA_NAMES.test(path.split('/').at(-1)),
             );
         const identity = { ecosystem: item.ecosystem, name: item.name, version: item.version, checksum: item.checksum };
+        // A resolution names the license that applies where the metadata is missing or contradicts the texts: that
+        // license is then judged, and checked against the texts and the notices, like a declared one.
         const resolution = entryFor(policy, 'resolutions', identity);
-        const declared = resolution?.problem === 'license-undeclared' ? resolution.license : item.declared;
+        const declared = resolution?.license ?? item.declared;
         const texts = files.filter((file) => !isNoticeName(file.name));
-        const detected = new Set(texts.flatMap((file) => detectLicenses(file.bytes.toString('utf8'), policy)));
-        const verdict = judgeLicense(declared, policy, {
-            hasText: (license) => detected.has(markerKey(license, policy)),
-            use,
-            ported: kinds.includes('ported'),
-            data,
-            copyleftException: (license) => entryFor(policy, 'copyleftExceptions', identity, license),
-            staleException: (license) => staleEntryFor(policy, 'copyleftExceptions', identity, license),
-            ccByOnCode: (license) => entryFor(policy, 'ccByOnCode', identity, license),
-        });
-        if (!verdict.ok) {
+        // An unverified component (component-unverified) has no published files to judge: it is not judged again.
+        const verdict = item.unverified
+            ? { ok: false, rule: 'component-unverified', reasons: ['its published files are not verified'] }
+            : judgeLicense(declared, policy, {
+                  hasText: (license) =>
+                      texts.some((file) => hasCompleteText(license.split(' WITH ')[0], file.bytes.toString('utf8'))),
+                  use,
+                  ported: kinds.includes('ported'),
+                  data,
+                  copyleftException: (license) => entryFor(policy, 'copyleftExceptions', identity, license),
+                  staleException: (license) => staleEntryFor(policy, 'copyleftExceptions', identity, license),
+                  ccByOnCode: (license) => entryFor(policy, 'ccByOnCode', identity, license),
+              });
+        if (!verdict.ok && !item.unverified) {
             fail(verdict.rule, subject, verdict.reasons.join('; '));
         }
-        // The license texts (not NOTICE files) are cross-checked with the declared expression: the package's own
-        // license files, at its top level, else those directly in its licenses/ directory. Deeper files and other
-        // names there are the texts of material it includes (PurRDF keeps licenses/third-party/ and documentation
-        // under CC-BY-4.0), which are shipped in the notices but are not its own license.
+        // The component's own license files are those at its top level, else those directly in its licenses/
+        // directory; deeper files and other names there are the texts of material it includes (PurRDF keeps
+        // licenses/third-party/ and documentation under CC-BY-4.0), read by class only.
         const topLevel = texts.filter((file) => file.topLevel !== false);
-        const own =
-            topLevel.length > 0
+        const ownNames = new Set(
+            (topLevel.length > 0
                 ? topLevel
                 : texts.filter(
-                      (file) => /^licen[cs]es\/[^/]+$/iu.test(file.name) && LICENSE_NAMES.test(file.name.split('/')[1]),
-                  );
-        if (verdict.ok && resolution?.problem !== 'license-contradiction') {
+                      (file) =>
+                          /(?:^|\/)licen[cs]es\/[^/]+$/iu.test(file.name) &&
+                          LICENSE_NAMES.test(file.name.split('/').at(-1)),
+                  )
+            ).map((file) => file.name),
+        );
+        let identified = [];
+        if (verdict.ok) {
             if (files.length === 0) {
                 fail('license-text-missing', subject, 'it has no license file, and no policy names a kept text');
             } else {
-                const contradictions = contradictionProblems(
+                const read = licenseFileProblems({
                     declared,
-                    [],
-                    textPairs(own.length > 0 ? own : texts),
+                    selected: verdict.selected,
+                    files: [
+                        ...files
+                            .filter((file) => !absent.has(file.name))
+                            .map((file) => ({ ...file, own: ownNames.has(file.name) })),
+                        ...sources,
+                    ],
                     policy,
-                );
-                const missing = contradictionProblems(declared, verdict.selected, textPairs(texts), policy).filter(
-                    (problem) => problem.startsWith('no license file'),
-                );
-                for (const problem of new Set([...contradictions, ...missing])) {
-                    fail('license-contradiction', subject, problem);
+                    incorporated,
+                    ported: kinds.includes('ported'),
+                    copyleftException: (license) => entryFor(policy, 'copyleftExceptions', identity, license),
+                });
+                identified = read.identified;
+                for (const problem of read.problems) {
+                    fail(problem.rule, subject, problem.reason);
                 }
             }
         }
@@ -933,6 +1079,8 @@ export function evaluate(inputs) {
                 ...(resolution === undefined ? {} : { resolution: resolution.problem }),
                 textSource,
                 files: required,
+                identified,
+                ...(absent.size === 0 ? {} : { absentMaterial: [...absent].sort(compareStrings) }),
                 notices: notices.map((notice) => ({
                     set: notice.set,
                     listed: notice.listed,
@@ -1032,7 +1180,13 @@ export function evaluate(inputs) {
                 allowed: 'selectable',
             })),
         ],
-        stage2: { unattributedByDesign: STAGE_2 },
+        // The single executable's bytes as named spans with their digests; the stage 2 ones are those of Node.js and the
+        // V8 code cache, the only parts of it no component attributes yet.
+        executable: { spans: executableSpans },
+        stage2: {
+            unattributedByDesign: STAGE_2,
+            spans: executableSpans.filter((span) => span.description?.includes('stage 2')),
+        },
     };
 }
 
@@ -1047,16 +1201,21 @@ function main() {
             tree: { type: 'string' },
             facts: { type: 'string' },
             source: { type: 'string', default: resolve(import.meta.dirname, '..', '..') },
-            store: { type: 'string' },
+            'npm-cache': { type: 'string' },
             out: { type: 'string' },
         },
     });
     if (values.tree === undefined || values.facts === undefined) {
         throw new Error(
-            'Usage: evaluate.mjs --tree <dir> --facts <dir> [--source <repository>] [--store <pnpm store>] [--out <report>]',
+            'Usage: evaluate.mjs --tree <dir> --facts <dir> [--source <repository>] [--npm-cache <dir>] [--out <report>]',
         );
     }
-    const report = evaluate({ source: values.source, tree: values.tree, facts: values.facts, store: values.store });
+    const report = evaluate({
+        source: values.source,
+        tree: values.tree,
+        facts: values.facts,
+        npmCache: values['npm-cache'],
+    });
     const text = canonicalJson(report);
     if (values.out === undefined) {
         process.stdout.write(text);

@@ -1,16 +1,13 @@
 // The published bytes of third-party components, each verified against its lockfile checksum before it is used:
-// - npm: the package's files in the pnpm store, found by pnpm-lock.yaml's `integrity` (pnpm verified the tarball
-//   against it when it downloaded it) and each checked against the SHA-512 the store indexes it by;
+// - npm: the files of the package's tarball, whose SHA-512 must equal pnpm-lock.yaml's `integrity` (npmTarballs);
 // - cargo (crates.io): the `.crate` archive in Cargo's download cache, whose SHA-256 must equal Cargo.lock's `checksum`;
 // - cargo (git): the files of the locked commit, read from Cargo's git database by object id.
 // Nothing here trusts a hash Erden computed itself: the reference is always the lockfile's.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import { gunzipSync } from 'node:zlib';
 
 /** The regular files of a tar archive as a Map from path to bytes (ustar, GNU long names and pax paths). */
@@ -61,100 +58,64 @@ export function sha256(bytes) {
     return createHash('sha256').update(bytes).digest('hex');
 }
 
-/** `value` with every Map (msgpackr decodes the store index's maps as Map objects) made a plain object. */
-function plain(value) {
-    if (value instanceof Map) {
-        return Object.fromEntries([...value].map(([key, item]) => [String(key), plain(item)]));
-    }
-    if (Array.isArray(value)) {
-        return value.map(plain);
-    }
-    if (value !== null && typeof value === 'object' && !(value instanceof Uint8Array)) {
-        return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, plain(item)]));
-    }
-    return value;
+/** The directory of the evaluator's own npm tarball cache in `source` (inside node_modules, never the home directory). */
+export function npmCachePath(source) {
+    return join(source, 'node_modules', '.cache', 'erden-third-party-ip', 'npm');
 }
 
-/** The directory of the pnpm store the workspace at `source` installs from (`pnpm store path`). */
-export function pnpmStorePath(source) {
-    // On Windows pnpm is a .cmd script, which only a shell runs.
-    return execFileSync('pnpm', ['store', 'path'], {
-        cwd: source,
-        encoding: 'utf8',
-        shell: process.platform === 'win32',
-    }).trim();
+/** The cache file of a tarball: named by the hexadecimal SHA-512 of its bytes, which every read recomputes. */
+function cacheFile(cache, integrity) {
+    const match = /^sha512-([A-Za-z0-9+/]+={0,2})$/u.exec(integrity ?? '');
+    if (match === null) {
+        throw new Error(
+            `the lockfile integrity ${String(integrity)} is not a SHA-512 (no other algorithm is accepted)`,
+        );
+    }
+    return join(cache, `${Buffer.from(match[1], 'base64').toString('hex')}.tgz`);
+}
+
+/** The registry URL of `name`@`version`'s tarball: the lockfile's own `tarball`, else `<registry><name>/-/<base>-<version>.tgz`. */
+export function tarballUrl(name, version, registry, resolution = {}) {
+    if (typeof resolution.tarball === 'string') {
+        return resolution.tarball;
+    }
+    const base = name.startsWith('@') ? name.split('/')[1] : name;
+    return `${registry.replace(/\/?$/u, '/')}${name}/-/${base}-${version}.tgz`;
 }
 
 /**
- * A source of verified npm package files, read from the pnpm store at `store` (`pnpm store path`), read only. pnpm
- * keeps no tarball: it verifies the downloaded tarball against the lockfile's integrity, then indexes its files by
- * content (`index.db`, keyed by `<integrity>\t<name>@<version>`, with an alias from the tarball's integrity when pnpm
- * keys the package by another), and stores each file under `files/` by its SHA-512. `files(name, version, integrity)`
- * finds the index entry of exactly that lockfile integrity, reads every file it lists and checks each file's bytes
- * against the SHA-512 recorded for it, and returns the package's files (Map from package path to bytes) with the
- * evidence of that chain. It throws when the store has no entry for that integrity or a file does not match.
- * msgpackr, the index's encoding, is resolved from the workspace at `source` (a dependency of effect).
+ * The npm source of the evaluator: a package's published files are those of its tarball, whose SHA-512 must equal
+ * pnpm-lock.yaml's `integrity`. The tarball is the only root of trust: the lockfile integrity is the SHA-512 of its
+ * gzip stream, which no extracted file set can be recomputed into, so pnpm's store (extracted files, and an index
+ * mapping names to them that nothing binds to the integrity) cannot stand in for it. Tarballs are read from `cache`
+ * (`npmCachePath`), content-addressed by their SHA-512 and checked again on every read; `fetch(name, version,
+ * integrity)` (fetch.mjs) may fill a missing one, and nothing else touches the network. Throws when a tarball is
+ * missing or is not of its integrity.
  */
-export function pnpmStore({ store, source }) {
-    const require = createRequire(createRequire(join(source, 'packages/contracts/package.json')).resolve('effect'));
-    const { Unpackr } = require('msgpackr');
-    let database;
+export function npmTarballs({ cache, fetch } = {}) {
     const memo = new Map();
-    function open() {
-        database ??= new DatabaseSync(join(store, 'index.db'), { readOnly: true });
-        return database;
-    }
-    function entry(name, version, integrity) {
-        const key = `${integrity}\t${name}@${version}`;
-        const db = open();
-        let row = db.prepare('SELECT key, data FROM package_index WHERE key = ?').get(key);
-        let via = 'index';
-        if (row === undefined) {
-            const alias = db.prepare('SELECT target FROM package_index_alias WHERE key = ?').get(key);
-            if (alias !== undefined) {
-                row = db.prepare('SELECT key, data FROM package_index WHERE key = ?').get(alias.target);
-                via = 'alias';
-            }
-        }
-        if (row === undefined) {
-            throw new Error(`the pnpm store has no package indexed by the lockfile integrity of ${name}@${version}`);
-        }
-        const index = plain(new Unpackr({ useRecords: true, moreTypes: true }).unpack(row.data));
-        // An alias stands for the tarball integrity, which the entry must record.
-        if (via === 'alias' && index.tarIntegrity !== integrity) {
-            throw new Error(`the pnpm store's entry for ${name}@${version} does not record the lockfile integrity`);
-        }
-        if (index.manifest?.name !== name || index.manifest?.version !== version) {
-            throw new Error(`the pnpm store's entry for ${integrity} is not ${name}@${version}`);
-        }
-        return { index, key: row.key, via };
-    }
     return {
+        cache,
         files(name, version, integrity) {
-            const key = `${name}@${version}@${integrity}`;
+            const key = `${integrity}\t${name}@${version}`;
             if (!memo.has(key)) {
-                const { index } = entry(name, version, integrity);
-                const algorithm = index.algo ?? 'sha512';
-                const files = new Map();
-                const listed = new Map(Object.entries(index.files ?? {}));
-                if (listed.size === 0) {
-                    throw new Error(`the pnpm store's entry for ${name}@${version} lists no file`);
-                }
-                for (const path of [...listed.keys()].sort()) {
-                    const { digest, mode } = listed.get(path);
-                    const base = join(store, 'files', digest.slice(0, 2), digest.slice(2));
-                    const candidates = (mode & 0o111) !== 0 ? [`${base}-exec`, base] : [base, `${base}-exec`];
-                    const found = candidates.find((candidate) => existsSync(candidate));
-                    if (found === undefined) {
-                        throw new Error(`the pnpm store lacks ${path} of ${name}@${version}`);
-                    }
-                    const bytes = readFileSync(found);
-                    if (createHash(algorithm).update(bytes).digest('hex') !== digest) {
+                const path = cacheFile(cache, integrity);
+                if (!existsSync(path)) {
+                    if (fetch === undefined) {
                         throw new Error(
-                            `the pnpm store's ${path} of ${name}@${version} does not have its indexed ${algorithm}`,
+                            `the tarball of ${name}@${version} is not in ${cache} (node release/third-party-ip/fetch.mjs fetches it)`,
                         );
                     }
-                    files.set(path, bytes);
+                    fetch(name, version, integrity, path);
+                }
+                const bytes = readFileSync(path);
+                if (integrityOf(bytes) !== integrity) {
+                    throw new Error(`the cached tarball of ${name}@${version} is not of its lockfile integrity`);
+                }
+                const files = new Map();
+                for (const [inside, body] of readTar(gunzipSync(bytes))) {
+                    // npm tarballs keep the package under one top directory (package/, or another name).
+                    files.set(inside.split('/').slice(1).join('/'), body);
                 }
                 memo.set(key, files);
             }
@@ -248,4 +209,42 @@ export function crateSources({ cargoHome = process.env.CARGO_HOME ?? join(homedi
             return memo.get(key);
         },
     };
+}
+
+/** The directory of the evaluator's cache of pinned Node.js archives in `source`. */
+export function nodeCachePath(source) {
+    return join(source, 'node_modules', '.cache', 'erden-third-party-ip', 'node');
+}
+
+/**
+ * The Node.js executable release/node-runtime.json pins for `platform`, from its archive in `cache` (whose size and
+ * SHA-256 must be the pin's; `fetch(url, path)` may fill a missing one, as fetch.mjs does): `{ sha256, version, file }`
+ * of the executable inside it. Throws when the archive is missing or not the pinned one, or the pin gives the
+ * executable no path inside it.
+ */
+export function pinnedNodeExecutable({ source, platform, cache = nodeCachePath(source), fetch }) {
+    const runtime = JSON.parse(readFileSync(join(source, 'release', 'node-runtime.json'), 'utf8'));
+    const pin = runtime.platforms[platform];
+    if (pin === undefined || typeof pin.executable !== 'string') {
+        throw new Error(
+            `release/node-runtime.json gives no executable inside the ${platform} archive to verify against`,
+        );
+    }
+    const archive = join(cache, pin.file);
+    if (!existsSync(archive)) {
+        if (fetch === undefined) {
+            throw new Error(
+                `the pinned ${pin.file} is not in ${cache} (node release/third-party-ip/fetch.mjs fetches it)`,
+            );
+        }
+        fetch(`${(pin.baseUrl ?? runtime.baseUrl).replace(/\/?$/u, '/')}${pin.file}`, archive);
+    }
+    const bytes = readFileSync(archive);
+    if (bytes.length !== pin.bytes || `sha256:${sha256(bytes)}` !== pin.sha256) {
+        throw new Error(`the cached ${pin.file} is not the archive release/node-runtime.json pins`);
+    }
+    const top = pin.file.replace(/\.(?:tar\.xz|tar\.gz|zip)$/u, '');
+    const flag = pin.file.endsWith('.tar.xz') ? '-xJOf' : pin.file.endsWith('.tar.gz') ? '-xzOf' : '-xOf';
+    const executable = execFileSync('tar', [flag, archive, `${top}/${pin.executable}`], { maxBuffer: 1 << 30 });
+    return { sha256: sha256(executable), version: runtime.version, file: pin.file };
 }

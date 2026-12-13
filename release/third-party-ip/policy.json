@@ -118,42 +118,132 @@
         "Unlicense"
     ],
     "licenseTexts": {
-        "description": "Phrases that each identify a license's text. A license file detected as some license here, none of which the component declares, contradicts its declaration; every selected license must have its complete text among the component's license files.",
-        "markers": {
-            "0BSD": [
-                "Permission to use, copy, modify, and/or distribute this software for any purpose",
-                "THE SOFTWARE IS PROVIDED \"AS IS\""
-            ],
-            "Apache-2.0": ["Apache License", "Version 2.0"],
-            "BSD-2-Clause": [
-                "Redistribution and use in source and binary forms",
-                "Redistributions in binary form must reproduce"
-            ],
-            "BSD-3-Clause": [
-                "Redistribution and use in source and binary forms",
-                "Redistributions in binary form must reproduce",
-                "endorse or promote products"
-            ],
-            "BSL-1.0": ["Boost Software License - Version 1.0"],
-            "CC-BY": ["Creative Commons", "Attribution"],
-            "CC-BY-SA": ["Creative Commons", "ShareAlike"],
-            "CC0-1.0": ["CC0 1.0 Universal"],
-            "ISC": ["Permission to use, copy, modify, and/or distribute this software for any purpose"],
-            "LGPL": ["GNU LESSER GENERAL PUBLIC LICENSE"],
-            "MIT": ["Permission is hereby granted, free of charge"],
-            "MIT-0": ["Permission is hereby granted, free of charge"],
-            "MPL": ["Mozilla Public License"],
-            "Unicode-3.0": ["COPYRIGHT AND PERMISSION NOTICE", "Unicode"],
-            "Unlicense": ["This is free and unencumbered software released into the public domain"],
-            "Zlib": ["This software is provided 'as-is'", "Altered source versions"]
-        },
-        "families": {
-            "description": "A versioned identifier matched by these patterns is identified by its family's markers.",
-            "CC-BY": "^CC-BY-[0-9]",
-            "CC-BY-SA": "^CC-BY-SA-",
-            "LGPL": "^LGPL-",
-            "MPL": "^MPL-"
-        }
+        "description": "How license, notice and source files are read (release/third-party-ip/texts.mjs). A license's complete terms are found by its SPDX template (spdx-templates/, at the license list version spdxLicenseList pins). titles name a license family by a title line of its own, so a text of a family the policy bans or does not class is named and refused, not passed over: each title stands for its family's representative identifier, which the classes then judge. names find the licenses a short pointer file refers to (\"dual-licensed under the Unlicense and MIT licenses\"), besides SPDX identifiers written as such. needsCopyright lists the licenses whose terms require keeping the copyright notice: a component selected under one must have a copyright line in its license or notice files.",
+        "titles": [
+            {
+                "family": "LGPL",
+                "identifier": "LGPL-2.1-only",
+                "title": "GNU (?:LESSER|LIBRARY) GENERAL PUBLIC LICEN[CS]E"
+            },
+            {
+                "family": "AGPL",
+                "identifier": "AGPL-3.0-only",
+                "title": "GNU AFFERO GENERAL PUBLIC LICEN[CS]E"
+            },
+            {
+                "family": "GPL",
+                "identifier": "GPL-3.0-only",
+                "title": "GNU GENERAL PUBLIC LICEN[CS]E"
+            },
+            {
+                "family": "MPL",
+                "identifier": "MPL-2.0",
+                "title": "MOZILLA PUBLIC LICEN[CS]E"
+            },
+            {
+                "family": "CDDL",
+                "identifier": "CDDL-1.0",
+                "title": "COMMON DEVELOPMENT AND DISTRIBUTION LICEN[CS]E(?: \\(CDDL\\))?"
+            },
+            {
+                "family": "SSPL",
+                "identifier": "SSPL-1.0",
+                "title": "SERVER SIDE PUBLIC LICEN[CS]E"
+            },
+            {
+                "family": "EPL",
+                "identifier": "EPL-2.0",
+                "title": "ECLIPSE PUBLIC LICEN[CS]E"
+            },
+            {
+                "family": "EUPL",
+                "identifier": "EUPL-1.2",
+                "title": "EUROPEAN UNION PUBLIC LICEN[CS]E"
+            },
+            {
+                "family": "OSL",
+                "identifier": "OSL-3.0",
+                "title": "OPEN SOFTWARE LICEN[CS]E"
+            },
+            {
+                "family": "CPAL",
+                "identifier": "CPAL-1.0",
+                "title": "COMMON PUBLIC ATTRIBUTION LICEN[CS]E"
+            },
+            {
+                "family": "RPL",
+                "identifier": "RPL-1.5",
+                "title": "RECIPROCAL PUBLIC LICEN[CS]E"
+            },
+            {
+                "family": "FSL",
+                "identifier": "FSL-1.1-MIT",
+                "title": "FUNCTIONAL SOURCE LICEN[CS]E"
+            },
+            {
+                "family": "Sustainable Use",
+                "identifier": "LicenseRef-Sustainable-Use",
+                "title": "SUSTAINABLE USE LICEN[CS]E"
+            },
+            {
+                "family": "BUSL",
+                "identifier": "BUSL-1.1",
+                "title": "BUSINESS SOURCE LICEN[CS]E"
+            },
+            {
+                "family": "Elastic",
+                "identifier": "Elastic-2.0",
+                "title": "ELASTIC LICEN[CS]E"
+            },
+            {
+                "family": "Commons Clause",
+                "identifier": "Commons-Clause",
+                "title": "(?:THE )?COMMONS CLAUSE(?: LICEN[CS]E CONDITION)?"
+            },
+            {
+                "family": "CC-BY-NC",
+                "identifier": "CC-BY-NC-4.0",
+                "title": "(?:CREATIVE COMMONS )?ATTRIBUTION-NONCOMMERCIAL(?:-SHAREALIKE|-NODERIVATIVES|-NODERIVS)?"
+            },
+            {
+                "family": "CC-BY-ND",
+                "identifier": "CC-BY-ND-4.0",
+                "title": "(?:CREATIVE COMMONS )?ATTRIBUTION-NODERIV(?:ATIVE)?S"
+            },
+            {
+                "family": "CC-BY-SA",
+                "identifier": "CC-BY-SA-4.0",
+                "title": "(?:CREATIVE COMMONS )?ATTRIBUTION-SHAREALIKE"
+            },
+            {
+                "family": "MulanPSL",
+                "identifier": "MulanPSL-2.0",
+                "title": "MULAN PERMISSIVE SOFTWARE LICEN[CS]E"
+            }
+        ],
+        "names": [
+            {
+                "identifier": "W3C-20150513",
+                "pattern": "W3C Software and Document (?:Notice and )?Licen[cs]e"
+            },
+            {
+                "identifier": "Apache-2.0",
+                "pattern": "Apache License,? Version 2\\.0"
+            },
+            {
+                "identifier": "MIT",
+                "pattern": "\\bMIT (?:licen[cs]es?|license \\(MIT\\))"
+            },
+            {
+                "identifier": "BSL-1.0",
+                "pattern": "Boost Software License,? Version 1\\.0"
+            },
+            {
+                "identifier": "Unlicense",
+                "pattern": "\\bthe Unlicense\\b"
+            }
+        ],
+        "needsCopyright": ["BSD-2-Clause", "BSD-3-Clause", "ISC", "MIT", "Zlib", "Unicode-3.0"]
     },
     "copyleftExceptions": [],
     "copyleftExceptionSchema": {

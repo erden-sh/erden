@@ -16,6 +16,7 @@
 // 3. postject injects the blob. On macOS the executable is then signed ad hoc (`codesign -s -`), as Apple silicon runs
 //    only signed code; a Developer ID signature replaces that once there is a certificate.
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, sep } from 'node:path';
@@ -66,7 +67,7 @@ export function removeAuthenticodeSignature(path) {
 }
 
 /** Prepares the copied Node.js executable for injection (step 2); returns how, for the build record. */
-function prepareExecutable(path, os) {
+export function prepareExecutable(path, os) {
     if (os === 'linux') {
         run('strip', ['--strip-all', path]);
         return { strip: run('strip', ['--version']).split('\n')[0].trim(), mode: '--strip-all' };
@@ -94,7 +95,8 @@ function prepareExecutable(path, os) {
     return { strip: null, mode: `no symbols to strip; Authenticode signature removed (${String(removed)} bytes)` };
 }
 
-const POSIX_DEN = `#!/bin/sh
+/** The `bin/den` launcher of a Unix tree, byte for byte. */
+export const POSIX_DEN = `#!/bin/sh
 # den: the companion command of erden. Runs the erden beside this file; links to this file are followed to find it.
 set -e
 self=$0
@@ -108,10 +110,27 @@ done
 exec "$(cd "$(dirname "$self")" && pwd -P)/erden" "$@"
 `;
 
-const WINDOWS_DEN = `@echo off\r
+/** The `bin\\den.cmd` launcher of a Windows tree, byte for byte. */
+export const WINDOWS_DEN = `@echo off\r
 rem den: the companion command of erden. Runs the erden.exe beside this file.\r
 "%~dp0erden.exe" %*\r
 `;
+
+/**
+ * Injects the SEA blob into a prepared executable (step 3), and on macOS signs it ad hoc: what the third-party IP
+ * evaluation repeats to account for every byte of the executable (release/third-party-ip/rebuild-sea.mjs).
+ */
+export async function injectBlob(executable, blob, os) {
+    const { inject } = createRequire(import.meta.url)('postject');
+    await inject(executable, 'NODE_SEA_BLOB', blob, {
+        sentinelFuse: SEA_FUSE,
+        ...(os === 'darwin' ? { machoSegmentName: 'NODE_SEA' } : {}),
+    });
+    if (os === 'darwin') {
+        run('codesign', ['--sign', '-', '--force', executable]);
+    }
+    chmodSync(executable, 0o755);
+}
 
 /** Where a tree of `os` keeps its single executable, relative to the tree: beside the front on Unix (bin/erden). */
 export function singleExecutablePath(os) {
@@ -160,15 +179,7 @@ export async function writeSeaTree({ deployed, node, os, enginePackages, stage, 
     copyFileSync(node, executable);
     chmodSync(executable, 0o755);
     const prepared = prepareExecutable(executable, os);
-    const { inject } = createRequire(import.meta.url)('postject');
-    await inject(executable, 'NODE_SEA_BLOB', readFileSync(blob), {
-        sentinelFuse: SEA_FUSE,
-        ...(os === 'darwin' ? { machoSegmentName: 'NODE_SEA' } : {}),
-    });
-    if (os === 'darwin') {
-        run('codesign', ['--sign', '-', '--force', executable]);
-    }
-    chmodSync(executable, 0o755);
+    await injectBlob(executable, readFileSync(blob), os);
     if (os === 'win32') {
         writeFileSync(join(bin, 'den.cmd'), WINDOWS_DEN);
     } else {
@@ -187,6 +198,12 @@ export async function writeSeaTree({ deployed, node, os, enginePackages, stage, 
     return {
         record,
         bundle: { path: bundle, sha256: bundled.sha256, bytes: bundled.bytes, inputs: bundled.inputs },
+        // What the executable was built from: the Node.js executable and the blob injected into it.
+        executable: {
+            os,
+            node: { path: node, sha256: createHash('sha256').update(readFileSync(node)).digest('hex') },
+            blob: { path: blob, sha256: createHash('sha256').update(readFileSync(blob)).digest('hex') },
+        },
         sidecar: files.filter((file) => existsSync(join(lib, file))).map((file) => `lib/${file.split(sep).join('/')}`),
     };
 }

@@ -31,13 +31,8 @@ import { basename, dirname, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { FRONT_TARGETS } from '../../release/build-front.mjs';
-import {
-    detectLicenses,
-    loadPolicy,
-    markerKey,
-    parseStrictJson,
-    selectLicenses,
-} from '../../release/third-party-ip/licenses.mjs';
+import { loadPolicy, parseStrictJson, selectLicenses } from '../../release/third-party-ip/licenses.mjs';
+import { hasCompleteText } from '../../release/third-party-ip/texts.mjs';
 
 import { portedDigest, portedEntriesFor, portedLicenseSelection, portedProblems } from './ported.mjs';
 
@@ -266,8 +261,7 @@ function portedRecord({ key, entry, files }) {
         return { originalName: name, path, bytes, sha256: hash(bytes), text: bytes.toString('utf8') };
     });
     for (const identifier of portedLicenseSelection(key, entry)) {
-        const marker = markerKey(identifier, ipPolicy);
-        if (marker === undefined || !texts.some((file) => detectLicenses(file.text, ipPolicy).includes(marker))) {
+        if (!texts.some((file) => hasCompleteText(identifier, file.text))) {
             throw new Error(`The complete ${identifier} terms of ported ${key} were not found`);
         }
     }
@@ -301,19 +295,17 @@ function record({ item, linked }) {
         const bytes = Buffer.from(readFileSync(path, 'utf8').replaceAll('\r\n', '\n'), 'utf8');
         return { originalName: basename(path), path, bytes, sha256: hash(bytes), text: bytes.toString('utf8') };
     });
-    const detected = new Set(files.flatMap((file) => detectLicenses(file.text, ipPolicy)));
     // A crate linked into the executable is incorporated; a build-time crate is not shipped. Among the allowed
     // choices, one whose texts the crate ships is preferred.
     const selected = selectLicenses(item.license, ipPolicy, component, {
         use: linked ? 'incorporated' : 'redistributed',
-        hasText: (license) => detected.has(markerKey(license, ipPolicy)),
+        hasText: (license) => files.some((file) => hasCompleteText(license, file.text)),
     });
     if (files.length === 0) {
         throw new Error(`No license or notice file found for ${component}`);
     }
     for (const identifier of selected) {
-        const key = markerKey(identifier, ipPolicy);
-        if (key === undefined || !files.some((file) => detectLicenses(file.text, ipPolicy).includes(key))) {
+        if (!files.some((file) => hasCompleteText(identifier, file.text))) {
             throw new Error(`The complete ${identifier} terms of ${component} were not found`);
         }
     }

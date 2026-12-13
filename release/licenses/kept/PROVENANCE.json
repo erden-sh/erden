@@ -1,4 +1,20 @@
 {
+    "oxigraph@0.5.9": {
+        "repository": "https://github.com/oxigraph/oxigraph",
+        "commit": "d6f5b98941f4b0d1f09d8ce822929670a6a359a6",
+        "pathInVcs": "lib/oxigraph",
+        "commitSource": "the commit the oxigraph crate 0.5.9 was published from (.cargo_vcs_info.json): the oxigraph npm package 0.5.9 is built from the same repository's release, and ships no license file",
+        "files": {
+            "LICENSE-APACHE": {
+                "url": "https://raw.githubusercontent.com/oxigraph/oxigraph/d6f5b98941f4b0d1f09d8ce822929670a6a359a6/LICENSE-APACHE",
+                "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+            },
+            "LICENSE-MIT": {
+                "url": "https://raw.githubusercontent.com/oxigraph/oxigraph/d6f5b98941f4b0d1f09d8ce822929670a6a359a6/LICENSE-MIT",
+                "sha256": "1f4f6736adc52ebfda18bb84947e0ef492bd86a408c0e83872efb75ed5e02838"
+            }
+        }
+    },
     "spdx-exceptions@2.5.0": {
         "repository": "https://github.com/kemitchell/spdx-exceptions.json",
         "commit": "3aa64bec339abc6a3eca00c3436aaa7e154b8799",

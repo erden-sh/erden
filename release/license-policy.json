@@ -16,8 +16,8 @@
             "reason": "the per-platform prebuilt addon of msgpackr-extract, published from the same repository under the same MIT license, whose LICENSE covers it"
         },
         "oxigraph": {
-            "standardText": "MIT",
-            "reason": "the oxigraph npm package ships no license file; it is dual-licensed MIT OR Apache-2.0 and MIT is selected"
+            "keptText": "oxigraph@0.5.9",
+            "reason": "the oxigraph npm package ships no license file; it is dual-licensed MIT OR Apache-2.0, and the repository's LICENSE-MIT and LICENSE-APACHE (with the copyright line MIT requires keeping) are kept under release/licenses/kept/, with their sources in PROVENANCE.json"
         },
         "spdx-exceptions": {
             "keptText": "spdx-exceptions@2.5.0",
