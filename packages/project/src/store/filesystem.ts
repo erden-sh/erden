@@ -61,6 +61,8 @@ export interface StoreNodeOperations {
     readonly rename: typeof fs.rename;
     readonly realpath: typeof fs.realpath;
     readonly chmod: typeof fs.chmod;
+    /** `fchmod` of a file this operation created and still holds open: a path would follow a swapped-in symlink. */
+    readonly chmodHandle: (handle: FileHandle, mode: number) => Promise<void>;
     readonly rm: typeof fs.rm;
     readonly rmdir: typeof fs.rmdir;
     readonly link: typeof fs.link;
@@ -96,6 +98,9 @@ const nodeStoreOperations: StoreNodeOperations = Object.freeze({
     rename: fs.rename,
     realpath: fs.realpath,
     chmod: fs.chmod,
+    chmodHandle: async (handle: FileHandle, mode: number) => {
+        await handle.chmod(mode);
+    },
     rm: fs.rm,
     rmdir: fs.rmdir,
     link: fs.link,

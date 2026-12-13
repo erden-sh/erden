@@ -1998,10 +1998,10 @@ async function writeVerifiedFile(
         created = identity(await operations.stat(handle));
         await writeAll(operations, handle, bytes);
         await operations.sync(handle);
+        await recheckDirectoryRoot(operations, parent, parentSnapshot);
+        await operations.chmodHandle(handle, mode);
         await operations.close(handle);
         handle = undefined;
-        await recheckDirectoryRoot(operations, parent, parentSnapshot);
-        await operations.chmod(path, mode);
         await recheckDirectoryRoot(operations, parent, parentSnapshot);
         const read = await readFileVerified(operations, path, bytes.byteLength, bytes.byteLength, created);
         const sha256 = createHash('sha256').update(bytes).digest('hex');
@@ -3794,10 +3794,10 @@ async function putPackagePromise(
             owned.entries.set(STORE_MARKER, identity(await operations.stat(markerHandle)));
             await writeAll(operations, markerHandle, encodeStoreObjectMarker(marker));
             await operations.sync(markerHandle);
+            await operations.chmodHandle(markerHandle, 0o444);
         } finally {
             await operations.close(markerHandle);
         }
-        await operations.chmod(markerPath, 0o444);
         await operations.chmod(stageRoot, 0o555);
         await recheckDirectoryRoot(operations, storeRoot, storeRootIdentity);
         await recheckDirectoryRoot(operations, objectsRoot, objectsRootIdentity);
@@ -4040,10 +4040,10 @@ async function repairPackagePromise(
             constructionOwned.entries.set(STORE_MARKER, identity(await operations.stat(markerHandle)));
             await writeAll(operations, markerHandle, encodeStoreObjectMarker(marker));
             await operations.sync(markerHandle);
+            await operations.chmodHandle(markerHandle, 0o444);
         } finally {
             await operations.close(markerHandle);
         }
-        await operations.chmod(markerPath, 0o444);
         await operations.chmod(stageRoot, 0o555);
         const verifiedStage = await verifyObjectAt(operations, stageRoot, expected.archiveSha256, expected, toolchain);
         replacementOwned = ownedFromObject(verifiedStage);
@@ -4951,10 +4951,10 @@ async function materializePromise(
             owned.entries.set(INSTALL_MARKER, identity(await operations.stat(markerHandle)));
             await writeAll(operations, markerHandle, encodeInstallMarker(marker));
             await operations.sync(markerHandle);
+            await operations.chmodHandle(markerHandle, 0o444);
         } finally {
             await operations.close(markerHandle);
         }
-        await operations.chmod(join(stageRoot, INSTALL_MARKER), 0o444);
         await operations.chmod(stageRoot, INSTALL_DIRECTORY_MODE);
         await recheckDirectoryRoot(operations, projectRoot, projectRootIdentity);
         if (storeRootIdentity !== undefined) {
