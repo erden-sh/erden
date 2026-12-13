@@ -835,16 +835,18 @@ fn extraction() {
             &case["parentAfter"],
         );
         if !case["victimMode"].is_null() {
-            // A deliberate divergence: the TypeScript's path-based chmod follows the swapped-in symlink and changes
-            // the victim's mode (recorded in `victimMode`); the Rust port sets modes only through verified handles,
-            // so the victim keeps 0640.
+            // Both implementations set modes only through verified handles, so the victim keeps 0640.
             use std::os::unix::fs::PermissionsExt;
             let mode = std::fs::symlink_metadata(&victim)
                 .expect("victim")
                 .permissions()
                 .mode()
                 & 0o7777;
-            m.eq(format!("victim mode {label}"), &json!(mode), &json!(0o640));
+            m.eq(
+                format!("victim mode {label}"),
+                &json!(mode),
+                &case["victimMode"],
+            );
         }
     }
     let _ = std::fs::remove_dir_all(&base);
@@ -1027,9 +1029,12 @@ impl ExtractionOps for FaultOps {
         self.run("rmdir", || NodeOps.rmdir(path))
     }
     fn open_directory(&self, path: &str) -> std::io::Result<(std::fs::File, Stat)> {
-        // Not a TypeScript operation, so not counted; a swap due at the next chmod happens before the open.
+        // The TypeScript opens the directory and stats the handle: counted as an `open` and a `stat`, in that order. A
+        // swap due at the next chmod happens before the open.
         self.swap_before_chmod(path);
         *self.pending.borrow_mut() = Some(path.to_owned());
+        self.run("open", || Ok(()))?;
+        self.run("stat", || Ok(()))?;
         NodeOps.open_directory(path)
     }
     fn fchmod(&self, file: &std::fs::File, mode: u32) -> std::io::Result<()> {

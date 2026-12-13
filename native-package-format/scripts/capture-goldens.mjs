@@ -1601,9 +1601,30 @@ function faultOperations(scenario) {
         'rmdir',
         'chmod',
     ];
+    // A `swap` due at chmod call N happens just before the directory is opened to set its mode (an open with numeric
+    // flags), or for a staged file just before its mode is set, once.
+    let swapped = 0;
+    function swapDue() {
+        const next = (counts.get('chmod') ?? 0) + 1;
+        const due = scenario.faults.some(
+            (fault) => fault.op === 'chmod' && fault.action === 'swap' && fault.call === next,
+        );
+        return due && swapped !== next ? next : undefined;
+    }
+    function swap(path) {
+        // An attacker with write access to the parent swaps the path for a symlink to a victim file; `victimMode` in
+        // the golden records whether the victim's mode changed.
+        renameSync(path, `${path}.moved`);
+        symlinkSync(resolve('victim'), path);
+    }
     for (const name of names) {
         const original = node[name];
         overrides[name] = async (...args) => {
+            const due = swapDue();
+            if (due !== undefined && ((name === 'open' && typeof args[1] === 'number') || name === 'chmod')) {
+                swapped = due;
+                swap(String(name === 'open' ? args[0] : args[1]));
+            }
             // lstat calls are counted from the parent's realpath on, so the count does not depend on how deep the
             // temporary directory is.
             if (name === 'lstat' && !counts.has('realpath')) {
@@ -1625,11 +1646,6 @@ function faultOperations(scenario) {
                 return { bytesWritten: 0 };
             }
             if (fault.action === 'swap') {
-                // An attacker with write access to the parent swaps the path for a symlink to a victim file just before
-                // its mode is set; `victimMode` in the golden records whether the victim's mode changed.
-                const [path] = args;
-                renameSync(path, `${path}.moved`);
-                symlinkSync(resolve('victim'), path);
                 return await original(...args);
             }
             await original(...args);
