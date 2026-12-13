@@ -15,6 +15,7 @@ pub mod harness;
 pub mod entropy;
 pub mod js_json;
 pub mod questions;
+pub mod release_query;
 pub mod scan;
 pub mod worker;
 
