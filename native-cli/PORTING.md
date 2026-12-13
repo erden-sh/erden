@@ -93,9 +93,9 @@ serde (derive), serde_json, sha2, crc32fast (the `.erdenpkg` gzip CRC), libc. No
 - `.erdenpkg` is a fixed profile (packages/package-format): gzip with stored DEFLATE blocks only and a canonical
   ustar archive. Port the codec by hand from codec.ts; no flate2 or tar crate (they accept or write other shapes).
 - No semver crate: Cargo's range rules are not npm's. Port what the CLI uses from packages/contracts.
-- HTTP: **TODO:** not in Cargo.toml yet. The chosen stack (ureq 3 over rustls 0.23 with aws-lc-rs and
-  `prefer-post-quantum`, X25519MLKEM768; /mnt/fast/tmp/reports/tls-audit.md) is added once, by the integrator; never
-  ring. Until then a port that needs the network hands off. Tests use local stub servers, never production.
+- HTTP: **TODO:** not in Cargo.toml yet. The stack is decided (ureq 3 over rustls 0.23 with aws-lc-rs and
+  `prefer-post-quantum`, X25519MLKEM768; see WORKER-RULES.md and tls-audit.md). It is added in one coordinated change,
+  never by a port, and never ring. Until then a port that needs the network hands off. Tests use local stub servers.
 - Not here yet: oxigraph (local query, spiked separately), YAML/TOML/JSONC manifest parsers (hand off).
 - License policy for any later addition: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, 0BSD, CC0-1.0, Zlib,
   Unicode-3.0 and CDLA-Permissive-2.0 only, on the full SPDX expression of every transitive crate; no GPL, AGPL, LGPL
