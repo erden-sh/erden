@@ -2626,7 +2626,10 @@ export function makeProjectDependencyStateService(
                     return await acquireProjectInstallLock(fileSystem.operations, location.projectRoot);
                 }),
                 (lease) => use(lease.projectRoot),
-                (lease) => Effect.promise(async () => await lease.release()),
+                (lease) =>
+                    Effect.promise(async () => {
+                        await lease.release();
+                    }),
             ),
     });
 }

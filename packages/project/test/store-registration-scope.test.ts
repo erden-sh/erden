@@ -737,7 +737,7 @@ describe('the registration index changes only how long a lookup takes', () => {
                         try {
                             const entry = JSON.parse(lines[line] ?? '') as unknown;
                             if (Array.isArray(entry) && entry.length === 10) {
-                                lines[line] = JSON.stringify([...entry.slice(0, 9), '1']);
+                                lines[line] = JSON.stringify([...(entry as unknown[]).slice(0, 9), '1']);
                             }
                         } catch {
                             /* not a line: nothing to change */

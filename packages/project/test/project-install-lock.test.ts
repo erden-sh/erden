@@ -110,7 +110,13 @@ function stoppingStore(method: 'refreshProjectReference' | 'materialize') {
             }).pipe(Effect.flatMap(() => call(input)));
         },
     } as typeof base;
-    return { store, reached, release: () => release(undefined) };
+    return {
+        store,
+        reached,
+        release: () => {
+            release(undefined);
+        },
+    };
 }
 
 function services(project: Fixture, store: ReturnType<typeof makeLocalPackageStore>) {
@@ -181,7 +187,7 @@ async function lockResidue(project: Fixture): Promise<string[]> {
 /** A process ID that no process on this host has: one of a child that has exited. */
 function exitedPid(): number {
     const child = spawnSync(process.execPath, ['-e', '']);
-    return child.pid as number;
+    return child.pid;
 }
 
 async function writeLock(project: Fixture, record: Record<string, unknown>, ageMilliseconds = 0): Promise<void> {
@@ -233,7 +239,7 @@ describe('the project install lock', () => {
         await writeLock(project, record, STALE_PROJECT_INSTALL_LOCK_MILLISECONDS - 60_000);
         expect(await settle(install.install({ from: project.projectRoot }))).toMatchObject({
             failure: 'INSTALL_PROJECT_STORE_FAILURE',
-            message: expect.stringContaining('Another Erden command is installing or changing this project'),
+            message: expect.stringContaining('Another Erden command is installing or changing this project') as unknown,
         });
         expect(await heads(project)).toEqual([]);
         expect(await lockResidue(project)).toEqual([PROJECT_INSTALL_LOCK]);
@@ -270,7 +276,9 @@ describe('a second command while an install of the project is stopped', () => {
             const other = services(project, makeLocalPackageStore());
             expect(await settle(other.install.install({ from: project.projectRoot }))).toMatchObject({
                 failure: 'INSTALL_PROJECT_STORE_FAILURE',
-                message: expect.stringContaining('Another Erden command is installing or changing this project'),
+                message: expect.stringContaining(
+                    'Another Erden command is installing or changing this project',
+                ) as unknown,
             });
             expect(
                 await settle(other.changes.remove({ identifier: '@example/absent', from: project.projectRoot })),
