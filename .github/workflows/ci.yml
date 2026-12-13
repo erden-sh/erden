@@ -109,6 +109,14 @@ jobs:
             # wall-clock limits that an unoptimized build overruns.
             - run: cargo test --release --locked
               working-directory: native-gate
+            # native-query's corpus, formats, questions, entailment and release query tests; its own
+            # .cargo/config.toml sets the getrandom cfg, which RUSTFLAGS from the environment would replace, so the step
+            # passes the same cfg explicitly as scripts/gate.mjs does.
+            - run: cargo test --release --locked
+              working-directory: native-query
+              env:
+                  RUSTFLAGS: '--cfg getrandom_backend="custom"'
+                  RUSTDOCFLAGS: '--cfg getrandom_backend="custom"'
             # native-query's getrandom backend, which this front (linux x64 glibc) links; no Cargo configuration may
             # reach a front build (release/build-front.mjs), so the cfg is passed here (scripts/gate.mjs does the same).
             - run: cargo test --release --locked
