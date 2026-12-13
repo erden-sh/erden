@@ -187,31 +187,42 @@ pub fn validate(
         .filter(|triple| triple.predicate == source_path)
         .filter_map(subject_iri)
         .collect();
-    // subject -> predicate -> distinct values
-    let mut index: BTreeMap<&str, BTreeMap<&str, BTreeSet<&str>>> = BTreeMap::new();
+    // subject -> predicate -> distinct objects, as RDF terms: a literal and a language-tagged
+    // literal with the same text are two statements, as in the check's store.
+    let mut index: BTreeMap<&str, BTreeMap<&str, Vec<&Object>>> = BTreeMap::new();
     let mut generated: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     for triple in data {
         let Some(subject) = subject_iri(triple) else {
             continue;
         };
-        index
+        let objects = index
             .entry(subject)
             .or_default()
             .entry(triple.predicate.as_str())
-            .or_default()
-            .insert(object_value(&triple.object));
+            .or_default();
+        if !objects.contains(&&triple.object) {
+            objects.push(&triple.object);
+        }
         if triple.predicate == PROV_WAS_GENERATED_BY {
             if let Object::Iri(observation) = &triple.object {
                 generated.entry(observation).or_default().push(subject);
             }
         }
     }
+    // The check's `values`: the text of every statement's object, in code-point order.
     let values = |subject: &str, predicate: &str| -> Vec<String> {
-        index
+        let mut found: Vec<String> = index
             .get(subject)
             .and_then(|by| by.get(predicate))
-            .map(|set| set.iter().map(|item| (*item).to_owned()).collect())
-            .unwrap_or_default()
+            .map(|objects| {
+                objects
+                    .iter()
+                    .map(|object| object_value(object).to_owned())
+                    .collect()
+            })
+            .unwrap_or_default();
+        found.sort();
+        found
     };
     let mut citations = Vec::new();
     let mut warnings = Vec::new();
@@ -219,8 +230,10 @@ pub fn validate(
     let mut warned = 0;
     for (citation_index, observation) in observations.iter().enumerate() {
         let mut diagnostics: Vec<(String, Vec<String>)> = Vec::new();
+        // The check's `singularValue`: the distinct texts, one or none.
         let mut singular = |subject: &str, predicate: &str| -> Option<String> {
-            let found = values(subject, predicate);
+            let mut found = values(subject, predicate);
+            found.dedup();
             if found.len() > 1 {
                 diagnostics.push((predicate.to_owned(), found));
                 return None;

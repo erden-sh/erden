@@ -25,3 +25,4 @@ demo:unsafeObservation ev:sourcePath "../outside.md" .
 demo:ambiguousObservation ev:sourcePath "docs/a.md" ; ev:sourceRoot "default" , "docs" .
 demo:namedObservation ev:sourcePath "a.md" ; ev:sourceRoot "docs" .
 demo:other prov:wasGeneratedBy demo:namedObservation , demo:missingObservation .
+demo:twinObservation ev:sourcePath "docs/a.md" , "docs/a.md"@en .
