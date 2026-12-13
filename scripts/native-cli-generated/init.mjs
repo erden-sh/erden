@@ -1,6 +1,25 @@
 // native-cli/src/generated/init.rs: what `erden init` writes and prints, as samples of the CLI's own init service
 // (packages/project/src/init) for the front's tests, and the texts the front renders a new project from.
-import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import {
+    chmodSync,
+    lstatSync,
+    mkdirSync,
+    mkdtempSync,
+    openSync,
+    closeSync,
+    readFileSync,
+    readlinkSync,
+    readdirSync,
+    renameSync,
+    rmSync,
+    symlinkSync,
+    writeFileSync,
+    writeSync,
+    constants,
+    promises,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 /** The init options of the samples, each run in every manifest format. */
@@ -22,6 +41,184 @@ const SAMPLES = Object.freeze([
     },
     { canonicalIri: 'https://example.org/@@OWNED_PREFIX@@/x', alias: '@example/literal-iri' },
 ]);
+
+/**
+ * The init commit transaction under faults, for the front's transaction (native-cli/src/commands/init/transaction.rs):
+ * the CLI's own `makeNodeInitProjectFileSystemPort` commits a new project into a scratch parent, with fixed tokens,
+ * and before one file operation of the transaction (the nth call of one operation) either that operation fails with
+ * EIO or the scratch tree is tampered with. Each outcome is recorded: the error's code, message and causes as
+ * `causesBelow` reports them, and the tree left behind (null where a directory was swapped, since the CLI then works
+ * through the swapped path and the front through its own handle).
+ */
+const TEMP_TOKEN = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const OWNERSHIP_TOKEN = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const TARGET = 'proj';
+const STAGING = `.${TARGET}.erden-init-${TEMP_TOKEN}`;
+const ACTIONS = Object.freeze(['fail', 'overwrite', 'extra', 'chmod', 'swap-target', 'link-staging']);
+const SWAPS = new Set(['swap-target', 'link-staging']);
+
+function isDirectory(path) {
+    try {
+        return lstatSync(path).isDirectory();
+    } catch {
+        return false;
+    }
+}
+
+/** The regular files directly in the staging directory and the target, where each is a directory. */
+function ownedFiles(parent) {
+    const files = [];
+    for (const name of [STAGING, TARGET]) {
+        const directory = join(parent, name);
+        if (isDirectory(directory)) {
+            for (const entry of readdirSync(directory).sort()) {
+                if (lstatSync(join(directory, entry)).isFile()) {
+                    files.push(join(directory, entry));
+                }
+            }
+        }
+    }
+    return files;
+}
+
+/** The tampering of one action, the same in the front's test. */
+function tamper(action, parent) {
+    if (action === 'overwrite') {
+        for (const file of ownedFiles(parent)) {
+            const fd = openSync(file, constants.O_WRONLY | constants.O_TRUNC);
+            writeSync(fd, 'tampered\n');
+            closeSync(fd);
+        }
+    } else if (action === 'extra') {
+        for (const name of [TARGET, STAGING]) {
+            if (isDirectory(join(parent, name))) {
+                writeFileSync(join(parent, name, 'extra'), 'x');
+                return;
+            }
+        }
+    } else if (action === 'chmod') {
+        for (const file of ownedFiles(parent)) {
+            chmodSync(file, 0o640);
+        }
+    } else if (action === 'swap-target') {
+        if (isDirectory(join(parent, TARGET))) {
+            renameSync(join(parent, TARGET), join(parent, 'moved-target'));
+            mkdirSync(join(parent, TARGET));
+            chmodSync(join(parent, TARGET), 0o755);
+        }
+    } else if (action === 'link-staging') {
+        if (isDirectory(join(parent, STAGING))) {
+            renameSync(join(parent, STAGING), join(parent, 'moved-staging'));
+            symlinkSync('moved-staging', join(parent, STAGING));
+        }
+    }
+}
+
+/** Every entry under `parent`, not following links: path, kind, mode and content digest or link target. */
+function treeOf(parent) {
+    const lines = [];
+    function walk(directory, prefix) {
+        for (const name of readdirSync(directory).sort()) {
+            const path = join(directory, name);
+            const stat = lstatSync(path);
+            const mode = (stat.mode & 0o7777).toString(8).padStart(4, '0');
+            const relative = `${prefix}${name}`;
+            if (stat.isSymbolicLink()) {
+                lines.push(`${relative} link ${readlinkSync(path)}`);
+            } else if (stat.isDirectory()) {
+                lines.push(`${relative} dir ${mode}`);
+                walk(path, `${relative}/`);
+            } else {
+                const digest = createHash('sha256').update(readFileSync(path)).digest('hex');
+                lines.push(`${relative} file ${mode} ${digest}`);
+            }
+        }
+    }
+    walk(parent, '');
+    return lines;
+}
+
+async function transactionCases({ project, recovery, Effect, files }) {
+    const previous = process.umask(0o022);
+    const scratch = mkdtempSync(join(tmpdir(), 'erden-init-transaction-'));
+    try {
+        async function run(fault) {
+            const parent = join(scratch, 'parent');
+            rmSync(parent, { recursive: true, force: true });
+            mkdirSync(parent, { mode: 0o755 });
+            const trace = [];
+            const counts = new Map();
+            let counting = false;
+            function wrap(name, operation) {
+                return async (...args) => {
+                    if (counting) {
+                        const nth = (counts.get(name) ?? 0) + 1;
+                        counts.set(name, nth);
+                        trace.push(name);
+                        if (fault !== undefined && fault.op === name && fault.nth === nth) {
+                            if (fault.action === 'fail') {
+                                throw Object.assign(new Error(`EIO: i/o error, ${name} '${String(args[0])}'`), {
+                                    code: 'EIO',
+                                    errno: -5,
+                                    syscall: name,
+                                    path: String(args[0]),
+                                });
+                            }
+                            tamper(fault.action, parent);
+                        }
+                    }
+                    return operation(...args);
+                };
+            }
+            const operations = {
+                lstat: wrap('lstat', promises.lstat),
+                mkdir: wrap('mkdir', promises.mkdir),
+                writeFile: wrap('writeFile', promises.writeFile),
+                chmod: wrap('chmod', promises.chmod),
+                readFile: wrap('readFile', promises.readFile),
+                rename: wrap('rename', promises.rename),
+                readdir: wrap('readdir', promises.readdir),
+                rm: wrap('rm', promises.rm),
+                rmdir: wrap('rmdir', promises.rmdir),
+                realpath: wrap('realpath', promises.realpath),
+                // The transaction starts with its tokens: only its operations are counted.
+                tempToken: () => {
+                    counting = true;
+                    return TEMP_TOKEN;
+                },
+                ownershipToken: () => OWNERSHIP_TOKEN,
+            };
+            const port = project.makeNodeInitProjectFileSystemPort(operations);
+            const outcome = await Effect.runPromise(Effect.result(port.commit(join(parent, TARGET), files)));
+            const error = outcome._tag === 'Failure' ? outcome.failure : undefined;
+            return {
+                trace,
+                code: error?.code ?? '',
+                message: error?.message ?? '',
+                causes: error === undefined ? [] : recovery.causesBelow(error),
+                tree: treeOf(parent),
+            };
+        }
+        const success = await run(undefined);
+        if (success.code !== '') {
+            throw new Error(`the init transaction failed without a fault: ${success.code}`);
+        }
+        const cases = [];
+        const seen = new Map();
+        for (const op of success.trace) {
+            const nth = (seen.get(op) ?? 0) + 1;
+            seen.set(op, nth);
+            for (const action of ACTIONS) {
+                const outcome = await run({ op, nth, action });
+                cases.push({ op, nth, action, ...outcome, tree: SWAPS.has(action) ? null : outcome.tree });
+            }
+        }
+        return { trace: success.trace, tree: success.tree, cases };
+    } finally {
+        rmSync(scratch, { recursive: true, force: true });
+        process.umask(previous);
+    }
+}
 const FORMATS = Object.freeze(['json', 'jsonc', 'yml', 'yaml', 'toml']);
 
 export async function render({ repository, load, rustRaw, HEADER }) {
@@ -40,6 +237,7 @@ export async function render({ repository, load, rustRaw, HEADER }) {
     const contracts = await load('packages/contracts/dist/index.js');
     const reasoner = await load('reasoner/distribution/src/index.js');
     const { Effect } = await load('packages/project/node_modules/effect/dist/index.js');
+    const recovery = await load('apps/cli/dist/recovery.js');
     // The toolchain the lock names, as lock.mjs takes it (projectCurrentToolchain of the pinned reasoner).
     const toolchain = contracts.decodeLockToolchain({
         validator: {
@@ -105,6 +303,29 @@ export async function render({ repository, load, rustRaw, HEADER }) {
     },`);
         }
     }
+    const transactionFiles = (await init({ format: 'json' })).files;
+    const transaction = await transactionCases({
+        project,
+        recovery,
+        Effect,
+        files: transactionFiles.map((file) => ({ path: file.path, bytes: new TextEncoder().encode(file.text) })),
+    });
+    function lines(values) {
+        return `&[\n${values.map((value) => `            ${rustRaw(value)},`).join('\n')}\n        ]`;
+    }
+    const transactionCaseText = transaction.cases
+        .map(
+            (item) => `    TransactionCase {
+        op: ${rustRaw(item.op)},
+        nth: ${String(item.nth)},
+        action: ${rustRaw(item.action)},
+        code: ${rustRaw(item.code)},
+        message: ${rustRaw(item.message)},
+        causes: &[${item.causes.map((cause) => `(${rustRaw(cause.code)}, ${rustRaw(cause.message)})`).join(', ')}],
+        tree: ${item.tree === null ? 'None' : `Some(${lines(item.tree)})`},
+    },`,
+        )
+        .join('\n');
     return {
         'native-cli/src/generated/init.rs': `${HEADER}
 //! The project \`erden init\` writes.
@@ -145,6 +366,41 @@ pub struct InitSample {
 #[cfg(test)]
 pub const SAMPLES: &[InitSample] = &[
 ${samples.join('\n')}
+];
+
+/// The transaction's tokens and target in the fault cases, and the files it commits (the default json project).
+#[cfg(test)]
+pub const TRANSACTION_TEMP_TOKEN: &str = ${rustRaw(TEMP_TOKEN)};
+#[cfg(test)]
+pub const TRANSACTION_OWNERSHIP_TOKEN: &str = ${rustRaw(OWNERSHIP_TOKEN)};
+#[cfg(test)]
+pub const TRANSACTION_TARGET: &str = ${rustRaw(TARGET)};
+#[cfg(test)]
+pub const TRANSACTION_FILES: &[(&str, &str)] = &[${transactionFiles.map((file) => `(${rustRaw(file.path)}, ${rustRaw(file.text)})`).join(', ')}];
+
+/// The file operations of a transaction without a fault, in order, and the tree it leaves.
+#[cfg(test)]
+pub const TRANSACTION_TRACE: &[&str] = &[${transaction.trace.map((op) => rustRaw(op)).join(', ')}];
+#[cfg(test)]
+pub const TRANSACTION_TREE: &[&str] = ${lines(transaction.tree)};
+
+/// One fault: before the \`nth\` call of \`op\`, \`action\` (\`fail\`: the call fails with EIO; otherwise a tampering of the
+/// tree), and the CLI's outcome: its error (empty code: none), the causes \`causesBelow\` reports, and the tree left
+/// (None where a directory was swapped).
+#[cfg(test)]
+pub struct TransactionCase {
+    pub op: &'static str,
+    pub nth: u32,
+    pub action: &'static str,
+    pub code: &'static str,
+    pub message: &'static str,
+    pub causes: &'static [(&'static str, &'static str)],
+    pub tree: Option<&'static [&'static str]>,
+}
+
+#[cfg(test)]
+pub const TRANSACTION_CASES: &[TransactionCase] = &[
+${transactionCaseText}
 ];
 `,
     };

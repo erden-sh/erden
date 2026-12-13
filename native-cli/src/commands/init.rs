@@ -472,19 +472,23 @@ mod project {
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
+mod transaction;
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
 mod project {
-    use std::ffi::CString;
     use std::fs;
-    use std::io::{self, Write};
+    use std::io;
     use std::os::unix::ffi::OsStrExt;
-    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
-    use std::path::{Path, PathBuf};
+    use std::path::PathBuf;
 
     use super::render::{self, terminal_text};
+    use super::transaction::{
+        self, InitError, Plan, RealOps, ascii_identity, errno_name, fs_cause,
+    };
     use super::{Options, Outcome};
     use crate::commands::Answer;
     use crate::contracts::exit;
-    use crate::contracts::recovery::{Cause, Failure, has_recovery, write_failure};
+    use crate::contracts::recovery::{Failure, has_recovery, write_failure};
     use crate::engines::known_answer;
     use crate::generated::engines::REASONER_PACKAGE;
     use crate::generated::known_answers::REASONER_KNOWN_ANSWER;
@@ -497,69 +501,6 @@ mod project {
         "INIT_TARGET_EXISTS",
         "INIT_TRANSACTION_FAILED",
     ];
-    /// `NAME_MAX`, and what the staging name `.<name>.erden-init-<uuid>` adds to the target's name.
-    const NAME_MAX: usize = 255;
-    const STAGING_EXTRA: usize = ".".len() + ".erden-init-".len() + 36;
-
-    /// An `InitProjectError`: its code, message and the coded errors below it, outermost first.
-    struct InitError {
-        code: &'static str,
-        message: &'static str,
-        causes: Vec<Cause>,
-    }
-
-    impl InitError {
-        fn new(code: &'static str, message: &'static str, causes: Vec<Cause>) -> Self {
-            InitError {
-                code,
-                message,
-                causes,
-            }
-        }
-    }
-
-    /// What the CLI's transaction throws: a file system error, or its own error.
-    enum Raised {
-        Fs(Cause),
-        Init(InitError),
-    }
-
-    /// The name Node.js gives an `errno` (libuv's), for the errors a file operation here meets.
-    fn errno_name(error: &io::Error) -> Option<&'static str> {
-        Some(match error.raw_os_error()? {
-            libc::EPERM => "EPERM",
-            libc::ENOENT => "ENOENT",
-            libc::EIO => "EIO",
-            libc::EACCES => "EACCES",
-            libc::EBUSY => "EBUSY",
-            libc::EEXIST => "EEXIST",
-            libc::EXDEV => "EXDEV",
-            libc::ENOTDIR => "ENOTDIR",
-            libc::EISDIR => "EISDIR",
-            libc::EINVAL => "EINVAL",
-            libc::ENFILE => "ENFILE",
-            libc::EMFILE => "EMFILE",
-            libc::EFBIG => "EFBIG",
-            libc::ENOSPC => "ENOSPC",
-            libc::EROFS => "EROFS",
-            libc::EMLINK => "EMLINK",
-            libc::ENAMETOOLONG => "ENAMETOOLONG",
-            libc::ENOTEMPTY => "ENOTEMPTY",
-            libc::ELOOP => "ELOOP",
-            libc::EDQUOT => "EDQUOT",
-            _ => return None,
-        })
-    }
-
-    /// A Node.js file system error as `causesBelow` reads it: its code, and a message that names the absolute path
-    /// (so `causesBelow` leaves the message out, as it does for the CLI's).
-    fn fs_cause(error: &io::Error, syscall: &str, path: &Path) -> Cause {
-        let code = errno_name(error).unwrap_or("UNKNOWN");
-        Cause {
-            code: code.to_owned(),
-            message: format!("{code}: {error}, {syscall} '{}'", path.display()),
-        }
-    }
 
     /// What `fail` writes for `error` (`renderInitProjectError` and the recovery lines), as the answer.
     fn failure(error: &InitError, json: bool) -> Option<Answer> {
@@ -590,8 +531,8 @@ mod project {
         decide(options).unwrap_or(Outcome::HandOff)
     }
 
-    /// The outcome, or None to hand off; nothing is written, the engine records included, before every hand-off is
-    /// decided.
+    /// The outcome, or None to hand off. Every hand-off is decided before anything is written: the engine records
+    /// are kept, and the transaction started, only once the front answers.
     fn decide(options: &Options) -> Option<Outcome> {
         if !CODES.iter().all(|code| has_recovery(code)) {
             return None;
@@ -615,12 +556,23 @@ mod project {
         let cwd = std::env::current_dir().ok()?;
         let target = paths::resolve(cwd.to_str()?, &options.target);
         let ready = target_ready(&target)?;
-        // Nothing hands the command off from here: the verification records may be written.
-        records.keep();
         let answer = match ready {
             Err(error) => failure(&error, options.json)?,
-            Ok((parent, token)) => {
-                match commit(&parent, paths::basename(&target), &token, &files) {
+            Ok((parent, ops, temp_token, ownership_token)) => {
+                let mut ops = ops;
+                records.keep();
+                let outputs: Vec<transaction::File> = files
+                    .iter()
+                    .map(|(path, bytes)| transaction::File { path, bytes })
+                    .collect();
+                let plan = Plan {
+                    parent: &parent,
+                    target: paths::basename(&target),
+                    temp_token: &temp_token,
+                    ownership_token: &ownership_token,
+                    files: &outputs,
+                };
+                return Some(Outcome::Answered(match transaction::commit(&mut ops, &plan) {
                     Ok(()) => Answer::stdout(if options.json {
                         render::json_report(&project, &files)
                     } else {
@@ -634,36 +586,22 @@ mod project {
                         code: exit::OPERATIONAL,
                         check_path: None,
                     }),
-                }
+                }));
             }
         };
+        records.keep();
         Some(Outcome::Answered(answer))
     }
 
-    /// The portable identity (`portableIdentity`: NFC, then lowercase) of a directory entry, for comparison with an
-    /// ASCII name: Some(identity) when it is ASCII, None when it cannot equal any ASCII name. Err for an entry with a
-    /// character whose NFC form is ASCII (KELVIN SIGN, GREEK QUESTION MARK, GREEK VARIA), which the front leaves to
-    /// the CLI.
-    fn ascii_identity(entry: &[u8]) -> Result<Option<String>, ()> {
-        let Ok(text) = std::str::from_utf8(entry) else {
-            // Node.js decodes it with replacement characters, which are not ASCII.
-            return Ok(None);
-        };
-        if text
-            .chars()
-            .any(|character| matches!(character, '\u{212a}' | '\u{37e}' | '\u{1fef}'))
-        {
-            return Err(());
-        }
-        Ok(text.is_ascii().then(|| text.to_ascii_lowercase()))
-    }
-
-    /// The checks of the CLI's commit before it writes: Some(Ok((parent, transaction token))) to write, Some(Err) for
-    /// the CLI's refusal, None to hand off.
-    fn target_ready(target: &str) -> Option<Result<(PathBuf, String), InitError>> {
+    /// The checks of the CLI's commit before its transaction: Some(Ok((parent, its handle, the two tokens))) to
+    /// write, Some(Err) for the CLI's refusal, None to hand off.
+    #[allow(clippy::type_complexity)]
+    fn target_ready(
+        target: &str,
+    ) -> Option<Result<(PathBuf, RealOps, String, String), InitError>> {
         let name = paths::basename(target);
         let parent = paths::dirname(target);
-        if name.is_empty() || !name.is_ascii() || name.len() + STAGING_EXTRA > NAME_MAX {
+        if name.is_empty() || !name.is_ascii() {
             return None;
         }
         // Every ancestor of the parent, from the root, a directory and no link.
@@ -699,7 +637,8 @@ mod project {
         if fs::canonicalize(&parent).ok()? != parent {
             return None;
         }
-        match fs::symlink_metadata(parent.join(name)) {
+        let target_path = parent.join(name);
+        match fs::symlink_metadata(&target_path) {
             Ok(_) => {
                 return Some(Err(InitError::new(
                     "INIT_TARGET_EXISTS",
@@ -708,12 +647,20 @@ mod project {
                 )));
             }
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(_) => return None,
+            Err(error) => {
+                errno_name(&error)?;
+                return Some(Err(InitError::new(
+                    "INIT_TRANSACTION_FAILED",
+                    "Could not inspect the init target",
+                    vec![fs_cause(&error, "lstat", &target_path)],
+                )));
+            }
         }
-        let wanted = name.to_ascii_lowercase();
+        let wanted = ascii_identity(name);
         for entry in fs::read_dir(&parent).ok()? {
             let entry = entry.ok()?;
-            if ascii_identity(entry.file_name().as_bytes()).ok()?.as_deref() == Some(&wanted) {
+            let entry = String::from_utf8_lossy(entry.file_name().as_bytes()).into_owned();
+            if wanted.is_some() && ascii_identity(&entry) == wanted {
                 return Some(Err(InitError::new(
                     "INIT_TARGET_EXISTS",
                     "A portable-equivalent target already exists; Erden will not overwrite it",
@@ -721,155 +668,10 @@ mod project {
                 )));
             }
         }
-        // The CLI's first write is its staging directory in the parent.
-        let parent_c = CString::new(parent.as_os_str().as_bytes()).ok()?;
-        // SAFETY: access reads the NUL-terminated path and has no other preconditions.
-        if unsafe { libc::access(parent_c.as_ptr(), libc::W_OK | libc::X_OK) } != 0 {
-            return None;
-        }
-        let token = crate::session::random_uuid()?;
-        Some(Ok((parent, token)))
-    }
-
-    /// What the transaction created, for the rollback.
-    #[derive(Default)]
-    struct Created {
-        staging: Option<PathBuf>,
-        files: Vec<PathBuf>,
-        target: Option<PathBuf>,
-    }
-
-    impl Created {
-        /// Removes what was created, files first; false when something could not be removed.
-        fn roll_back(&self) -> bool {
-            let mut clean = true;
-            for path in self.files.iter().rev() {
-                if fs::symlink_metadata(path).is_ok() && fs::remove_file(path).is_err() {
-                    clean = false;
-                }
-            }
-            for directory in [&self.target, &self.staging].into_iter().flatten() {
-                if fs::symlink_metadata(directory).is_ok() && fs::remove_dir(directory).is_err() {
-                    clean = false;
-                }
-            }
-            clean
-        }
-    }
-
-    fn write_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
-        fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(path)?
-            .write_all(bytes)
-    }
-
-    /// The CLI's transaction. On a failure it rolls back what it created and returns the CLI's error for it.
-    fn commit(
-        parent: &Path,
-        name: &str,
-        token: &str,
-        files: &[(String, Vec<u8>)],
-    ) -> Result<(), InitError> {
-        let mut created = Created::default();
-        let Err(raised) = transaction(parent, name, token, files, &mut created) else {
-            return Ok(());
-        };
-        if !created.roll_back() {
-            let causes = match raised {
-                Raised::Fs(cause) => vec![cause],
-                Raised::Init(error) => {
-                    let mut causes = vec![Cause {
-                        code: error.code.to_owned(),
-                        message: error.message.to_owned(),
-                    }];
-                    causes.extend(error.causes);
-                    causes
-                }
-            };
-            return Err(InitError::new(
-                "INIT_ROLLBACK_UNSAFE",
-                "Init left an inert target without a published manifest because ownership changed during rollback",
-                causes,
-            ));
-        }
-        Err(match raised {
-            Raised::Fs(cause) => InitError::new(
-                "INIT_TRANSACTION_FAILED",
-                "The project could not be initialized; no scaffold was retained",
-                vec![cause],
-            ),
-            Raised::Init(error) => error,
-        })
-    }
-
-    fn transaction(
-        parent: &Path,
-        name: &str,
-        token: &str,
-        files: &[(String, Vec<u8>)],
-        created: &mut Created,
-    ) -> Result<(), Raised> {
-        let fs_error =
-            |error: io::Error, syscall: &str, path: &Path| Raised::Fs(fs_cause(&error, syscall, path));
-        let staging = parent.join(format!(".{name}.erden-init-{token}"));
-        fs::DirBuilder::new()
-            .mode(0o700)
-            .create(&staging)
-            .map_err(|error| fs_error(error, "mkdir", &staging))?;
-        created.staging = Some(staging.clone());
-        for (path, bytes) in files {
-            let output = staging.join(path);
-            write_new(&output, bytes).map_err(|error| fs_error(error, "open", &output))?;
-            created.files.push(output.clone());
-            // The lock and the manifest are published at 0644, the ontology stays as written.
-            if path == "erden.lock" || path.starts_with("erden.config.") {
-                fs::set_permissions(&output, fs::Permissions::from_mode(0o644))
-                    .map_err(|error| fs_error(error, "chmod", &output))?;
-            }
-        }
-        let target = parent.join(name);
-        if let Err(error) = fs::DirBuilder::new().mode(0o755).create(&target) {
-            return Err(if error.kind() == io::ErrorKind::AlreadyExists {
-                Raised::Init(InitError::new(
-                    "INIT_TARGET_EXISTS",
-                    "The target appeared during initialization; Erden did not overwrite it",
-                    Vec::new(),
-                ))
-            } else {
-                fs_error(error, "mkdir", &target)
-            });
-        }
-        created.target = Some(target.clone());
-        // The lock and the ontology first, the manifest last: a target with a manifest is a complete project.
-        let (manifest, supports): (Vec<_>, Vec<_>) = files
-            .iter()
-            .partition(|(path, _)| path.starts_with("erden.config."));
-        for (path, _) in supports.into_iter().chain(manifest) {
-            let from = staging.join(path);
-            let to = target.join(path);
-            fs::rename(&from, &to).map_err(|error| fs_error(error, "rename", &from))?;
-            created.files.retain(|file| *file != from);
-            created.files.push(to);
-        }
-        fs::remove_dir(&staging).map_err(|error| fs_error(error, "rmdir", &staging))?;
-        created.staging = None;
-        Ok(())
-    }
-
-    #[cfg(test)]
-    mod tests {
-        use super::ascii_identity;
-
-        #[test]
-        fn compares_entries_as_portable_identities() {
-            assert_eq!(ascii_identity(b"Project"), Ok(Some("project".to_owned())));
-            assert_eq!(ascii_identity("café".as_bytes()), Ok(None));
-            assert_eq!(ascii_identity(b"\xff"), Ok(None));
-            assert_eq!(ascii_identity("\u{212a}it".as_bytes()), Err(()));
-        }
+        let ops = RealOps::open(&parent).ok()?;
+        let temp_token = crate::session::random_uuid()?;
+        let ownership_token = crate::session::random_uuid()?;
+        Some(Ok((parent, ops, temp_token, ownership_token)))
     }
 }
 
