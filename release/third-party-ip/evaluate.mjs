@@ -688,6 +688,9 @@ export function evaluate(inputs) {
             const at = key.lastIndexOf('@');
             const item = component('upstream', key.slice(0, at), key.slice(at + 1), entry.commit ?? null);
             item.declared = entry.license;
+            // A ported entry's notice line names the upstream repository and commit (generate-notices.mjs
+            // portedNoticeLine), not the npm name.
+            item.noticeKey = `ported ${entry.repository} ${entry.commit}`;
             item.verified = { by: 'declared in PORTED.json, at its pinned commit', commit: entry.commit ?? null };
             item.keptFiles = Object.entries(entry.licenseFiles ?? {}).map(([name, file]) => ({
                 name,
@@ -727,6 +730,10 @@ export function evaluate(inputs) {
         if (path.endsWith('.md')) {
             for (const match of bytes.toString('utf8').matchAll(/^- (\S+) (\S+): /gmu)) {
                 set.entries.add(`${match[1]} ${match[2]}`);
+            }
+            // The "Ported code" lines: `- <project> <version> (<repository>, commit <sha>): ...`.
+            for (const match of bytes.toString('utf8').matchAll(/^- .+? \S+ \((\S+), commit ([0-9a-f]{40})\): /gmu)) {
+                set.entries.add(`ported ${match[1]} ${match[2]}`);
             }
         }
     }
@@ -894,7 +901,7 @@ export function evaluate(inputs) {
             const set = noticeSets.get(name) ?? { entries: new Set(), digests: new Set() };
             return {
                 set: `THIRD-PARTY-NOTICES/${name}`,
-                listed: set.entries.has(`${item.name} ${item.version}`),
+                listed: set.entries.has(item.noticeKey ?? `${item.name} ${item.version}`),
                 missing: required.filter((file) => !set.digests.has(file.sha256)),
             };
         });
