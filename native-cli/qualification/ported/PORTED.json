@@ -1,5 +1,5 @@
 {
-    "comment": "Third-party code that Erden's Rust crates port, translate or closely follow, with the upstream license each port carries. One entry per upstream release, keyed `<npm or crate name>@<version>`: `project`, `repository`, `tag`, `commit` (the full commit the tag points to, which `commitSource` says how it was found), `license` (an SPDX expression the native front's license policy, native-cli/qualification/license-policy.json, allows for code), `copyright`, `licenseFiles` (each kept beside this file in `<key>/<name>`, taken byte for byte from `url`, the raw file at `commit`, with its `sha256`), `aliases` (optional: other names of this upstream, such as its project name, that count as a mention of it like the package name does; a mention is matched case-insensitively wherever no letter, digit, `.`, `_` or `-` comes before it and no letter, digit, `_` or `-` comes after it), `files` (every Rust file with code from it), `references` (Rust files that name it without code from it, each with why) and `description` (what was ported). `mentions` lists, per npm package, the Rust files whose comments give it at an exact version without code from it, each with why. generate-notices.mjs puts each entry whose files belong to a crate linked into a front in that front's THIRD-PARTY-NOTICES.md and licenses/, and scripts/test/front.test.mjs fails when a Rust comment names an upstream in a file the entry does not list, uses port wording for a source no entry names, or gives a third-party package at an exact version that neither an entry nor `mentions` covers. See native-cli/qualification/ported.mjs for every check.",
+    "comment": "Third-party code that Erden's Rust crates port, translate or closely follow, with the upstream license each port carries. One entry per upstream release, keyed `<npm or crate name>@<version>` (`nodejs@<version>` for Node.js itself, whose runtime every comment about the CLI names): `project`, `repository`, `tag`, `commit` (the full commit the tag points to, which `commitSource` says how it was found), `license` (an SPDX expression the native front's license policy, native-cli/qualification/license-policy.json, allows for code), `copyright`, `licenseFiles` (each kept beside this file in `<key>/<name>`, taken byte for byte from `url`, the raw file at `commit`, with its `sha256`), `aliases` (optional: other names of this upstream, such as its project name, that count as a mention of it like the package name does; a mention is matched case-insensitively wherever no letter, digit, `.`, `_` or `-` comes before it and no letter, digit, `_` or `-` comes after it), `files` (every Rust file with code from it), `references` (Rust files that name it without code from it, each with why) and `description` (what was ported). `mentions` lists, per npm package, the Rust files whose comments give it at an exact version without code from it, each with why. generate-notices.mjs puts each entry whose files belong to a crate linked into a front in that front's THIRD-PARTY-NOTICES.md and licenses/, and scripts/test/front.test.mjs fails when a Rust comment names an upstream in a file the entry does not list, uses port wording for a source no entry names, or gives a third-party package at an exact version that neither an entry nor `mentions` covers. See native-cli/qualification/ported.mjs for every check.",
     "schemaVersion": 1,
     "entries": {
         "@iarna/toml@2.2.5": {
@@ -65,6 +65,29 @@
                 "native-query/src/dataset/project.rs": "Names N3, the Notation3 format, among the source extensions it refuses; not the n3 package."
             },
             "description": "The Turtle lexer and parser of src/N3Lexer.js and src/N3Parser.js: token rules, `_parseLiteral`, `_unescape`, `_unescapedIri`, the prefixed-name (PN_PREFIX) and blank-node patterns, statement order, list-node allocation (`_readListItem`) and blank-node counter, `_setBase`, `_resolveIRI`, `_resolveRelativeIRI` and `_removeDotSegments` (in native-gate, and again in native-query's dataset reader, where `_removeDotSegments` is a literal port); and, in native-query's term.rs, the term rendering and string escaping of src/N3Writer.js."
+        },
+        "nodejs@26.13.1": {
+            "project": "Node.js",
+            "repository": "https://github.com/nodejs/node",
+            "tag": "v26.13.1",
+            "commit": "e9c277643b0249c50f6e6de5413be8a88ea11b6a",
+            "commitSource": "the commit tag v26.13.1 points to (git ls-remote), the Node.js release release/node-runtime.json pins",
+            "license": "MIT",
+            "copyright": "Copyright Node.js contributors; Copyright Joyent, Inc. and other Node contributors; Copyright (c) 2015-present libuv project contributors",
+            "licenseFiles": {
+                "LICENSE": {
+                    "url": "https://raw.githubusercontent.com/nodejs/node/e9c277643b0249c50f6e6de5413be8a88ea11b6a/LICENSE",
+                    "sha256": "8e603aa87c70d36e497004f0dec63111511cb61b7d65ace12e10ea791599286c"
+                }
+            },
+            "aliases": ["lib/path.js", "libuv"],
+            "files": ["native-store/src/node_path.rs", "native-store/src/store/system_errors.rs"],
+            "references": {
+                "native-cli/src/commands/init/transaction.rs": "Names libuv as the source of the errno names Node.js gives; the names are the POSIX errno constants, written out, with no libuv code.",
+                "native-store/src/store/error.rs": "Names libuv as the source of a Node.js system error code and message, which it reads from system_errors.rs.",
+                "native-store/src/store/materialize.rs": "Says which libuv copyfile behavior (exclusive create, unlink on failure, clone) the import follows; it calls std and libc, with no libuv code."
+            },
+            "description": "In node_path.rs, from lib/path.js: `normalizeString`, `isWindowsReservedName`, the Windows device-root and separator tests, `path.posix`'s `isAbsolute`, `normalize`, `join`, `resolve`, `dirname` and `basename`, and `path.win32`'s `isAbsolute`, `normalize` and `join`. In system_errors.rs, libuv's name and description of each Linux errno (deps/uv), as the `util.getSystemErrorMap()` of Node.js 26.13.1 gives them; libuv's license is in the LICENSE of Node.js."
         },
         "rdf-canonize@5.0.0": {
             "project": "rdf-canonize",

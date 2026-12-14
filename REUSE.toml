@@ -63,6 +63,19 @@ precedence = "override"
 SPDX-FileCopyrightText = ["2026 Ingenio Ventures Inc", "2012-present Ruben Verborgh", "2016-2021 Digital Bazaar, Inc."]
 SPDX-License-Identifier = "Apache-2.0 AND MIT AND BSD-3-Clause"
 
+# Path functions ported from lib/path.js of Node.js 26.13.1 (MIT), and libuv's errno names and descriptions as that
+# Node.js gives them (MIT), in Apache-2.0 files (native-cli/qualification/ported/PORTED.json).
+[[annotations]]
+path = ["native-store/src/node_path.rs", "native-store/src/store/system_errors.rs"]
+precedence = "override"
+SPDX-FileCopyrightText = [
+    "2026 Ingenio Ventures Inc",
+    "Node.js contributors",
+    "Joyent, Inc. and other Node contributors",
+    "2015-present libuv project contributors",
+]
+SPDX-License-Identifier = "Apache-2.0 AND MIT"
+
 # TOML parser ported from @iarna/toml 2.2.5 (ISC), in an Apache-2.0 file (native-cli/qualification/ported/PORTED.json).
 [[annotations]]
 path = "native-store/src/contracts/manifest/toml.rs"

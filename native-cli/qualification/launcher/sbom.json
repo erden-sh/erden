@@ -23,7 +23,7 @@
             },
             {
                 "name": "erden:ported-sha256",
-                "value": "sha256:7043e03659810d2d3ebd5a771fff2dac048c03630ed1c4dc06f2d38a9b1f349e"
+                "value": "sha256:dca110b659f8ea04b7caf1511a90825faf31ff49e935a89543e2af39a90b6353"
             },
             {
                 "name": "erden:targets",
@@ -2137,6 +2137,37 @@
                 {
                     "name": "erden:ported-into",
                     "value": "native-store/src/contracts/manifest/jsonc.rs"
+                }
+            ]
+        },
+        {
+            "bom-ref": "erden:ported/nodejs@26.13.1",
+            "type": "library",
+            "name": "Node.js",
+            "version": "26.13.1",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "copyright": "Copyright Node.js contributors; Copyright Joyent, Inc. and other Node contributors; Copyright (c) 2015-present libuv project contributors",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/nodejs/node"
+                }
+            ],
+            "scope": "required",
+            "properties": [
+                {
+                    "name": "erden:ported-commit",
+                    "value": "e9c277643b0249c50f6e6de5413be8a88ea11b6a"
+                },
+                {
+                    "name": "erden:ported-into",
+                    "value": "native-store/src/node_path.rs native-store/src/store/system_errors.rs"
                 }
             ]
         },
