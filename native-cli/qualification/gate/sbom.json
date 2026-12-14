@@ -23,7 +23,7 @@
             },
             {
                 "name": "erden:ported-sha256",
-                "value": "sha256:1e53e89e5161c729e5b31ad83990f8a086f730b10027ca06bea248e5c9b0397f"
+                "value": "sha256:73abc6bb54fbfb3e0dd9d35304c414cd06717460b2fcebf6941ff8d0f1b5f841"
             },
             {
                 "name": "erden:targets",
@@ -7146,7 +7146,7 @@
                 },
                 {
                     "name": "erden:ported-into",
-                    "value": "native-store/src/node_path.rs native-store/src/store/system_errors.rs"
+                    "value": "native-query/src/js_string.rs native-store/src/node_path.rs native-store/src/store/system_errors.rs"
                 }
             ]
         },

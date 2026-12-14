@@ -66,7 +66,7 @@ SPDX-License-Identifier = "Apache-2.0 AND MIT AND BSD-3-Clause"
 # Path functions ported from lib/path.js of Node.js 26.13.1 (MIT), and libuv's errno names and descriptions as that
 # Node.js gives them (MIT), in Apache-2.0 files (native-cli/qualification/ported/PORTED.json).
 [[annotations]]
-path = ["native-store/src/node_path.rs", "native-store/src/store/system_errors.rs"]
+path = ["native-query/src/js_string.rs", "native-store/src/node_path.rs", "native-store/src/store/system_errors.rs"]
 precedence = "override"
 SPDX-FileCopyrightText = [
     "2026 Ingenio Ventures Inc",

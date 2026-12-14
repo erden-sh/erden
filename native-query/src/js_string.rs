@@ -50,7 +50,8 @@ pub fn split_lines(text: &str) -> Vec<&str> {
 }
 
 /// `posix.extname(path)` of Node.js: from the last `.` of the last path segment (trailing slashes ignored) to its
-/// end, or `""` where that segment has no `.`, starts with its only `.`, or is `..`.
+/// end, or `""` where that segment has no `.`, starts with its only `.`, or is `..`. Ported from lib/path.js of
+/// Node.js 26.13.1 (`extname`, its reverse scan and state; MIT, native-cli/qualification/ported/PORTED.json).
 pub fn posix_extname(path: &str) -> &str {
     let bytes = path.as_bytes();
     let mut start_dot: Option<usize> = None;

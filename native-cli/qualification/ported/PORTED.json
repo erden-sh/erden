@@ -81,13 +81,17 @@
                 }
             },
             "aliases": ["lib/path.js", "libuv"],
-            "files": ["native-store/src/node_path.rs", "native-store/src/store/system_errors.rs"],
+            "files": [
+                "native-query/src/js_string.rs",
+                "native-store/src/node_path.rs",
+                "native-store/src/store/system_errors.rs"
+            ],
             "references": {
                 "native-cli/src/commands/init/transaction.rs": "Names libuv as the source of the errno names Node.js gives; the names are the POSIX errno constants, written out, with no libuv code.",
                 "native-store/src/store/error.rs": "Names libuv as the source of a Node.js system error code and message, which it reads from system_errors.rs.",
                 "native-store/src/store/materialize.rs": "Says which libuv copyfile behavior (exclusive create, unlink on failure, clone) the import follows; it calls std and libc, with no libuv code."
             },
-            "description": "In node_path.rs, from lib/path.js: `normalizeString`, `isWindowsReservedName`, the Windows device-root and separator tests, `path.posix`'s `isAbsolute`, `normalize`, `join`, `resolve`, `dirname` and `basename`, and `path.win32`'s `isAbsolute`, `normalize` and `join`. In system_errors.rs, libuv's name and description of each Linux errno (deps/uv), as the `util.getSystemErrorMap()` of Node.js 26.13.1 gives them; libuv's license is in the LICENSE of Node.js."
+            "description": "From lib/path.js: in node_path.rs, `normalizeString`, `isWindowsReservedName`, the Windows device-root and separator tests, `path.posix`'s `isAbsolute`, `normalize`, `join`, `resolve`, `dirname` and `basename`, and `path.win32`'s `isAbsolute`, `normalize` and `join`; in native-query's js_string.rs, `path.posix.extname`. In system_errors.rs, libuv's name and description of each Linux errno (deps/uv), as the `util.getSystemErrorMap()` of Node.js 26.13.1 gives them; libuv's license is in the LICENSE of Node.js."
         },
         "rdf-canonize@5.0.0": {
             "project": "rdf-canonize",
