@@ -1126,11 +1126,7 @@ test('a LicenseRef is permissive only where a file is one of the texts the owner
         return licenseFileProblems({
             declared: 'MIT',
             selected: [],
-            files: [
-                ['licenses/third-party/doc/0-license.html', text],
-                ['licenses/third-party/doc/NOTICE', 'This data is under LicenseRef-Example-Document.\n'],
-                ...others,
-            ].map(([name, bytes]) => ({
+            files: [['licenses/third-party/doc/0-license.html', text], ...others].map(([name, bytes]) => ({
                 name,
                 bytes: Buffer.from(bytes),
                 own: false,
