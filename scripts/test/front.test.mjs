@@ -195,7 +195,15 @@ test('the front export and source key cover every crate native-cli builds from a
     // The source key changes with any of them: a commit that differs from HEAD in one file there.
     const directory = mkdtempSync(join(tmpdir(), 'erden-front-key-'));
     context.after(() => rmSync(directory, { recursive: true, force: true }));
-    const env = { ...process.env, GIT_INDEX_FILE: join(directory, 'index') };
+    // A fixed identity for the probe commits: a CI runner has none of its own, and git commit-tree refuses without one.
+    const env = {
+        ...process.env,
+        GIT_INDEX_FILE: join(directory, 'index'),
+        GIT_AUTHOR_NAME: 'front key probe',
+        GIT_AUTHOR_EMAIL: 'probe@invalid',
+        GIT_COMMITTER_NAME: 'front key probe',
+        GIT_COMMITTER_EMAIL: 'probe@invalid',
+    };
     function git(args, input) {
         return execFileSync('git', args, { cwd: root, env, encoding: 'utf8', input }).trim();
     }
