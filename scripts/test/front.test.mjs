@@ -600,6 +600,13 @@ test('every Rust file with third-party code is in PORTED.json, with its license 
         ['//! Follows https://example.com/upstream/src/uv-common.c.', 'https://example.com/upstream/src/uv-common.c'],
         ['//! Follows (`deps/uv/src/uv-common.c#L10`).', 'deps/uv/src/uv-common.c'],
         ["//! As deps/uv/src/uv-common.c:120's table.", 'deps/uv/src/uv-common.c'],
+        ['//! Follows [deps/uv/src/uv-common.c](https://example.com).', 'deps/uv/src/uv-common.c'],
+        [
+            '//! Follows [the table](https://example.com/upstream/src/uv-common.c).',
+            'https://example.com/upstream/src/uv-common.c',
+        ],
+        ['//! Follows <https://example.com/upstream/src/uv-common.c>.', 'https://example.com/upstream/src/uv-common.c'],
+        ['//! Follows "deps/uv/src/uv-common.c".', 'deps/uv/src/uv-common.c'],
     ]) {
         fresh();
         writeFileSync(extra, `${comment}\n`);
@@ -614,6 +621,9 @@ test('every Rust file with third-party code is in PORTED.json, with its license 
         '//! Follows ../packages/project/src/store/operation.ts.',
         '//! Follows /packages/project/src/store/operation.ts.',
         '//! Follows store/operation.ts.',
+        '//! Follows [operation](packages/project/src/store/operation.ts).',
+        '//! Follows [packages/project/src/store/operation.ts](https://github.com/erden-sh/erden).',
+        "//! Follows 'packages/project/src/store/operation.ts'.",
         '//! As apps/cli/dist/bin.js runs it.',
         '//! Follows https://github.com/erden-sh/erden/blob/main/packages/project/src/store/operation.ts.',
         '//! As Node.js does.',
@@ -625,6 +635,12 @@ test('every Rust file with third-party code is in PORTED.json, with its license 
     assert.deepEqual(citedSourcePaths('See (`./lib/path.js#L3`), https://example.com/a/b.c?raw and Node.js.'), [
         './lib/path.js',
         'https://example.com/a/b.c',
+    ]);
+    assert.deepEqual(citedSourcePaths('See [lib/path.js](https://example.com/x/y.js), [a](b/c.ts) and <d/e.c>.'), [
+        'lib/path.js',
+        'https://example.com/x/y.js',
+        'b/c.ts',
+        'd/e.c',
     ]);
     // Listed in an entry, or explained by `mentions`, the file passes; node_path.rs, unlisted and without the aliases
     // that name its upstream, still fails by its citation; js_string.rs, though listed, fails by its port wording, whose

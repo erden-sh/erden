@@ -199,21 +199,21 @@ export function ownSource(source, sourceRoot = repository) {
 const SOURCE_EXTENSION = /\.(?:js|mjs|cjs|ts|mts|cts|jsx|tsx|c|h|cc|cpp|hpp|py|go|java|rs)$/iu;
 
 /**
- * The source files `text` cites by path: each whitespace-separated word, without the quotes, brackets and
- * punctuation around it, a possessive `'s`, a `#fragment`, a `?query` or a `:line[:column]`, that holds a `/` and
- * ends with a source extension. Relative (`lib/path.js`, `./lib/path.js`, `../lib/path.js`), absolute
- * (`/lib/path.js`) and URL (`https://host/lib/path.js`) forms all count. A word without a `/` does not: product names
- * end the same way (`Node.js`, `N3.js`).
+ * The source files `text` cites by path. The text is split at whitespace and at the delimiters of Markdown and
+ * quoting (`[ ] ( ) < > { }`, backticks and quotes), so a Markdown link's text and its target are each a word, and each
+ * word loses the punctuation and emphasis after it, a `#fragment`, a `?query` and a `:line[:column]`. A word that then
+ * holds a `/` and ends with a source extension is cited. Relative (`lib/path.js`, `./lib/path.js`,
+ * `../lib/path.js`), absolute (`/lib/path.js`) and URL (`https://host/lib/path.js`) forms all count. A word without a
+ * `/` does not: product names end the same way (`Node.js`, `N3.js`).
  */
 export function citedSourcePaths(text) {
     const cited = [];
-    for (const word of text.split(/\s+/u)) {
+    for (const word of text.split(/[\s[\]()<>{}`"'\u2018\u2019\u201c\u201d]+/u)) {
         let token = word;
         for (;;) {
             const trimmed = token
-                .replace(/^[`'"(\[<{*_]+/u, '')
-                .replace(/['\u2019]s$/u, '')
-                .replace(/[`'")\]>},;!?*_]+$/u, '')
+                .replace(/^[*_]+/u, '')
+                .replace(/[,;!?*_]+$/u, '')
                 .replace(/[.:]+$/u, '')
                 .replace(/[#?].*$/u, '')
                 .replace(/:\d+(?::\d+)?$/u, '');
