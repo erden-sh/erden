@@ -1818,10 +1818,7 @@ async function openRegistrationIndexDirectory(
         if (!privateIndexEntry(identity, 'directory')) {
             return null;
         }
-        handle = await operations.open(
-            path,
-            constants.O_RDONLY | constants.O_DIRECTORY | REGISTRATION_INDEX_NOFOLLOW,
-        );
+        handle = await operations.open(path, constants.O_RDONLY | constants.O_DIRECTORY | REGISTRATION_INDEX_NOFOLLOW);
         const opened = await operations.stat(handle);
         const base = `${PROCESS_DESCRIPTORS}/${String(handle.fd)}`;
         // The anchor must name the very directory that was opened and checked.
