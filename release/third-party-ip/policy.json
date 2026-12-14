@@ -8,7 +8,7 @@
     "description": "Erden's third-party IP policy: the license classes the owner approved on 2026-12-13, and the entries that change how one pinned component is judged. Every license check of what Erden ships uses this file through release/third-party-ip/licenses.mjs: the CLI archive's npm notices (release/lib/notices.mjs), the native front's notices (native-cli/qualification/generate-notices.mjs), PORTED.json, and the evaluator of a built archive (release/third-party-ip/evaluate.mjs). It never applies to the licenses of the packages and layers users publish. A component is incorporated when it is linked, bundled, embedded or ported into what we ship, and redistributed only when its published files ship byte for byte as separate files with its notice.",
     "classes": {
         "permissive": {
-            "description": "Owner, 2026-12-13: attribution only. Allowed incorporated and redistributed, with the notice shipped. CC-BY-* is permissive, with the notice; but code should carry a software license, so CC-BY is never selected for code (a crate, or an npm package that contributes code): only data may be selected under it. A ccByOnCode entry, the owner's approval, is the only exception, and never applies to ported code.",
+            "description": "Owner, 2026-12-13: attribution only. Allowed incorporated and redistributed, with the notice shipped. CC-BY-* is permissive, with the notice; but code should carry a software license, so CC-BY is never selected for code (a crate, or an npm package that contributes code): only data may be selected under it. A ccByOnCode entry, the owner's approval, is the only exception, and never applies to ported code. Owner decision 2026-12-14: SunPro, Unicode-DFS-2016 and W3C-20150513 are permissive, attribution only.",
             "identifiers": [
                 "0BSD",
                 "Apache-2.0",
@@ -20,8 +20,11 @@
                 "ISC",
                 "MIT",
                 "MIT-0",
+                "SunPro",
                 "Unicode-3.0",
+                "Unicode-DFS-2016",
                 "Unlicense",
+                "W3C-20150513",
                 "Zlib"
             ],
             "patterns": [],
@@ -94,13 +97,17 @@
             ]
         },
         "alternativeOnly": {
-            "description": "Identifiers the owner has not put in a class yet, carried over from the native front's policy on main (native-cli/qualification/license-policy.json, alternativeOnlyIdentifiers, before 2026-12-13), and listed in every report as awaiting a class: allowed only as an alternative that is not selected (MIT OR Apache-2.0 OR MulanPSL-2.0 selects MIT), refused when it would be selected. Any identifier in no class is refused anywhere in an expression.",
-            "identifiers": []
+            "description": "Owner decision 2026-12-14: permissive, but only as an alternative that is not selected (MIT OR Apache-2.0 OR MulanPSL-2.0 selects MIT), never selected; refused when it would be selected, and in ported code.",
+            "identifiers": ["MulanPSL-2.0"]
         }
     },
     "allowedExceptions": {
-        "description": "SPDX exceptions (after WITH) that may be selected, carried over from the native front's policy on main (native-cli/qualification/license-policy.json allowed LLVM-exception), and listed in every report as awaiting the owner's class. Any other exception is refused anywhere in an expression; a banned one (Commons-Clause) is banned.",
+        "description": "SPDX exceptions (after WITH) that may be selected. Any exception neither here nor in alternativeOnlyExceptions is refused anywhere in an expression; a banned one (Commons-Clause) is banned.",
         "identifiers": []
+    },
+    "alternativeOnlyExceptions": {
+        "description": "Owner decision 2026-12-14: SPDX exceptions (after WITH) that are permissive, but only in an alternative that is not selected (Apache-2.0 WITH LLVM-exception OR MIT selects MIT), never selected.",
+        "identifiers": ["LLVM-exception"]
     },
     "preferred": [
         "MIT",
@@ -647,7 +654,17 @@
             "approved": "the owner's approval date, YYYY-MM-DD"
         }
     },
-    "resolutions": [],
+    "resolutions": [
+        {
+            "ecosystem": "cargo",
+            "component": "libm@0.2.16",
+            "checksum": "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981",
+            "problem": "license-contradiction",
+            "license": "(MIT OR Apache-2.0) AND MIT AND SunPro",
+            "evidence": "Owner decision 2026-12-14. Cargo.toml declares MIT; LICENSE.txt says \"rust-lang/libm as a whole is available for use under the MIT license\" and \"As a contributor, you agree that your code can be used under either the MIT license or the Apache-2.0 license\", and src/math/*.rs carry Sun Microsystems' SunPro notices (\"Permission to use, copy, modify, and distribute this software is freely granted, provided that this notice is preserved.\").",
+            "approved": "2026-12-14"
+        }
+    ],
     "resolutionSchema": {
         "description": "An owner-approved resolution of a component's missing or contradictory license metadata. Pinned like a copyleft exception: it fails when the resolved version or checksum differs.",
         "fields": {

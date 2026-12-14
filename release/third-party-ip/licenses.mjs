@@ -10,7 +10,7 @@
 // alternative that would not be selected. Permissive licenses are allowed in both uses (CC-BY on code only with a
 // ccByOnCode entry). Conditional licenses (weak copyleft, share-alike) are allowed redistributed, and incorporated only
 // as an unselected alternative or through a copyleftExceptions entry, never for ported code. alternativeOnly
-// identifiers may only be unselected alternatives.
+// identifiers, and alternativeOnlyExceptions after WITH, may only be unselected alternatives.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -133,13 +133,19 @@ export function licenseClass(identifier, policy) {
     return 'unknown';
 }
 
-/** The class of an SPDX exception (the right side of WITH): `banned`, `allowed` or `unknown`. */
+/**
+ * The class of an SPDX exception (the right side of WITH): `banned`, `allowed`, `alternativeOnly` (only in an
+ * alternative that is not selected) or `unknown`.
+ */
 export function exceptionClass(identifier, policy) {
     if (matches(identifier, policy.classes.banned, 'iu')) {
         return 'banned';
     }
     if (policy.allowedExceptions.identifiers.includes(identifier)) {
         return 'allowed';
+    }
+    if ((policy.alternativeOnlyExceptions?.identifiers ?? []).includes(identifier)) {
+        return 'alternativeOnly';
     }
     return 'unknown';
 }
@@ -259,9 +265,9 @@ export function judgeLicense(expression, policy, options = {}) {
             rules.push('license-unknown');
             reasons.push(`${license} is in no class of the policy`);
         } else if (kind === 'alternativeOnly' && options.ported === true) {
-            // Ported code takes nothing that awaits the owner's class, not even as an unselected alternative.
+            // Ported code takes no alternative-only license, not even as an unselected alternative.
             rules.push('license-unknown');
-            reasons.push(`${license} awaits the owner's class, and ported code takes no unclassified license`);
+            reasons.push(`${license} may only be an unselected alternative, and ported code takes none`);
         }
         if (leaf.exception !== undefined && options.ported === true) {
             rules.push('license-unknown');
@@ -304,7 +310,12 @@ export function judgeLicense(expression, policy, options = {}) {
         const kind = licenseClass(license, policy);
         if (kind === 'alternativeOnly') {
             rules.push('license-unknown');
-            reasons.push(`${license} may only be an alternative that is not selected (it awaits the owner's class)`);
+            reasons.push(`${license} may only be an alternative that is not selected, never selected`);
+            return [];
+        }
+        if (node.exception !== undefined && exceptionClass(node.exception, policy) === 'alternativeOnly') {
+            rules.push('license-unknown');
+            reasons.push(`${selected} may only be an alternative that is not selected, never selected`);
             return [];
         }
         if (kind === 'permissive') {

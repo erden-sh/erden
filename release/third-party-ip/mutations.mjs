@@ -529,7 +529,10 @@ export function mutationSuite({ source, tree, facts, npmCache = npmCachePath(sou
             name: `a resolution naming GPL-3.0-only as the license that applies (${crateId(mitOnly)})`,
             rule: 'license-banned',
             changes: () => ({
-                policy: { ...policy, resolutions: [resolution(mitOnly, 'license-contradiction', 'GPL-3.0-only')] },
+                policy: {
+                    ...policy,
+                    resolutions: [...policy.resolutions, resolution(mitOnly, 'license-contradiction', 'GPL-3.0-only')],
+                },
             }),
         },
         {
@@ -814,14 +817,14 @@ export function mutationSuite({ source, tree, facts, npmCache = npmCachePath(sou
             },
         },
         {
-            name: `a source file of ${crateId(mitOnly)} that rustc compiles in with a 2004 Sun notice (a sentence of SunPro, not its terms)`,
-            rule: 'license-unknown',
+            name: `a source file of ${crateId(mitOnly)} that rustc compiles in with a 2004 Sun notice after its first token (a sentence of SunPro, not its terms, which MIT does not cover)`,
+            rule: 'license-contradiction',
             changes: () => ({
                 crates: withCrateFiles(mitOnly, (files) =>
                     files.set(
                         'src/sun.rs',
                         Buffer.from(
-                            '/*\n * Copyright (C) 2004 by Sun Microsystems, Inc. All rights reserved.\n *\n * Permission to use, copy, modify, and distribute this\n * software is freely granted, provided that this notice\n * is preserved.\n */\n',
+                            'pub fn exp() {}\n/*\n * Copyright (C) 2004 by Sun Microsystems, Inc. All rights reserved.\n *\n * Permission to use, copy, modify, and distribute this\n * software is freely granted, provided that this notice\n * is preserved.\n */\n',
                         ),
                     ),
                 ),

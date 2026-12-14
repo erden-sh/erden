@@ -1031,7 +1031,10 @@ export function licenseFileProblems({
                 reason: `${where} names ${id}, which is in no class of the policy`,
             });
         } else if (kind === 'alternativeOnly' && ported) {
-            problems.push({ rule: 'license-unknown', reason: `${where} names ${id}, which awaits the owner's class` });
+            problems.push({
+                rule: 'license-unknown',
+                reason: `${where} names ${id}, which ported code takes none of (alternative only)`,
+            });
         } else if (kind === 'conditional' && use === 'incorporated' && copyleftException?.(id) === undefined) {
             problems.push({
                 rule: 'copyleft-incorporated',
@@ -1084,7 +1087,10 @@ export function licenseFileProblems({
                         `the SPDX-License-Identifier line of ${file.name}`,
                         file.use,
                     );
-                    if (leaf.exception !== undefined && exceptionClass(leaf.exception, policy) !== 'allowed') {
+                    if (
+                        leaf.exception !== undefined &&
+                        ['banned', 'unknown'].includes(exceptionClass(leaf.exception, policy))
+                    ) {
                         problems.push({
                             rule:
                                 exceptionClass(leaf.exception, policy) === 'banned'
@@ -1191,10 +1197,11 @@ export function licenseFileProblems({
             ...(rest.sha256 === undefined ? {} : { residual: rest.sha256, reviewed: reviewed.has(rest.sha256) }),
         });
         const where = notice ? `the notice ${file.name}` : file.name;
-        // An exception's text (LLVM-exception) is judged as an exception; it is not a license of its own.
+        // An exception's text (LLVM-exception) is judged as an exception; it is not a license of its own. Its text
+        // selects nothing, so an alternative-only exception's is allowed.
         for (const id of ids.filter((each) => isExceptionTemplate(each))) {
             const kind = exceptionClass(id, policy);
-            if (kind !== 'allowed') {
+            if (kind === 'banned' || kind === 'unknown') {
                 problems.push({
                     rule: kind === 'banned' ? 'license-banned' : 'license-unknown',
                     reason: `${where} has the ${id} text, an exception the policy does not allow`,

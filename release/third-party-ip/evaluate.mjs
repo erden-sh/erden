@@ -1375,18 +1375,9 @@ export function evaluate(inputs) {
             procMacroCrates,
         })),
         closure: treeFiles.map((path) => ({ path, attribution: attribution.get(path) ?? null })),
-        awaitingClassification: [
-            ...policy.classes.alternativeOnly.identifiers.map((identifier) => ({
-                identifier,
-                kind: 'license',
-                allowed: 'only as an unselected alternative',
-            })),
-            ...policy.allowedExceptions.identifiers.map((identifier) => ({
-                identifier,
-                kind: 'exception',
-                allowed: 'selectable',
-            })),
-        ],
+        // The owner classed every identifier the policy names on 2026-12-14 (MulanPSL-2.0 and LLVM-exception as
+        // alternatives only): none awaits a class.
+        awaitingClassification: [],
         // The single executable's bytes as named spans with their digests; the stage 2 ones are those of Node.js and the
         // V8 code cache, the only parts of it no component attributes yet.
         executable: { spans: executableSpans },

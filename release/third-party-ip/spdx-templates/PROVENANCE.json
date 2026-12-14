@@ -150,8 +150,14 @@
         "Unicode-3.0.template.txt": {
             "sha256": "023b64221a50fa3ea90d2dbedb7dc5af07c2920ecb2ee465d7dbdb900a63b677"
         },
+        "Unicode-DFS-2016.template.txt": {
+            "sha256": "ef81c914ed6385117eb984d1c6fa89edef4fc05a7946c9c3b483ed49f725d55e"
+        },
         "Unlicense.template.txt": {
             "sha256": "e6a01517253c197874d66ab30ca3f596cfce601aafcc310ec2944585a4a254bd"
+        },
+        "W3C-20150513.template.txt": {
+            "sha256": "c434139d9f4bb30bb39d26fe5a90c8855cc116455f1bb5ea2148345d1b662cb0"
         },
         "Zlib.template.txt": {
             "sha256": "517518a720051db892e77865041587abc99146359c9a0eb4de360bdab9e9255b"

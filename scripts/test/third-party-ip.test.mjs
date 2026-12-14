@@ -90,7 +90,10 @@ test('the banned class is the closed list the owner approved, in any case and an
         ['CC-BY-4.0', 'permissive'],
         ['CC-BY-3.0', 'permissive'],
         ['MIT', 'permissive'],
-        ['MulanPSL-2.0', 'unknown'],
+        ['MulanPSL-2.0', 'alternativeOnly'],
+        ['SunPro', 'permissive'],
+        ['Unicode-DFS-2016', 'permissive'],
+        ['W3C-20150513', 'permissive'],
         ['LicenseRef-foo', 'unknown'],
         ['WTFPL', 'unknown'],
     ]) {
@@ -498,7 +501,8 @@ test('license files are read by SPDX template, title and name, and every license
                 ['src/exp.rs', sun, { licenseLike: false, own: false }],
             ],
         ),
-        ['license-unknown', 'license-unknown'],
+        // SunPro is permissive (owner decision 2026-12-14), but MIT does not cover it; the header is not its terms.
+        ['license-contradiction', 'license-unknown'],
     );
     assert.deepEqual(
         problems(

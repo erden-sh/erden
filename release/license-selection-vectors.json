@@ -434,21 +434,13 @@
         },
         {
             "expression": "MIT OR Apache-2.0 OR MulanPSL-2.0",
-            "incorporated": {
-                "rule": "license-unknown"
-            },
-            "redistributed": {
-                "rule": "license-unknown"
-            }
+            "incorporated": ["MIT"],
+            "redistributed": ["MIT"]
         },
         {
             "expression": "(MIT OR Apache-2.0 OR MulanPSL-2.0) AND Unicode-3.0",
-            "incorporated": {
-                "rule": "license-unknown"
-            },
-            "redistributed": {
-                "rule": "license-unknown"
-            }
+            "incorporated": ["MIT", "Unicode-3.0"],
+            "redistributed": ["MIT", "Unicode-3.0"]
         },
         {
             "expression": "MIT AND MulanPSL-2.0",
@@ -461,12 +453,23 @@
         },
         {
             "expression": "Apache-2.0 WITH LLVM-exception OR MIT",
-            "incorporated": {
-                "rule": "license-unknown"
-            },
-            "redistributed": {
-                "rule": "license-unknown"
-            }
+            "incorporated": ["MIT"],
+            "redistributed": ["MIT"]
+        },
+        {
+            "expression": "(MIT OR Apache-2.0) AND MIT AND SunPro",
+            "incorporated": ["MIT", "SunPro"],
+            "redistributed": ["MIT", "SunPro"]
+        },
+        {
+            "expression": "Unicode-DFS-2016",
+            "incorporated": ["Unicode-DFS-2016"],
+            "redistributed": ["Unicode-DFS-2016"]
+        },
+        {
+            "expression": "W3C-20150513",
+            "incorporated": ["W3C-20150513"],
+            "redistributed": ["W3C-20150513"]
         },
         {
             "expression": "Apache-2.0 WITH LLVM-exception",
@@ -479,12 +482,8 @@
         },
         {
             "expression": "CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception",
-            "incorporated": {
-                "rule": "license-unknown"
-            },
-            "redistributed": {
-                "rule": "license-unknown"
-            }
+            "incorporated": ["Apache-2.0"],
+            "redistributed": ["Apache-2.0"]
         },
         {
             "expression": "MIT WITH Foo-exception",
