@@ -84,6 +84,8 @@ type Outcome = Readonly<{ value?: unknown; error?: string }>;
 
 interface ActorState {
     readonly id: number;
+    /** Its machine's boot: a cloned machine shares the machine ID and namespace but not the boot. */
+    readonly boot: string;
     /** What each of its calls returned, in order. */
     readonly outcomes: Outcome[];
     /** What each of its liveness and clock questions was answered, in order. */
@@ -137,6 +139,8 @@ interface Scenario {
     /** What the project root holds when the actors start. */
     readonly initial: 'empty' | 'dead-holder' | 'dead-claimants' | 'foreign-holder';
     readonly writeFailures: boolean;
+    /** The actor, if any, on a cloned machine: liveness between it and the others is unknown. */
+    readonly clonedActor?: number;
     /** Whether the clock may jump 11 minutes once, at any point: every actor then resumes after that long. */
     readonly clockJump?: boolean;
     /** At most this many actors crash or are suspended for good in one run. */
@@ -218,8 +222,19 @@ function perform(world: World, id: number, step: ModelStep): unknown {
             const ino = files.get(step.path);
             return ino === undefined ? null : identity(ino, inodes.get(ino) as Inode);
         }
-        case 'unlink':
+        case 'unlink': {
+            const ino = files.get(step.path);
+            const creator = ino === undefined ? undefined : inodes.get(ino)?.creator;
+            if (
+                step.path === LOCK_PATH &&
+                creator !== undefined &&
+                creator !== id &&
+                world.actors.find((actor) => actor.id === creator)?.boot === 'model-boot-clone'
+            ) {
+                world.violation ??= `actor ${String(id)} removed the lock of actor ${String(creator)}, on a cloned machine`;
+            }
             return files.delete(step.path);
+        }
         case 'list':
             return [...files.keys()].map((path) => path.slice(ROOT.length + 1)).sort();
         case 'rename': {
@@ -273,7 +288,7 @@ function digest(previous: string, entry: string): string {
 function contextFor(box: Box, fixedNow?: number): InstallLockContext {
     let tokens = 0;
     let asked = 0;
-    const { id } = box.actor;
+    const { id, boot } = box.actor;
     function answer(question: string, ask: () => string): string {
         const { actor } = box;
         asked += 1;
@@ -288,11 +303,16 @@ function contextFor(box: Box, fixedNow?: number): InstallLockContext {
     return {
         projectRoot: ROOT,
         token: () => `actor${String(id)}-token-${String((tokens += 1))}`,
-        holder: { host: 'model-host', boot: 'model-boot', pid: pidOf(id), start: null, hostname: 'model-host' },
+        holder: { host: 'model-host', boot, pid: pidOf(id), start: '1', hostname: 'model-host' },
         now: () => fixedNow ?? Number(answer('now', () => String(box.world.now))),
         liveness: (holder) =>
             answer(`liveness ${String(holder.pid)}`, () =>
-                holder.host !== 'model-host' ? 'unknown' : box.world.dead.has(holder.pid) ? 'gone' : 'alive',
+                // As the real rule: provably this host only with the same machine, namespace and boot.
+                holder.host !== 'model-host' || holder.boot !== boot
+                    ? 'unknown'
+                    : box.world.dead.has(holder.pid)
+                      ? 'gone'
+                      : 'alive',
             ) as InstallLockLiveness,
     };
 }
@@ -632,6 +652,7 @@ function initialWorld(scenario: Scenario): World {
     for (let index = 0; index < scenario.actors; index += 1) {
         const actor: ActorState = {
             id: index + 1,
+            boot: scenario.clonedActor === index + 1 ? 'model-boot-clone' : 'model-boot',
             outcomes: [],
             answers: [],
             pending: null,
@@ -710,6 +731,7 @@ function freshCommand(world: World, now: number): { status: string; files: strin
     }
     const actor: ActorState = {
         id: 9,
+        boot: 'model-boot',
         outcomes: [],
         answers: [],
         pending: null,
@@ -770,10 +792,12 @@ function check(world: World, scenario: Scenario): string | null {
             return `${path} was left by actor ${String(creator)}, which finished`;
         }
     }
-    // Only a suspended actor's own files may keep a new command out; crashed actors never do.
-    const suspendedHolds = [...world.files.values()].some(
-        (ino) => stopped.get((world.inodes.get(ino) as Inode).creator) === 'suspended',
-    );
+    // Only a suspended actor's own files, or the cloned machine's (whose actor no one here can prove gone), may keep a
+    // new command out; crashed actors on this machine never do.
+    const suspendedHolds = [...world.files.values()].some((ino) => {
+        const { creator } = world.inodes.get(ino) as Inode;
+        return stopped.get(creator) === 'suspended' || creator === scenario.clonedActor;
+    });
     for (const [when, now] of [
         ['at once', world.now],
         ['once record files are old', world.now + STALE_PROJECT_INSTALL_LOCK_RECORD_MILLISECONDS + 60_000],
@@ -789,7 +813,9 @@ function check(world: World, scenario: Scenario): string | null {
             continue;
         }
         const left = fresh.files.filter(
-            (path) => stopped.get(world.inodes.get(world.files.get(path) ?? 0n)?.creator ?? -1) !== 'suspended',
+            (path) =>
+                world.inodes.get(world.files.get(path) ?? 0n)?.creator !== scenario.clonedActor &&
+                stopped.get(world.inodes.get(world.files.get(path) ?? 0n)?.creator ?? -1) !== 'suspended',
         );
         if (fresh.status !== 'done' || left.length > 0) {
             return `a new command ${when}: ${fresh.status}, leaving ${fresh.files.join(', ')}`;
@@ -867,6 +893,10 @@ describe('the project install lock, model-checked over every interleaving', () =
         [
             'two commands taking over a dead holder past two claims of dead takers, either crashing or suspended for good',
             { actors: 2, initial: 'dead-claimants', writeFailures: false, maxStops: 1, algorithm: 'claims' },
+        ],
+        [
+            'two commands, one on a cloned machine (same machine ID, another boot), any crashing or suspended for good',
+            { actors: 2, initial: 'empty', writeFailures: false, maxStops: 2, clonedActor: 2, algorithm: 'claims' },
         ],
         [
             "two commands meeting another host's lock",

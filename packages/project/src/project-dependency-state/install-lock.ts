@@ -22,9 +22,10 @@ import type { ProjectDependencyStateNodeOperations } from './filesystem.js';
  * - A lock or claim is written completely to a file of its own (`.erden.install-lock.json.<token>.new`) and then
  *   linked to its name, which fails if the name exists: it never exists without its whole record.
  * - Its record names its holder: host, boot, process ID and the process's start time ({@link currentInstallLockHolder}).
- *   A lock or claim may be taken over only when its holder is provably gone: on the same host, another boot, no such
- *   process, or a process of that ID that started at another time. A live process is never taken over, however long
- *   it is suspended or slow. One on another host, or one whose liveness cannot be told, is never taken over
+ *   A lock or claim may be taken over only when its holder is provably gone: on this very host (same machine ID, PID
+ *   namespace and boot ID, read from this namespace's own /proc), no process of its ID, or one that started at another
+ *   time. A live process is never taken over, however long it is suspended or slow. One whose liveness cannot be
+ *   proven (another host or boot, a cloned machine, macOS, Windows, a foreign /proc) is never taken over
  *   automatically: the refusal names it and says which file to remove once it is known to be gone. Age plays no part.
  * - A lock is removed only by its holder (release) or by the one taker that holds the top takeover claim of that very
  *   lock. Nothing is ever renamed over the lock, so the lock path changes only when the one process allowed to remove
@@ -352,28 +353,40 @@ function* takeOver(context: InstallLockContext, judged: Judged, token: string): 
     }
 }
 
-/** Removes claims of other locks (gone while this lock is live) and record files left by gone or old writers. */
+/**
+ * Removes claims of other locks (gone while this lock is live) and record files left by gone or old writers. A record
+ * file it cannot read (another user's, say) is judged by its age alone, and one it cannot remove is left: neither
+ * fails the acquisition.
+ */
 function* sweep(context: InstallLockContext, ownToken: string): InstallLockSteps<void> {
     const root = context.projectRoot;
     for (const name of yield* list(root)) {
         const claim = CLAIM_NAME.exec(name);
-        if (claim !== null) {
-            if (claim[1] !== `t${ownToken}`) {
-                yield* unlink(join(root, name));
-            }
-            continue;
-        }
         const own = RECORD_NAME.exec(name);
-        if (own === null || own[1] === ownToken) {
+        if ((claim === null || claim[1] === `t${ownToken}`) && (own === null || own[1] === ownToken)) {
             continue;
         }
-        const judged = yield* readJudged(join(root, name), [LOCK_FORMAT, CLAIM_FORMAT]);
-        if (judged === null) {
-            continue;
-        }
-        const age = context.now() - Number(judged.identity.mtimeNs / 1_000_000n);
-        if (age >= STALE_PROJECT_INSTALL_LOCK_RECORD_MILLISECONDS || livenessOf(judged, context) === 'gone') {
-            yield* unlink(join(root, name));
+        const path = join(root, name);
+        try {
+            if (claim !== null) {
+                yield* unlink(path);
+                continue;
+            }
+            const found = yield* lstat(path);
+            if (found === null) {
+                continue;
+            }
+            const age = context.now() - Number(found.mtimeNs / 1_000_000n);
+            if (age >= STALE_PROJECT_INSTALL_LOCK_RECORD_MILLISECONDS) {
+                yield* unlink(path);
+                continue;
+            }
+            const judged = yield* readJudged(path, [LOCK_FORMAT, CLAIM_FORMAT]);
+            if (judged !== null && livenessOf(judged, context) === 'gone') {
+                yield* unlink(path);
+            }
+        } catch {
+            // Unreadable or not removable: left for a later sweep, or for a person.
         }
     }
 }
@@ -422,8 +435,15 @@ export function* acquireInstallLockSteps(context: InstallLockContext): InstallLo
             yield* takeOver(context, judged, judged.record.token);
             continue;
         }
-        yield* sweep(context, token);
-        return { dev: created.dev, ino: created.ino, token };
+        const held = { dev: created.dev, ino: created.ino, token };
+        try {
+            yield* sweep(context, token);
+        } catch (error) {
+            // Nothing past creating the lock may leave it behind.
+            yield* releaseInstallLockSteps(context, held);
+            throw error;
+        }
+        return held;
     }
     throw busy();
 }
@@ -536,6 +556,19 @@ async function drive<Value>(
     return next.value;
 }
 
+/** What the liveness rule reads from the system; replaced in tests. */
+export interface InstallLockSystem {
+    readonly platform: NodeJS.Platform;
+    readonly pid: number;
+    readonly hostname: () => string;
+    /** A file's trimmed text, or null when it cannot be read. */
+    readonly readText: (path: string) => string | null;
+    /** A link's target, or null when it cannot be read. */
+    readonly readLink: (path: string) => string | null;
+    /** Whether a process of this ID exists in this process's PID namespace (another user's counts). */
+    readonly processExists: (pid: number) => boolean;
+}
+
 function readText(path: string): string | null {
     try {
         const text = readFileSync(path, 'utf8').trim();
@@ -545,75 +578,118 @@ function readText(path: string): string | null {
     }
 }
 
-/** A Linux process's start time: field 22 of /proc/<pid>/stat, in clock ticks after boot; null when unreadable. */
-function linuxStartTime(pid: string): string | null {
-    const stat = readText(`/proc/${pid}/stat`);
+function readLink(path: string): string | null {
+    try {
+        return readlinkSync(path);
+    } catch {
+        return null;
+    }
+}
+
+export const nodeInstallLockSystem: InstallLockSystem = Object.freeze({
+    platform: process.platform,
+    pid: process.pid,
+    hostname,
+    readText,
+    readLink,
+    processExists: (pid: number) => {
+        try {
+            process.kill(pid, 0);
+            return true;
+        } catch (error) {
+            return errorCode(error) !== 'ESRCH';
+        }
+    },
+});
+
+/** Fields 1 (the process ID) and 22 (the start time, clock ticks after boot) of /proc/<pid>/stat; null if unreadable. */
+function procStat(system: InstallLockSystem, pid: string): { pid: string; start: string } | null {
+    const stat = system.readText(`/proc/${pid}/stat`);
     if (stat === null) {
         return null;
     }
     // Field 2 (the command) is in parentheses and may hold spaces: count from after its closing one (field 3).
-    const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
-    const start = fields[22 - 3];
-    return start !== undefined && /^[0-9]+$/u.test(start) ? start : null;
+    const close = stat.lastIndexOf(')');
+    const id = stat.slice(0, stat.indexOf(' '));
+    const start = stat.slice(close + 2).split(' ')[22 - 3];
+    return close < 0 || start === undefined || !/^[0-9]+$/u.test(start) || !/^[0-9]+$/u.test(id)
+        ? null
+        : { pid: id, start };
 }
 
 /**
- * This process as a lock records it. On Linux, the host is /etc/machine-id with the process-ID namespace (so two
- * containers sharing a machine ID, or one host's processes and a container's, never compare process IDs), the boot is
- * the kernel's boot ID (another boot means every process of the previous one is gone), and the start time tells a
- * reused process ID apart. Without a machine ID the host is unknown, so nobody takes such a lock over automatically.
- * Elsewhere (macOS, Windows), the host is the host name, and boot and start time are unknown: a lock is taken over only
- * when no process of its ID runs, and a reused ID is taken for its holder (it waits, never wrongly takes over).
+ * Whether /proc is this process's PID namespace's own: /proc/self names this process's ID, and so does its stat. In
+ * a PID namespace that sees an ancestor's /proc, process IDs in /proc are the ancestor's, and nothing read there about
+ * a process ID of this namespace can be trusted.
  */
-export function currentInstallLockHolder(): InstallLockHolder {
-    const name = hostname();
-    if (process.platform === 'linux') {
-        const machine = readText('/etc/machine-id');
-        let namespace: string | null;
-        try {
-            namespace = readlinkSync('/proc/self/ns/pid');
-        } catch {
-            namespace = null;
-        }
-        return {
-            host: machine === null || namespace === null ? null : `${machine}:${namespace}`,
-            boot: readText('/proc/sys/kernel/random/boot_id'),
-            pid: process.pid,
-            start: linuxStartTime('self'),
-            hostname: name,
-        };
-    }
-    return { host: `hostname:${name}`, boot: null, pid: process.pid, start: null, hostname: name };
+function procIsOwn(system: InstallLockSystem): boolean {
+    const self = String(system.pid);
+    return system.readLink('/proc/self') === self && procStat(system, 'self')?.pid === self;
 }
 
-/** Whether a process with this ID runs here (another user's counts as running). */
-function processRuns(pid: number): boolean {
-    try {
-        process.kill(pid, 0);
-        return true;
-    } catch (error) {
-        return errorCode(error) !== 'ESRCH';
+/**
+ * This process as a lock records it. A holder's liveness can be told only on its own host, and only where this
+ * process can prove that host is its own; `host` is null wherever it cannot, so its locks are never taken over
+ * automatically.
+ *
+ * Linux: the host is /etc/machine-id with the process-ID namespace (/proc/self/ns/pid), so two containers sharing a
+ * machine ID, or a container and its host, never compare process IDs; the boot is the kernel's boot ID; the start
+ * time is field 22 of /proc/self/stat. A machine ID can be cloned (two machines from one image), so a holder is on this
+ * host only when the boot ID matches too: a lock from before a reboot, or from a clone, is never taken over. Without a
+ * machine ID, or where /proc is not this PID namespace's own, the host is unknown.
+ *
+ * macOS and Windows: no identity of the running system is read here (a host name can be shared), so the host is
+ * unknown and locks are never taken over automatically.
+ */
+export function currentInstallLockHolder(system: InstallLockSystem = nodeInstallLockSystem): InstallLockHolder {
+    const name = system.hostname();
+    if (system.platform !== 'linux' || !procIsOwn(system)) {
+        return { host: null, boot: null, pid: system.pid, start: null, hostname: name };
     }
+    const machine = system.readText('/etc/machine-id');
+    const namespace = system.readLink('/proc/self/ns/pid');
+    const boot = system.readText('/proc/sys/kernel/random/boot_id');
+    const start = procStat(system, 'self')?.start ?? null;
+    const known = machine !== null && namespace !== null && boot !== null && start !== null;
+    return {
+        host: known ? `${machine}:${namespace}` : null,
+        boot: known ? boot : null,
+        pid: system.pid,
+        start: known ? start : null,
+        hostname: name,
+    };
 }
 
-/** The liveness rule of the real lock, as seen by `self`. */
-export function installLockLiveness(self: InstallLockHolder, holder: InstallLockHolder): InstallLockLiveness {
-    if (self.host === null || holder.host === null || self.host !== holder.host) {
+/**
+ * The liveness rule of the real lock, as seen by `self`. `gone` only when provably so: the holder is on this very host
+ * (same machine ID, PID namespace and boot), /proc is still this namespace's own, and no process of its ID exists or
+ * the one that does started at another time. Anything else is `alive` or `unknown`, and neither is taken over.
+ */
+export function installLockLiveness(
+    self: InstallLockHolder,
+    holder: InstallLockHolder,
+    system: InstallLockSystem = nodeInstallLockSystem,
+): InstallLockLiveness {
+    if (
+        self.host === null ||
+        self.boot === null ||
+        holder.host !== self.host ||
+        holder.boot !== self.boot ||
+        holder.start === null ||
+        system.platform !== 'linux' ||
+        !procIsOwn(system)
+    ) {
         return 'unknown';
     }
-    if (self.boot !== null && holder.boot !== null && self.boot !== holder.boot) {
+    if (!system.processExists(holder.pid)) {
         return 'gone';
     }
-    if (!processRuns(holder.pid)) {
-        return 'gone';
+    const stat = procStat(system, String(holder.pid));
+    if (stat === null || stat.pid !== String(holder.pid)) {
+        // It exists but cannot be read here (it may have just exited): not provably gone.
+        return 'alive';
     }
-    if (holder.start !== null && process.platform === 'linux') {
-        const start = linuxStartTime(String(holder.pid));
-        if (start !== null && start !== holder.start) {
-            return 'gone';
-        }
-    }
-    return 'alive';
+    return stat.start === holder.start ? 'alive' : 'gone';
 }
 
 /**

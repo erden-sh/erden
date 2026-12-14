@@ -168,10 +168,11 @@ Changes to the `erden` CLI that a user or a script can see. Each release's notes
   `update`) no longer run at the same time: while one runs, another refuses with the new code `INSTALL_PROJECT_BUSY`
   ("another erden install is running in this project; run it again when it finishes"), instead of possibly leaving an
   older lock registered or installed over a newer one. The lock is `.erden.install-lock.json` in the project root; one
-  left by a command that stopped is taken over once its process is provably gone (on the same host: another boot, no
-  such process, or a reused process ID), through a takeover claim next to it (`.erden.install-lock.json.*.claim-*`).
-  A live command is never taken over, however long it is suspended; a lock of another host is never taken over
-  automatically, and the refusal names its holder and says which file to remove once that process has stopped. `erden pack` leaves the lock and its claims out of the package. An identical install killed while recovering no longer
+  left by a command that stopped is taken over once its process is provably gone (on Linux, on the same machine ID,
+  process-ID namespace and boot: no such process, or a reused process ID), through a takeover claim next to it
+  (`.erden.install-lock.json.*.claim-*`). A live command is never taken over, however long it is suspended; a lock
+  whose holder cannot be checked (another machine or boot, macOS, Windows) is never taken over automatically, and the
+  refusal names its holder and says which file to remove once that process has stopped. `erden pack` leaves the lock and its claims out of the package. An identical install killed while recovering no longer
   leaves the store blocked. `erden store status` and `erden store prune` still read every registration and still refuse
   while any of them is corrupt or being written. An install that stopped partway through publishing no longer blocks
   every other project once it has been idle for 10 minutes. The store's layout does not change, so earlier releases

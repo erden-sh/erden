@@ -166,22 +166,28 @@ the token is the lock's nonce. It is written whole to a file of its own (`.erden
 then linked to its name, which fails if the name exists, so the lock never exists without its whole record; if the
 record cannot be written (for example `ENOSPC`), the file of its own is removed and nothing else is left.
 
-Who holds it. `host`, `boot` and `start` say whether the holder still runs:
+Who holds it. `host`, `boot` and `start` say whether the holder still runs, and where they cannot prove it they are
+null. "Provably this host" means, per platform:
 
-- On Linux, `host` is `/etc/machine-id` with the process-ID namespace (`/proc/self/ns/pid`), so two containers that
-  share a machine ID, or a container and its host, never compare process IDs; `boot` is the kernel's boot ID; `start` is
-  the process's start time, field 22 of `/proc/<pid>/stat`. The machine ID, not the boot ID, names the host so that a
-  lock left before a reboot is recognized as this host's and taken over (another boot means its process is gone).
-  Without a machine ID the host is unknown.
-- On macOS and Windows, `host` is the host name and `boot` and `start` are unknown.
+- Linux: the same `/etc/machine-id`, the same process-ID namespace (`/proc/self/ns/pid`) and the same kernel boot ID,
+  each read from a `/proc` that is this process's own namespace's: `/proc/self` must name `process.pid`, and so must
+  the process-ID field of `/proc/self/stat` (in a PID namespace that sees an ancestor's `/proc`, process IDs there are
+  the ancestor's, so nothing read there about a process ID of this namespace is trusted). The namespace keeps two
+  containers that share a machine ID, or a container and its host, from comparing process IDs. A machine ID can be
+  cloned (two machines made from one image sharing a project), so another boot ID is not taken for a reboot: it may be
+  a clone that still runs. `start` is the process's start time, field 22 of `/proc/<pid>/stat`. Without a machine ID,
+  boot ID or start time, or with a foreign `/proc`, the host is null.
+- macOS and Windows: nothing here proves the running system's identity (a host name can be shared), so the host is
+  null.
 
-Taking over goes by liveness alone, never by age. A lock is taken over only when its holder is provably gone: the same
-host and another boot, no process of its ID (`kill(pid, 0)` fails with `ESRCH`), or one of that ID that started at
-another time (the ID was reused). A live process is never taken over, however long it is suspended or slow. A lock of
-another host, or one whose host is unknown or whose record cannot be read, is never taken over automatically: the
-command refuses with `INSTALL_PROJECT_BUSY`, naming the process, the host and since when it holds the lock, and saying
-to remove `.erden.install-lock.json` once that process is known to have stopped. On macOS and Windows a reused process
-ID is taken for its holder, so such a lock waits until that process exits. No heartbeat is needed: nothing reads the
+Taking over goes by liveness alone, never by age. A lock is taken over only when its holder is provably gone: provably
+this host, and no process of its ID (`kill(pid, 0)` fails with `ESRCH`) or one of that ID whose `/proc/<pid>/stat`
+names that ID and another start time (the ID was reused). A live process is never taken over, however long it is
+suspended or slow. A lock whose holder is not provably on this host (another machine, another boot of this machine ID,
+macOS, Windows, a foreign `/proc`) or whose record cannot be read is never taken over automatically: the command
+refuses with `INSTALL_PROJECT_BUSY`, naming the process, the host and since when it holds the lock, and saying to
+remove `.erden.install-lock.json` once that process is known to have stopped. So on macOS and Windows, and after a
+reboot on Linux, a lock left by a command that crashed is removed by hand. No heartbeat is needed: nothing reads the
 lock's age.
 
 Taking over. A lock is removed only by its holder or by the one taker holding the top claim of that very lock, and
@@ -194,7 +200,9 @@ it only if it is still the file it judged (device, inode, mtime and nonce); the 
 lock is a new file), so every claim of that lock is then garbage and the taker removes them all, and creates its own
 lock as usual. Levels are not bounded, so takers that crash one after another never exhaust them. A new holder also
 removes claims of any other lock, and the record files (`.new`) of writers that are gone or that are 10 minutes old (a
-crash while writing leaves no record to tell; removing one still in use only fails that acquisition).
+crash while writing leaves no record to tell; removing one still in use only fails that acquisition). A record file it
+cannot read (another user's, say) is judged by its age alone, and one it cannot remove is left; if anything after
+creating the lock fails, the lock is removed before the error is reported.
 
 A holder checks that the lock path still names its file with its nonce before every irreversible step: every
 dependency-state recheck and write (before writing the manifest and `erden.lock`, before registering in the store,
@@ -226,12 +234,12 @@ The name starts with neither `.erden.dependencies.` nor `.erden.stage-`/`.erden.
 not know the lock, ignore it (and do not take it). `erden pack` never ships the lock or its claims: like `.erden/`, they
 are always excluded from a package (`isAlwaysExcludedPackagePath`), so one left by a stopped install is not packed. Residual risk: a released CLI, or a hand edit of the manifest or
 `erden.lock` during an install, is not serialized; the install's final revision check then fails as before, and the
-registration and `.erden` it wrote stay until the next install. Two hosts with the same host name sharing a project on
-macOS or Windows (or two Linux hosts with a cloned machine ID and the initial process-ID namespace) are taken for one
-host. `project-install-lock.test.ts` stops an install before it registers and before it materializes, and checks that
+registration and `.erden` it wrote stay until the next install. Two Linux machines cloned while running (sharing a
+machine ID and boot ID) are taken for one. `project-install-lock.test.ts` stops an install before it registers and before it materializes, and checks that
 another install and a dependency change are refused without a trace, that the first completes with a consistent
 registration and `.erden`, that a taker or a releasing holder suspended past ten minutes is never taken over, that
-sixteen claims of crashed takers are passed, and the crash, claim, write-failure and other-host rules.
+sixteen claims of crashed takers are passed, that another boot, macOS, Windows and a foreign `/proc` are never proven
+gone, that an unreadable record file does not block, and the crash, claim, write-failure and other-host rules.
 
 ## Migration
 
