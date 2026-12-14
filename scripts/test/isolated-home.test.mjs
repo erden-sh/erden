@@ -889,7 +889,24 @@ test(
                     options,
                 );
             }
-            checkStartupOptions({ NODE_OPTIONS: '--conditions=development --max-old-space-size=4096' }, 'linux');
+            for (const options of [
+                '--tls-keylog=/somewhere',
+                '--test-reporter-destination=/somewhere',
+                '--build-snapshot',
+            ]) {
+                assert.throws(
+                    () => checkStartupOptions({ NODE_OPTIONS: options }, 'linux'),
+                    /NODE_OPTIONS holds/u,
+                    options,
+                );
+            }
+            checkStartupOptions(
+                {
+                    NODE_OPTIONS:
+                        '--conditions=development --max-old-space-size=4096 --require ./setup.cjs --no-warnings',
+                },
+                'linux',
+            );
             assert.throws(
                 () => checkStartupOptions({ NODE_V8_COVERAGE: realConfig }, 'linux'),
                 /NODE_V8_COVERAGE .* leads into/u,

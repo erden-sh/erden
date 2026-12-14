@@ -12,9 +12,9 @@
 // links someone deliberately placed inside the shared toolchain and cache directories (CARGO_HOME, RUSTUP_HOME,
 // SCCACHE_DIR, the engine and front caches, a pnpm store) or inside directories those links lead to: whoever can plant
 // them already controls the build. Concurrent link swaps during a run are out of scope too. The gate's snapshot of the
-// Erden directories (scripts/gate.mjs) warns when they change during a run, whatever the cause. Node's own output
-// options (NODE_OUTPUT_OPTIONS) are refused in an isolated run's NODE_OPTIONS and command line, apart from Node's
-// defaults, rather than parsed: a test that needs one sets it for a child it starts.
+// Erden directories (scripts/gate.mjs) warns when they change during a run, whatever the cause. An isolated run starts
+// Node only with the options in ALLOWED_OPTIONS (NODE_OPTIONS and its command line), which write no file: any other is
+// refused whatever its value, rather than parsed. A test that needs one sets it for a child it starts.
 import {
     lstatSync,
     mkdirSync,
@@ -671,56 +671,111 @@ export function inheritedEnvironment(environment, { keep = [], platform = proces
 }
 
 /**
- * Node's options that name where it writes (or that start writing where another such option points): an isolated run
- * takes none of them from its environment or command line, whatever the value, as their values can be quoted,
- * relative or split in ways a check would have to parse as Node does. A test that needs one sets it for its own child.
+ * The Node options an isolated run may start with (NODE_OPTIONS and its command line): those that write no file. Any
+ * other option is refused, whatever its value, as Node applies it at startup and changing the environment afterward
+ * does not undo it. A test that needs another sets it for a child it starts. Listed by name; ALLOWED_OPTION_PREFIXES
+ * adds the families whose members write nothing.
  */
-const NODE_OUTPUT_OPTIONS = Object.freeze([
-    '--cpu-prof',
-    '--cpu-prof-dir',
-    '--cpu-prof-name',
-    '--diagnostic-dir',
-    '--heap-prof',
-    '--heap-prof-dir',
-    '--heap-prof-name',
-    '--heapsnapshot-near-heap-limit',
-    '--heapsnapshot-signal',
-    '--localstorage-file',
-    '--prof',
-    '--redirect-warnings',
-    '--report-dir',
-    '--report-directory',
-    '--report-filename',
-    '--report-on-fatalerror',
-    '--report-on-signal',
-    '--report-uncaught-exception',
-    '--trace-event-file-pattern',
-    '--write-snapshot-as-array-buffer',
+const ALLOWED_OPTIONS = Object.freeze([
+    '--conditions',
+    '-C',
+    '--disable-warning',
+    '--enable-source-maps',
+    '--expose-gc',
+    '--import',
+    '--input-type',
+    '--loader',
+    '--max-http-header-size',
+    '--max-old-space-size',
+    '--max-semi-space-size',
+    '--network-family-autoselection-attempt-timeout',
+    '--require',
+    '-r',
+    '--secure-heap',
+    '--secure-heap-min',
+    '--stack-size',
+    '--stack-trace-limit',
+    '--test',
+    '--test-concurrency',
+    '--test-coverage-branches',
+    '--test-coverage-functions',
+    '--test-coverage-lines',
+    '--test-force-exit',
+    '--test-isolation',
+    '--test-name-pattern',
+    '--test-only',
+    '--test-skip-pattern',
+    '--test-timeout',
+    '--tls-cipher-list',
+    '--unhandled-rejections',
+    '--use-largepages',
+    '--v8-pool-size',
+    '--watch-kill-signal',
+    '--zero-fill-buffers',
+    // Defaults node --test passes on to every test process: an inspector that is not started, intervals and a signal.
+    '--cpu-prof-interval',
+    '--heap-prof-interval',
+    '--inspect-port',
+    '--inspect-publish-uid',
+    '--node-snapshot',
+    '--report-signal',
 ]);
 
-/**
- * NODE_OUTPUT_OPTIONS at Node's own defaults, which node --test passes on to every test process: they write nothing
- * (a limit of 0) or only below the working directory (the trace pattern, used only with tracing turned on).
- */
-const NODE_OUTPUT_DEFAULTS = Object.freeze([
+/** Families of options that only switch features on or off, and write nothing: --no-*, --experimental-*. */
+const ALLOWED_OPTION_PREFIXES = Object.freeze(['--no-', '--experimental-']);
+
+/** Experimental options that do write files, refused despite their prefix. */
+const REFUSED_EXPERIMENTAL = Object.freeze(['--experimental-sea-config', '--experimental-config-file']);
+
+/** Output options allowed only at the exact defaults node --test passes on (they write nothing, or below the cwd). */
+const ALLOWED_DEFAULTS = Object.freeze([
     '--heapsnapshot-near-heap-limit=0',
     '--trace-event-file-pattern=node_trace.${rotation}.log',
 ]);
 
-/** Throws when `value` (NODE_OPTIONS, or one command-line argument) holds one of NODE_OUTPUT_OPTIONS. */
-function checkOutputOptions(value, name) {
-    if (value === undefined || value === '') {
-        return;
+/** Options whose next argument is a value (code or a module), not another option. */
+const VALUE_OPTIONS = Object.freeze([
+    '--eval',
+    '-e',
+    '--print',
+    '-p',
+    '--require',
+    '-r',
+    '--import',
+    '--conditions',
+    '-C',
+]);
+
+function allowedOption(option, whole) {
+    if (ALLOWED_DEFAULTS.includes(whole)) {
+        return true;
     }
-    for (const word of value.split(/\s+/u)) {
-        const option = word
-            .replace(/^["']+/u, '')
-            .split('=')[0]
-            .replaceAll('_', '-');
-        if (NODE_OUTPUT_OPTIONS.includes(option) && !NODE_OUTPUT_DEFAULTS.includes(word)) {
-            throw new Error(
-                `${name} holds ${option}, which an isolated run does not take: Node would write where it says`,
-            );
+    if (REFUSED_EXPERIMENTAL.includes(option)) {
+        return false;
+    }
+    return ALLOWED_OPTIONS.includes(option) || ALLOWED_OPTION_PREFIXES.some((prefix) => option.startsWith(prefix));
+}
+
+/**
+ * Throws when `options` (NODE_OPTIONS split on whitespace, or process.execArgv as given) holds an option outside the
+ * allowed ones. A value given as the next argument (--eval's code, --require's module) is skipped, not read as options.
+ */
+function checkNodeOptions(options, name) {
+    for (let index = 0; index < options.length; index += 1) {
+        const whole = options[index].replace(/^["']+|["']+$/gu, '');
+        if (whole === '' || !whole.startsWith('-')) {
+            continue;
+        }
+        const option = whole.split('=')[0].replaceAll('_', '-');
+        if (option === '--eval' || option === '-e' || option === '--print' || option === '-p') {
+            index += whole.includes('=') ? 0 : 1;
+            continue;
+        }
+        if (!allowedOption(option, whole)) {
+            throw new Error(`${name} holds ${option}, which an isolated run does not take: Node applies it at startup`);
+        }
+        if (VALUE_OPTIONS.includes(option) && !whole.includes('=')) {
+            index += 1;
         }
     }
 }
@@ -732,10 +787,8 @@ function checkOutputOptions(value, name) {
  */
 export function checkStartupOptions(environment = process.env, platform = process.platform) {
     const paths = platform === 'win32' ? win32 : posix;
-    checkOutputOptions(environment.NODE_OPTIONS, 'NODE_OPTIONS');
-    for (const argument of process.execArgv) {
-        checkOutputOptions(argument, 'the Node command line');
-    }
+    checkNodeOptions((environment.NODE_OPTIONS ?? '').split(/\s+/u), 'NODE_OPTIONS');
+    checkNodeOptions(process.execArgv, 'the Node command line');
     // Single locations, checked whole.
     for (const [name, value] of [
         ['NODE_V8_COVERAGE', environment.NODE_V8_COVERAGE],
