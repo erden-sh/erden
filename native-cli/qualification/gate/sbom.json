@@ -19,11 +19,11 @@
         "properties": [
             {
                 "name": "erden:cargo-lock-sha256",
-                "value": "sha256:a9e7e7865bf843a99cd28765f9e386913566ab03d88927f2b881383cd13adc16"
+                "value": "sha256:08e73d31ccc3a7accffe4c9fe4f4b85c20606b5ea01f58ebb6dafd5444da549c"
             },
             {
                 "name": "erden:ported-sha256",
-                "value": "sha256:9ea87925da7e1da3b44ff9c7d61c4d216cd65f41f77f644793c128f1c34dfb53"
+                "value": "sha256:09f1eb8012c49dc98d84d96481f4f55a3e14ae9eaa08589024eabca2f92ef47d"
             },
             {
                 "name": "erden:targets",
@@ -1221,6 +1221,39 @@
             ]
         },
         {
+            "bom-ref": "pkg:cargo/displaydoc@0.2.7",
+            "type": "library",
+            "name": "displaydoc",
+            "version": "0.2.7",
+            "purl": "pkg:cargo/displaydoc@0.2.7",
+            "licenses": [
+                {
+                    "expression": "MIT OR Apache-2.0"
+                }
+            ],
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/yaahc/displaydoc"
+                }
+            ],
+            "scope": "excluded",
+            "properties": [
+                {
+                    "name": "erden:linked",
+                    "value": "false"
+                },
+                {
+                    "name": "erden:locked-source",
+                    "value": "registry+https://github.com/rust-lang/crates.io-index"
+                },
+                {
+                    "name": "erden:selected-licenses",
+                    "value": "MIT"
+                }
+            ]
+        },
+        {
             "bom-ref": "pkg:cargo/earcutr@0.4.3",
             "type": "library",
             "name": "earcutr",
@@ -1481,6 +1514,39 @@
                 {
                     "name": "erden:selected-licenses",
                     "value": "Zlib"
+                }
+            ]
+        },
+        {
+            "bom-ref": "pkg:cargo/form_urlencoded@1.2.3",
+            "type": "library",
+            "name": "form_urlencoded",
+            "version": "1.2.3",
+            "purl": "pkg:cargo/form_urlencoded@1.2.3",
+            "licenses": [
+                {
+                    "expression": "MIT OR Apache-2.0"
+                }
+            ],
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/servo/rust-url"
+                }
+            ],
+            "scope": "required",
+            "properties": [
+                {
+                    "name": "erden:linked",
+                    "value": "true"
+                },
+                {
+                    "name": "erden:locked-source",
+                    "value": "registry+https://github.com/rust-lang/crates.io-index"
+                },
+                {
+                    "name": "erden:selected-licenses",
+                    "value": "MIT"
                 }
             ]
         },
@@ -2376,6 +2442,303 @@
             ]
         },
         {
+            "bom-ref": "pkg:cargo/icu_collections@2.4.0",
+            "type": "library",
+            "name": "icu_collections",
+            "version": "2.4.0",
+            "purl": "pkg:cargo/icu_collections@2.4.0",
+            "licenses": [
+                {
+                    "expression": "Unicode-3.0"
+                }
+            ],
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/unicode-org/icu4x"
+                }
+            ],
+            "scope": "required",
+            "properties": [
+                {
+                    "name": "erden:linked",
+                    "value": "true"
+                },
+                {
+                    "name": "erden:locked-source",
+                    "value": "registry+https://github.com/rust-lang/crates.io-index"
+                },
+                {
+                    "name": "erden:selected-licenses",
+                    "value": "Unicode-3.0"
+                }
+            ]
+        },
+        {
+            "bom-ref": "pkg:cargo/icu_locale_core@2.4.0",
+            "type": "library",
+            "name": "icu_locale_core",
+            "version": "2.4.0",
+            "purl": "pkg:cargo/icu_locale_core@2.4.0",
+            "licenses": [
+                {
+                    "expression": "Unicode-3.0"
+                }
+            ],
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/unicode-org/icu4x"
+                }
+            ],
+            "scope": "required",
+            "properties": [
+                {
+                    "name": "erden:linked",
+                    "value": "true"
+                },
+                {
+                    "name": "erden:locked-source",
+                    "value": "registry+https://github.com/rust-lang/crates.io-index"
+                },
+                {
+                    "name": "erden:selected-licenses",
+                    "value": "Unicode-3.0"
+                }
+            ]
+        },
+        {
+            "bom-ref": "pkg:cargo/icu_normalizer@2.4.0",
+            "type": "library",
+            "name": "icu_normalizer",
+            "version": "2.4.0",
+            "purl": "pkg:cargo/icu_normalizer@2.4.0",
+            "licenses": [
+                {
+                    "expression": "Unicode-3.0"
+                }
+            ],
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/unicode-org/icu4x"
+                }
+            ],
+            "scope": "required",
+            "properties": [
+                {
+                    "name": "erden:linked",
+                    "value": "true"
+                },
+                {
+                    "name": "erden:locked-source",
+                    "value": "registry+https://github.com/rust-lang/crates.io-index"
+                },
+                {
+                    "name": "erden:selected-licenses",
+                    "value": "Unicode-3.0"
+                }
+            ]
+        },
+        {
+            "bom-ref": "pkg:cargo/icu_normalizer_data@2.4.0",
+            "type": "library",
+            "name": "icu_normalizer_data",
+            "version": "2.4.0",
+            "purl": "pkg:cargo/icu_normalizer_data@2.4.0",
+            "licenses": [
+                {
+                    "expression": "Unicode-3.0"
+                }
+            ],
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/unicode-org/icu4x"
+                }
+            ],
+            "scope": "required",
+            "properties": [
+                {
+                    "name": "erden:linked",
+                    "value": "true"
+                },
+                {
+                    "name": "erden:locked-source",
+                    "value": "registry+https://github.com/rust-lang/crates.io-index"
+                },
+                {
+                    "name": "erden:selected-licenses",
+                    "value": "Unicode-3.0"
+                }
+            ]
+        },
+        {
+            "bom-ref": "pkg:cargo/icu_properties@2.4.0",
+            "type": "library",
+            "name": "icu_properties",
+            "version": "2.4.0",
+            "purl": "pkg:cargo/icu_properties@2.4.0",
+            "licenses": [
+                {
+                    "expression": "Unicode-3.0"
+                }
+            ],
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/unicode-org/icu4x"
+                }
+            ],
+            "scope": "required",
+            "properties": [
+                {
+                    "name": "erden:linked",
+                    "value": "true"
+                },
+                {
+                    "name": "erden:locked-source",
+                    "value": "registry+https://github.com/rust-lang/crates.io-index"
+                },
+                {
+                    "name": "erden:selected-licenses",
+                    "value": "Unicode-3.0"
+                }
+            ]
+        },
+        {
+            "bom-ref": "pkg:cargo/icu_properties_data@2.4.0",
+            "type": "library",
+            "name": "icu_properties_data",
+            "version": "2.4.0",
+            "purl": "pkg:cargo/icu_properties_data@2.4.0",
+            "licenses": [
+                {
+                    "expression": "Unicode-3.0"
+                }
+            ],
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/unicode-org/icu4x"
+                }
+            ],
+            "scope": "required",
+            "properties": [
+                {
+                    "name": "erden:linked",
+                    "value": "true"
+                },
+                {
+                    "name": "erden:locked-source",
+                    "value": "registry+https://github.com/rust-lang/crates.io-index"
+                },
+                {
+                    "name": "erden:selected-licenses",
+                    "value": "Unicode-3.0"
+                }
+            ]
+        },
+        {
+            "bom-ref": "pkg:cargo/icu_provider@2.4.0",
+            "type": "library",
+            "name": "icu_provider",
+            "version": "2.4.0",
+            "purl": "pkg:cargo/icu_provider@2.4.0",
+            "licenses": [
+                {
+                    "expression": "Unicode-3.0"
+                }
+            ],
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/unicode-org/icu4x"
+                }
+            ],
+            "scope": "required",
+            "properties": [
+                {
+                    "name": "erden:linked",
+                    "value": "true"
+                },
+                {
+                    "name": "erden:locked-source",
+                    "value": "registry+https://github.com/rust-lang/crates.io-index"
+                },
+                {
+                    "name": "erden:selected-licenses",
+                    "value": "Unicode-3.0"
+                }
+            ]
+        },
+        {
+            "bom-ref": "pkg:cargo/idna@1.1.0",
+            "type": "library",
+            "name": "idna",
+            "version": "1.1.0",
+            "purl": "pkg:cargo/idna@1.1.0",
+            "licenses": [
+                {
+                    "expression": "MIT OR Apache-2.0"
+                }
+            ],
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/servo/rust-url/"
+                }
+            ],
+            "scope": "required",
+            "properties": [
+                {
+                    "name": "erden:linked",
+                    "value": "true"
+                },
+                {
+                    "name": "erden:locked-source",
+                    "value": "registry+https://github.com/rust-lang/crates.io-index"
+                },
+                {
+                    "name": "erden:selected-licenses",
+                    "value": "MIT"
+                }
+            ]
+        },
+        {
+            "bom-ref": "pkg:cargo/idna_adapter@1.2.2",
+            "type": "library",
+            "name": "idna_adapter",
+            "version": "1.2.2",
+            "purl": "pkg:cargo/idna_adapter@1.2.2",
+            "licenses": [
+                {
+                    "expression": "Apache-2.0 OR MIT"
+                }
+            ],
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/hsivonen/idna_adapter"
+                }
+            ],
+            "scope": "required",
+            "properties": [
+                {
+                    "name": "erden:linked",
+                    "value": "true"
+                },
+                {
+                    "name": "erden:locked-source",
+                    "value": "registry+https://github.com/rust-lang/crates.io-index"
+                },
+                {
+                    "name": "erden:selected-licenses",
+                    "value": "MIT"
+                }
+            ]
+        },
+        {
             "bom-ref": "pkg:cargo/inout@0.2.6",
             "type": "library",
             "name": "inout",
@@ -2570,6 +2933,39 @@
                 {
                     "name": "erden:selected-licenses",
                     "value": "MIT"
+                }
+            ]
+        },
+        {
+            "bom-ref": "pkg:cargo/litemap@0.8.3",
+            "type": "library",
+            "name": "litemap",
+            "version": "0.8.3",
+            "purl": "pkg:cargo/litemap@0.8.3",
+            "licenses": [
+                {
+                    "expression": "Unicode-3.0"
+                }
+            ],
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/unicode-org/icu4x"
+                }
+            ],
+            "scope": "required",
+            "properties": [
+                {
+                    "name": "erden:linked",
+                    "value": "true"
+                },
+                {
+                    "name": "erden:locked-source",
+                    "value": "registry+https://github.com/rust-lang/crates.io-index"
+                },
+                {
+                    "name": "erden:selected-licenses",
+                    "value": "Unicode-3.0"
                 }
             ]
         },
@@ -3228,6 +3624,39 @@
             ]
         },
         {
+            "bom-ref": "pkg:cargo/percent-encoding@2.3.2",
+            "type": "library",
+            "name": "percent-encoding",
+            "version": "2.3.2",
+            "purl": "pkg:cargo/percent-encoding@2.3.2",
+            "licenses": [
+                {
+                    "expression": "MIT OR Apache-2.0"
+                }
+            ],
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/servo/rust-url/"
+                }
+            ],
+            "scope": "required",
+            "properties": [
+                {
+                    "name": "erden:linked",
+                    "value": "true"
+                },
+                {
+                    "name": "erden:locked-source",
+                    "value": "registry+https://github.com/rust-lang/crates.io-index"
+                },
+                {
+                    "name": "erden:selected-licenses",
+                    "value": "MIT"
+                }
+            ]
+        },
+        {
             "bom-ref": "pkg:cargo/polyval@0.7.3",
             "type": "library",
             "name": "polyval",
@@ -3257,6 +3686,39 @@
                 {
                     "name": "erden:selected-licenses",
                     "value": "MIT"
+                }
+            ]
+        },
+        {
+            "bom-ref": "pkg:cargo/potential_utf@0.1.6",
+            "type": "library",
+            "name": "potential_utf",
+            "version": "0.1.6",
+            "purl": "pkg:cargo/potential_utf@0.1.6",
+            "licenses": [
+                {
+                    "expression": "Unicode-3.0"
+                }
+            ],
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/unicode-org/icu4x"
+                }
+            ],
+            "scope": "required",
+            "properties": [
+                {
+                    "name": "erden:linked",
+                    "value": "true"
+                },
+                {
+                    "name": "erden:locked-source",
+                    "value": "registry+https://github.com/rust-lang/crates.io-index"
+                },
+                {
+                    "name": "erden:selected-licenses",
+                    "value": "Unicode-3.0"
                 }
             ]
         },
@@ -5575,6 +6037,72 @@
             ]
         },
         {
+            "bom-ref": "pkg:cargo/syn@3.0.10",
+            "type": "library",
+            "name": "syn",
+            "version": "3.0.10",
+            "purl": "pkg:cargo/syn@3.0.10",
+            "licenses": [
+                {
+                    "expression": "MIT OR Apache-2.0"
+                }
+            ],
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/dtolnay/syn"
+                }
+            ],
+            "scope": "excluded",
+            "properties": [
+                {
+                    "name": "erden:linked",
+                    "value": "false"
+                },
+                {
+                    "name": "erden:locked-source",
+                    "value": "registry+https://github.com/rust-lang/crates.io-index"
+                },
+                {
+                    "name": "erden:selected-licenses",
+                    "value": "MIT"
+                }
+            ]
+        },
+        {
+            "bom-ref": "pkg:cargo/synstructure@0.14.0",
+            "type": "library",
+            "name": "synstructure",
+            "version": "0.14.0",
+            "purl": "pkg:cargo/synstructure@0.14.0",
+            "licenses": [
+                {
+                    "expression": "MIT"
+                }
+            ],
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/mystor/synstructure"
+                }
+            ],
+            "scope": "excluded",
+            "properties": [
+                {
+                    "name": "erden:linked",
+                    "value": "false"
+                },
+                {
+                    "name": "erden:locked-source",
+                    "value": "registry+https://github.com/rust-lang/crates.io-index"
+                },
+                {
+                    "name": "erden:selected-licenses",
+                    "value": "MIT"
+                }
+            ]
+        },
+        {
             "bom-ref": "pkg:cargo/thiserror-impl@1.0.69",
             "type": "library",
             "name": "thiserror-impl",
@@ -5703,6 +6231,39 @@
                 {
                     "name": "erden:selected-licenses",
                     "value": "MIT"
+                }
+            ]
+        },
+        {
+            "bom-ref": "pkg:cargo/tinystr@0.8.5",
+            "type": "library",
+            "name": "tinystr",
+            "version": "0.8.5",
+            "purl": "pkg:cargo/tinystr@0.8.5",
+            "licenses": [
+                {
+                    "expression": "Unicode-3.0"
+                }
+            ],
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/unicode-org/icu4x"
+                }
+            ],
+            "scope": "required",
+            "properties": [
+                {
+                    "name": "erden:linked",
+                    "value": "true"
+                },
+                {
+                    "name": "erden:locked-source",
+                    "value": "registry+https://github.com/rust-lang/crates.io-index"
+                },
+                {
+                    "name": "erden:selected-licenses",
+                    "value": "Unicode-3.0"
                 }
             ]
         },
@@ -5905,6 +6466,138 @@
             ]
         },
         {
+            "bom-ref": "pkg:cargo/url@2.5.8",
+            "type": "library",
+            "name": "url",
+            "version": "2.5.8",
+            "purl": "pkg:cargo/url@2.5.8",
+            "licenses": [
+                {
+                    "expression": "MIT OR Apache-2.0"
+                }
+            ],
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/servo/rust-url"
+                }
+            ],
+            "scope": "required",
+            "properties": [
+                {
+                    "name": "erden:linked",
+                    "value": "true"
+                },
+                {
+                    "name": "erden:locked-source",
+                    "value": "registry+https://github.com/rust-lang/crates.io-index"
+                },
+                {
+                    "name": "erden:selected-licenses",
+                    "value": "MIT"
+                }
+            ]
+        },
+        {
+            "bom-ref": "pkg:cargo/utf16_iter@1.1.0",
+            "type": "library",
+            "name": "utf16_iter",
+            "version": "1.1.0",
+            "purl": "pkg:cargo/utf16_iter@1.1.0",
+            "licenses": [
+                {
+                    "expression": "Apache-2.0 OR MIT"
+                }
+            ],
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/hsivonen/utf16_iter"
+                }
+            ],
+            "scope": "required",
+            "properties": [
+                {
+                    "name": "erden:linked",
+                    "value": "true"
+                },
+                {
+                    "name": "erden:locked-source",
+                    "value": "registry+https://github.com/rust-lang/crates.io-index"
+                },
+                {
+                    "name": "erden:selected-licenses",
+                    "value": "MIT"
+                }
+            ]
+        },
+        {
+            "bom-ref": "pkg:cargo/utf8_iter@1.1.0",
+            "type": "library",
+            "name": "utf8_iter",
+            "version": "1.1.0",
+            "purl": "pkg:cargo/utf8_iter@1.1.0",
+            "licenses": [
+                {
+                    "expression": "Apache-2.0 OR MIT"
+                }
+            ],
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/hsivonen/utf8_iter"
+                }
+            ],
+            "scope": "required",
+            "properties": [
+                {
+                    "name": "erden:linked",
+                    "value": "true"
+                },
+                {
+                    "name": "erden:locked-source",
+                    "value": "registry+https://github.com/rust-lang/crates.io-index"
+                },
+                {
+                    "name": "erden:selected-licenses",
+                    "value": "MIT"
+                }
+            ]
+        },
+        {
+            "bom-ref": "pkg:cargo/utf_types@1.0.0",
+            "type": "library",
+            "name": "utf_types",
+            "version": "1.0.0",
+            "purl": "pkg:cargo/utf_types@1.0.0",
+            "licenses": [
+                {
+                    "expression": "Apache-2.0 OR MIT"
+                }
+            ],
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/hsivonen/utf_types"
+                }
+            ],
+            "scope": "required",
+            "properties": [
+                {
+                    "name": "erden:linked",
+                    "value": "true"
+                },
+                {
+                    "name": "erden:locked-source",
+                    "value": "registry+https://github.com/rust-lang/crates.io-index"
+                },
+                {
+                    "name": "erden:selected-licenses",
+                    "value": "MIT"
+                }
+            ]
+        },
+        {
             "bom-ref": "pkg:cargo/version_check@0.9.5",
             "type": "library",
             "name": "version_check",
@@ -6004,6 +6697,138 @@
             ]
         },
         {
+            "bom-ref": "pkg:cargo/write16@1.0.0",
+            "type": "library",
+            "name": "write16",
+            "version": "1.0.0",
+            "purl": "pkg:cargo/write16@1.0.0",
+            "licenses": [
+                {
+                    "expression": "Apache-2.0 OR MIT"
+                }
+            ],
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/hsivonen/write16"
+                }
+            ],
+            "scope": "required",
+            "properties": [
+                {
+                    "name": "erden:linked",
+                    "value": "true"
+                },
+                {
+                    "name": "erden:locked-source",
+                    "value": "registry+https://github.com/rust-lang/crates.io-index"
+                },
+                {
+                    "name": "erden:selected-licenses",
+                    "value": "MIT"
+                }
+            ]
+        },
+        {
+            "bom-ref": "pkg:cargo/writeable@0.6.4",
+            "type": "library",
+            "name": "writeable",
+            "version": "0.6.4",
+            "purl": "pkg:cargo/writeable@0.6.4",
+            "licenses": [
+                {
+                    "expression": "Unicode-3.0"
+                }
+            ],
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/unicode-org/icu4x"
+                }
+            ],
+            "scope": "required",
+            "properties": [
+                {
+                    "name": "erden:linked",
+                    "value": "true"
+                },
+                {
+                    "name": "erden:locked-source",
+                    "value": "registry+https://github.com/rust-lang/crates.io-index"
+                },
+                {
+                    "name": "erden:selected-licenses",
+                    "value": "Unicode-3.0"
+                }
+            ]
+        },
+        {
+            "bom-ref": "pkg:cargo/yoke-derive@0.8.4",
+            "type": "library",
+            "name": "yoke-derive",
+            "version": "0.8.4",
+            "purl": "pkg:cargo/yoke-derive@0.8.4",
+            "licenses": [
+                {
+                    "expression": "Unicode-3.0"
+                }
+            ],
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/unicode-org/icu4x"
+                }
+            ],
+            "scope": "excluded",
+            "properties": [
+                {
+                    "name": "erden:linked",
+                    "value": "false"
+                },
+                {
+                    "name": "erden:locked-source",
+                    "value": "registry+https://github.com/rust-lang/crates.io-index"
+                },
+                {
+                    "name": "erden:selected-licenses",
+                    "value": "Unicode-3.0"
+                }
+            ]
+        },
+        {
+            "bom-ref": "pkg:cargo/yoke@0.8.4",
+            "type": "library",
+            "name": "yoke",
+            "version": "0.8.4",
+            "purl": "pkg:cargo/yoke@0.8.4",
+            "licenses": [
+                {
+                    "expression": "Unicode-3.0"
+                }
+            ],
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/unicode-org/icu4x"
+                }
+            ],
+            "scope": "required",
+            "properties": [
+                {
+                    "name": "erden:linked",
+                    "value": "true"
+                },
+                {
+                    "name": "erden:locked-source",
+                    "value": "registry+https://github.com/rust-lang/crates.io-index"
+                },
+                {
+                    "name": "erden:selected-licenses",
+                    "value": "Unicode-3.0"
+                }
+            ]
+        },
+        {
             "bom-ref": "pkg:cargo/zerocopy@0.8.66",
             "type": "library",
             "name": "zerocopy",
@@ -6033,6 +6858,233 @@
                 {
                     "name": "erden:selected-licenses",
                     "value": "MIT"
+                }
+            ]
+        },
+        {
+            "bom-ref": "pkg:cargo/zerofrom-derive@0.1.8",
+            "type": "library",
+            "name": "zerofrom-derive",
+            "version": "0.1.8",
+            "purl": "pkg:cargo/zerofrom-derive@0.1.8",
+            "licenses": [
+                {
+                    "expression": "Unicode-3.0"
+                }
+            ],
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/unicode-org/icu4x"
+                }
+            ],
+            "scope": "excluded",
+            "properties": [
+                {
+                    "name": "erden:linked",
+                    "value": "false"
+                },
+                {
+                    "name": "erden:locked-source",
+                    "value": "registry+https://github.com/rust-lang/crates.io-index"
+                },
+                {
+                    "name": "erden:selected-licenses",
+                    "value": "Unicode-3.0"
+                }
+            ]
+        },
+        {
+            "bom-ref": "pkg:cargo/zerofrom@0.1.8",
+            "type": "library",
+            "name": "zerofrom",
+            "version": "0.1.8",
+            "purl": "pkg:cargo/zerofrom@0.1.8",
+            "licenses": [
+                {
+                    "expression": "Unicode-3.0"
+                }
+            ],
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/unicode-org/icu4x"
+                }
+            ],
+            "scope": "required",
+            "properties": [
+                {
+                    "name": "erden:linked",
+                    "value": "true"
+                },
+                {
+                    "name": "erden:locked-source",
+                    "value": "registry+https://github.com/rust-lang/crates.io-index"
+                },
+                {
+                    "name": "erden:selected-licenses",
+                    "value": "Unicode-3.0"
+                }
+            ]
+        },
+        {
+            "bom-ref": "pkg:cargo/zerotrie@0.2.5",
+            "type": "library",
+            "name": "zerotrie",
+            "version": "0.2.5",
+            "purl": "pkg:cargo/zerotrie@0.2.5",
+            "licenses": [
+                {
+                    "expression": "Unicode-3.0"
+                }
+            ],
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/unicode-org/icu4x"
+                }
+            ],
+            "scope": "required",
+            "properties": [
+                {
+                    "name": "erden:linked",
+                    "value": "true"
+                },
+                {
+                    "name": "erden:locked-source",
+                    "value": "registry+https://github.com/rust-lang/crates.io-index"
+                },
+                {
+                    "name": "erden:selected-licenses",
+                    "value": "Unicode-3.0"
+                }
+            ]
+        },
+        {
+            "bom-ref": "pkg:cargo/zerovec-derive@0.11.7",
+            "type": "library",
+            "name": "zerovec-derive",
+            "version": "0.11.7",
+            "purl": "pkg:cargo/zerovec-derive@0.11.7",
+            "licenses": [
+                {
+                    "expression": "Unicode-3.0"
+                }
+            ],
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/unicode-org/icu4x"
+                }
+            ],
+            "scope": "excluded",
+            "properties": [
+                {
+                    "name": "erden:linked",
+                    "value": "false"
+                },
+                {
+                    "name": "erden:locked-source",
+                    "value": "registry+https://github.com/rust-lang/crates.io-index"
+                },
+                {
+                    "name": "erden:selected-licenses",
+                    "value": "Unicode-3.0"
+                }
+            ]
+        },
+        {
+            "bom-ref": "pkg:cargo/zerovec@0.11.9",
+            "type": "library",
+            "name": "zerovec",
+            "version": "0.11.9",
+            "purl": "pkg:cargo/zerovec@0.11.9",
+            "licenses": [
+                {
+                    "expression": "Unicode-3.0"
+                }
+            ],
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/unicode-org/icu4x"
+                }
+            ],
+            "scope": "required",
+            "properties": [
+                {
+                    "name": "erden:linked",
+                    "value": "true"
+                },
+                {
+                    "name": "erden:locked-source",
+                    "value": "registry+https://github.com/rust-lang/crates.io-index"
+                },
+                {
+                    "name": "erden:selected-licenses",
+                    "value": "Unicode-3.0"
+                }
+            ]
+        },
+        {
+            "bom-ref": "erden:ported/@iarna/toml@2.2.5",
+            "type": "library",
+            "name": "@iarna/toml",
+            "version": "2.2.5",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "ISC"
+                    }
+                }
+            ],
+            "copyright": "Copyright (c) 2016, Rebecca Turner",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/iarna/iarna-toml"
+                }
+            ],
+            "scope": "required",
+            "properties": [
+                {
+                    "name": "erden:ported-commit",
+                    "value": "9b386f8cda2617b76775808576dd83cc575faca6"
+                },
+                {
+                    "name": "erden:ported-into",
+                    "value": "native-store/src/contracts/manifest/toml.rs"
+                }
+            ]
+        },
+        {
+            "bom-ref": "erden:ported/jsonc-parser@3.3.1",
+            "type": "library",
+            "name": "jsonc-parser",
+            "version": "3.3.1",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "copyright": "Copyright (c) Microsoft",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/microsoft/node-jsonc-parser"
+                }
+            ],
+            "scope": "required",
+            "properties": [
+                {
+                    "name": "erden:ported-commit",
+                    "value": "3c9b4203d663061d87d4d34dd0004690aef94db5"
+                },
+                {
+                    "name": "erden:ported-into",
+                    "value": "native-store/src/contracts/manifest/jsonc.rs"
                 }
             ]
         },
@@ -6068,6 +7120,37 @@
             ]
         },
         {
+            "bom-ref": "erden:ported/nodejs@26.13.1",
+            "type": "library",
+            "name": "Node.js",
+            "version": "26.13.1",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "MIT"
+                    }
+                }
+            ],
+            "copyright": "Copyright Node.js contributors; Copyright Joyent, Inc. and other Node contributors; Copyright (c) 2015-present libuv project contributors",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/nodejs/node"
+                }
+            ],
+            "scope": "required",
+            "properties": [
+                {
+                    "name": "erden:ported-commit",
+                    "value": "e9c277643b0249c50f6e6de5413be8a88ea11b6a"
+                },
+                {
+                    "name": "erden:ported-into",
+                    "value": "native-query/src/js_string.rs native-store/src/node_path.rs native-store/src/store/system_errors.rs"
+                }
+            ]
+        },
+        {
             "bom-ref": "erden:ported/rdf-canonize@5.0.0",
             "type": "library",
             "name": "rdf-canonize",
@@ -6095,6 +7178,68 @@
                 {
                     "name": "erden:ported-into",
                     "value": "native-gate/src/turtle.rs"
+                }
+            ]
+        },
+        {
+            "bom-ref": "erden:ported/semver@7.8.5",
+            "type": "library",
+            "name": "node-semver",
+            "version": "7.8.5",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "ISC"
+                    }
+                }
+            ],
+            "copyright": "Copyright (c) Isaac Z. Schlueter and Contributors",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/npm/node-semver"
+                }
+            ],
+            "scope": "required",
+            "properties": [
+                {
+                    "name": "erden:ported-commit",
+                    "value": "6e05b7637396ac66522cff8731f07cfe0ef49a29"
+                },
+                {
+                    "name": "erden:ported-into",
+                    "value": "native-package-format/src/semver.rs"
+                }
+            ]
+        },
+        {
+            "bom-ref": "erden:ported/yaml@2.9.1",
+            "type": "library",
+            "name": "yaml",
+            "version": "2.9.1",
+            "licenses": [
+                {
+                    "license": {
+                        "id": "ISC"
+                    }
+                }
+            ],
+            "copyright": "Copyright Eemeli Aro",
+            "externalReferences": [
+                {
+                    "type": "vcs",
+                    "url": "https://github.com/eemeli/yaml"
+                }
+            ],
+            "scope": "required",
+            "properties": [
+                {
+                    "name": "erden:ported-commit",
+                    "value": "1440ecd3d1bff41e4ac399f8f6839e810328bd16"
+                },
+                {
+                    "name": "erden:ported-into",
+                    "value": "native-store/src/yaml/compose.rs native-store/src/yaml/cst.rs native-store/src/yaml/lexer.rs native-store/src/yaml/mod.rs native-store/src/yaml/port.rs native-store/src/yaml/tojs.rs"
                 }
             ]
         }

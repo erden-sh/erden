@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { constants, promises as fs } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, sep } from 'node:path';
 
 import { Effect, Fiber } from 'effect';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -434,6 +434,59 @@ describe('LocalPackageStore', () => {
         expect((await fs.readdir(join(storeRoot, 'objects'))).some((name) => name.includes('.backup-'))).toBe(true);
     });
 
+    it.each(['file', 'directory'] as const)(
+        'never changes the mode of what a symlink swapped in for a staged package %s points at',
+        async (kind) => {
+            const root = makeTestTempRoot('erden-store-mode-swap-');
+            roots.push(root);
+            const storeRoot = join(root, 'store');
+            const { a, lock } = fixture();
+            const expected = lock.packages[0];
+            if (expected === undefined) {
+                throw new Error('fixture package');
+            }
+            const victim = join(root, `outside-${kind}`);
+            if (kind === 'file') {
+                await fs.writeFile(victim, 'victim\n', { mode: 0o600 });
+            }
+            let victimMode: number | undefined;
+            const service = makeLocalPackageStore(
+                makeNodeStoreFileSystemPort({
+                    close: async (handle) => {
+                        await handle.close();
+                        if (victimMode !== undefined) {
+                            return;
+                        }
+                        // After extraction (the archive's close), before the stage's modes are set.
+                        const objects = join(storeRoot, 'objects');
+                        const stage = (await fs.readdir(objects).catch(() => [])).find((name) =>
+                            name.includes('.stage-'),
+                        );
+                        const ontology = stage === undefined ? undefined : join(objects, stage, 'package', 'ontology');
+                        if (ontology === undefined || !(await fs.stat(join(ontology, 'a.ttl')).catch(() => null))) {
+                            return;
+                        }
+                        if (kind === 'file') {
+                            await fs.rename(join(ontology, 'a.ttl'), join(ontology, 'a.ttl.moved'));
+                            await fs.symlink(victim, join(ontology, 'a.ttl'));
+                        } else {
+                            await fs.rename(ontology, victim);
+                            await fs.symlink(victim, ontology);
+                        }
+                        victimMode = (await fs.stat(victim)).mode & 0o7777;
+                    },
+                }),
+            );
+            await expect(
+                Effect.runPromise(
+                    service.put({ storeRoot, expected, toolchain: lock.toolchain, archive: a.archiveBytes }),
+                ),
+            ).rejects.toBeInstanceOf(Error);
+            expect(victimMode).toBeDefined();
+            expect((await fs.stat(victim)).mode & 0o7777).toBe(victimMode);
+        },
+    );
+
     it('rejects a repair stage that loses its exact canonical transaction spelling', async () => {
         const root = makeTestTempRoot('erden-store-repair-stage-alias-');
         roots.push(root);
@@ -449,16 +502,75 @@ describe('LocalPackageStore', () => {
         await fs.chmod(damaged, 0o644);
         const damagedBytes = '<urn:x> <urn:p> <urn:o> .\n';
         await fs.writeFile(damaged, damagedBytes);
+        // Once the stage's marker is written and closed, the stage is renamed to upper case. Every platform reaches that
+        // point (Windows sets no directory mode, so a hook on the stage's own mode change never runs there). The port
+        // then resolves the canonical spelling to the renamed stage, as a case-insensitive filesystem does, while the
+        // directory listing shows the name as it now is: only the exact-spelling check can stop the repair.
         let aliased = false;
+        let stage: { canonical: string; renamed: string } | undefined;
+        let markerStage: string | undefined;
+        function resolved<T>(path: T): T {
+            if (stage === undefined || typeof path !== 'string') {
+                return path;
+            }
+            const { canonical, renamed } = stage;
+            return (
+                path === canonical || path.startsWith(`${canonical}${sep}`)
+                    ? `${renamed}${path.slice(canonical.length)}`
+                    : path
+            ) as T;
+        }
+        const caseInsensitive = Object.fromEntries(
+            (
+                [
+                    'lstat',
+                    'mkdir',
+                    'open',
+                    'readFile',
+                    'writeFile',
+                    'readdir',
+                    'opendir',
+                    'realpath',
+                    'rm',
+                    'rmdir',
+                ] as const
+            ).map((name) => [
+                name,
+                async (path: unknown, ...rest: unknown[]) =>
+                    await (fs[name] as (...args: unknown[]) => Promise<unknown>)(resolved(path), ...rest),
+            ]),
+        );
         const service = makeLocalPackageStore(
             makeNodeStoreFileSystemPort({
-                chmod: async (path, mode) => {
-                    await fs.chmod(path, mode);
-                    if (!aliased && mode === 0o555 && basename(String(path)).includes('.stage-')) {
+                ...caseInsensitive,
+                rename: async (from, to) => {
+                    await fs.rename(resolved(from), resolved(to));
+                },
+                link: async (from, to) => {
+                    await fs.link(resolved(from), resolved(to));
+                },
+                copyFile: async (from, to, mode) => {
+                    await fs.copyFile(resolved(from), resolved(to), mode);
+                },
+                chmod: async (handle, mode, path) => {
+                    await handle.chmod(mode);
+                    if (!aliased && mode === 0o444 && basename(path) === 'object.json') {
+                        const directory = dirname(path);
+                        if (basename(directory).includes('.stage-')) {
+                            markerStage = directory;
+                        }
+                    }
+                },
+                close: async (handle) => {
+                    await handle.close();
+                    if (!aliased && markerStage !== undefined) {
                         aliased = true;
-                        const hop = `${String(path)}.case-hop`;
-                        await fs.rename(path, hop);
-                        await fs.rename(hop, join(dirname(String(path)), basename(String(path)).toUpperCase()));
+                        const canonical = markerStage;
+                        const renamed = join(dirname(canonical), basename(canonical).toUpperCase());
+                        const hop = `${canonical}.case-hop`;
+                        await fs.rename(canonical, hop);
+                        await fs.rename(hop, renamed);
+                        stage = { canonical, renamed };
                     }
                 },
             }),

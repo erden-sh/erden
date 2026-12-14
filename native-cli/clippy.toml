@@ -1,0 +1,5 @@
+# The decide/commit boundary (native-store/src/commit.rs): a command makes the token that grants the native store's
+# writing APIs only through `commands::install::common::commit`, after its read-only decide phase.
+disallowed-methods = [
+    { path = "erden_store::commit::commit", reason = "use commands::install::common::commit, at the end of the decide phase" },
+]

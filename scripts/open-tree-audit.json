@@ -122,6 +122,42 @@
         },
         {
             "check": "email",
+            "path": "native-cli/qualification/ported/",
+            "pattern": "me@re-becca\\.org|eemeli@gmail\\.com",
+            "reason": "the copyright lines of @iarna/toml's and yaml's license texts, kept byte for byte from upstream (ported/PORTED.json)"
+        },
+        {
+            "check": "email",
+            "path": "native-cli/qualification/ported/nodejs@26.13.1/",
+            "pattern": "c-tsai4@uiuc\\.edu|jeanphilippe\\.aumasson@gmail\\.com|jloup@gzip\\.org|madler@alumni\\.caltech\\.edu|info@bnoordhuis\\.nl",
+            "reason": "the authors' addresses in the bundled-dependency notices of the LICENSE of Node.js 26.13.1, kept byte for byte from upstream (ported/PORTED.json)"
+        },
+        {
+            "check": "email",
+            "path": "native-cli/qualification/gate/licenses/8e603aa87c70d36e497004f0dec63111511cb61b7d65ace12e10ea791599286c.txt",
+            "pattern": "c-tsai4@uiuc\\.edu|jeanphilippe\\.aumasson@gmail\\.com|jloup@gzip\\.org|madler@alumni\\.caltech\\.edu|info@bnoordhuis\\.nl",
+            "reason": "the gate notice set's copy of that LICENSE of Node.js"
+        },
+        {
+            "check": "email",
+            "path": "native-cli/qualification/launcher/licenses/8e603aa87c70d36e497004f0dec63111511cb61b7d65ace12e10ea791599286c.txt",
+            "pattern": "c-tsai4@uiuc\\.edu|jeanphilippe\\.aumasson@gmail\\.com|jloup@gzip\\.org|madler@alumni\\.caltech\\.edu|info@bnoordhuis\\.nl",
+            "reason": "the launcher notice set's copy of that LICENSE of Node.js"
+        },
+        {
+            "check": "email",
+            "path": "native-cli/qualification/gate/licenses/",
+            "pattern": "me@re-becca\\.org|eemeli@gmail\\.com",
+            "reason": "the gate notice set's copies of those ported license texts"
+        },
+        {
+            "check": "email",
+            "path": "native-cli/qualification/launcher/licenses/",
+            "pattern": "me@re-becca\\.org|eemeli@gmail\\.com",
+            "reason": "the launcher notice set's copies of those ported license texts"
+        },
+        {
+            "check": "email",
             "path": ".github/workflows/release.yml",
             "pattern": "git@github\\.com",
             "reason": "the SSH user in the clone URL the packages job pushes the Homebrew formula and the Scoop manifest with"

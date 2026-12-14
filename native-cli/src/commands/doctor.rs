@@ -104,7 +104,7 @@ mod healthy {
             node.join().ok().flatten().and(engines)
         })?;
         // Every check passed: the front answers, so the verification records may be written.
-        records.keep();
+        crate::commands::install::common::commit(Some(records));
         Some(())
     }
 

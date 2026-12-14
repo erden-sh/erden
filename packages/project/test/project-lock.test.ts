@@ -266,12 +266,12 @@ describe('ProjectLockService', () => {
                                 throw new Error('D:/private-close');
                             }
                         },
-                        chmod: async (path, mode) => {
+                        chmod: async (handle, mode, path) => {
                             if (failure === 'chmod' && !injected) {
                                 injected = true;
                                 throw new Error('D:/private-chmod');
                             }
-                            await base.chmod(path, mode);
+                            await base.chmod(handle, mode, path);
                         },
                     }),
                 );
@@ -284,6 +284,41 @@ describe('ProjectLockService', () => {
             }
         },
     );
+
+    it('never changes the mode of a file a symlink swapped in for the stage points at', async () => {
+        const root = await fs.mkdtemp(join(tmpdir(), 'erden-project-lock-swap-'));
+        try {
+            const projectRoot = join(root, 'project');
+            await fs.mkdir(projectRoot);
+            const outside = join(root, 'outside');
+            await fs.writeFile(outside, 'private\n', { mode: 0o600 });
+            await fs.chmod(outside, 0o600);
+            // POSIX: 0o600. Windows has only the read-only attribute (0o666 while writable), which a mode change through
+            // the symlink would set: the test holds the mode as it was either way.
+            const outsideMode = (await fs.stat(outside)).mode & 0o7777;
+            const project = loadedProject(projectRoot);
+            const lock = makeEmptyLockfile(project.manifest, TOOLCHAIN);
+            const base = makeNodeProjectLockFileSystemPort().operations;
+            const service = makeProjectLockService(
+                makeNodeProjectLockFileSystemPort({
+                    sync: async (handle) => {
+                        await base.sync(handle);
+                        for (const name of await fs.readdir(projectRoot)) {
+                            if (name.startsWith('.erden.lock.stage-')) {
+                                await fs.unlink(join(projectRoot, name));
+                                await fs.symlink(outside, join(projectRoot, name));
+                            }
+                        }
+                    },
+                }),
+            );
+            await expect(Effect.runPromise(service.write({ project, toolchain: TOOLCHAIN, lock }))).rejects.toThrow();
+            expect((await fs.stat(outside)).mode & 0o7777).toBe(outsideMode);
+            await expect(fs.access(join(projectRoot, 'erden.lock'))).rejects.toThrow();
+        } finally {
+            await fs.rm(root, { recursive: true, force: true });
+        }
+    });
 
     it('recovers authenticated canonical stage and backup residues before writing', async () => {
         const root = await fs.mkdtemp(join(tmpdir(), 'erden-project-lock-recover-'));
@@ -481,9 +516,9 @@ describe('ProjectLockService', () => {
             let injected = false;
             const service = makeProjectLockService(
                 makeNodeProjectLockFileSystemPort({
-                    chmod: async (path, mode) => {
-                        await base.chmod(path, mode);
-                        if (!injected && String(path).includes('.stage-')) {
+                    chmod: async (handle, mode, path) => {
+                        await base.chmod(handle, mode, path);
+                        if (!injected && path.includes('.stage-')) {
                             injected = true;
                             await fs.writeFile(join(root, 'erden.lock'), foreign, { flag: 'wx', mode: 0o644 });
                         }
@@ -724,9 +759,9 @@ describe('ProjectLockService', () => {
             let injected = false;
             const service = makeProjectLockService(
                 makeNodeProjectLockFileSystemPort({
-                    chmod: async (path, mode) => {
-                        await base.chmod(path, mode);
-                        if (!injected && String(path).includes('.erden.lock.stage-')) {
+                    chmod: async (handle, mode, path) => {
+                        await base.chmod(handle, mode, path);
+                        if (!injected && path.includes('.erden.lock.stage-')) {
                             injected = true;
                             await fs.writeFile(join(root, '.erden.dependencies.transaction.json'), '{}');
                         }

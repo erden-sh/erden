@@ -100,8 +100,24 @@ function cargoInstall(name, root) {
     };
 }
 
-/** The differential's areas (bench/cli/cases/<area>.mjs) that the gate runs. */
-export const DIFF_AREAS = ['check', 'check-report', 'check-text', 'init', 'lint', 'query'];
+/**
+ * The differential's areas (bench/cli/cases/<area>.mjs) that the gate runs: the commands the front answers without
+ * Node.js, the store, lock and install commands included. Not doctor, whose healthy report runs `node --version`.
+ */
+export const DIFF_AREAS = [
+    'add',
+    'check',
+    'check-report',
+    'check-text',
+    'init',
+    'install',
+    'lint',
+    'path',
+    'query',
+    'remove',
+    'store',
+    'update',
+];
 
 /**
  * bench/cli/diff.mjs over DIFF_AREAS, with --no-hand-off: the front built above against the Node.js CLI of
