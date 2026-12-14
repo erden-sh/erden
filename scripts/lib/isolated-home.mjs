@@ -13,8 +13,9 @@
 // SCCACHE_DIR, the engine and front caches, a pnpm store) or inside directories those links lead to: whoever can plant
 // them already controls the build. Concurrent link swaps during a run are out of scope too. The gate's snapshot of the
 // Erden directories (scripts/gate.mjs) warns when they change during a run, whatever the cause. An isolated run starts
-// Node only with the options in ALLOWED_OPTIONS (NODE_OPTIONS and its command line), which write no file: any other is
-// refused whatever its value, rather than parsed. A test that needs one sets it for a child it starts.
+// Node only with the options in ALLOWED_OPTIONS (NODE_OPTIONS and its command line), each reviewed to write nothing
+// outside the run's working and temporary directories: any other is refused whatever its value, rather than parsed.
+// A test that needs one sets it for a child it starts.
 import {
     lstatSync,
     mkdirSync,
@@ -681,6 +682,10 @@ const ALLOWED_OPTIONS = Object.freeze([
     '-C',
     '--disable-warning',
     '--enable-source-maps',
+    '--experimental-addon-modules',
+    '--experimental-import-meta-resolve',
+    '--experimental-strip-types',
+    '--experimental-vm-modules',
     '--expose-gc',
     '--import',
     '--input-type',
@@ -721,11 +726,11 @@ const ALLOWED_OPTIONS = Object.freeze([
     '--report-signal',
 ]);
 
-/** Families of options that only switch features on or off, and write nothing: --no-*, --experimental-*. */
-const ALLOWED_OPTION_PREFIXES = Object.freeze(['--no-', '--experimental-']);
-
-/** Experimental options that do write files, refused despite their prefix. */
-const REFUSED_EXPERIMENTAL = Object.freeze(['--experimental-sea-config', '--experimental-config-file']);
+/**
+ * Options that only turn a feature off (--no-*). Experimental options are listed one by one in ALLOWED_OPTIONS, as some
+ * of that family write files.
+ */
+const ALLOWED_OPTION_PREFIXES = Object.freeze(['--no-']);
 
 /** Output options allowed only at the exact defaults node --test passes on (they write nothing, or below the cwd). */
 const ALLOWED_DEFAULTS = Object.freeze([
@@ -746,12 +751,43 @@ const VALUE_OPTIONS = Object.freeze([
     '-C',
 ]);
 
+/**
+ * NODE_OPTIONS split into its arguments as Node splits it: on whitespace outside double quotes, the quotes removed and
+ * a backslash escaping the character after it inside them.
+ */
+export function nodeOptionsWords(value) {
+    const words = [];
+    let word = '';
+    let started = false;
+    let quoted = false;
+    for (let index = 0; index < value.length; index += 1) {
+        const character = value[index];
+        if (quoted && character === '\\' && index + 1 < value.length) {
+            word += value[index + 1];
+            index += 1;
+        } else if (character === '"') {
+            quoted = !quoted;
+            started = true;
+        } else if (!quoted && /\s/u.test(character)) {
+            if (started) {
+                words.push(word);
+            }
+            word = '';
+            started = false;
+        } else {
+            word += character;
+            started = true;
+        }
+    }
+    if (started) {
+        words.push(word);
+    }
+    return words;
+}
+
 function allowedOption(option, whole) {
     if (ALLOWED_DEFAULTS.includes(whole)) {
         return true;
-    }
-    if (REFUSED_EXPERIMENTAL.includes(option)) {
-        return false;
     }
     return ALLOWED_OPTIONS.includes(option) || ALLOWED_OPTION_PREFIXES.some((prefix) => option.startsWith(prefix));
 }
@@ -762,7 +798,7 @@ function allowedOption(option, whole) {
  */
 function checkNodeOptions(options, name) {
     for (let index = 0; index < options.length; index += 1) {
-        const whole = options[index].replace(/^["']+|["']+$/gu, '');
+        const whole = options[index];
         if (whole === '' || !whole.startsWith('-')) {
             continue;
         }
@@ -787,7 +823,7 @@ function checkNodeOptions(options, name) {
  */
 export function checkStartupOptions(environment = process.env, platform = process.platform) {
     const paths = platform === 'win32' ? win32 : posix;
-    checkNodeOptions((environment.NODE_OPTIONS ?? '').split(/\s+/u), 'NODE_OPTIONS');
+    checkNodeOptions(nodeOptionsWords(environment.NODE_OPTIONS ?? ''), 'NODE_OPTIONS');
     checkNodeOptions(process.execArgv, 'the Node command line');
     // Single locations, checked whole.
     for (const [name, value] of [

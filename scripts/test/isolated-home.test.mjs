@@ -907,6 +907,12 @@ test(
                 },
                 'linux',
             );
+            // A quoted value is one argument, as Node reads it; an experimental option is allowed only by name.
+            checkStartupOptions({ NODE_OPTIONS: '--conditions="development --cpu-prof"' }, 'linux');
+            assert.throws(
+                () => checkStartupOptions({ NODE_OPTIONS: '--experimental-wasm-pgo-to-file' }, 'linux'),
+                /NODE_OPTIONS holds --experimental-wasm-pgo-to-file/u,
+            );
             assert.throws(
                 () => checkStartupOptions({ NODE_V8_COVERAGE: realConfig }, 'linux'),
                 /NODE_V8_COVERAGE .* leads into/u,
