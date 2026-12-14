@@ -644,6 +644,10 @@ export function inheritedEnvironment(environment, { keep = [], platform = proces
             STEP_VARIABLES_VARIABLE,
         ].map((name) => (platform === 'win32' ? name.toUpperCase() : name)),
     );
+    // A declaration comes from the environment being checked, so what it lets through is checked as a location too.
+    for (const name of declared) {
+        checkLocationValue(environment[name], name, environment, platform);
+    }
     const result = {};
     for (const [name, value] of Object.entries(environment)) {
         if (allowed.has(platform === 'win32' ? name.toUpperCase() : name)) {
@@ -651,6 +655,37 @@ export function inheritedEnvironment(environment, { keep = [], platform = proces
         }
     }
     return result;
+}
+
+/** Throws when `value` names an absolute path (alone, or after `=`) in the user's Erden directories. */
+function checkLocationValue(value, name, environment, platform) {
+    if (value === undefined || value === '') {
+        return;
+    }
+    const paths = platform === 'win32' ? win32 : posix;
+    for (const token of value.split(platform === 'win32' ? /[\s;]+/u : /[\s:]+/u)) {
+        const candidate = token.includes('=') ? token.slice(token.indexOf('=') + 1) : token;
+        if (candidate !== '' && paths.isAbsolute(candidate)) {
+            assertOutsideErdenDirectories(candidate, name, environment, platform);
+        }
+    }
+}
+
+/**
+ * What Node applied at startup and cannot be undone by changing the environment afterward: the report directory and
+ * options (NODE_OPTIONS, command-line flags) and the coverage directory. Each path they name must be outside the
+ * user's Erden directories; the report settings are then turned off for this process.
+ */
+export function checkStartupOptions(environment = process.env, platform = process.platform) {
+    checkLocationValue(environment.NODE_OPTIONS, 'NODE_OPTIONS', environment, platform);
+    checkLocationValue(environment.NODE_V8_COVERAGE, 'NODE_V8_COVERAGE', environment, platform);
+    checkLocationValue(process.execArgv.join(' '), 'the Node command line', environment, platform);
+    if (process.report !== undefined) {
+        checkLocationValue(process.report.directory, 'the Node report directory', environment, platform);
+        process.report.reportOnSignal = false;
+        process.report.reportOnFatalError = false;
+        process.report.reportOnUncaughtException = false;
+    }
 }
 
 /**
@@ -757,6 +792,7 @@ export function assertOutsideErdenDirectories(path, name, environment = process.
  * Returns the root.
  */
 export function isolateProcessHome({ prefix = 'erden-isolated-home-', keep = [] } = {}) {
+    checkStartupOptions(process.env);
     if (isolatedEnvironment(process.env)) {
         // Inherited, so not built here: filtered and checked all the same.
         replaceEnvironment(process.env, inheritedEnvironment(process.env, { keep }));

@@ -18,6 +18,7 @@ import { test } from 'node:test';
 
 import {
     USER_DIRECTORIES,
+    checkStartupOptions,
     changedEntries,
     installedPnpmStore,
     otherTestRuns,
@@ -850,3 +851,35 @@ test('an inherited isolated environment keeps only what a fresh one would, and t
         rmSync(base, { recursive: true, force: true });
     }
 });
+
+test(
+    'a declared step variable is checked as a location, and so are startup options that cannot be undone',
+    { skip: process.platform === 'win32' },
+    () => {
+        const realConfig = join(userInfo().homedir, '.config', 'erden');
+        const base = mkdtempSync(join(tmpdir(), 'erden-isolation-startup-'));
+        try {
+            const isolated = { ...userDirectoriesUnder(base), ERDEN_ISOLATED_HOME: base, PATH: '/usr/bin' };
+            assert.throws(
+                () => workerEnvironment({ ...isolated, OUT: join(realConfig, 'out'), ERDEN_STEP_VARIABLES: 'OUT' }),
+                /OUT .* leads into/u,
+            );
+            assert.throws(
+                () =>
+                    checkStartupOptions(
+                        { NODE_OPTIONS: `--report-on-signal --report-directory=${realConfig}` },
+                        'linux',
+                    ),
+                /NODE_OPTIONS .* leads into/u,
+            );
+            assert.throws(
+                () => checkStartupOptions({ NODE_V8_COVERAGE: realConfig }, 'linux'),
+                /NODE_V8_COVERAGE .* leads into/u,
+            );
+            checkStartupOptions({ NODE_OPTIONS: `--report-directory=${base}` }, 'linux');
+            assert.equal(process.report.reportOnSignal, false);
+        } finally {
+            rmSync(base, { recursive: true, force: true });
+        }
+    },
+);
