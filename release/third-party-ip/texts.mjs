@@ -680,6 +680,47 @@ export function groundedHolders(authors = [], reviewedHolders = []) {
 }
 
 /**
+ * The texts that make a LicenseRef identifier permissive (policy.classes.permissive.pinnedTexts, each the owner's
+ * decision): a Map from the SHA-256 of a text's bytes, with LF line endings, to its identifier. Only `LicenseRef-`
+ * identifiers can be pinned; any other entry is ignored (entryProblems-style checks are in pinnedTextProblems).
+ */
+export function pinnedLicenseTexts(policy) {
+    return new Map(
+        (policy.classes?.permissive?.pinnedTexts ?? [])
+            .filter((entry) => pinnedTextProblems(entry).length === 0)
+            .map((entry) => [entry.sha256, entry.identifier]),
+    );
+}
+
+/** Why a pinnedTexts entry is malformed: an identifier that is not a LicenseRef, a digest, a text, an owner basis and a date. */
+export function pinnedTextProblems(entry) {
+    const problems = [];
+    if (typeof entry?.identifier !== 'string' || !/^LicenseRef-[A-Za-z0-9.-]+$/u.test(entry.identifier)) {
+        problems.push('identifier must be a LicenseRef- identifier');
+    }
+    if (typeof entry?.sha256 !== 'string' || !/^[0-9a-f]{64}$/u.test(entry.sha256)) {
+        problems.push('sha256 must be the 64 hex digits of the text');
+    }
+    if (typeof entry?.text !== 'string' || entry.text.trim().length === 0) {
+        problems.push('text must say which text it is');
+    }
+    if (entry?.basis !== 'owner') {
+        problems.push('basis must be "owner": only the owner classes a text');
+    }
+    if (typeof entry?.decided !== 'string' || !/^\d{4}-\d{2}-\d{2}$/u.test(entry.decided)) {
+        problems.push('decided must be a date');
+    }
+    return problems;
+}
+
+/** The SHA-256 of `bytes` with CRLF line endings as LF (as git checks text out). */
+function lfDigest(bytes) {
+    return createHash('sha256')
+        .update(Buffer.from(bytes).toString('latin1').replaceAll('\r\n', '\n'), 'latin1')
+        .digest('hex');
+}
+
+/**
  * The notice of an attributed comment block (licenseFileProblems `attributed`): the block's text as written, comment
  * markers included, with LF line endings and a final newline. The notices generators write it, and the evaluator looks
  * for its SHA-256, so both take it from here.
@@ -1139,6 +1180,18 @@ export function licenseFileProblems({
             .map((entry) => [entry.sha256, entry]),
     );
     const reviewed = new Set(reviewedEntries.keys());
+    // The LicenseRef identifiers classed permissive for exact texts only (pinnedLicenseTexts): each is permissive in
+    // this component when one of its files is one of those texts, and that file is explained by it.
+    const pinnedTexts = pinnedLicenseTexts(policy);
+    const pinnedFiles = new Map(
+        files
+            .map((file) => [file.name, pinnedTexts.get(lfDigest(file.bytes))])
+            .filter(([, identifier]) => identifier !== undefined),
+    );
+    const pinnedHere = new Set(pinnedFiles.values());
+    function classOf(id) {
+        return pinnedHere.has(id) ? 'permissive' : licenseClass(id, policy);
+    }
     // The source files whose comment attributes third-party terms (a reviewed text with an `expression`): each such
     // file's notice must ship (principle C), `{ file, expression }`.
     const attributed = [];
@@ -1184,7 +1237,7 @@ export function licenseFileProblems({
         }
     }
     function judge(id, where, use) {
-        const kind = licenseClass(id, policy);
+        const kind = classOf(id);
         if (kind === 'banned') {
             problems.push({ rule: 'license-banned', reason: `${where} names ${id}, which is banned` });
         } else if (kind === 'unknown') {
@@ -1348,7 +1401,8 @@ export function licenseFileProblems({
         const json = /\.json$/iu.test(base);
         const complete = completeLicenses(text);
         const rest = residual(text, complete, grounded);
-        const explained = rest.sha256 === undefined || reviewed.has(rest.sha256);
+        const pinnedId = pinnedFiles.get(file.name);
+        const explained = pinnedId !== undefined || rest.sha256 === undefined || reviewed.has(rest.sha256);
         attribute(rest.sha256, file, file.name);
         const leftText = rest.lines.map((line) => line.text).join('\n');
         // What it names, to judge and to compare with the declaration (names only in a short file, a notice or JSON);
@@ -1357,7 +1411,15 @@ export function licenseFileProblems({
         const names =
             leftText.length > 0 && (text.length <= 2000 || notice || json) ? namedLicenses(leftText, policy) : [];
         const references = [...leftText.matchAll(/LicenseRef-[A-Za-z0-9.-]+/gu)].map((match) => match[0]);
-        const ids = [...new Set([...complete, ...titles, ...names, ...references])].sort();
+        const ids = [
+            ...new Set([
+                ...complete,
+                ...titles,
+                ...names,
+                ...references,
+                ...(pinnedId === undefined ? [] : [pinnedId]),
+            ]),
+        ].sort();
         identified.push({
             name: file.name,
             as: notice ? 'notice' : complete.length > 0 ? 'template' : ids.length > 0 ? 'named' : 'unclassified',
@@ -1376,9 +1438,7 @@ export function licenseFileProblems({
                 });
             }
         }
-        const refused = ids.filter(
-            (id) => !isExceptionTemplate(id) && ['banned', 'unknown'].includes(licenseClass(id, policy)),
-        );
+        const refused = ids.filter((id) => !isExceptionTemplate(id) && ['banned', 'unknown'].includes(classOf(id)));
         for (const id of refused) {
             judge(id, where, file.use);
         }

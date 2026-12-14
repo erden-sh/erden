@@ -1032,6 +1032,39 @@ export function mutationSuite({ source, tree, facts, npmCache = npmCachePath(sou
             },
         },
         {
+            // The owner classed LicenseRef-W3C-Document permissive for its exact text only (pinnedTexts).
+            name: `a W3C Document License page in ${crateId(mitOnly)} that is not the pinned text (LicenseRef-W3C-Document), shipped in its notices`,
+            rule: 'license-unknown',
+            changes: () => {
+                const text =
+                    'This material is licensed under the W3C Document License (LicenseRef-W3C-Document), as edited here.\n';
+                return {
+                    crates: withCrateFiles(mitOnly, (files) =>
+                        files.set('licenses/third-party/csvw/0-W3C-document-license.html', Buffer.from(text)),
+                    ),
+                    ...withNotices(noticeSets(mitOnly), [text]),
+                };
+            },
+        },
+        {
+            name: 'a pinnedTexts entry whose basis is not the owner',
+            rule: 'entry-incomplete',
+            changes: () => ({
+                policy: {
+                    ...policy,
+                    classes: {
+                        ...policy.classes,
+                        permissive: {
+                            ...policy.classes.permissive,
+                            pinnedTexts: policy.classes.permissive.pinnedTexts.map((entry, index) =>
+                                index === 0 ? { ...entry, basis: 'framework' } : entry,
+                            ),
+                        },
+                    },
+                },
+            }),
+        },
+        {
             name: 'a reviewedTexts entry without its meaning',
             rule: 'entry-incomplete',
             changes: () => {

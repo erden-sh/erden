@@ -39,8 +39,14 @@ The classes (owner-approved framework, 2026-12-13):
   `alternativeOnlyExceptions` the `WITH` exceptions that may only be in an unselected alternative (owner decision
   2026-12-14): MulanPSL-2.0 (`MIT OR Apache-2.0 OR MulanPSL-2.0` selects MIT) and LLVM-exception (`Apache-2.0 WITH
 LLVM-exception OR MIT` selects MIT; `Apache-2.0 WITH LLVM-exception` alone is refused). `allowedExceptions`, the
-  `WITH` exceptions that may be selected, is empty. SunPro, Unicode-DFS-2016 and W3C-20150513 are permissive,
-  attribution only (owner decision 2026-12-14).
+  `WITH` exceptions that may be selected, is empty. SunPro, Unicode-DFS-2016, W3C-20150513 and W3C are permissive,
+  attribution only (owner decisions 2026-12-14).
+- `permissive.pinnedTexts` classes a `LicenseRef-` identifier permissive for exact texts only, each the owner's
+  decision (`basis: "owner"`, its date) and pinned by the SHA-256 of the text with LF line endings: LicenseRef-W3C-Document
+  (the W3C Document License page) and LicenseRef-W3C-Test-Suite (the W3C test suite license pages) as PurRDF 3.0.1
+  ships them. In a component, the identifier is permissive when one of its files is one of those texts, and that file
+  is explained by it; a LicenseRef with any other text stays in no class. In a declared expression a LicenseRef is
+  still refused: an expression carries no text.
 - The Creative Commons identifiers, jurisdiction ports included (CC-BY-3.0-DE, CC-BY-SA-2.1-JP), and the LGPL, MPL
   and CDDL ones are listed exactly as the pinned SPDX license list (spdx-license-ids, the version pnpm-lock.yaml
   locks) has them: an identifier it does not have (`MPL-999.0`, `CC-BY-SA-9.0`) is in no class and refused.
@@ -219,7 +225,8 @@ Apache-2.0`) or none is explained and adds nothing. Any other text is attributed
   for a license-like file the whole file, by its SHA-256 (`notice-license-missing` otherwise). The front's notices
   generator (native-cli/qualification/generate-notices.mjs) writes each such block of a linked crate to `licenses/`
   and lists, under the crate, the files it covers; it reads them as the evaluator does, from the files the entries
-  locate. The engines' committed notices (erden-shacl, erden-reasoner) are written by their own generators. Where the block states no terms (polyval's BearSSL code),
+  locate. The engines' committed notices (erden-shacl, erden-reasoner) are written by their own generators, which do
+  not write these blocks yet: they are engine inputs, so changing them needs an engine mint. Where the block states no terms (polyval's BearSSL code),
   the entry cites the upstream license it stands on, its URL and SHA-256.
 - Not covered: a comment block with no notice marker is not read, nor are files of other kinds (a Markdown or text
   file `include_str!` compiles in), except for `SPDX-License-Identifier` lines, license title lines and template
@@ -280,6 +287,8 @@ the archive's report covers them. Erden publishes no container image.
 | a framework resolution adding MPL-2.0 as an alternative (`MIT AND (MIT OR MPL-2.0)`)                                                                                                      | `entry-basis`                               |
 | a framework resolution turning a declared `MIT AND MPL-2.0` into `MIT OR MPL-2.0`                                                                                                         | `entry-basis`                               |
 | a source comment with an `SPDX-License-Identifier: MIT` line, then "Commercial use is prohibited."; a copyright line, then `SPDX-License-Identifier: MIT; commercial use is prohibited.`  | `license-unknown`                           |
+| a page of the W3C Document License that is not the pinned text, naming LicenseRef-W3C-Document                                                                                            | `license-unknown`                           |
+| a `pinnedTexts` entry whose basis is not the owner                                                                                                                                        | `entry-incomplete`                          |
 | a reviewed text without its `expression`                                                                                                                                                  | `entry-incomplete`                          |
 | a comment stating MIT alone in a crate declared `MIT OR Apache-2.0` (attributed), its text not in the notices; the same with its text in the notices                                      | `notice-license-missing`; none              |
 | a LICENSE-GPL beside a crate's MIT text, shipped in its notices                                                                                                                           | `license-banned`                            |

@@ -32,6 +32,7 @@ import { tmpdir } from 'node:os';
 import { basename, extname, join, relative, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 
+import { parseLicenseExpression } from '../../reasoner/qualification/license-policy.mjs';
 import { POSIX_DEN, WINDOWS_DEN } from '../lib/sea.mjs';
 
 import { depInfo } from './depinfo.mjs';
@@ -43,10 +44,17 @@ import {
     judgeLicense,
     licenseClass,
     duplicateKeys,
+    leaves,
     staleEntryFor,
 } from './licenses.mjs';
 import { crateSources, npmCachePath, npmTarballs, pinnedNodeExecutable, sha256 } from './sources.mjs';
-import { hasCompleteText, licenseFileProblems, reviewedHolderProblems, reviewedTextProblems } from './texts.mjs';
+import {
+    hasCompleteText,
+    licenseFileProblems,
+    pinnedTextProblems,
+    reviewedHolderProblems,
+    reviewedTextProblems,
+} from './texts.mjs';
 
 export const REPORT_SCHEMA = 'erden.third-party-ip-report/v1';
 export const FACTS_SCHEMA = 'erden.third-party-ip-facts/v1';
@@ -1253,7 +1261,20 @@ export function evaluate(inputs) {
                 const set = noticeSets.get(notice.set.split('/')[1]) ?? { digests: new Set() };
                 for (const [license, names] of justifying) {
                     const holding = [...files, ...others].filter((file) => names.includes(file.name));
-                    if (holding.length > 0 && !holding.some((file) => set.digests.has(normalizedDigest(file.bytes)))) {
+                    // A file whose comment a reviewed text attributes holds the terms in that comment: its text
+                    // (attributedNoticeText) ships in place of the whole file.
+                    const shipped = (file) =>
+                        set.digests.has(normalizedDigest(file.bytes)) ||
+                        attributed.some(
+                            (each) =>
+                                each.file === file.name &&
+                                each.text !== undefined &&
+                                leaves(parseLicenseExpression(each.expression)).some(
+                                    (leaf) => leaf.license === license,
+                                ) &&
+                                set.digests.has(normalizedDigest(Buffer.from(each.text, 'utf8'))),
+                        );
+                    if (holding.length > 0 && !holding.some(shipped)) {
                         fail(
                             'notice-license-missing',
                             subject,
@@ -1344,6 +1365,11 @@ export function evaluate(inputs) {
     for (const entry of policy.reviewedTexts?.entries ?? []) {
         for (const problem of reviewedTextProblems(entry)) {
             fail('entry-incomplete', `reviewedTexts ${String(entry?.sha256)}`, problem);
+        }
+    }
+    for (const entry of policy.classes?.permissive?.pinnedTexts ?? []) {
+        for (const problem of pinnedTextProblems(entry)) {
+            fail('entry-incomplete', `pinnedTexts ${String(entry?.sha256)}`, problem);
         }
     }
 

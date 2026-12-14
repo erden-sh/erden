@@ -44,6 +44,7 @@ import {
     licenseTitles,
     namedLicenses,
     normalize,
+    pinnedTextProblems,
     residual,
     reviewedTextProblems,
 } from '../../release/third-party-ip/texts.mjs';
@@ -1098,6 +1099,60 @@ test('a comment attributing third-party terms counts only as a reviewed text wit
         }).problems,
         [],
     );
+});
+
+test('a LicenseRef is permissive only where a file is one of the texts the owner pinned for it', () => {
+    const page = 'W3C Document License (LicenseRef-Example-Document)\r\nPermission to copy, with this notice.\r\n';
+    const entry = {
+        identifier: 'LicenseRef-Example-Document',
+        // Pinned with LF line endings: the CRLF copy is the same text.
+        sha256: createHash('sha256').update(page.replaceAll('\r\n', '\n')).digest('hex'),
+        text: 'an example page',
+        basis: 'owner',
+        decided: '2026-12-14',
+    };
+    assert.deepEqual(pinnedTextProblems(entry), []);
+    assert.deepEqual(pinnedTextProblems({ ...entry, identifier: 'W3C' }), [
+        'identifier must be a LicenseRef- identifier',
+    ]);
+    assert.deepEqual(pinnedTextProblems({ ...entry, basis: 'framework' }), [
+        'basis must be "owner": only the owner classes a text',
+    ]);
+    const pinned = {
+        ...policy,
+        classes: { ...policy.classes, permissive: { ...policy.classes.permissive, pinnedTexts: [entry] } },
+    };
+    function rules(text, using = pinned, others = []) {
+        return licenseFileProblems({
+            declared: 'MIT',
+            selected: [],
+            files: [
+                ['licenses/third-party/doc/0-license.html', text],
+                ['licenses/third-party/doc/NOTICE', 'This data is under LicenseRef-Example-Document.\n'],
+                ...others,
+            ].map(([name, bytes]) => ({
+                name,
+                bytes: Buffer.from(bytes),
+                own: false,
+                licenseLike: true,
+                use: 'unused',
+            })),
+            policy: using,
+            ported: false,
+            judgeFile: (expression) => judgeLicense(expression, using, { use: 'redistributed' }),
+        })
+            .problems.filter((problem) => problem.rule === 'license-unknown')
+            .map((problem) => problem.reason);
+    }
+    // The pinned text: the identifier is permissive in this component, and the page is explained by it.
+    assert.deepEqual(rules(page), []);
+    // Any other text, or no pinned entry: the LicenseRef is in no class, and the page is unexplained.
+    assert.ok(
+        rules(page.replace('copy', 'copy and sell')).some((reason) =>
+            /LicenseRef-Example-Document, which is in no class/u.test(reason),
+        ),
+    );
+    assert.ok(rules(page, policy).some((reason) => /LicenseRef-Example-Document, which is in no class/u.test(reason)));
 });
 
 test('a failed evaluation reports the total of each kind and the count of each package before the list, and keeps the list in a file', () => {

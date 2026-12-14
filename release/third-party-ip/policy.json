@@ -8,7 +8,7 @@
     "description": "Erden's third-party IP policy: the license classes the owner approved on 2026-12-13, and the entries that change how one pinned component is judged. Every license check of what Erden ships uses this file through release/third-party-ip/licenses.mjs: the CLI archive's npm notices (release/lib/notices.mjs), the native front's notices (native-cli/qualification/generate-notices.mjs), PORTED.json, and the evaluator of a built archive (release/third-party-ip/evaluate.mjs). It never applies to the licenses of the packages and layers users publish. A component is incorporated when it is linked, bundled, embedded or ported into what we ship, and redistributed only when its published files ship byte for byte as separate files with its notice.",
     "classes": {
         "permissive": {
-            "description": "Owner, 2026-12-13: attribution only. Allowed incorporated and redistributed, with the notice shipped. CC-BY-* is permissive, with the notice; but code should carry a software license, so CC-BY is never selected for code (a crate, or an npm package that contributes code): only data may be selected under it. A ccByOnCode entry, the owner's approval, is the only exception, and never applies to ported code. Owner decision 2026-12-14: SunPro, Unicode-DFS-2016 and W3C-20150513 are permissive, attribution only.",
+            "description": "Owner, 2026-12-13: attribution only. Allowed incorporated and redistributed, with the notice shipped. CC-BY-* is permissive, with the notice; but code should carry a software license, so CC-BY is never selected for code (a crate, or an npm package that contributes code): only data may be selected under it. A ccByOnCode entry, the owner's approval, is the only exception, and never applies to ported code. Owner decision 2026-12-14: SunPro, Unicode-DFS-2016 and W3C-20150513 are permissive, attribution only. Owner decision 2026-12-14 (basis owner): W3C is permissive, attribution only; LicenseRef-W3C-Document and LicenseRef-W3C-Test-Suite are permissive only for the exact texts pinnedTexts lists, and a LicenseRef with any other text stays refused.",
             "identifiers": [
                 "0BSD",
                 "Apache-2.0",
@@ -24,8 +24,39 @@
                 "Unicode-3.0",
                 "Unicode-DFS-2016",
                 "Unlicense",
+                "W3C",
                 "W3C-20150513",
                 "Zlib"
+            ],
+            "pinnedTexts": [
+                {
+                    "identifier": "LicenseRef-W3C-Document",
+                    "sha256": "1ce63a482b3fe34cf19bab6846d179f7b5a5e0fdf1e995c43031962591713d55",
+                    "text": "W3C Document License, 2023 version (the W3C page \"Document license - 2023 version\", as PurRDF 3.0.1 ships it at licenses/third-party/csvw/0-W3C-document-license.html)",
+                    "basis": "owner",
+                    "decided": "2026-12-14"
+                },
+                {
+                    "identifier": "LicenseRef-W3C-Test-Suite",
+                    "sha256": "b8d1539633763dc7ed352de1280f0d384d94d3585750888a9b5118732443a143",
+                    "text": "W3C \"Test suites licenses\" policy page, the dual licensing of W3C test suites (PurRDF 3.0.1 licenses/third-party/{jsonld-w3c,rdf-w3c}/1-W3C-test-suites-policy.html)",
+                    "basis": "owner",
+                    "decided": "2026-12-14"
+                },
+                {
+                    "identifier": "LicenseRef-W3C-Test-Suite",
+                    "sha256": "1793e0e5a4682134a11aa5d1a943b692e809b05dd4defcbc8dd1fb317817134d",
+                    "text": "W3C test suite license, 2008 version (PurRDF 3.0.1 licenses/third-party/{jsonld-w3c,rdf-w3c}/2-W3C-test-suite-license.html)",
+                    "basis": "owner",
+                    "decided": "2026-12-14"
+                },
+                {
+                    "identifier": "LicenseRef-W3C-Test-Suite",
+                    "sha256": "fcc8377a49a8ac106da84ddd4f3a0d65b32e65a808ecf49ed6f9a7a27f1765cb",
+                    "text": "W3C BSD test suite license page (PurRDF 3.0.1 licenses/third-party/{jsonld-w3c,rdf-w3c}/3-W3C-test-suite-BSD.html)",
+                    "basis": "owner",
+                    "decided": "2026-12-14"
+                }
             ],
             "patterns": [],
             "ccBy": [
@@ -1741,6 +1772,77 @@
                 "locations": ["cargo:geo@0.31.0 src/algorithm/rhumb/mod.rs"],
                 "expression": "MIT",
                 "meaning": "The same Turf.js and Chris Veness attribution as a module comment of geo's rhumb module: \"both are available under an MIT license.\" Third-party MIT terms added to the declared \"MIT OR Apache-2.0\" (the resolution \"(MIT OR Apache-2.0) AND MIT\"); the notices carry the file.",
+                "reviewed": "2026-12-14"
+            },
+            {
+                "sha256": "b8853975b46a97bf1742631e8bcb4a6a2eb31d41652464cde68b764fe9737fa6",
+                "locations": [
+                    "cargo:purrdf-rdf@3.0.1 licenses/third-party/jsonld-w3c/0-W3C-software-document-2015.html",
+                    "cargo:purrdf-rdf@3.0.1 licenses/third-party/rdf-w3c/0-W3C-software-document-2015.html",
+                    "cargo:purrdf-rdf@3.0.1 licenses/third-party/rdfc/0-W3C-software-document-2015.html",
+                    "cargo:purrdf-shapes@3.0.1 licenses/third-party/shacl/0-W3C-software-document-2015.html"
+                ],
+                "expression": "W3C-20150513",
+                "meaning": "The W3C page \"Software and Document license - 2015 version\" saved as HTML: the W3C Software and Document Notice and License (2015-05-13), its permission to use, copy, modify and distribute with the notice kept, the disclaimers, and the W3C site's navigation and markup around it. It states the W3C-20150513 terms.",
+                "reviewed": "2026-12-14"
+            },
+            {
+                "sha256": "da839d38502ff109670a7baa4a597823568a9b4a36081438e3ddf11b188c23d6",
+                "locations": [
+                    "cargo:purrdf-rdf@3.0.1 licenses/third-party/rdfc/1-LICENSE.md",
+                    "cargo:purrdf-shapes@3.0.1 licenses/third-party/shacl/1-LICENSE.md"
+                ],
+                "expression": "W3C-20150513",
+                "meaning": "A W3C repository's LICENSE.md: all documents in the repository are licensed by contributors under the W3C Software and Document License, linked at www.w3.org/Consortium/Legal/copyright-software (the 2015 version). It states the W3C-20150513 terms.",
+                "reviewed": "2026-12-14"
+            },
+            {
+                "sha256": "b1f7e816883a475c8ef0958c041a25d9bafc364935160576074697e43dc71804",
+                "locations": ["cargo:purrdf-rdf@3.0.1 licenses/third-party/obographs/0-BSD-3-Clause.txt"],
+                "expression": "BSD-3-Clause",
+                "meaning": "The BSD 3-Clause License text with its template placeholders unfilled (\"Copyright (c) [year], [fullname]\"): the BSD-3-Clause terms, with no holder named. It states BSD-3-Clause for the obographs material PurRDF's NOTICE lists.",
+                "reviewed": "2026-12-14"
+            },
+            {
+                "sha256": "593f5e6dc3843b03c4f74a8dddc08b7e58587a18c6b6ddb8d75275c388c15221",
+                "locations": ["cargo:purrdf-shapes@3.0.1 licenses/NOTICE.txt"],
+                "expression": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                "meaning": "The PurRDF recipient notice of purrdf-shapes (licenses/NOTICE.txt): the first-party code is MIT OR Apache-2.0 OR MulanPSL-2.0 at the recipient's choice, the three complete texts beside it; third-party and derived material keeps its own terms in addition; documentation with CC-BY-4.0 headers keeps that grant; no trademark rights are granted. It lists one piece of third-party material: shacl (W3C-20150513; source-only conformance data; original notices remain authoritative), from w3c/data-shapes at commit 08adb37, its notices third-party/shacl/0-W3C-software-document-2015.html and 1-LICENSE.md. PurRDF says this material is source-only, but the published purrdf-shapes crate holds a runtime copy of the W3C SHACL vocabularies (spec/shacl.ttl, spec/shnex.ttl, spec/shacl-shacl.ttl, which src/spec/vocab.rs and src/lint.rs include with include_str!), under the same W3C license: that copy is compiled in.",
+                "reviewed": "2026-12-14"
+            },
+            {
+                "sha256": "518cba90d0e7c3424ae06b0875e887208b257319cfd04dc19a5c13b6b4babb3e",
+                "locations": ["cargo:purrdf-shapes@3.0.1 licenses/inventory.json"],
+                "expression": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                "meaning": "PurRDF's machine-readable inventory of purrdf-shapes (licenses/inventory.json): the first-party and package expression MIT OR Apache-2.0 OR MulanPSL-2.0, the SHA-256 of each license file beside it, and the profile name; one component, shacl (W3C-20150513, paths vectors/shacl/core, vectors/shacl/sparql and crates/shapes/spec, its two notices, source-only conformance data). PurRDF says this material is source-only, but the published purrdf-shapes crate holds a runtime copy of the W3C SHACL vocabularies (spec/shacl.ttl, spec/shnex.ttl, spec/shacl-shacl.ttl, which src/spec/vocab.rs and src/lint.rs include with include_str!), under the same W3C license: that copy is compiled in.",
+                "reviewed": "2026-12-14"
+            },
+            {
+                "sha256": "ee515e364f312c41fb76385cdbbd273b3ba8ae83b9f8f5eb7959e0a5c33b2dd8",
+                "locations": ["cargo:libm@0.2.16 LICENSE.txt"],
+                "expression": "MIT",
+                "meaning": "libm's LICENSE.txt around the complete MIT and Apache-2.0 texts (the templates match those): rust-lang/libm as a whole is available for use under the MIT license; contributors agree their code can be used under either MIT or Apache-2.0 (an inbound grant, not terms offered to users); the copyright of Jorge Aparicio (2018); portions derived from third-party works under terms compatible with MIT: musl libc (Copyright 2005-2020 Rich Felker, et al.) and CORE-MATH (MIT per file); musl's COPYRIGHT notice that much of the math code is copyright Sun Microsystems, David Schultz, Steven G. Kargl, Bruce D. Evans, Stephen L. Moshier or Arm Limited, labeled in the source files' comments and licensed under extremely permissive terms; and that copyright notices are kept in src/* files. The terms it offers are MIT; the third-party terms it points to are stated in the source files' comments (their own reviewed texts).",
+                "reviewed": "2026-12-14"
+            },
+            {
+                "sha256": "95991560857632c66f2be18a015af2455daa4338d3dc99d1851aa9252e640ea5",
+                "locations": ["cargo:purrdf-rdf@3.0.1 licenses/third-party/csvw/1-LICENSE.md"],
+                "expression": "LicenseRef-W3C-Document",
+                "meaning": "A W3C repository's LICENSE.md (csvw): all documents in the repository are licensed by contributors under the W3C Document License, linked at www.w3.org/Consortium/Legal/copyright-documents. It states the W3C Document License (LicenseRef-W3C-Document, whose text PurRDF ships beside it); it is not the W3C Software Notice and License the name W3C stands for.",
+                "reviewed": "2026-12-14"
+            },
+            {
+                "sha256": "09d1d5d8efb14386f7dc1689b4d6b2770d66c67c4eff22f438beb3c0c5ea1b8b",
+                "locations": ["cargo:purrdf-rdf@3.0.1 licenses/third-party/jsonld-w3c/4-LICENSE.md"],
+                "expression": "LicenseRef-W3C-Test-Suite",
+                "meaning": "The JSON-LD test suite's LICENSE.md: the suite is covered by the dual licensing described in \"Licenses for W3C Test Suites\" (www.w3.org/Consortium/Legal/2008/04-testsuite-copyright.html). It states the W3C test suite terms (LicenseRef-W3C-Test-Suite, whose pages PurRDF ships beside it); it is not the W3C Software Notice and License the name W3C stands for.",
+                "reviewed": "2026-12-14"
+            },
+            {
+                "sha256": "aa41b2add107483c4a3c525482c78971a1ce657bd2fa5102bcfbe4bcce336257",
+                "locations": ["cargo:purrdf-rdf@3.0.1 licenses/third-party/rdf-w3c/4-LICENSE"],
+                "expression": "LicenseRef-W3C-Test-Suite",
+                "meaning": "The RDF tests repository's LICENSE: the repository is covered by the dual licensing described in \"Licenses for W3C Test Suites\" (www.w3.org/Consortium/Legal/2008/04-testsuite-copyright.html). It states the W3C test suite terms (LicenseRef-W3C-Test-Suite, whose pages PurRDF ships beside it); it is not the W3C Software Notice and License the name W3C stands for.",
                 "reviewed": "2026-12-14"
             }
         ]
