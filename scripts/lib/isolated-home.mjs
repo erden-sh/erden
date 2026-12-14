@@ -5,10 +5,13 @@
 // user's own, and share them with every other run on the host. A test run therefore gets an environment built from
 // scratch (testEnvironment): the few variables it needs, copied by name, and every user directory in a temporary root.
 //
-// What this guarantees, and what it does not. Nothing a test run inherits points it at the user's Erden directories:
-// not its environment (an XDG or LOCALAPPDATA override, a linked home, a temporary directory, an output or report
-// path, a shared location, including the links in and below the output paths and the run's own tool cache), whether
-// the run starts fresh or inherits an isolated environment from a run that started it. It does not defend against
+// What this guarantees, and what it does not. The threat is accidental: a developer's shell, a CI runner's defaults,
+// or Erden's own nested runs leaving the user's Erden directories reachable from a test. Nothing such a run inherits
+// points it at them: not its environment (an XDG or LOCALAPPDATA override, a linked home, a temporary directory, an
+// output or report path, a shared location, including the links in and below the output paths and the run's own tool
+// cache), whether the run starts fresh or inherits an isolated environment from a run that started it. Environments
+// crafted on purpose to get past these checks (a forged isolation marker or step declaration, hand-built NODE_OPTIONS
+// aimed at a gap) are out of scope: whoever crafts them can write to those directories directly. It does not defend against
 // links someone deliberately placed inside the shared toolchain and cache directories (CARGO_HOME, RUSTUP_HOME,
 // SCCACHE_DIR, the engine and front caches, a pnpm store) or inside directories those links lead to: whoever can plant
 // them already controls the build. Concurrent link swaps during a run are out of scope too. The gate's snapshot of the
@@ -752,13 +755,13 @@ const VALUE_OPTIONS = Object.freeze([
 ]);
 
 /**
- * NODE_OPTIONS split into its arguments as Node splits it: on whitespace outside double quotes, the quotes removed and
+ * NODE_OPTIONS split into its arguments as Node splits it (src/node_options.cc): on ASCII spaces outside double quotes, the quotes removed and
  * a backslash escaping the character after it inside them.
  */
 export function nodeOptionsWords(value) {
+    // As Node: an empty word (a standalone "") is dropped, and malformed quoting stops Node before any check runs.
     const words = [];
     let word = '';
-    let started = false;
     let quoted = false;
     for (let index = 0; index < value.length; index += 1) {
         const character = value[index];
@@ -767,19 +770,16 @@ export function nodeOptionsWords(value) {
             index += 1;
         } else if (character === '"') {
             quoted = !quoted;
-            started = true;
-        } else if (!quoted && /\s/u.test(character)) {
-            if (started) {
+        } else if (!quoted && character === ' ') {
+            if (word !== '') {
                 words.push(word);
             }
             word = '';
-            started = false;
         } else {
             word += character;
-            started = true;
         }
     }
-    if (started) {
+    if (word !== '') {
         words.push(word);
     }
     return words;

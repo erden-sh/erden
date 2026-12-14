@@ -19,6 +19,7 @@ import { test } from 'node:test';
 import {
     USER_DIRECTORIES,
     checkStartupOptions,
+    nodeOptionsWords,
     changedEntries,
     installedPnpmStore,
     otherTestRuns,
@@ -907,6 +908,18 @@ test(
                 },
                 'linux',
             );
+            // Node splits NODE_OPTIONS on ASCII spaces only: a tab or newline stays inside the argument, so text after
+            // it cannot pose as an option and hide the option that follows.
+            assert.deepEqual(nodeOptionsWords('--conditions a\t--require "" --trace-warnings'), [
+                '--conditions',
+                'a\t--require',
+                '--trace-warnings',
+            ]);
+            assert.throws(
+                () => checkStartupOptions({ NODE_OPTIONS: '--conditions a\t--require --cpu-prof' }, 'linux'),
+                /NODE_OPTIONS holds --cpu-prof/u,
+            );
+            checkStartupOptions({ NODE_OPTIONS: '--conditions=a\n--cpu-prof' }, 'linux');
             // A quoted value is one argument, as Node reads it; an experimental option is allowed only by name.
             checkStartupOptions({ NODE_OPTIONS: '--conditions="development --cpu-prof"' }, 'linux');
             assert.throws(
