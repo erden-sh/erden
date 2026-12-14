@@ -293,6 +293,9 @@ describe('ProjectLockService', () => {
             const outside = join(root, 'outside');
             await fs.writeFile(outside, 'private\n', { mode: 0o600 });
             await fs.chmod(outside, 0o600);
+            // POSIX: 0o600. Windows has only the read-only attribute (0o666 while writable), which a mode change through
+            // the symlink would set: the test holds the mode as it was either way.
+            const outsideMode = (await fs.stat(outside)).mode & 0o7777;
             const project = loadedProject(projectRoot);
             const lock = makeEmptyLockfile(project.manifest, TOOLCHAIN);
             const base = makeNodeProjectLockFileSystemPort().operations;
@@ -310,7 +313,7 @@ describe('ProjectLockService', () => {
                 }),
             );
             await expect(Effect.runPromise(service.write({ project, toolchain: TOOLCHAIN, lock }))).rejects.toThrow();
-            expect((await fs.stat(outside)).mode & 0o7777).toBe(0o600);
+            expect((await fs.stat(outside)).mode & 0o7777).toBe(outsideMode);
             await expect(fs.access(join(projectRoot, 'erden.lock'))).rejects.toThrow();
         } finally {
             await fs.rm(root, { recursive: true, force: true });

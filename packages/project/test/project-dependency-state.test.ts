@@ -648,6 +648,9 @@ describe('ProjectDependencyState', () => {
         const outside = `${project.root}-outside`;
         await fs.writeFile(outside, 'private\n', { mode: 0o600 });
         await fs.chmod(outside, 0o600);
+        // POSIX: 0o600. Windows has only the read-only attribute (0o666 while writable), which a mode change through
+        // the symlink would set: the test holds the mode as it was either way.
+        const outsideMode = (await fs.stat(outside)).mode & 0o7777;
         try {
             const basePort = makeNodeProjectDependencyStateFileSystemPort();
             const inspected = await Effect.runPromise(
@@ -681,7 +684,7 @@ describe('ProjectDependencyState', () => {
                 ),
             ).rejects.toThrow();
             expect(swapped).toBe(true);
-            expect((await fs.stat(outside)).mode & 0o7777).toBe(0o600);
+            expect((await fs.stat(outside)).mode & 0o7777).toBe(outsideMode);
         } finally {
             await fs.rm(outside, { force: true });
         }
