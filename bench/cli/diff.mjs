@@ -47,6 +47,9 @@
 // They run with telemetry and the update notice on (the opt-outs the other cases get are removed); a case's `env` turns
 // them off. A case with `notices`, one boolean per run, also requires the Node.js side to show the update notice in
 // exactly those runs, so that a case cannot pass because neither side showed it.
+// First, before anything else loads: an environment built from scratch and a temporary home, so that neither this
+// script nor what it runs touches this user's Erden store, caches or settings (scripts/lib/isolate-first.mjs).
+import '../../scripts/lib/isolate-first.mjs';
 import { spawnSync } from 'node:child_process';
 import {
     appendFileSync,

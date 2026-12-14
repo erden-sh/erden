@@ -1,8 +1,9 @@
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage } from 'node:http';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { cleanupTestTempRoot, makeTestTempRoot } from '../../../scripts/lib/test-temp-root.mjs';
 import { runBackgroundJob } from '../src/background.js';
@@ -43,32 +44,18 @@ function tempRoot(): string {
     return root;
 }
 
-// Anything that still reads this process's environment for the state directory (the CLI's own runtime, a session made
-// without one) finds a temporary home, never this user's ~/.config/erden or %LOCALAPPDATA%\Erden.
-let isolatedHome: string;
-beforeAll(() => {
-    isolatedHome = makeTestTempRoot('erden-cli-telemetry-home-');
-    for (const name of ['HOME', 'USERPROFILE']) {
-        vi.stubEnv(name, join(isolatedHome, 'home'));
-    }
-    vi.stubEnv('XDG_CONFIG_HOME', join(isolatedHome, 'config'));
-    vi.stubEnv('LOCALAPPDATA', join(isolatedHome, 'local'));
-});
-
-afterAll(() => {
-    vi.unstubAllEnvs();
-    cleanupTestTempRoot(isolatedHome);
-});
-
 afterEach(() => {
     for (const root of roots.splice(0)) {
         cleanupTestTempRoot(root);
     }
 });
 
+// The workspace's vitest setup (scripts/lib/test-isolated-home.mjs) gives each test a temporary home, so anything that
+// still reads this process's environment for the state directory (the CLI's own runtime, a session made without one)
+// finds it, never this user's ~/.config/erden or %LOCALAPPDATA%\Erden.
 it("keeps every state directory of this file out of this user's home", () => {
     const directory = stateDirectory(process.env, process.platform);
-    expect(directory?.startsWith(isolatedHome)).toBe(true);
+    expect(directory?.startsWith(join(tmpdir(), 'erden-test-home-'))).toBe(true);
 });
 
 const SCRIPT_INSTALL: Installation = { method: 'script', root: '/home/alice/.local/share/erden/0.1.0' };
