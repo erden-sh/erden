@@ -663,8 +663,13 @@ export function checkInheritedLocations(environment, { platform = process.platfo
         'COREPACK_HOME',
     ]) {
         const value = read(name);
-        if (value === undefined || value === '' || !paths.isAbsolute(value)) {
+        if (value === undefined || value === '') {
             continue;
+        }
+        // A relative location resolves against whatever directory a process runs in: refused, as testEnvironment
+        // never sets one.
+        if (!paths.isAbsolute(value)) {
+            throw new Error(`${name}=${value} is not an absolute path; an isolated run names its locations absolutely`);
         }
         assertOutsideErdenDirectories(value, name, environment, platform);
         // The tool caches also by their contents (a test fills the temporary and user directories itself, so those

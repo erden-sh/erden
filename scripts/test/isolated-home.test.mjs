@@ -812,6 +812,10 @@ test(
             const isolated = { ...userDirectoriesUnder(base), ERDEN_ISOLATED_HOME: base };
             for (const name of ['TMPDIR', 'npm_config_cache']) {
                 assert.throws(
+                    () => workerEnvironment({ ...isolated, [name]: join('..', '..', 'probe') }),
+                    new RegExp(`${name}=.* is not an absolute path`, 'u'),
+                );
+                assert.throws(
                     () => workerEnvironment({ ...isolated, [name]: join(realConfig, 'probe') }),
                     new RegExp(`${name} .* leads into`, 'u'),
                 );
