@@ -66,11 +66,13 @@ test('every notice set that lists regex-syntax, libm or purrdf-shapes carries th
             }
         }
     }
-    // The binaries that link them: erden-shacl (every platform) and the front's gate set (Linux x64).
+    // The binaries that link them: erden-shacl (every platform), the front's gate set (Linux x64) and its launcher set
+    // (every other front target), which links regex-syntax only.
     assert.deepEqual(Object.fromEntries(found), {
         'native-cli/qualification/gate libm': 'BSD-2-Clause, SunPro',
         'native-cli/qualification/gate purrdf-shapes': 'W3C-20150513',
         'native-cli/qualification/gate regex-syntax': 'Unicode-DFS-2016',
+        'native-cli/qualification/launcher regex-syntax': 'Unicode-DFS-2016',
         'shacl/qualification purrdf-shapes': 'W3C-20150513',
         'shacl/qualification regex-syntax': 'Unicode-DFS-2016',
     });
@@ -94,6 +96,7 @@ function noticeBlocks(file) {
 /** The notice sets, each with its license policy and the crate versions its reviewed list holds. */
 const REVIEWED = [
     { set: 'native-cli/qualification/gate', policy: 'native-cli/qualification/license-policy.json' },
+    { set: 'native-cli/qualification/launcher', policy: 'native-cli/qualification/license-policy.json' },
     { set: 'shacl/qualification', policy: 'shacl/qualification/license-policy.json' },
 ];
 
@@ -186,8 +189,8 @@ function depInfo(targetDirectory, triple) {
 
 /** The targets of each binary these crates are compiled into, with the crates in scope each links. */
 const FRONT_LINUX_RUSTFLAGS = '--cfg getrandom_backend="custom"';
-/** The launcher set links none of these crates. */
-const LAUNCHER = [];
+/** The launcher set links regex-syntax only (regex with its default features, so its Unicode tables). */
+const LAUNCHER = ['regex-syntax@0.8.12'];
 const SHACL = ['purrdf-shapes@3.0.1', 'regex-syntax@0.8.11'];
 const BUILDS = [
     // The native front (release/build-front.mjs): the gate set on Linux x64 glibc, the launcher set elsewhere.
@@ -234,7 +237,11 @@ function installedTargets(workspace) {
             .split('\n')
             .filter(Boolean);
     } catch {
-        return ['x86_64-unknown-linux-gnu'];
+        // Without rustup, the host's own target (rustc -vV), whose standard library a toolchain always has.
+        const host = /^host: (\S+)$/mu.exec(
+            execFileSync('rustc', ['-vV'], { cwd: join(ROOT, workspace), encoding: 'utf8' }),
+        );
+        return host === null ? [] : [host[1]];
     }
 }
 
@@ -309,6 +316,12 @@ test('the reviewed lists hold every file rustc compiles into each binary, by its
             const key = `${build.policy} ${component}`;
             compiledBy.set(key, { marked, paths: new Set([...(compiledBy.get(key)?.paths ?? []), ...paths]) });
         }
+    }
+    // Every CI runner (Linux x64 and arm64, macOS arm64, Windows x64) has its host's target among BUILDS; a host with
+    // none of them (an Intel Mac) checks nothing, and says so rather than passing.
+    if (skipped.length === BUILDS.length) {
+        context.skip(`no target of these binaries has its standard library installed here: ${skipped.join(', ')}`);
+        return;
     }
     // A file marked compiled must be compiled by some target (when every target was checked).
     if (skipped.length === 0) {
