@@ -852,7 +852,8 @@ function family(id) {
 
 /**
  * What a policy.reviewedTexts entry lacks: `sha256` (of the normalized text, residual), `locations` (where the text is),
- * `meaning` (what it says) and `reviewed` (the date it was reviewed, YYYY-MM-DD).
+ * `meaning` (what it says) and `reviewed` (the date it was reviewed, YYYY-MM-DD); and `expression`, when it has one (the
+ * third-party terms a comment attributes, which the package's effective expression must include), an SPDX expression.
  */
 export function reviewedTextProblems(entry) {
     const problems = [];
@@ -867,6 +868,9 @@ export function reviewedTextProblems(entry) {
     }
     if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/u.test(entry?.reviewed ?? '')) {
         problems.push('no reviewed date');
+    }
+    if (entry?.expression !== undefined && parseExpression(String(entry.expression)) === undefined) {
+        problems.push('an expression that is not an SPDX expression');
     }
     return problems;
 }
@@ -893,6 +897,9 @@ export function reviewedHolderProblems(entry) {
     }
     if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/u.test(entry?.reviewed ?? '')) {
         problems.push('no reviewed date');
+    }
+    if (entry?.expression !== undefined && parseExpression(String(entry.expression)) === undefined) {
+        problems.push('an expression that is not an SPDX expression');
     }
     return problems;
 }
@@ -1035,7 +1042,7 @@ function skipToken(text, at, rust) {
  * sentence of a license template (licenseSentences, complete terms included).
  */
 function hasNoticeMarker(body, policy) {
-    if (/copyright|©|SPDX-[A-Za-z]+:/iu.test(body) || /\([cC]\)\s*(?:[0-9]{4}|\p{Lu}\p{Ll})/u.test(body)) {
+    if (/\bcopyright(?:s|ed)?\b|©|SPDX-[A-Za-z]+:/iu.test(body) || /\([cC]\)\s*(?:[0-9]{4}|\p{Lu}\p{Ll})/u.test(body)) {
         return true;
     }
     if (licenseTitles(body, policy).length > 0) {
@@ -1071,6 +1078,9 @@ function hasNoticeMarker(body, policy) {
  * - Every selected license, the package's and each file's, must have its complete terms in a license file
  *   (`license-text-missing`), and one of policy.licenseTexts.needsCopyright a copyright line among the license and
  *   notice files (`license-text-missing`).
+ * - A comment block whose reviewed text has an `expression` attributes third-party terms: every license of it must be
+ *   in `declared` (`license-contradiction`), it is judged for the file's use and selects its licenses as an SPDX line
+ *   does, and the file is returned in `attributed`, `{ file, expression }`, whose notice the notices must carry.
  */
 export function licenseFileProblems({
     declared,
@@ -1098,11 +1108,15 @@ export function licenseFileProblems({
     const needed = new Map((selected ?? []).map((license) => [license.split(' WITH ')[0], 'the package']));
     // The reviewed texts (policy.reviewedTexts): what of a license or notice file no template explains, by the
     // SHA-256 of its normalized text, each entry complete (entryProblems refuses one that is not).
-    const reviewed = new Set(
+    const reviewedEntries = new Map(
         (policy.reviewedTexts?.entries ?? [])
             .filter((entry) => reviewedTextProblems(entry).length === 0)
-            .map((entry) => entry.sha256),
+            .map((entry) => [entry.sha256, entry]),
     );
+    const reviewed = new Set(reviewedEntries.keys());
+    // The source files whose comment attributes third-party terms (a reviewed text with an `expression`): each such
+    // file's notice must ship (principle C), `{ file, expression }`.
+    const attributed = [];
     function judge(id, where, use) {
         const kind = licenseClass(id, policy);
         if (kind === 'banned') {
@@ -1254,6 +1268,33 @@ export function licenseFileProblems({
                 }
                 const terms = completeLicenses(block.text);
                 const left = residual(block.text, terms, grounded, { header: true });
+                const added = reviewedEntries.get(left.sha256)?.expression;
+                if (added !== undefined) {
+                    // Third-party terms the comment attributes: part of the package's effective expression (its
+                    // resolution records them), judged for the file's use, needing their complete terms, and the
+                    // file's notice shipped.
+                    const addedLeaves = leaves(parseExpression(added)).map((leaf) => leaf.license.replace(/\+$/u, ''));
+                    const missing = addedLeaves.filter((id) => !declaredLeaves.includes(id));
+                    const verdict = judgeFile(added, file);
+                    if (missing.length > 0) {
+                        problems.push({
+                            rule: 'license-contradiction',
+                            reason: `${file.name} has a comment at line ${block.line} attributing ${added} (a reviewed text), and ${String(declared)} does not include ${missing.join(', ')}`,
+                        });
+                    } else if (!verdict.ok) {
+                        problems.push({
+                            rule: verdict.rule,
+                            reason: `${file.name} has a comment at line ${block.line} attributing ${added}: ${verdict.reasons.join('; ')}`,
+                        });
+                    } else {
+                        for (const license of verdict.selected) {
+                            if (!needed.has(license.split(' WITH ')[0])) {
+                                needed.set(license.split(' WITH ')[0], file.name);
+                            }
+                        }
+                        attributed.push({ file: file.name, expression: added });
+                    }
+                }
                 if (left.sha256 !== undefined && !reviewed.has(left.sha256)) {
                     problems.push({
                         rule: 'license-unknown',
@@ -1388,6 +1429,6 @@ export function licenseFileProblems({
         }
     }
     // justifying: per selected license, the files whose complete terms select it (the notices must carry one).
-    return { problems, identified, justifying };
+    return { problems, identified, justifying, attributed };
 }
 // REUSE-IgnoreEnd

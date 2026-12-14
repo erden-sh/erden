@@ -1175,6 +1175,7 @@ export function evaluate(inputs) {
         );
         let identified = [];
         let justifying = new Map();
+        let attributed = [];
         // Its files are read even when its declaration is refused: what they hold is reported too (with nothing
         // selected, no license's terms are required of them).
         if (!item.unverified && (verdict.ok || files.length > 0)) {
@@ -1216,6 +1217,7 @@ export function evaluate(inputs) {
                 });
                 identified = read.identified;
                 justifying = read.justifying;
+                attributed = read.attributed;
                 for (const problem of read.problems) {
                     fail(problem.rule, subject, problem.reason);
                 }
@@ -1254,6 +1256,17 @@ export function evaluate(inputs) {
                         );
                     }
                 }
+                // A file whose comment attributes third-party terms ships whole: its notice is the attribution.
+                for (const { file: name, expression } of attributed) {
+                    const holding = [...files, ...others].find((file) => file.name === name);
+                    if (holding !== undefined && !set.digests.has(normalizedDigest(holding.bytes))) {
+                        fail(
+                            'notice-license-missing',
+                            subject,
+                            `${notice.set} lacks ${name}, whose comment attributes ${expression} (sha256:${normalizedDigest(holding.bytes)})`,
+                        );
+                    }
+                }
                 for (const file of notice.missing) {
                     fail(
                         file.kind === 'notice' ? 'notice-file-missing' : 'notice-license-missing',
@@ -1278,6 +1291,7 @@ export function evaluate(inputs) {
                 textSource,
                 files: required,
                 identified,
+                ...(attributed.length === 0 ? {} : { attributed }),
                 notices: notices.map((notice) => ({
                     set: notice.set,
                     listed: notice.listed,

@@ -191,11 +191,19 @@ Authors`, but not one followed by another sentence, not even "All rights reserve
   the file; documentation comments (`//!`, `///`, `/**`, `/*!`) are blocks of their own, and read the same way: `//` and `/* */` comments (Rust's nest) in `.rs`, `.js`, `.mjs`, `.cjs`,
   `.ts`, `.jsx`, `.tsx`, C, C++, CSS, Go and Java files, `#` comments in `.py`, `.sh`, `.toml`, `.ttl`, `.yml`, `.rb`
   and `.pl` files. Strings and character literals are skipped; a JavaScript regular expression literal is not told
-  apart from code, and a `#!` interpreter line is not a comment. The notice markers are a copyright line (`copyright`
-  in any case, `©`, or `(c)` before a year or a capitalized word), an `SPDX-` tag, a license title line, and a sentence of a
+  apart from code, and a `#!` interpreter line is not a comment. The notice markers are a copyright line (the whole word
+  `copyright`, `copyrights` or `copyrighted` in any case, not `copyrightable`; `©`; or `(c)` before a year or a
+  capitalized word), an `SPDX-` tag, a license title line, and a sentence of a
   license template (at least eight words, ending in punctuation), complete terms included. In a block, an
   `SPDX-License-Identifier:` line is explained, since the line itself is judged as the file's expression, and an
   `SPDX-FileCopyrightText:` line is a copyright statement.
+- A comment block that attributes third-party terms (code adapted from another project under its own license) is
+  explained only by a reviewed text with an `expression`: the terms it adds. Every license of that expression must be
+  in the package's effective expression, which a resolution records as the declared one AND the added terms
+  (`license-contradiction` otherwise); it is judged for the file's use and selects its licenses as an SPDX line does;
+  and the file itself is the attribution, so every notices set of the package must carry the whole file, by its
+  normalized SHA-256 (`notice-license-missing` otherwise). Where the block states no terms (polyval's BearSSL code),
+  the entry cites the upstream license it stands on, its URL and SHA-256.
 - Not covered: a comment block with no notice marker is not read, nor are files of other kinds (a Markdown or text
   file `include_str!` compiles in), except for `SPDX-License-Identifier` lines, license title lines and template
   sentences. A restriction written in words of its own, with no marker, passes: a bundled file headed `// You can use
@@ -263,6 +271,8 @@ the archive's report covers them. Erden publishes no container image.
 | a GNU GPL text nested at `vendor/LICENSE-GPL` in a bundled package                                                                                                                        | `license-banned`                            |
 | a NOTICE nested at `vendor/NOTICE` in a bundled package, not shipped                                                                                                                      | `notice-file-missing`                       |
 | a `LICENSE-other` of `MIT OR LicenseRef-Proprietary`; the MIT text with "commercial use is prohibited" added                                                                              | `license-unknown`                           |
+| a source comment attributing third-party MIT terms ("Example Lib is copyright its authors and available under an MIT license.") with no reviewed text                                     | `license-unknown`                           |
+| a source comment saying "This code is copyrighted; you can use it only for educational purposes."; the same with "copyrightable" (not a notice marker)                                    | `license-unknown`; none                     |
 | an `SPDX-License-Identifier: MPL-2.0` source in a crate declared `MIT OR MPL-2.0`                                                                                                         | `copyleft-incorporated`                     |
 | the Node.js executable the rebuild uses changed in one byte after it was verified                                                                                                         | `closure-unattributed`                      |
 

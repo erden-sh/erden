@@ -28,6 +28,7 @@ import {
     parseStrictJson,
     staleEntryFor,
 } from '../../release/third-party-ip/licenses.mjs';
+import { failureSummary } from '../../release/third-party-ip/mutations.mjs';
 import { integrityOf, npmTarballs, pinnedNodeExecutable, tarballUrl } from '../../release/third-party-ip/sources.mjs';
 import {
     TEMPLATES,
@@ -42,6 +43,7 @@ import {
     namedLicenses,
     normalize,
     residual,
+    reviewedTextProblems,
 } from '../../release/third-party-ip/texts.mjs';
 
 const root = resolve(import.meta.dirname, '../..');
@@ -885,6 +887,132 @@ test('the Node.js executable a rebuild uses is the pinned one, by archive or by 
         // An archive's pin rebuilds from the bytes extracted from the verified archive, not from any file.
         assert.equal(nodeForRebuild({ ...pinned, bytes: Buffer.from('x') }, work).toString(), 'x');
     } finally {
+        rmSync(work, { recursive: true, force: true });
+    }
+});
+
+test('a comment attributing third-party terms counts only as a reviewed text with an expression the declaration includes', () => {
+    const mit = `Copyright (c) 2026 Example Authors\n\n${readFileSync(join(root, 'release/licenses/MIT.txt'), 'utf8').replace(/^[\s\S]*?Copyright.*\n\s*/u, '')}`;
+    const adapted =
+        '//! Adapted in part from Example Lib.\n//! Example Lib is copyright its authors and available under an MIT license.\npub fn f() {}\n';
+    function read(declared, entries) {
+        return licenseFileProblems({
+            declared,
+            selected: ['MIT'],
+            files: [
+                { name: 'LICENSE-MIT', bytes: Buffer.from(mit), own: true, licenseLike: true, use: 'incorporated' },
+                {
+                    name: 'src/adapted.rs',
+                    bytes: Buffer.from(adapted),
+                    own: false,
+                    licenseLike: false,
+                    use: 'incorporated',
+                },
+            ],
+            policy: { ...policy, reviewedTexts: { entries } },
+            ported: false,
+            authors: ['Example Authors'],
+            judgeFile: (expression) => judgeLicense(expression, policy, { use: 'incorporated', hasText: () => true }),
+        });
+    }
+    // With no reviewed text, the block is refused; its digest is the one an entry records.
+    const unreviewed = read('MIT OR Apache-2.0', []);
+    assert.deepEqual(
+        unreviewed.problems.map((problem) => problem.rule),
+        ['license-unknown'],
+    );
+    assert.deepEqual(unreviewed.attributed, []);
+    const [, digest] = /sha256:([0-9a-f]{64})/u.exec(unreviewed.problems[0].reason);
+    const entry = { sha256: digest, locations: ['src/adapted.rs'], meaning: 'a test entry', reviewed: '2026-12-14' };
+    // A reviewed text without an expression explains the block and adds nothing.
+    const plain = read('MIT OR Apache-2.0', [entry]);
+    assert.deepEqual(plain.problems, []);
+    assert.deepEqual(plain.attributed, []);
+    // With an expression the effective declaration includes, the file is attributed: its notice must ship.
+    const recorded = read('(MIT OR Apache-2.0) AND MIT', [{ ...entry, expression: 'MIT' }]);
+    assert.deepEqual(recorded.problems, []);
+    assert.deepEqual(recorded.attributed, [{ file: 'src/adapted.rs', expression: 'MIT' }]);
+    // An expression the declaration does not include contradicts it (beside the MIT license file Apache-2.0 does not
+    // name), and the file is not attributed.
+    const contradicted = read('Apache-2.0', [{ ...entry, expression: 'MIT' }]);
+    assert.deepEqual(
+        contradicted.problems
+            .filter((problem) => problem.reason.startsWith('src/adapted.rs'))
+            .map((problem) => [problem.rule, problem.reason]),
+        [
+            [
+                'license-contradiction',
+                'src/adapted.rs has a comment at line 1 attributing MIT (a reviewed text), and Apache-2.0 does not include MIT',
+            ],
+        ],
+    );
+    assert.deepEqual(contradicted.attributed, []);
+    // An entry whose expression is not an SPDX expression is incomplete.
+    assert.deepEqual(reviewedTextProblems({ ...entry, expression: 'MIT ORR' }), [
+        'an expression that is not an SPDX expression',
+    ]);
+    // The notice marker is the whole word: "copyrightable" alone is not one.
+    assert.deepEqual(
+        licenseFileProblems({
+            declared: 'MIT',
+            selected: ['MIT'],
+            files: [
+                { name: 'LICENSE-MIT', bytes: Buffer.from(mit), own: true, licenseLike: true, use: 'incorporated' },
+                {
+                    name: 'src/a.rs',
+                    bytes: Buffer.from('//! Algorithms are not copyrightable; use it only for education.\n'),
+                    own: false,
+                    licenseLike: false,
+                    use: 'incorporated',
+                },
+            ],
+            policy,
+            ported: false,
+            authors: ['Example Authors'],
+            judgeFile: (expression) => judgeLicense(expression, policy, { use: 'incorporated' }),
+        }).problems,
+        [],
+    );
+});
+
+test('a failed evaluation reports the total of each kind and the count of each package before the list, and keeps the list in a file', () => {
+    const work = mkdtempSync(join(tmpdir(), 'erden-failure-summary-test-'));
+    const previous = process.env.TMPDIR;
+    process.env.TMPDIR = join(work, 'temporary');
+    mkdirSync(process.env.TMPDIR);
+    const tree = join(work, 'work', 'tree');
+    mkdirSync(tree, { recursive: true });
+    const stderr = [
+        'license-unknown: cargo:geo@0.31.0: src/a.rs has a comment with a notice',
+        'license-unknown: cargo:geo@0.31.0: src/b.rs has a comment with a notice',
+        'license-unknown: cargo:oxttl@0.2.3: src/chunker.rs has a comment with a notice',
+        'notice-license-missing: cargo:libm@0.2.16: THIRD-PARTY-NOTICES/cli lacks its LICENSE.txt',
+        'not a failure line',
+        '',
+    ].join('\n');
+    try {
+        const message = failureSummary(tree, stderr);
+        const [head, kept] = /^([\s\S]*?)\nThe whole output: (.*)$/mu.exec(message).slice(1);
+        assert.equal(
+            head,
+            [
+                `The third-party IP evaluation of ${tree} fails: 4 failures, by kind:`,
+                'license-unknown: 3 (cargo:geo@0.31.0 2, cargo:oxttl@0.2.3 1)',
+                'notice-license-missing: 1 (cargo:libm@0.2.16 1)',
+            ].join('\n'),
+        );
+        assert.ok(message.endsWith(`\n\n${stderr}`));
+        assert.equal(readFileSync(kept, 'utf8'), stderr);
+        // Under the temporary directory, outside the work directory the archive test removes.
+        assert.ok(kept.startsWith(`${process.env.TMPDIR}/erden-third-party-ip-failures-`));
+        rmSync(join(work, 'work'), { recursive: true, force: true });
+        assert.equal(readFileSync(kept, 'utf8'), stderr);
+    } finally {
+        if (previous === undefined) {
+            delete process.env.TMPDIR;
+        } else {
+            process.env.TMPDIR = previous;
+        }
         rmSync(work, { recursive: true, force: true });
     }
 });

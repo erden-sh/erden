@@ -72,7 +72,7 @@ export function checkDeterminism({ source, tree, facts, npmCache = npmCachePath(
  * before the list, which a log may cut; the whole output is also written to a file of its own under the temporary
  * directory, whose path the message gives.
  */
-function failureSummary(tree, stderr) {
+export function failureSummary(tree, stderr) {
     const kept = join(mkdtempSync(join(tmpdir(), 'erden-third-party-ip-failures-')), 'failures.txt');
     writeFileSync(kept, stderr);
     const failures = stderr
@@ -884,6 +884,39 @@ export function mutationSuite({ source, tree, facts, npmCache = npmCachePath(sou
                 depInfo: withCompiled(mitOnly, ['src/sun.rs']),
             }),
         },
+        {
+            name: `a source file of ${crateId(mitOnly)} that rustc compiles in, its comment attributing third-party MIT terms ("Example Lib is copyright its authors and available under an MIT license."), with no reviewed text`,
+            rule: 'license-unknown',
+            changes: () => ({
+                crates: withCrateFiles(mitOnly, (files) =>
+                    files.set(
+                        'src/adapted.rs',
+                        Buffer.from(
+                            '//! Adapted in part from Example Lib.\n//! Example Lib is copyright its authors and available under an MIT license.\npub fn adapted() {}\n',
+                        ),
+                    ),
+                ),
+                depInfo: withCompiled(mitOnly, ['src/adapted.rs']),
+            }),
+        },
+        ...[
+            ['copyrightable', null],
+            ['copyrighted', 'license-unknown'],
+        ].map(([word, rule]) => ({
+            name: `a source file of ${crateId(mitOnly)} that rustc compiles in, its comment saying "This code is ${word}; you can use it only for educational purposes." (${rule === null ? 'no notice marker: not the whole word' : 'a notice marker'})`,
+            rule,
+            changes: () => ({
+                crates: withCrateFiles(mitOnly, (files) =>
+                    files.set(
+                        'src/word.rs',
+                        Buffer.from(
+                            `//! This code is ${word}; you can use it only for educational purposes.\npub fn word() {}\n`,
+                        ),
+                    ),
+                ),
+                depInfo: withCompiled(mitOnly, ['src/word.rs']),
+            }),
+        })),
         {
             name: `an ISC text at licenses/third-party/vendored/LICENSE in ${crateId(mitOnly)}, declared MIT, shipped in its notices`,
             rule: 'license-contradiction',
