@@ -1,4 +1,5 @@
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { Effect } from 'effect';
@@ -635,7 +636,19 @@ describe('erden CLI adapter', () => {
         expect(serviceCalls).toBe(0);
         // Offline work never asks a registry, so the website in the manifest does not stop it.
         const offline = captureRuntime(project);
-        expect(await runCli(['install', '--offline', '--json'], offline.runtime)).toBe(CLI_EXIT.success);
+        const exit = await runCli(['install', '--offline', '--json'], offline.runtime);
+        // The error document first, so that a failure names its code.
+        expect(offline.stderr).toEqual([]);
+        expect(exit).toBe(CLI_EXIT.success);
+    });
+
+    it("keeps the real services' store in this test's temporary home", async () => {
+        // An install registers its project in the store, so a shared store would grow with every run and refuse a
+        // concurrent run's transaction; scripts/lib/test-isolated-home.mjs gives each test its own.
+        const captured = captureRuntime(tempRoot());
+        expect(await runCli(['store', 'path', '--json'], captured.runtime)).toBe(CLI_EXIT.success);
+        const report = JSON.parse(captured.stdout[0] as string) as { storeRoot: string };
+        expect(report.storeRoot.startsWith(join(tmpdir(), 'erden-test-home-'))).toBe(true);
     });
 
     it('revokes remotely before removing the exact read revision and emits no HTTPS warning', async () => {

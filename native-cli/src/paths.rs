@@ -1,5 +1,6 @@
 //! POSIX path arithmetic as Node.js `path.posix` does it, on strings: the CLI resolves `[project-dir]` and `--config`
-//! with `resolve(cwd, value)`, and the project-state inspection walks parents with `dirname`.
+//! with `resolve(cwd, value)`, and the project-state inspection walks parents with `dirname`. Written from Node.js's
+//! documented behavior, not ported from its source: no Node.js code is in this file.
 
 /// `path.posix.resolve(cwd, value)` for an absolute `cwd`: `value` when absolute, else `cwd/value`, then normalized
 /// (`.` and empty segments dropped, `..` removing the segment before it, no trailing slash).

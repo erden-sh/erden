@@ -1,0 +1,8 @@
+{
+    "results": [
+        {
+            "outcome": "complete",
+            "text": "{\"head\":{\"vars\":[\"zoned\",\"offset\",\"local\",\"cast\",\"commuted\"]},\"results\":{\"bindings\":[{\"zoned\":{\"type\":\"literal\",\"value\":\"2023-03-10T12:30:01Z\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#dateTime\"},\"offset\":{\"type\":\"literal\",\"value\":\"2024-03-01T14:30:00+05:30\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#dateTime\"},\"local\":{\"type\":\"literal\",\"value\":\"2023-03-10T12:30:01\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#dateTime\"},\"cast\":{\"type\":\"literal\",\"value\":\"2024-02-29T12:30:01Z\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#dateTime\"},\"commuted\":{\"type\":\"literal\",\"value\":\"2023-03-10T12:30:01Z\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#dateTime\"}}]}}"
+        }
+    ]
+}

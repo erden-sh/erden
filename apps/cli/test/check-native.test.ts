@@ -131,6 +131,7 @@ function stubGate(outcome: Awaited<ReturnType<CliNativeGateRuntime['run']>>): Cl
 describe('the check path erden check reports for telemetry', () => {
     const ARGS = ['check', 'project', '--offline', '--json'];
 
+    // Runs the real check twice, about 0.9 s at load 22: a budget that holds on a loaded host.
     it('reports legacy when the Node.js check runs, whether the flag is off or the gate is absent', async () => {
         const off = capture(project('pass'), { ...LEGACY });
         expect(await runCli(ARGS, off.runtime)).toBe(CLI_EXIT.success);
@@ -138,7 +139,7 @@ describe('the check path erden check reports for telemetry', () => {
         const absent = capture(project('pass'), { ERDEN_NATIVE_GATE: ABSENT });
         expect(await runCli(ARGS, absent.runtime)).toBe(CLI_EXIT.success);
         expect(absent.paths).toEqual(['legacy']);
-    });
+    }, 20_000);
 
     it('reports legacy when the gate leaves the project to the Node.js check', async () => {
         const captured = capture(project('pass'), {}, stubGate({ kind: 'unsupported', reason: 'not this one' }));

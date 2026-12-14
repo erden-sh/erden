@@ -26,6 +26,9 @@
 // this machine, so a run queues an event and, at most once a second, starts the background job, which sends nothing
 // anywhere. Only a release install runs the session (a source checkout never does), so --telemetry is for the release
 // trees. --record appends one row per command and target to bench/cli/results.tsv.
+// First, before anything else loads: an environment built from scratch and a temporary home, so that neither this
+// script nor what it runs touches this user's Erden store, caches or settings (scripts/lib/isolate-first.mjs).
+import '../../scripts/lib/isolate-first.mjs';
 import { appendFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';

@@ -20,6 +20,7 @@
         "sortSideEffects": false
     },
     "ignorePatterns": [
+        "native-query/patches/spareval/**",
         ".agents/**",
         ".cache/**",
         ".claude/**",
@@ -45,6 +46,7 @@
         "bench/latency/golden/**",
         "bench/latency/fixtures/**",
         "bench/latency/results.tsv",
-        "native-package-format/tests/goldens/**"
+        "native-package-format/tests/goldens/**",
+        "native-cli/qualification/ported/*/**"
     ]
 }

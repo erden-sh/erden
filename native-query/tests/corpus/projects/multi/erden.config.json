@@ -1,0 +1,10 @@
+{
+    "schemaVersion": 1,
+    "canonicalIri": "https://example.invalid/erden/query-corpus/multi",
+    "alias": "@example/query-corpus-multi",
+    "ownedIriPrefixes": ["https://example.invalid/erden/query-corpus/multi#"],
+    "title": "Query corpus: several sources",
+    "sources": {
+        "ontology": ["one.ttl", "data.nt", "more"]
+    }
+}

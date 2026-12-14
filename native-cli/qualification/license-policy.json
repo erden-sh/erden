@@ -58,6 +58,7 @@
         "Apache-2.0 OR BSL-1.0": ["Apache-2.0"],
         "Apache-2.0 OR MIT": ["MIT"],
         "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT": ["MIT"],
+        "Apache-2.0/MIT": ["Apache-2.0"],
         "BSD-2-Clause": ["BSD-2-Clause"],
         "BSD-2-Clause OR Apache-2.0 OR MIT": ["MIT"],
         "BSD-3-Clause": ["BSD-3-Clause"],
@@ -70,19 +71,32 @@
         "MIT OR Apache-2.0": ["MIT"],
         "MIT OR Apache-2.0 OR LGPL-2.1-or-later": ["MIT"],
         "MIT OR Apache-2.0 OR MulanPSL-2.0": ["MIT"],
+        "MIT OR Apache-2.0 OR Zlib": ["MIT"],
         "MIT/Apache-2.0": ["MIT"],
         "Unicode-3.0": ["Unicode-3.0"],
         "Unlicense OR MIT": ["MIT"],
         "Unlicense/MIT": ["MIT"],
-        "Zlib": ["Zlib"]
+        "Zlib": ["Zlib"],
+        "Zlib OR Apache-2.0 OR MIT": ["MIT"]
     },
     "completeTextMarkers": {
         "Apache-2.0": ["Apache License", "Version 2.0"],
+        "BSD-3-Clause": ["Redistribution and use in source and binary forms", "Neither the name of"],
+        "ISC": ["Permission to use, copy, modify, and/or distribute this software"],
         "BSL-1.0": ["Boost Software License - Version 1.0"],
+        "ISC": ["Permission to use, copy, modify, and/or distribute this software for any purpose"],
         "MIT": ["Permission is hereby granted, free of charge"],
         "MIT-0": ["Permission is hereby granted, free of charge"],
         "Unicode-3.0": ["COPYRIGHT AND PERMISSION NOTICE", "Unicode"],
         "Unlicense": ["This is free and unencumbered software released into the public domain"],
         "Zlib": ["This software is provided 'as-is'", "Altered source versions"]
+    },
+    "vendored": {
+        "spareval": {
+            "path": "native-query/patches/spareval",
+            "version": "0.2.6",
+            "source": "registry+https://github.com/rust-lang/crates.io-index",
+            "reason": "native-query's copy of spareval 0.2.6 with one correctness fix: `duration + dateTime|date|time` is evaluated as the written-order sum (native-query/patches/README.md); its license is the published crate's"
+        }
     }
 }

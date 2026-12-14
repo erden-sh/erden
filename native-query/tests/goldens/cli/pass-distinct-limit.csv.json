@@ -1,0 +1,4 @@
+{
+    "exit": 0,
+    "stdout": "p\r\nhttps://example.invalid/erden/latency-gate/pass#functionName\r\nhttps://example.invalid/erden/latency-gate/pass#declares\r\nhttps://example.invalid/erden/latency-gate/pass#calls\r\nhttp://www.w3.org/2000/01/rdf-schema#subClassOf\r\nhttp://www.w3.org/2000/01/rdf-schema#range\r\n"
+}

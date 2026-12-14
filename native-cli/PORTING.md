@@ -73,7 +73,9 @@ modes, bytes) and the entries under home, cache and config are identical to the 
   across files. The fields are described at the top of `diff.mjs`.
 - A case that moves from `node` to `native` because you ported it: change its `expect`, nothing else.
 - Deliberate divergences: only with a `## <exact case name>` entry in `bench/cli/divergences.md` that says why, who
-  agreed, and what removes it. diff.mjs reports such a case as `DIVERGES`, and fails if it no longer differs.
+  agreed, and what removes it, and gives both approved standard outputs exactly (`node-stdout` and `native-stdout`
+  blocks). diff.mjs reports such a case as `DIVERGES` only when each side prints its approved output and nothing else
+  differs; anything else fails.
 - Run your area while iterating: `node bench/cli/diff.mjs --area <command>` (or `--only '<name>'`, repeatable).
 
 ## Generated tables
@@ -96,7 +98,16 @@ serde (derive), serde_json, sha2, crc32fast (the `.erdenpkg` gzip CRC), libc. No
 - HTTP: **TODO:** not in Cargo.toml yet. The stack is decided (ureq 3 over rustls 0.23 with aws-lc-rs and
   `prefer-post-quantum`, X25519MLKEM768; see WORKER-RULES.md and tls-audit.md). It is added in one coordinated change,
   never by a port, and never ring. Until then a port that needs the network hands off. Tests use local stub servers.
-- Not here yet: oxigraph (local query, spiked separately), YAML/TOML/JSONC manifest parsers (hand off).
+- The local query engine: native-query (`erden-query`, linux x64 glibc only, like the native gate) with oxigraph 0.5.9
+  and spareval with one correctness fix (native-query/patches, `[patch.crates-io]`); unordered answers come in the
+  native order (native-query/DIVERGENCES.md 1). It needs
+  `--cfg getrandom_backend="custom"` in RUSTFLAGS and RUSTDOCFLAGS: no Cargo configuration may reach a front build
+  (release/build-front.mjs refuses one), so scripts/gate.mjs, CI and the Linux release builds pass it; by hand,
+  `RUSTFLAGS='--cfg getrandom_backend="custom"' cargo build`. The front's executable is also the query worker
+  (`--erden-internal-query-worker` with a per-launch token, dispatched first in main.rs). Crates that publish no
+  license file take their upstream texts from qualification/licenses/ (PROVENANCE.json), and the patched crate is
+  recorded as the published one (license-policy.json `vendored`).
+- Not here yet: YAML/TOML/JSONC manifest parsers (hand off).
 - License policy for any later addition: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, 0BSD, CC0-1.0, Zlib,
   Unicode-3.0 and CDLA-Permissive-2.0 only, on the full SPDX expression of every transitive crate; no GPL, AGPL, LGPL
   or SSPL. Ask the integrator; don't edit Cargo.toml in a port.

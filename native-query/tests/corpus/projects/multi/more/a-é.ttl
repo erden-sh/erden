@@ -1,0 +1,2 @@
+@prefix m: <https://example.invalid/erden/query-corpus/multi#> .
+m:é m:label "accented file" ; m:list ( m:a m:b ) .

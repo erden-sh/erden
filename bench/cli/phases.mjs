@@ -15,6 +15,9 @@
 // --prof more runs add --cpu-prof (250 us samples) to attribute time inside the segments: process.report.getReport()
 // (the reasoner's libc detection), garbage collection, Oxigraph (its module and WebAssembly), and module compilation.
 // --floor runs of `node -e 0` and of the CLI without hooks give the bare startup and the hooks' overhead.
+// First, before anything else loads: an environment built from scratch and a temporary home, so that neither this
+// script nor what it runs touches this user's Erden store, caches or settings (scripts/lib/isolate-first.mjs).
+import '../../scripts/lib/isolate-first.mjs';
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';

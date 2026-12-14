@@ -1,0 +1,5 @@
+# @ask Which vehicles, asserted only?
+# @expect rows == 0
+# @from requirements.md#two
+# @regime asserted
+SELECT ?v WHERE { ?v a <https://example.invalid/erden/query-corpus/questions-asserted#Vehicle> }

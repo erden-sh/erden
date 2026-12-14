@@ -32,7 +32,7 @@ import {
     writeFileSync,
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { join, posix, resolve } from 'node:path';
+import { join, posix, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import {
@@ -59,14 +59,21 @@ export const FRONT_EXPORT_PATHS = Object.freeze([
     'apps/cli/package.json',
     'native-cli',
     'native-gate',
+    'native-query',
     'reasoner/Cargo.toml',
     'reasoner/erden-reasoner',
     'shacl/Cargo.toml',
     'shacl/erden-shacl',
 ]);
 
-const LINUX_RUSTFLAGS =
-    '-C link-arg=-Wl,--build-id=none --remap-path-prefix=/work=/erden --remap-path-prefix=/usr/local/cargo=/cargo';
+/**
+ * native-query's getrandom backend: the Linux x64 glibc front links native-query (`erden query`), whose getrandom 0.3
+ * calls its seeded entropy (the operating system's outside a local query worker) only with this cfg. No Cargo
+ * configuration reaches a front build, so the Linux builds pass it in RUSTFLAGS; the other targets do not link
+ * native-query.
+ */
+const GETRANDOM_CFG = '--cfg getrandom_backend="custom"';
+const LINUX_RUSTFLAGS = `-C link-arg=-Wl,--build-id=none --remap-path-prefix=/work=/erden --remap-path-prefix=/usr/local/cargo=/cargo ${GETRANDOM_CFG}`;
 const REMAP_RECORD = '--remap-path-prefix=<export>=/erden --remap-path-prefix=<cargo-home>=/cargo';
 
 /** The targets a front is built for, with the host each builds on (no emulation, no cross-linking). */
@@ -141,7 +148,8 @@ export function planFrontBuild(target, host, paths = {}, sourceDateEpoch = FRONT
             dockerPlatform: definition.docker,
             command:
                 `export CARGO_TARGET_DIR=/target CARGO_INCREMENTAL=0 SOURCE_DATE_EPOCH=${sourceDateEpoch}; ` +
-                `export RUSTFLAGS="${LINUX_RUSTFLAGS}"; ` +
+                // Single quotes: the cfg's value is a quoted string. RUSTFLAGS splits on spaces only.
+                `export RUSTFLAGS='${LINUX_RUSTFLAGS}'; ` +
                 `cargo build --release --locked --target ${target} --bin erden`,
             rustflagsRecord: LINUX_RUSTFLAGS,
             binaryRelativePath,
@@ -259,7 +267,7 @@ export function builtAsDefined(record, target) {
 }
 
 /** The commit's FRONT_EXPORT_PATHS, extracted into `<root>/<label>`; returns that directory. */
-function exportSource(commit, root, label) {
+export function exportSource(commit, root, label) {
     const directory = join(root, label);
     mkdirSync(directory);
     const archive = join(root, `${label}.tar`);
@@ -269,11 +277,35 @@ function exportSource(commit, root, label) {
     return directory;
 }
 
+/**
+ * The Cargo configuration files that would reach a build of `target` from the export at `exportRoot`: those Cargo
+ * finds from the build's working directory (native-cli) up, and in the Cargo home. A Linux front builds in its
+ * builder image, which mounts the export at /work and has its own Cargo home, so only the export's files reach it; a
+ * native build also reads the directories above the export and `cargoHome`. Any target is accepted, so a test can run
+ * the discovery for every release platform without compiling.
+ */
+export function frontCargoConfiguration(target, exportRoot, cargoHome) {
+    const found = cargoConfigurationFiles(join(exportRoot, 'native-cli'), cargoHome);
+    if (Object.hasOwn(TARGETS, target) && TARGETS[target].docker !== undefined) {
+        return found.filter((path) => path.startsWith(`${exportRoot}${sep}`));
+    }
+    return found;
+}
+
+/** Refuses a build that Cargo configuration would reach: the front's flags are the plan's, on every target. */
+function refuseCargoConfiguration(target, exportRoot, cargoHome) {
+    const configuration = frontCargoConfiguration(target, exportRoot, cargoHome);
+    if (configuration.length > 0) {
+        throw new Error(`Cargo configuration would reach the build: ${configuration.join(', ')}`);
+    }
+}
+
 /** One clean build of the export at `exportRoot` into `targetDirectory`; returns the plan and the binary. */
 function buildOnce(target, exportRoot, targetDirectory, sourceDateEpoch) {
     const host = { platform: process.platform, arch: process.arch };
     mkdirSync(targetDirectory);
     if (definitionOf(target, host).docker !== undefined) {
+        refuseCargoConfiguration(target, exportRoot, process.env.CARGO_HOME ?? join(homedir(), '.cargo'));
         const plan = planFrontBuild(target, host, {}, sourceDateEpoch);
         const owner = typeof process.getuid === 'function' ? `${process.getuid()}:${process.getgid()}` : undefined;
         const handBack = owner === undefined ? '' : ` && chown -R ${owner} /target`;
@@ -304,10 +336,7 @@ function buildOnce(target, exportRoot, targetDirectory, sourceDateEpoch) {
     mkdirSync(process.env.CARGO_HOME ?? join(homedir(), '.cargo'), { recursive: true });
     const cargoHome = realpathSync(process.env.CARGO_HOME ?? join(homedir(), '.cargo'));
     const plan = planFrontBuild(target, host, { exportRoot, cargoHome }, sourceDateEpoch);
-    const configuration = cargoConfigurationFiles(join(exportRoot, 'native-cli'), cargoHome);
-    if (configuration.length > 0) {
-        throw new Error(`Cargo configuration would reach the build: ${configuration.join(', ')}`);
-    }
+    refuseCargoConfiguration(target, exportRoot, cargoHome);
     const env = nativeBuildEnvironment(process.env, plan, targetDirectory);
     const cwd = join(exportRoot, 'native-cli');
     assertToolchain(run('rustup', ['run', RUST_TOOLCHAIN.rustc, 'rustc', '-vV'], { env, cwd }));

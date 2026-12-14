@@ -181,6 +181,11 @@ Changes to the `erden` CLI that a user or a script can see. Each release's notes
   delete, remembers which project each registration belongs to. It is written only on Linux, where it can be changed
   safely through its directory; on macOS and Windows it is read but never written, so there an install still reads
   other projects' registrations, with the same results. See [docs/store-registrations.md](docs/store-registrations.md).
+
+- **`erden query` serves cached inferences only from the current reasoner and profile.** An entry of the entailment
+  cache is now used only when the reasoner name, version and calculus digest, and the profile id and digest it records
+  are the current toolchain's, and its input and certificate digests are SHA-256 digests. Any other entry is a miss:
+  the query reasons again and replaces it. Before, any non-empty provenance was accepted and printed as the answer's.
 - **Package extraction never changes the mode of a swapped-in symlink's target.** Extraction set each created
   directory's and staged file's mode by path and only then checked that the path was still what it created. Someone
   with write access to the destination's parent could swap a directory or file for a symlink in that window, and the

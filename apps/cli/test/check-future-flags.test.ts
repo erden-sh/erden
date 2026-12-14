@@ -200,6 +200,7 @@ describe('erden check and futureFlags.nativeGate in the manifest', () => {
         expect(JSON.parse(captured.stdout[0] as string)).toMatchObject({ outcome: 'passed' });
     });
 
+    // Runs the real check several times, about 1.0 to 1.3 s at load 22: a budget that holds on a loaded host.
     it('is on by default, and falls back without a note, when the manifest sets no flag or only other flags', async () => {
         for (const root of [
             project({}),
@@ -213,8 +214,9 @@ describe('erden check and futureFlags.nativeGate in the manifest', () => {
             expect(captured.stdout).toHaveLength(1);
             expect(JSON.parse(captured.stdout[0] as string)).toMatchObject({ outcome: 'passed' });
         }
-    });
+    }, 20_000);
 
+    // Runs the real check several times, about 1.0 to 1.3 s at load 22: a budget that holds on a loaded host.
     it('lets ERDEN_FUTURE_FLAGS override the manifest either way', async () => {
         const forcedOff = capture(flagged(true), { ERDEN_FUTURE_FLAGS: 'nativeGate=false' });
         expect(await runCli(ARGV, forcedOff.runtime)).toBe(CLI_EXIT.success);
@@ -229,7 +231,7 @@ describe('erden check and futureFlags.nativeGate in the manifest', () => {
         const unrelated = capture(flagged(true), { ERDEN_FUTURE_FLAGS: 'laterFlag' });
         expect(await runCli(ARGV, unrelated.runtime)).toBe(CLI_EXIT.success);
         expect(unrelated.located).toHaveLength(1);
-    });
+    }, 20_000);
 
     it('still refuses an ERDEN_FUTURE_FLAGS value that is not a boolean', async () => {
         const captured = capture(flagged(true), { ERDEN_FUTURE_FLAGS: 'nativeGate=yes' });

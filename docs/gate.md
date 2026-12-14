@@ -28,11 +28,20 @@ emails and message).
   `ERDEN_REASONER_BIN` set to the cached reasoner).
 - `ci.yml` `distribution-linux-arm64` job, on this host's architecture: `test:distribution:clean`,
   `test:distribution:clean:pnpm`.
-- `cargo test --release --locked` for `reasoner` and `shacl`, in the pinned toolchains, optimized, because the engines' process tests have wall-clock limits that an unoptimized build overruns on this host, with a shared `CARGO_TARGET_DIR` below the
-  cache root. CI does not run these.
+- `cargo test --release --locked` for `reasoner`, `shacl`, `native-gate`, `native-query`, `native-cli` and
+  `native-package-format`, in the pinned toolchains, optimized, because the engines' process tests have wall-clock
+  limits that an unoptimized build overruns on this host, with a shared `CARGO_TARGET_DIR` below the cache root. CI's
+  `native` job runs the four native crates; it does not run the engines'.
+- The CLI differential (`bench/cli/diff.mjs --no-hand-off`) over the `query`, `check`, `check-report`, `check-text`,
+  `init` and `lint` areas: the native front and the native gate are installed from the shared target directory
+  (`cargo install`) into `native-cli/target/release/erden` and `native-gate/target/release/erden-gate`, where a
+  checkout's builds are (the front finds the engines from its own path, the Node.js CLI of `build:runtime` finds the
+  gate there). A case marked native fails if the front tries to start the Node.js CLI. CI does not run it.
 - `reasoner-build.yml` and `shacl-build.yml` (they run on pull requests that touch the engines): the determinism request
   sets answered by the glibc and the musl binaries of this host's architecture and compared, the W3C SHACL suite and the
   Core cross-check.
+
+The gate prints every step's time at the end (`gate: step times:`).
 
 ## Excluded, and why
 

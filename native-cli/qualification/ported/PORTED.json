@@ -1,0 +1,81 @@
+{
+    "comment": "Third-party code that Erden's Rust crates port, translate or closely follow, with the upstream license each port carries. One entry per upstream release, keyed `<npm or crate name>@<version>`: `project`, `repository`, `tag`, `commit` (the full commit the tag points to, which `commitSource` says how it was found), `license` (an SPDX expression the native front's license policy, native-cli/qualification/license-policy.json, allows for code), `copyright`, `licenseFiles` (each kept beside this file in `<key>/<name>`, taken byte for byte from `url`, the raw file at `commit`, with its `sha256`), `aliases` (optional: other names of this upstream, such as its project name, that count as a mention of it like the package name does; a mention is matched case-insensitively wherever no letter, digit, `.`, `_` or `-` comes before it and no letter, digit, `_` or `-` comes after it), `files` (every Rust file with code from it), `references` (Rust files that name it without code from it, each with why) and `description` (what was ported). `mentions` lists, per npm package, the Rust files whose comments give it at an exact version without code from it, each with why. generate-notices.mjs puts each entry whose files belong to a crate linked into a front in that front's THIRD-PARTY-NOTICES.md and licenses/, and scripts/test/front.test.mjs fails when a Rust comment names an upstream in a file the entry does not list, uses port wording for a source no entry names, or gives a third-party package at an exact version that neither an entry nor `mentions` covers. See native-cli/qualification/ported.mjs for every check.",
+    "schemaVersion": 1,
+    "entries": {
+        "n3@2.1.1": {
+            "project": "N3.js",
+            "repository": "https://github.com/rdfjs/N3.js",
+            "tag": "v2.1.1",
+            "commit": "a2aefb9c207b1bc024effa7a7a18dca3b8df51c7",
+            "commitSource": "tag v2.1.1, and the gitHead of n3@2.1.1 on the npm registry",
+            "license": "MIT",
+            "copyright": "Copyright ©2012–present Ruben Verborgh",
+            "licenseFiles": {
+                "LICENSE.md": {
+                    "url": "https://raw.githubusercontent.com/rdfjs/N3.js/a2aefb9c207b1bc024effa7a7a18dca3b8df51c7/LICENSE.md",
+                    "sha256": "70e26495341839bb3702ba9ce0b4ba401236a045d182cc2ca4465382aa192b5b"
+                }
+            },
+            "aliases": ["N3.js"],
+            "files": [
+                "native-gate/src/turtle.rs",
+                "native-query/src/dataset/term.rs",
+                "native-query/src/dataset/turtle.rs"
+            ],
+            "references": {
+                "native-gate/src/gate.rs": "Says when the gate parses shapes so that its blank-node labels are those of n3's process-wide counter; the counter itself is in turtle.rs.",
+                "native-query/src/dataset/formats.rs": "Reads RDF/XML and JSON-LD with the linked Oxigraph crates and maps terms as Erden's own `convertTerm` (packages/ontology/src/source-formats/parse.ts) does, naming where n3's DataFactory lower-cases a language tag and reads a direction back; it calls no n3 code and translates none.",
+                "native-query/src/dataset/project.rs": "Names N3, the Notation3 format, among the source extensions it refuses; not the n3 package."
+            },
+            "description": "The Turtle lexer and parser of src/N3Lexer.js and src/N3Parser.js: token rules, `_parseLiteral`, `_unescape`, `_unescapedIri`, the prefixed-name (PN_PREFIX) and blank-node patterns, statement order, list-node allocation (`_readListItem`) and blank-node counter, `_setBase`, `_resolveIRI`, `_resolveRelativeIRI` and `_removeDotSegments` (in native-gate, and again in native-query's dataset reader, where `_removeDotSegments` is a literal port); and, in native-query's term.rs, the term rendering and string escaping of src/N3Writer.js."
+        },
+        "rdf-canonize@5.0.0": {
+            "project": "rdf-canonize",
+            "repository": "https://github.com/digitalbazaar/rdf-canonize",
+            "tag": "v5.0.0",
+            "commit": "9502eee92d87e8685d96b9d325477d767c86fb83",
+            "commitSource": "the commit annotated tag v5.0.0 points to, and the gitHead of rdf-canonize@5.0.0 on the npm registry",
+            "license": "BSD-3-Clause",
+            "copyright": "Copyright (c) 2016-2021, Digital Bazaar, Inc.",
+            "licenseFiles": {
+                "LICENSE": {
+                    "url": "https://raw.githubusercontent.com/digitalbazaar/rdf-canonize/9502eee92d87e8685d96b9d325477d767c86fb83/LICENSE",
+                    "sha256": "ce809f30d8416b87c46a5affa6e5f8cdad868df31045986ea510bed856b397aa"
+                }
+            },
+            "files": ["native-gate/src/turtle.rs"],
+            "references": {},
+            "description": "The canonical N-Quads serialization of lib/NQuads.js (`_stringLiteralEscape`'s escape map and the UTF-16 order of the sorted lines) and the first-degree blank-node hash of lib/RDFC10Sync.js, for the graph digests."
+        },
+        "semver@7.8.5": {
+            "project": "node-semver",
+            "repository": "https://github.com/npm/node-semver",
+            "tag": "v7.8.5",
+            "commit": "6e05b7637396ac66522cff8731f07cfe0ef49a29",
+            "commitSource": "tag v7.8.5, and the gitHead of semver@7.8.5 on the npm registry",
+            "license": "ISC",
+            "copyright": "Copyright (c) Isaac Z. Schlueter and Contributors",
+            "licenseFiles": {
+                "LICENSE": {
+                    "url": "https://raw.githubusercontent.com/npm/node-semver/6e05b7637396ac66522cff8731f07cfe0ef49a29/LICENSE",
+                    "sha256": "4ec3d4c66cd87f5c8d8ad911b10f99bf27cb00cdfcff82621956e379186b016b"
+                }
+            },
+            "aliases": ["node-semver"],
+            "files": ["native-package-format/src/semver.rs"],
+            "references": {
+                "native-package-format/src/lib.rs": "Lists semver.rs among the crate's modules.",
+                "native-package-format/src/version_order.rs": "Calls semver.rs and says where node-semver's `compare` throws."
+            },
+            "description": "`valid`, `parse`, `compare`, `validRange` and `satisfies`: the regular expressions of internal/re.js, the version parsing and comparison of classes/semver.js, and the range parsing and matching of classes/range.js and classes/comparator.js."
+        }
+    },
+    "mentions": {
+        "oxigraph": {
+            "native-gate/src/gate.rs": "Says the competency question is parsed with spargebra as the check's oxigraph npm package builds it; spargebra is a linked crate with its own notice.",
+            "native-query/src/dataset/formats.rs": "Says sources are parsed with Oxigraph's parser as the npm oxigraph@0.5.9 build runs it; the oxigraph crate and its parsers are linked, with their own crate notices.",
+            "native-query/src/engine.rs": "Says which calls of the npm oxigraph@0.5.9 build (js/src/store.rs) the engine matches by calling the linked oxigraph crate's API the same way; no code is taken from the binding.",
+            "native-query/src/lib.rs": "Says the query engine is the Oxigraph 0.5.9 the Node.js CLI pins; the oxigraph crate is linked, with its own crate notice."
+        }
+    }
+}

@@ -1,0 +1,12 @@
+{
+    "results": [
+        {
+            "outcome": "complete",
+            "text": "{\"head\":{\"vars\":[\"o\",\"p\",\"s\"]},\"results\":{\"bindings\":[{\"o\":{\"type\":\"uri\",\"value\":\"https://example.invalid/o\"},\"p\":{\"type\":\"uri\",\"value\":\"https://example.invalid/p\"},\"s\":{\"type\":\"uri\",\"value\":\"https://example.invalid/s\"}}]}}"
+        },
+        {
+            "outcome": "complete",
+            "text": "{\"head\":{\"vars\":[]},\"results\":{\"bindings\":[{}]}}"
+        }
+    ]
+}

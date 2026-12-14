@@ -1,3 +1,9 @@
+// Ported code. The Turtle lexer and parser below are a port of N3.js 2.1.1 (the `n3` package,
+// https://github.com/rdfjs/N3.js, src/N3Lexer.js and src/N3Parser.js), Copyright (c) 2012-present
+// Ruben Verborgh, under the MIT License. The canonical N-Quads literal escaping and line order follow
+// rdf-canonize 5.0.0 (https://github.com/digitalbazaar/rdf-canonize, lib/NQuads.js), Copyright (c)
+// 2016-2021 Digital Bazaar, Inc., under the BSD 3-Clause License. Both license texts are in
+// native-cli/qualification/ported/ (PORTED.json) and in the native front's third-party notices.
 //! A Turtle reader that gives the statements n3 2.1.1 gives, in n3's order, or refuses.
 //!
 //! The lexer follows n3's token rules for Turtle (not N3): unescaped IRIs, prefixed names with

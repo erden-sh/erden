@@ -1,6 +1,7 @@
 //! `JSON.parse` as V8 does it, for the generated manifest: strict ECMA-404 syntax, strings as UTF-16 (so an escaped
 //! unpaired surrogate survives, as it does in JavaScript), numbers as doubles, the last duplicate key winning, and no
 //! nesting limit. The parse is iterative and the values live in an arena, so deep nesting cannot overflow the stack.
+//! Written from ECMA-404 and ECMA-262's `JSON.parse`, not ported from V8: no V8 code is in this file.
 
 pub type NodeId = usize;
 

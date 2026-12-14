@@ -1,0 +1,1 @@
+SELECT ?o (STR(?o) AS ?str) (LANG(?o) AS ?lang) (DATATYPE(?o) AS ?dt) WHERE { ?s ?p ?o FILTER(isLiteral(?o)) } ORDER BY ?o STR(?o) LANG(?o) STR(DATATYPE(?o))

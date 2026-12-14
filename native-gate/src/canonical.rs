@@ -1,12 +1,40 @@
-//! Canonical JSON matching `JSON.stringify` of objects whose keys are sorted by UTF-16 code units.
-//! The check report and the reasoner input digest both use that encoding.
+//! Canonical JSON: objects' keys sorted by UTF-16 code units, written compactly.
+//!
+//! Two encodings share that sort. [`canonical`] writes the keys in it, as the engines' serde_json does (the reasoner
+//! input digest, the closure's ids and digests, and this gate's stored state). [`canonical_js`] writes what
+//! `JSON.stringify` of objects built from the sorted keys writes (the check report: `canonicalize` in
+//! packages/contracts/src/check/report.ts), where JavaScript property order puts the keys that are array indices
+//! first, in ascending numeric order. The two differ only for an object with such a key.
+//!
+//! So the gate holds its documents as serde_json `Value`s, whose maps forget insertion order: every document it
+//! writes for the Node.js CLI's readers sorts its keys first, as the TypeScript does, and the other JSON it writes
+//! (recovery.rs `error_document`, closure.rs ids) is spelled out key by key in the TypeScript's order.
 
 use serde_json::{Map, Number, Value};
 
 pub fn canonical(value: &Value) -> String {
     let mut out = String::new();
-    write_canonical(&mut out, value);
+    write_canonical::<false>(&mut out, value);
     out
+}
+
+/// `JSON.stringify` of `value` with every object rebuilt from its keys in UTF-16 order, as the check report is.
+pub fn canonical_js(value: &Value) -> String {
+    let mut out = String::new();
+    write_canonical::<true>(&mut out, value);
+    out
+}
+
+/// Whether `key` is an array index, which JavaScript orders before an object's other keys: the canonical decimal
+/// text (no sign, no leading zero, no fraction) of an integer from 0 to 2^32 - 2.
+pub fn is_array_index(key: &str) -> bool {
+    let canonical = !key.is_empty()
+        && key.bytes().all(|byte| byte.is_ascii_digit())
+        && (key == "0" || !key.starts_with('0'));
+    canonical
+        && key
+            .parse::<u64>()
+            .is_ok_and(|index| index < u64::from(u32::MAX))
 }
 
 /// SHA-256 of the canonical JSON document plus its trailing LF, as `sha256:<hex>`.
@@ -26,7 +54,7 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
-fn write_canonical(out: &mut String, value: &Value) {
+fn write_canonical<const JS: bool>(out: &mut String, value: &Value) {
     match value {
         Value::Null => out.push_str("null"),
         Value::Bool(true) => out.push_str("true"),
@@ -39,17 +67,27 @@ fn write_canonical(out: &mut String, value: &Value) {
                 if index > 0 {
                     out.push(',');
                 }
-                write_canonical(out, item);
+                write_canonical::<JS>(out, item);
             }
             out.push(']');
         }
-        Value::Object(map) => write_object(out, map),
+        Value::Object(map) => write_object::<JS>(out, map),
     }
 }
 
-fn write_object(out: &mut String, map: &Map<String, Value>) {
+fn write_object<const JS: bool>(out: &mut String, map: &Map<String, Value>) {
     let mut keys: Vec<&String> = map.keys().collect();
     keys.sort_by(|left, right| cmp_utf16(left, right));
+    if JS && keys.iter().any(|key| is_array_index(key)) {
+        // Stable: the other keys stay in UTF-16 order after the indices.
+        keys.sort_by_key(|key| {
+            if is_array_index(key) {
+                key.parse::<u32>().unwrap_or_default()
+            } else {
+                u32::MAX
+            }
+        });
+    }
     out.push('{');
     for (index, key) in keys.iter().enumerate() {
         if index > 0 {
@@ -57,7 +95,7 @@ fn write_object(out: &mut String, map: &Map<String, Value>) {
         }
         push_string(out, key);
         out.push(':');
-        write_canonical(out, &map[*key]);
+        write_canonical::<JS>(out, &map[*key]);
     }
     out.push('}');
 }
@@ -144,7 +182,7 @@ pub fn cmp_utf16(left: &str, right: &str) -> std::cmp::Ordering {
 
 #[cfg(test)]
 mod tests {
-    use super::{canonical, push_string};
+    use super::{canonical, canonical_js, is_array_index, push_string};
 
     /// The run-copying escape gives the bytes of the per-character form for every character.
     #[test]
@@ -195,5 +233,46 @@ mod tests {
         let value: serde_json::Value = serde_json::from_str(text.trim_end()).expect("json");
         let encoded = format!("{}\n", canonical(&value));
         assert_eq!(encoded.as_bytes(), bytes.as_slice());
+    }
+
+    #[test]
+    fn array_indices_at_their_boundaries() {
+        for key in ["0", "1", "10", "4294967294"] {
+            assert!(is_array_index(key), "{key}");
+        }
+        for key in [
+            "",
+            "01",
+            "00",
+            "4294967295",
+            "4294967296",
+            "-1",
+            "1.0",
+            "+1",
+            " 1",
+            "1e3",
+        ] {
+            assert!(!is_array_index(key), "{key}");
+        }
+    }
+
+    /// `JSON.stringify(canonicalize(value))` of report.ts in Node.js, against the plain sorted encoding.
+    #[test]
+    fn report_objects_follow_javascript_property_order() {
+        let value: serde_json::Value = serde_json::from_str(
+            r#"{"b":1,"10":2,"9":3,"4294967295":4,"4294967294":5,"01":6,"-1":7,"1.0":8,"0":9,"x":[{"2":0,"1":0}]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            canonical_js(&value),
+            r#"{"0":9,"9":3,"10":2,"4294967294":5,"-1":7,"01":6,"1.0":8,"4294967295":4,"b":1,"x":[{"1":0,"2":0}]}"#
+        );
+        assert_eq!(
+            canonical(&value),
+            r#"{"-1":7,"0":9,"01":6,"1.0":8,"10":2,"4294967294":5,"4294967295":4,"9":3,"b":1,"x":[{"1":0,"2":0}]}"#
+        );
+        let plain =
+            serde_json::json!({"outcome": "passed", "stages": {"a": [1, {"z": null, "y": true}]}});
+        assert_eq!(canonical_js(&plain), canonical(&plain));
     }
 }

@@ -1,0 +1,19 @@
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+SELECT * WHERE {
+  VALUES (?text ?n) { ("Hello, Wörld 😀" -2.5) }
+  BIND(CONCAT(?text, "!") AS ?concat) BIND(UCASE(?text) AS ?upper) BIND(LCASE(?text) AS ?lower)
+  BIND(STRLEN(?text) AS ?length) BIND(SUBSTR(?text, 8, 5) AS ?sub) BIND(REPLACE(?text, "l+", "L", "i") AS ?replaced)
+  BIND(ENCODE_FOR_URI(?text) AS ?encoded) BIND(MD5(?text) AS ?md5) BIND(SHA1(?text) AS ?sha1)
+  BIND(SHA256(?text) AS ?sha256) BIND(SHA384(?text) AS ?sha384) BIND(SHA512(?text) AS ?sha512)
+  BIND(ABS(?n) AS ?abs) BIND(CEIL(?n) AS ?ceil) BIND(FLOOR(?n) AS ?floor) BIND(ROUND(?n) AS ?round)
+  BIND(1/3 AS ?third) BIND(2.5 * 4 AS ?product) BIND(xsd:double("1e-7") AS ?double) BIND(xsd:float("0.1") AS ?float)
+  BIND(STR(?n / 7) AS ?ratio) BIND(xsd:double(?n) / 3 AS ?doubleRatio) BIND(1e300 * 1e10 AS ?inf)
+  BIND(STRDT("2024-02-29T12:30:00+05:30", xsd:dateTime) AS ?dateTime) BIND(YEAR(?dateTime) AS ?year)
+  BIND(TZ(?dateTime) AS ?tz) BIND(TIMEZONE(?dateTime) AS ?timezone)
+  BIND(STRLANG("bonjour", "FR") AS ?lang) BIND(LANGMATCHES(LANG(?lang), "fr") AS ?matches)
+  BIND(IRI(CONCAT("https://example.invalid/", "x y")) AS ?iri) BIND(IF(?n < 0, "negative", "positive") AS ?sign)
+  BIND(COALESCE(?missing, "fallback") AS ?coalesced) BIND(CONTAINS(?text, "Wö") AS ?contains)
+  BIND(STRBEFORE(?text, ",") AS ?before) BIND(STRAFTER(?text, ", ") AS ?after) BIND(REGEX(?text, "^h", "i") AS ?regex)
+  BIND(xsd:integer("0042") AS ?integer) BIND(xsd:decimal("1.50") AS ?decimal) BIND(xsd:boolean("1") AS ?boolean)
+  BIND(xsd:string(3.0e0) AS ?doubleString) BIND(isNumeric(?n) AS ?numeric)
+}

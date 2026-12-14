@@ -1,0 +1,1244 @@
+{
+    "cases": [
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?p (COUNT(*) AS ?n) WHERE { ?s ?p ?o } GROUP BY ?p\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "text": "{\"head\":{\"vars\":[\"p\",\"n\"]},\"results\":{\"bindings\":[{\"p\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#of\"},\"n\":{\"type\":\"literal\",\"value\":\"5000\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}},{\"p\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#index\"},\"n\":{\"type\":\"literal\",\"value\":\"5000\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}},{\"p\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#order\"},\"n\":{\"type\":\"literal\",\"value\":\"5\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}},{\"p\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#item\"},\"n\":{\"type\":\"literal\",\"value\":\"5000\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}},{\"p\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#half\"},\"n\":{\"type\":\"literal\",\"value\":\"5000\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}}]}}"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?p (COUNT(*) AS ?n) WHERE { ?s ?p ?o } GROUP BY ?p\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "text": "p,n\r\nhttps://example.invalid/erden/query-corpus/blanks#of,5000\r\nhttps://example.invalid/erden/query-corpus/blanks#index,5000\r\nhttps://example.invalid/erden/query-corpus/blanks#order,5\r\nhttps://example.invalid/erden/query-corpus/blanks#item,5000\r\nhttps://example.invalid/erden/query-corpus/blanks#half,5000\r\n"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?c (COUNT(?s) AS ?n) WHERE { ?s a ?c } GROUP BY ?c\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "text": "{\"head\":{\"vars\":[\"c\",\"n\"]},\"results\":{\"bindings\":[]}}"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?c (COUNT(?s) AS ?n) WHERE { ?s a ?c } GROUP BY ?c\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "text": "c,n\r\n"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?s (COUNT(*) AS ?n) WHERE { ?s ?p ?o } GROUP BY ?s\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "2972e228766f5a79460547075316a0d9efdfc6966e6c8373603cd6a58b1bc4ad"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?s (COUNT(*) AS ?n) WHERE { ?s ?p ?o } GROUP BY ?s\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "fe0c2fd4669b78834d1fbd22758cce0d2c860e6da41df9a2b6ff33cc1ab1e462"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?s ?p (COUNT(?o) AS ?n) WHERE { ?s ?p ?o } GROUP BY ?s ?p\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "4e8d264877929257ce41a632fc4f6ab5f41e5ce9c61416d1a3768f7099ec1761"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?s ?p (COUNT(?o) AS ?n) WHERE { ?s ?p ?o } GROUP BY ?s ?p\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "02e997976c27d17e24652e208ce657ba72bcc648cf5a738a41228c9be84e112a"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?o (COUNT(*) AS ?n) WHERE { ?s ?p ?o } GROUP BY ?o HAVING (COUNT(*) > 1)\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "9c80768002e002a872802e1005a60e486e9894285c9bad6acf2bcf61b238f632"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?o (COUNT(*) AS ?n) WHERE { ?s ?p ?o } GROUP BY ?o HAVING (COUNT(*) > 1)\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "fdc98edd43ba93b6871e6d377a251d40b2d1dd44b224dd6f90697265633a0da2"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?p (COUNT(DISTINCT ?s) AS ?n) (MIN(STR(?o)) AS ?least) WHERE { ?s ?p ?o } GROUP BY ?p\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "text": "{\"head\":{\"vars\":[\"p\",\"n\",\"least\"]},\"results\":{\"bindings\":[{\"p\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#of\"},\"n\":{\"type\":\"literal\",\"value\":\"5000\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"},\"least\":{\"type\":\"literal\",\"value\":\"0\"}},{\"p\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#index\"},\"n\":{\"type\":\"literal\",\"value\":\"5000\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"},\"least\":{\"type\":\"literal\",\"value\":\"0\"}},{\"p\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#order\"},\"n\":{\"type\":\"literal\",\"value\":\"5\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"},\"least\":{\"type\":\"literal\",\"value\":\"astral (U+1F600)\"}},{\"p\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#item\"},\"n\":{\"type\":\"literal\",\"value\":\"1\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}},{\"p\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#half\"},\"n\":{\"type\":\"literal\",\"value\":\"5000\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}}]}}"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?p (COUNT(DISTINCT ?s) AS ?n) (MIN(STR(?o)) AS ?least) WHERE { ?s ?p ?o } GROUP BY ?p\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "text": "p,n,least\r\nhttps://example.invalid/erden/query-corpus/blanks#of,5000,0\r\nhttps://example.invalid/erden/query-corpus/blanks#index,5000,0\r\nhttps://example.invalid/erden/query-corpus/blanks#order,5,astral (U+1F600)\r\nhttps://example.invalid/erden/query-corpus/blanks#item,1,\r\nhttps://example.invalid/erden/query-corpus/blanks#half,5000,\r\n"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?k (COUNT(*) AS ?n) WHERE { ?s ?p ?o BIND(isLiteral(?o) AS ?k) } GROUP BY ?k\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "text": "{\"head\":{\"vars\":[\"k\",\"n\"]},\"results\":{\"bindings\":[{\"k\":{\"type\":\"literal\",\"value\":\"false\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#boolean\"},\"n\":{\"type\":\"literal\",\"value\":\"10000\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}},{\"k\":{\"type\":\"literal\",\"value\":\"true\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#boolean\"},\"n\":{\"type\":\"literal\",\"value\":\"10005\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}}]}}"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?k (COUNT(*) AS ?n) WHERE { ?s ?p ?o BIND(isLiteral(?o) AS ?k) } GROUP BY ?k\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "text": "k,n\r\nfalse,10000\r\ntrue,10005\r\n"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?dt (COUNT(*) AS ?n) WHERE { ?s ?p ?o FILTER(isLiteral(?o)) BIND(DATATYPE(?o) AS ?dt) } GROUP BY ?dt\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "text": "{\"head\":{\"vars\":[\"dt\",\"n\"]},\"results\":{\"bindings\":[{\"dt\":{\"type\":\"uri\",\"value\":\"http://www.w3.org/2001/XMLSchema#string\"},\"n\":{\"type\":\"literal\",\"value\":\"5\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}},{\"dt\":{\"type\":\"uri\",\"value\":\"http://www.w3.org/2001/XMLSchema#integer\"},\"n\":{\"type\":\"literal\",\"value\":\"10000\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}}]}}"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?dt (COUNT(*) AS ?n) WHERE { ?s ?p ?o FILTER(isLiteral(?o)) BIND(DATATYPE(?o) AS ?dt) } GROUP BY ?dt\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "text": "dt,n\r\nhttp://www.w3.org/2001/XMLSchema#string,5\r\nhttp://www.w3.org/2001/XMLSchema#integer,10000\r\n"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?lang (COUNT(*) AS ?n) WHERE { ?s ?p ?o BIND(LANG(?o) AS ?lang) } GROUP BY ?lang\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "text": "{\"head\":{\"vars\":[\"lang\",\"n\"]},\"results\":{\"bindings\":[{\"n\":{\"type\":\"literal\",\"value\":\"10000\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}},{\"lang\":{\"type\":\"literal\",\"value\":\"\"},\"n\":{\"type\":\"literal\",\"value\":\"10005\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}}]}}"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?lang (COUNT(*) AS ?n) WHERE { ?s ?p ?o BIND(LANG(?o) AS ?lang) } GROUP BY ?lang\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "text": "lang,n\r\n,10000\r\n,10005\r\n"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?g (COUNT(*) AS ?n) WHERE { GRAPH ?g { ?s ?p ?o } } GROUP BY ?g\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "text": "{\"head\":{\"vars\":[\"g\",\"n\"]},\"results\":{\"bindings\":[{\"g\":{\"type\":\"uri\",\"value\":\"urn:erden:source:root:ontology:0000\"},\"n\":{\"type\":\"literal\",\"value\":\"20005\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}},{\"g\":{\"type\":\"uri\",\"value\":\"urn:erden:release-query:v1:graph:declared\"},\"n\":{\"type\":\"literal\",\"value\":\"20005\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}}]}}"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?g (COUNT(*) AS ?n) WHERE { GRAPH ?g { ?s ?p ?o } } GROUP BY ?g\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "text": "g,n\r\nurn:erden:source:root:ontology:0000,20005\r\nurn:erden:release-query:v1:graph:declared,20005\r\n"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { { SELECT ?p (COUNT(*) AS ?n) WHERE { ?s ?p ?o } GROUP BY ?p } ?x ?p ?y }\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "7d7191b2de337d0d9f6beeecc2af55ff2ac1863ebc30c55ca368b66d231ff4a3"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { { SELECT ?p (COUNT(*) AS ?n) WHERE { ?s ?p ?o } GROUP BY ?p } ?x ?p ?y }\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "1cb50739fb7beeb99fd04962015dd05b28f637b22d2f9593d48e0267e07735b3"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?n (COUNT(*) AS ?m) WHERE { { SELECT ?s (COUNT(*) AS ?n) WHERE { ?s ?p ?o } GROUP BY ?s } } GROUP BY ?n\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "text": "{\"head\":{\"vars\":[\"n\",\"m\"]},\"results\":{\"bindings\":[{\"n\":{\"type\":\"literal\",\"value\":\"2\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"},\"m\":{\"type\":\"literal\",\"value\":\"5000\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}},{\"n\":{\"type\":\"literal\",\"value\":\"1\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"},\"m\":{\"type\":\"literal\",\"value\":\"5004\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}},{\"n\":{\"type\":\"literal\",\"value\":\"5001\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"},\"m\":{\"type\":\"literal\",\"value\":\"1\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}}]}}"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?n (COUNT(*) AS ?m) WHERE { { SELECT ?s (COUNT(*) AS ?n) WHERE { ?s ?p ?o } GROUP BY ?s } } GROUP BY ?n\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "text": "n,m\r\n2,5000\r\n1,5004\r\n5001,1\r\n"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?s (GROUP_CONCAT(STR(?p); SEPARATOR=\"|\") AS ?all) WHERE { ?s ?p ?o } GROUP BY ?s\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "9df74fd0ec3c3867ea187136bc6a06bf89cfe06d8fe0d124cf47263c8e7ee2ca"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?s (GROUP_CONCAT(STR(?p); SEPARATOR=\"|\") AS ?all) WHERE { ?s ?p ?o } GROUP BY ?s\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "bcae3f887bb6814813743609a6098654e96293a0f6d8b94b6455540856c9d1f5"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT (COUNT(*) AS ?n) WHERE { ?s ?p ?o }\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "text": "{\"head\":{\"vars\":[\"n\"]},\"results\":{\"bindings\":[{\"n\":{\"type\":\"literal\",\"value\":\"20005\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}}]}}"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT (COUNT(*) AS ?n) WHERE { ?s ?p ?o }\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "text": "n\r\n20005\r\n"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT DISTINCT ?p WHERE { ?s ?p ?o }\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "text": "{\"head\":{\"vars\":[\"p\"]},\"results\":{\"bindings\":[{\"p\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#order\"}},{\"p\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#item\"}},{\"p\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#of\"}},{\"p\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#index\"}},{\"p\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#half\"}}]}}"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT DISTINCT ?p WHERE { ?s ?p ?o }\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "text": "p\r\nhttps://example.invalid/erden/query-corpus/blanks#order\r\nhttps://example.invalid/erden/query-corpus/blanks#item\r\nhttps://example.invalid/erden/query-corpus/blanks#of\r\nhttps://example.invalid/erden/query-corpus/blanks#index\r\nhttps://example.invalid/erden/query-corpus/blanks#half\r\n"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT DISTINCT ?s WHERE { ?s ?p ?o }\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "13eca576c989aabaf21fb257b4e00118dfe1ca894932cf984b302fde68738431"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT DISTINCT ?s WHERE { ?s ?p ?o }\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "3c25d107d7dc8943409d04d266819b3f3711e3086875657351390e67c1e4a855"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT DISTINCT ?o WHERE { ?s ?p ?o }\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "9957b9197693fd7420f5e7b4d577ca356de6c11022f031ae56fd0ac32e203ef0"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT DISTINCT ?o WHERE { ?s ?p ?o }\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "448da5346f21139f48a45ae7420b331ef0fc4d91e5b6a083888530fcd4b4866c"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT DISTINCT ?c WHERE { ?s a ?c }\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "text": "{\"head\":{\"vars\":[\"c\"]},\"results\":{\"bindings\":[]}}"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT DISTINCT ?c WHERE { ?s a ?c }\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "text": "c\r\n"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT REDUCED ?p WHERE { ?s ?p ?o }\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "text": "{\"head\":{\"vars\":[\"p\"]},\"results\":{\"bindings\":[{\"p\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#order\"}},{\"p\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#item\"}},{\"p\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#of\"}},{\"p\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#index\"}},{\"p\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#half\"}}]}}"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT REDUCED ?p WHERE { ?s ?p ?o }\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "text": "p\r\nhttps://example.invalid/erden/query-corpus/blanks#order\r\nhttps://example.invalid/erden/query-corpus/blanks#item\r\nhttps://example.invalid/erden/query-corpus/blanks#of\r\nhttps://example.invalid/erden/query-corpus/blanks#index\r\nhttps://example.invalid/erden/query-corpus/blanks#half\r\n"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT DISTINCT ?s ?c WHERE { ?s a ?c OPTIONAL { ?s ?p ?o } }\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "text": "{\"head\":{\"vars\":[\"s\",\"c\"]},\"results\":{\"bindings\":[]}}"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT DISTINCT ?s ?c WHERE { ?s a ?c OPTIONAL { ?s ?p ?o } }\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "text": "s,c\r\n"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { { ?s a ?c } UNION { ?s ?p ?o FILTER(isLiteral(?o)) } }\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "55ce7183930fad789c34357ed6f3be10ef30bb3b589c56cec1eb1bc7bed8c54a"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { { ?s a ?c } UNION { ?s ?p ?o FILTER(isLiteral(?o)) } }\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "6c1ca3474617ba1198c8e136c2f049ba5285c3a73ccd309cbe72371bb81c50b3"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?x WHERE { { ?x a ?c } UNION { ?y ?p ?x } }\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "1ebf95a8b1d53339ed7b1fbd044becdd5d0b53bf7cf4627b586dc00766431e58"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?x WHERE { { ?x a ?c } UNION { ?y ?p ?x } }\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "c186455dee4a4f6479a7338f00bc887cb3fdd4572cb86f6bd55b4e7dbc5f8f63"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT DISTINCT ?x WHERE { { ?x ?p ?y } UNION { ?y ?p ?x } }\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "ad529f73a44f57a3017fc7819cfd68cc5fad557482014cb94209cd8ec5bb2b7a"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT DISTINCT ?x WHERE { { ?x ?p ?y } UNION { ?y ?p ?x } }\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "0146a58fa6c7f1f7fa04a4f99fc4de5ce43a41ab5dd99d52d771a62dc09c2e1a"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { ?s a ?c OPTIONAL { ?s ?p ?o FILTER(isLiteral(?o)) } }\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "text": "{\"head\":{\"vars\":[\"c\",\"o\",\"p\",\"s\"]},\"results\":{\"bindings\":[]}}"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { ?s a ?c OPTIONAL { ?s ?p ?o FILTER(isLiteral(?o)) } }\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "text": "c,o,p,s\r\n"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { ?s ?p ?o OPTIONAL { ?o a ?c } }\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "6b8e3d09eb96e4943491d7d1976004c46f938209dd174453e9c42b9a0ec2d4d0"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { ?s ?p ?o OPTIONAL { ?o a ?c } }\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "937957206e2f120a5ee620dd38a73d88bd151f7f8dc81d3932b6b83f3a9f00fc"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { ?s ?p ?o OPTIONAL { ?o ?q ?r } }\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "0396c8d915a47de49cd55e9bc4f1dcb2b4d7070673b6740a073ed88154703ee8"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { ?s ?p ?o OPTIONAL { ?o ?q ?r } }\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "90de11080e19ba712514d4b690b9078a6d040e733103ebbb60c9bd3f94ea8889"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { ?s ?p ?o MINUS { ?s a ?c } }\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "6e7a04a4bf6ecce6d5a150e3e9c3c330365fbfa1f34373c0cab2aa3c2e11ddf9"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { ?s ?p ?o MINUS { ?s a ?c } }\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "78ee6a8c668bc47eefc2196072d07da9fae11848b2a13a1ef9384d2ff047fade"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { ?s ?p ?o FILTER EXISTS { ?o ?q ?r } }\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "778129c63fa2354227647a048e2eb0aa3fe20e33493d7d8026d4cfc344fce569"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { ?s ?p ?o FILTER EXISTS { ?o ?q ?r } }\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "c1559c6afa5f9628ed13183ecbe8ed06a6c30e9396c3501920e499ff2683a786"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { ?s ?p ?o . ?o ?q ?r }\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "1f86bad3e3355f37c8485f0b9c17652fe9286476b2a92144ce8b9c0a991604da"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { ?s ?p ?o . ?o ?q ?r }\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "d6c42cf1e5832a54e2532bd20e92b00ecc283314c74eaabb70357b2d1a40fd5c"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { ?s rdfs:subClassOf+ ?o }\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "text": "{\"head\":{\"vars\":[\"o\",\"s\"]},\"results\":{\"bindings\":[]}}"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { ?s rdfs:subClassOf+ ?o }\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "text": "o,s\r\n"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { ?s rdfs:subClassOf* ?o }\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "39aa12a9305294a57cb746b1f1b8c45bbc160ea08ea0650f4686afd840f6ae90"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { ?s rdfs:subClassOf* ?o }\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "265206ff2ee081343f7b8a2c7f2dac01b9b1af2408cfa02efb7204d9ff572635"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { ?s rdf:type/rdfs:subClassOf* ?c }\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "text": "{\"head\":{\"vars\":[\"c\",\"s\"]},\"results\":{\"bindings\":[]}}"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { ?s rdf:type/rdfs:subClassOf* ?c }\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "text": "c,s\r\n"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { ?s (!rdf:type)+ ?o }\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "a3110db7c4415efb5b4c26e5612edc008fbcd70f1c0f718e617dc825d2a37fc6"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { ?s (!rdf:type)+ ?o }\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "7a3b2f83686ba603f885f28ca4e0fd3da68b02fcdb58167180df61a0d9200536"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { ?s (!rdf:type)* ?o }\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "3e2d885918de876abbd0cda33aaf6fefa7cc40a4b89d9b2ceb5f2422329b991c"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { ?s (!rdf:type)* ?o }\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "6d83fed8f55ccbb6d1351490c64c588e6789c9f8c3ebe7b50c41c4c4e7f30aef"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT DISTINCT ?o WHERE { ?s (^rdf:type|rdf:type)+ ?o }\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "text": "{\"head\":{\"vars\":[\"o\"]},\"results\":{\"bindings\":[]}}"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT DISTINCT ?o WHERE { ?s (^rdf:type|rdf:type)+ ?o }\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "text": "o\r\n"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { GRAPH ?g { ?s ?p ?o } }\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "74bb2e0b177c5371df888f074da1e6f70a884ec9d80f64ba1726757de8b1fe48"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { GRAPH ?g { ?s ?p ?o } }\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "39dd728b6d0e76ae0780bdab5261c7762b46ffe011568fead3f6ca555366d0e1"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nCONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }\n",
+            "format": "ntriples",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "1d8d7da15812a8147f5c6def18bfe144d25a4819fcc880795d6e0ca55030bae0"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nCONSTRUCT { ?p <https://example.invalid/count> ?n } WHERE { SELECT ?p (COUNT(*) AS ?n) WHERE { ?s ?p ?o } GROUP BY ?p }\n",
+            "format": "ntriples",
+            "result": {
+                "outcome": "complete",
+                "text": "<https://example.invalid/erden/query-corpus/blanks#of> <https://example.invalid/count> \"5000\"^^<http://www.w3.org/2001/XMLSchema#integer> .\n<https://example.invalid/erden/query-corpus/blanks#index> <https://example.invalid/count> \"5000\"^^<http://www.w3.org/2001/XMLSchema#integer> .\n<https://example.invalid/erden/query-corpus/blanks#order> <https://example.invalid/count> \"5\"^^<http://www.w3.org/2001/XMLSchema#integer> .\n<https://example.invalid/erden/query-corpus/blanks#item> <https://example.invalid/count> \"5000\"^^<http://www.w3.org/2001/XMLSchema#integer> .\n<https://example.invalid/erden/query-corpus/blanks#half> <https://example.invalid/count> \"5000\"^^<http://www.w3.org/2001/XMLSchema#integer> .\n"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nDESCRIBE ?s WHERE { ?s a ?c }\n",
+            "format": "ntriples",
+            "result": {
+                "outcome": "complete",
+                "text": ""
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?o (COUNT(*) AS ?n) WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#half> ?o } GROUP BY ?o\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "a85f906667c60563d010f97dfd9057e7bea4114ef97e671425c38be382c16812"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?o (COUNT(*) AS ?n) WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#half> ?o } GROUP BY ?o\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "e69054f405289be6aaeb156c4f5dfd2058be6b5e0d8a725d5d932309cac76b16"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?s (GROUP_CONCAT(STR(?o); SEPARATOR=\"|\") AS ?all) (SAMPLE(?o) AS ?one) WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#half> ?o } GROUP BY ?s\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "01bf6fbface56b19e40821bca8c6445925dc3b88391f1b90aa5c440b648ef2a3"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?s (GROUP_CONCAT(STR(?o); SEPARATOR=\"|\") AS ?all) (SAMPLE(?o) AS ?one) WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#half> ?o } GROUP BY ?s\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "0e9a72045b76158554bac34d9750c5a8652304a0213c5f1381101d3526ee1b84"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT DISTINCT ?s WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#half> ?o }\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "0f0e2b6c64486b760500473b630fd5418caacb6052220bde03aac5468f6dad3b"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT DISTINCT ?s WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#half> ?o }\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "86500674c115281515c18ab6d387a33df0f0035ca2027a9917a9ba8015bc57af"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#half> ?o OPTIONAL { ?o ?x ?y } }\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "0e2776948481a126e9f3c1f71f9532cb01ecbf9f9742bf476fb680127f8f451f"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#half> ?o OPTIONAL { ?o ?x ?y } }\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "82fbf68fe8266b816bb4518919b379fcba0f9638fcd629f609e32e6dbc565bd8"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#half>+ ?o }\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "b1ad1dad8d5ddc95231df5bedb72748e7320f8c10215186147ce4a65523f84ce"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#half>+ ?o }\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "c2019d70754c5dca91bbf3b35d576a8c4f4cdaca60b9e6d074d8b6037ca815ae"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#half>* ?o }\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "0544febd04af1dd18f7b9a510bb2e4914e52142ac1425f2df387a41f17b98e15"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#half>* ?o }\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "7bc72ef569628cc34d58680a20903f9ee5ee7da3e8627ab342b817b62feaafef"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { { ?s <https://example.invalid/erden/query-corpus/blanks#half> ?o } UNION { ?s <https://example.invalid/erden/query-corpus/blanks#index> ?o } }\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "3d72544748047f12089f5c8be3410f92f7cc845cd16911d4b04eb905afa03f39"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { { ?s <https://example.invalid/erden/query-corpus/blanks#half> ?o } UNION { ?s <https://example.invalid/erden/query-corpus/blanks#index> ?o } }\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "b3190243aab13ef15ede5fbccf18b11e90feb285d66a6d4882ba00f7360d1223"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?s (COUNT(?o) AS ?n) WHERE { { ?s <https://example.invalid/erden/query-corpus/blanks#half> ?o } UNION { ?s <https://example.invalid/erden/query-corpus/blanks#index> ?o } } GROUP BY ?s\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "53814e460ede5a247eee0ca9f8d53ef4259d9fcca41a06cde30a921fea320b67"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?s (COUNT(?o) AS ?n) WHERE { { ?s <https://example.invalid/erden/query-corpus/blanks#half> ?o } UNION { ?s <https://example.invalid/erden/query-corpus/blanks#index> ?o } } GROUP BY ?s\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "caf5b3658a77e70d474ad62dc60fb178f44fbc8c09cfb2d7e57b07afe12ccec8"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?o (COUNT(*) AS ?n) WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#index> ?o } GROUP BY ?o\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "5dbfacc857a6c32736957e0200f7726925b3192569c3830e0c2367d2ff42506f"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?o (COUNT(*) AS ?n) WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#index> ?o } GROUP BY ?o\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "5a620c36ac1bf236e8d2bf34906d845c3f9fb106871df0c4d74bb9d4df236564"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?s (GROUP_CONCAT(STR(?o); SEPARATOR=\"|\") AS ?all) (SAMPLE(?o) AS ?one) WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#index> ?o } GROUP BY ?s\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "b3331ce94825fbeb6975718658299461590f8da948cfc72ea395d4927753bdbb"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?s (GROUP_CONCAT(STR(?o); SEPARATOR=\"|\") AS ?all) (SAMPLE(?o) AS ?one) WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#index> ?o } GROUP BY ?s\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "41e1eb6b4df655ff382e519d7b3f3c2f5d0dfd98f5a5a0aeac0d0fa20ede4263"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT DISTINCT ?s WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#index> ?o }\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "0f0e2b6c64486b760500473b630fd5418caacb6052220bde03aac5468f6dad3b"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT DISTINCT ?s WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#index> ?o }\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "86500674c115281515c18ab6d387a33df0f0035ca2027a9917a9ba8015bc57af"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#index> ?o OPTIONAL { ?o ?x ?y } }\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "bef1ff051ea7538cf2dddc5b66ca3cc4b6c6b691e882c5c6761e0597b47afa4f"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#index> ?o OPTIONAL { ?o ?x ?y } }\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "d5265f8f3202438cd39267074b51dd0ed39169bc71bea4675bbeeb81630cc7a2"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#index>+ ?o }\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "bdf11e12239524ec935cb98bebb1c17509c5b72c0359076bc185ae08d95c1926"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#index>+ ?o }\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "64622e3a50f49485fc237790bc91149374efb47a4d47c72690d93f0d098029c7"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#index>* ?o }\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "92a8a04ad339368e68d2095d42339f8f7f5895f62fbf33b8238bf4ae208ba8ce"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#index>* ?o }\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "fc2dc5740225ba03b3f9346d1f20c756345c54e2e928448f7f9d62516bc640e6"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { { ?s <https://example.invalid/erden/query-corpus/blanks#index> ?o } UNION { ?s <https://example.invalid/erden/query-corpus/blanks#item> ?o } }\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "541f9da321fcc2ee41e2b33a4793952b986323c521f62d6c55d2ca2b57f76278"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { { ?s <https://example.invalid/erden/query-corpus/blanks#index> ?o } UNION { ?s <https://example.invalid/erden/query-corpus/blanks#item> ?o } }\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "46921d901efcbe6eaf9bbb52ff0de48ecdb9ca73d215e4571e6bb9d29c838016"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?s (COUNT(?o) AS ?n) WHERE { { ?s <https://example.invalid/erden/query-corpus/blanks#index> ?o } UNION { ?s <https://example.invalid/erden/query-corpus/blanks#item> ?o } } GROUP BY ?s\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "a17a1ede0c720c1baca3aed9e07bfeea8dd13d75c6e17ac0aabe0d6ed9fb0e92"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?s (COUNT(?o) AS ?n) WHERE { { ?s <https://example.invalid/erden/query-corpus/blanks#index> ?o } UNION { ?s <https://example.invalid/erden/query-corpus/blanks#item> ?o } } GROUP BY ?s\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "8e2a761869eb8786fe3dc01f445a155c1e1f4c8c30ed1c7af20e5865a08daac4"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?o (COUNT(*) AS ?n) WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#item> ?o } GROUP BY ?o\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "7af461073e3e188a0ed6107e21cefeae4d25ca17e187d80dd1a4bac232f6c8a3"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?o (COUNT(*) AS ?n) WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#item> ?o } GROUP BY ?o\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "447eaf14157def7a66c3ec6f1b0c677ea1c191b4ac26aeaf08e301f3d2b44877"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?s (GROUP_CONCAT(STR(?o); SEPARATOR=\"|\") AS ?all) (SAMPLE(?o) AS ?one) WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#item> ?o } GROUP BY ?s\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "text": "{\"head\":{\"vars\":[\"s\",\"all\",\"one\"]},\"results\":{\"bindings\":[{\"s\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#hub\"},\"one\":{\"type\":\"bnode\",\"value\":\"bbd02f62ffb6f86176c7a9f8509e66a0\"}}]}}"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?s (GROUP_CONCAT(STR(?o); SEPARATOR=\"|\") AS ?all) (SAMPLE(?o) AS ?one) WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#item> ?o } GROUP BY ?s\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "text": "s,all,one\r\nhttps://example.invalid/erden/query-corpus/blanks#hub,,_:bbd02f62ffb6f86176c7a9f8509e66a0\r\n"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT DISTINCT ?s WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#item> ?o }\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "text": "{\"head\":{\"vars\":[\"s\"]},\"results\":{\"bindings\":[{\"s\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#hub\"}}]}}"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT DISTINCT ?s WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#item> ?o }\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "text": "s\r\nhttps://example.invalid/erden/query-corpus/blanks#hub\r\n"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#item> ?o OPTIONAL { ?o ?x ?y } }\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "298b19c4627cd0f55c2eb81769e332f1f7da5bc470c93e3c53c8924176284b8c"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#item> ?o OPTIONAL { ?o ?x ?y } }\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "6686f1e51a02a5bdd0755b3581452fc6d788b05cefe03e3ab849168f1fc4a5b8"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#item>+ ?o }\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "a5159e3f3e3fe485c8e10644e006732fb38551176d68c2386e20002135048e3b"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#item>+ ?o }\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "24f3ee688a410e654d1ca8e549e107b0fd6557a6f42c9402d04df671314a3f97"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#item>* ?o }\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "9589076c5a9d10aac10737f2fa4487dc7941c83e74f8f2cb34f919d19b12448e"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#item>* ?o }\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "87d0a1387d9bacaa4c633ed3a7b145cc821857e51bb091d8f8298dc6b1a147b5"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { { ?s <https://example.invalid/erden/query-corpus/blanks#item> ?o } UNION { ?s <https://example.invalid/erden/query-corpus/blanks#of> ?o } }\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "6480e8741dcaeac605d7954ef328cae00c4f74302706d7caa378421cc4df8f2c"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { { ?s <https://example.invalid/erden/query-corpus/blanks#item> ?o } UNION { ?s <https://example.invalid/erden/query-corpus/blanks#of> ?o } }\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "19211d425bb8d47ad98774f9dfb98c23f6085c3e9b4fec75ef86da873e4fd1e2"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?s (COUNT(?o) AS ?n) WHERE { { ?s <https://example.invalid/erden/query-corpus/blanks#item> ?o } UNION { ?s <https://example.invalid/erden/query-corpus/blanks#of> ?o } } GROUP BY ?s\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "95085259fd145dd550890035977aacf6cfa00fe364be61541f24fca1a7f6430a"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?s (COUNT(?o) AS ?n) WHERE { { ?s <https://example.invalid/erden/query-corpus/blanks#item> ?o } UNION { ?s <https://example.invalid/erden/query-corpus/blanks#of> ?o } } GROUP BY ?s\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "9e13800527b364c63f32bc3304c5fd4409e89ba59c3d0a20442ed0a86f2366a7"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?o (COUNT(*) AS ?n) WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#of> ?o } GROUP BY ?o\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "5dbfacc857a6c32736957e0200f7726925b3192569c3830e0c2367d2ff42506f"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?o (COUNT(*) AS ?n) WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#of> ?o } GROUP BY ?o\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "5a620c36ac1bf236e8d2bf34906d845c3f9fb106871df0c4d74bb9d4df236564"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?s (GROUP_CONCAT(STR(?o); SEPARATOR=\"|\") AS ?all) (SAMPLE(?o) AS ?one) WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#of> ?o } GROUP BY ?s\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "1cdcbd951557faadb2bbc16445fe1a39877f98d638cb11326f814bed9bcd7662"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?s (GROUP_CONCAT(STR(?o); SEPARATOR=\"|\") AS ?all) (SAMPLE(?o) AS ?one) WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#of> ?o } GROUP BY ?s\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "38dc4d51e5a06da1fd0d5a6b917a7dc759c31978df4f38b59a318a9b05b53ed1"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT DISTINCT ?s WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#of> ?o }\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "23787943592d5d13d405e2b2f9e0b1356825b631fb6ee7e984965222091c535d"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT DISTINCT ?s WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#of> ?o }\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "3925741f0f85387c9f96ce1e497874bb2c528b8e6ac6c05396dca0f64a85cbb8"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#of> ?o OPTIONAL { ?o ?x ?y } }\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "cc1aa765d3e75cc39d56516f49571ab6ec97898967f26328a7c0640883ff2bba"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#of> ?o OPTIONAL { ?o ?x ?y } }\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "856e67b8bbada413bf2ff416a21a5e780a50c1676621715e567177115ae55d81"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#of>+ ?o }\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "ae5388f56ec258016c0b5e91f33de2f23b88076dec8ecbc347aa759ae6c89bcc"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#of>+ ?o }\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "cc47f95e73bccc3c98a83c748f0c50bc27fa2c9c117b4d43ab4162a744105bfd"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#of>* ?o }\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "bc7704a06b07eadbf549ce007afd25855c62624edcf00fb3eaf56fabbe23f4ba"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#of>* ?o }\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "a810f05917fa623e3ca727f98c76707827c735e8cb5a50d78db061ea28f0f8db"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { { ?s <https://example.invalid/erden/query-corpus/blanks#of> ?o } UNION { ?s <https://example.invalid/erden/query-corpus/blanks#order> ?o } }\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "6116e4c92ae2dd8f4e8566fde83a807334845321dcfcbb015a51d96d2ff54723"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { { ?s <https://example.invalid/erden/query-corpus/blanks#of> ?o } UNION { ?s <https://example.invalid/erden/query-corpus/blanks#order> ?o } }\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "e48b10c2951db0f208af77be467c728ad06e2bc3a931144a47e2834939824a35"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?s (COUNT(?o) AS ?n) WHERE { { ?s <https://example.invalid/erden/query-corpus/blanks#of> ?o } UNION { ?s <https://example.invalid/erden/query-corpus/blanks#order> ?o } } GROUP BY ?s\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "2b12eed7178d600b0a3733590aed94feb8f003ff260d195cc77e0dcbde6ac401"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?s (COUNT(?o) AS ?n) WHERE { { ?s <https://example.invalid/erden/query-corpus/blanks#of> ?o } UNION { ?s <https://example.invalid/erden/query-corpus/blanks#order> ?o } } GROUP BY ?s\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "cfe8ee15c281e1d770d3c210866df23e7f9073538010d15b303d5598b45e51b0"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?o (COUNT(*) AS ?n) WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#order> ?o } GROUP BY ?o\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "text": "{\"head\":{\"vars\":[\"o\",\"n\"]},\"results\":{\"bindings\":[{\"o\":{\"type\":\"literal\",\"value\":\"deseret (U+10400)\"},\"n\":{\"type\":\"literal\",\"value\":\"1\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}},{\"o\":{\"type\":\"literal\",\"value\":\"hub\"},\"n\":{\"type\":\"literal\",\"value\":\"1\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}},{\"o\":{\"type\":\"literal\",\"value\":\"fullwidth tilde (U+FF5E)\"},\"n\":{\"type\":\"literal\",\"value\":\"1\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}},{\"o\":{\"type\":\"literal\",\"value\":\"astral (U+1F600)\"},\"n\":{\"type\":\"literal\",\"value\":\"1\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}},{\"o\":{\"type\":\"literal\",\"value\":\"ligature (U+FB01)\"},\"n\":{\"type\":\"literal\",\"value\":\"1\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}}]}}"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?o (COUNT(*) AS ?n) WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#order> ?o } GROUP BY ?o\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "text": "o,n\r\ndeseret (U+10400),1\r\nhub,1\r\nfullwidth tilde (U+FF5E),1\r\nastral (U+1F600),1\r\nligature (U+FB01),1\r\n"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?s (GROUP_CONCAT(STR(?o); SEPARATOR=\"|\") AS ?all) (SAMPLE(?o) AS ?one) WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#order> ?o } GROUP BY ?s\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "text": "{\"head\":{\"vars\":[\"s\",\"all\",\"one\"]},\"results\":{\"bindings\":[{\"s\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#𐐀\"},\"all\":{\"type\":\"literal\",\"value\":\"deseret (U+10400)\"},\"one\":{\"type\":\"literal\",\"value\":\"deseret (U+10400)\"}},{\"s\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#～\"},\"all\":{\"type\":\"literal\",\"value\":\"fullwidth tilde (U+FF5E)\"},\"one\":{\"type\":\"literal\",\"value\":\"fullwidth tilde (U+FF5E)\"}},{\"s\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#ﬁ\"},\"all\":{\"type\":\"literal\",\"value\":\"ligature (U+FB01)\"},\"one\":{\"type\":\"literal\",\"value\":\"ligature (U+FB01)\"}},{\"s\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#hub\"},\"all\":{\"type\":\"literal\",\"value\":\"hub\"},\"one\":{\"type\":\"literal\",\"value\":\"hub\"}},{\"s\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#😀\"},\"all\":{\"type\":\"literal\",\"value\":\"astral (U+1F600)\"},\"one\":{\"type\":\"literal\",\"value\":\"astral (U+1F600)\"}}]}}"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?s (GROUP_CONCAT(STR(?o); SEPARATOR=\"|\") AS ?all) (SAMPLE(?o) AS ?one) WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#order> ?o } GROUP BY ?s\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "text": "s,all,one\r\nhttps://example.invalid/erden/query-corpus/blanks#𐐀,deseret (U+10400),deseret (U+10400)\r\nhttps://example.invalid/erden/query-corpus/blanks#～,fullwidth tilde (U+FF5E),fullwidth tilde (U+FF5E)\r\nhttps://example.invalid/erden/query-corpus/blanks#ﬁ,ligature (U+FB01),ligature (U+FB01)\r\nhttps://example.invalid/erden/query-corpus/blanks#hub,hub,hub\r\nhttps://example.invalid/erden/query-corpus/blanks#😀,astral (U+1F600),astral (U+1F600)\r\n"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT DISTINCT ?s WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#order> ?o }\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "text": "{\"head\":{\"vars\":[\"s\"]},\"results\":{\"bindings\":[{\"s\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#hub\"}},{\"s\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#😀\"}},{\"s\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#𐐀\"}},{\"s\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#～\"}},{\"s\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#ﬁ\"}}]}}"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT DISTINCT ?s WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#order> ?o }\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "text": "s\r\nhttps://example.invalid/erden/query-corpus/blanks#hub\r\nhttps://example.invalid/erden/query-corpus/blanks#😀\r\nhttps://example.invalid/erden/query-corpus/blanks#𐐀\r\nhttps://example.invalid/erden/query-corpus/blanks#～\r\nhttps://example.invalid/erden/query-corpus/blanks#ﬁ\r\n"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#order> ?o OPTIONAL { ?o ?x ?y } }\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "text": "{\"head\":{\"vars\":[\"o\",\"s\",\"x\",\"y\"]},\"results\":{\"bindings\":[{\"o\":{\"type\":\"literal\",\"value\":\"hub\"},\"s\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#hub\"}},{\"o\":{\"type\":\"literal\",\"value\":\"astral (U+1F600)\"},\"s\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#😀\"}},{\"o\":{\"type\":\"literal\",\"value\":\"deseret (U+10400)\"},\"s\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#𐐀\"}},{\"o\":{\"type\":\"literal\",\"value\":\"fullwidth tilde (U+FF5E)\"},\"s\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#～\"}},{\"o\":{\"type\":\"literal\",\"value\":\"ligature (U+FB01)\"},\"s\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#ﬁ\"}}]}}"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#order> ?o OPTIONAL { ?o ?x ?y } }\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "text": "o,s,x,y\r\nhub,https://example.invalid/erden/query-corpus/blanks#hub,,\r\nastral (U+1F600),https://example.invalid/erden/query-corpus/blanks#😀,,\r\ndeseret (U+10400),https://example.invalid/erden/query-corpus/blanks#𐐀,,\r\nfullwidth tilde (U+FF5E),https://example.invalid/erden/query-corpus/blanks#～,,\r\nligature (U+FB01),https://example.invalid/erden/query-corpus/blanks#ﬁ,,\r\n"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#order>+ ?o }\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "text": "{\"head\":{\"vars\":[\"o\",\"s\"]},\"results\":{\"bindings\":[{\"o\":{\"type\":\"literal\",\"value\":\"astral (U+1F600)\"},\"s\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#😀\"}},{\"o\":{\"type\":\"literal\",\"value\":\"hub\"},\"s\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#hub\"}},{\"o\":{\"type\":\"literal\",\"value\":\"fullwidth tilde (U+FF5E)\"},\"s\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#～\"}},{\"o\":{\"type\":\"literal\",\"value\":\"ligature (U+FB01)\"},\"s\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#ﬁ\"}},{\"o\":{\"type\":\"literal\",\"value\":\"deseret (U+10400)\"},\"s\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#𐐀\"}}]}}"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#order>+ ?o }\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "text": "o,s\r\nastral (U+1F600),https://example.invalid/erden/query-corpus/blanks#😀\r\nhub,https://example.invalid/erden/query-corpus/blanks#hub\r\nfullwidth tilde (U+FF5E),https://example.invalid/erden/query-corpus/blanks#～\r\nligature (U+FB01),https://example.invalid/erden/query-corpus/blanks#ﬁ\r\ndeseret (U+10400),https://example.invalid/erden/query-corpus/blanks#𐐀\r\n"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#order>* ?o }\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "5d345b8fa4a27c30304ab5a856ddac56b8d49a32197c573f1dab671247c20fb3"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { ?s <https://example.invalid/erden/query-corpus/blanks#order>* ?o }\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "82840142c0aafa39765911e0f2180541c9eea033196e26170d6486f362c6dc01"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { { ?s <https://example.invalid/erden/query-corpus/blanks#order> ?o } UNION { ?s <https://example.invalid/erden/query-corpus/blanks#half> ?o } }\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "e4aac6a7041b863e23e6b289727526dcae31b4d75165766374de5a16c067dbef"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT * WHERE { { ?s <https://example.invalid/erden/query-corpus/blanks#order> ?o } UNION { ?s <https://example.invalid/erden/query-corpus/blanks#half> ?o } }\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "9490b127916acf780f426b1f5a60fb8dcc50c17bb11befd45b669bb4882e0805"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?s (COUNT(?o) AS ?n) WHERE { { ?s <https://example.invalid/erden/query-corpus/blanks#order> ?o } UNION { ?s <https://example.invalid/erden/query-corpus/blanks#half> ?o } } GROUP BY ?s\n",
+            "format": "json",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "66882b6b3df9013c7014dd51bf2e37cc7594c48d7c5dd6e3da5b79557fcffc17"
+            }
+        },
+        {
+            "query": "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\nPREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\nSELECT ?s (COUNT(?o) AS ?n) WHERE { { ?s <https://example.invalid/erden/query-corpus/blanks#order> ?o } UNION { ?s <https://example.invalid/erden/query-corpus/blanks#half> ?o } } GROUP BY ?s\n",
+            "format": "csv",
+            "result": {
+                "outcome": "complete",
+                "canonicalSha256": "6d933c122537ac9a5de550c392b94172ca7dd71f712de5ac9f4854f09c929593"
+            }
+        }
+    ]
+}

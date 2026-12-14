@@ -1,0 +1,1 @@
+SELECT ?s ?o FROM <urn:erden:source:root:ontology:0002:a-%C3%A9.ttl> WHERE { ?s ?p ?o } ORDER BY ?s ?o

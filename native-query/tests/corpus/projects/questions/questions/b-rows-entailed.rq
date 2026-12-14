@@ -1,0 +1,6 @@
+# @ask Which vehicles are there,
+#             counting the inferred ones?
+# @expect rows >= 3
+# @from requirements.md#vehicles
+PREFIX q: <https://example.invalid/erden/query-corpus/questions#>
+SELECT ?vehicle WHERE { ?vehicle a q:Vehicle }
