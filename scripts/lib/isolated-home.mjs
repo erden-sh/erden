@@ -12,7 +12,9 @@
 // links someone deliberately placed inside the shared toolchain and cache directories (CARGO_HOME, RUSTUP_HOME,
 // SCCACHE_DIR, the engine and front caches, a pnpm store) or inside directories those links lead to: whoever can plant
 // them already controls the build. Concurrent link swaps during a run are out of scope too. The gate's snapshot of the
-// Erden directories (scripts/gate.mjs) warns when they change during a run, whatever the cause.
+// Erden directories (scripts/gate.mjs) warns when they change during a run, whatever the cause. Node's own output
+// options (NODE_OUTPUT_OPTIONS) are refused in an isolated run's NODE_OPTIONS and command line, apart from Node's
+// defaults, rather than parsed: a test that needs one sets it for a child it starts.
 import {
     lstatSync,
     mkdirSync,
@@ -669,34 +671,70 @@ export function inheritedEnvironment(environment, { keep = [], platform = proces
 }
 
 /**
- * Throws when the options in `value` name an absolute path (a word, or after `=`) in the user's Erden directories.
- * Split on whitespace as Node splits them, quotes ignored: a quoted path with a space is checked by its first part,
- * which can only refuse more.
+ * Node's options that name where it writes (or that start writing where another such option points): an isolated run
+ * takes none of them from its environment or command line, whatever the value, as their values can be quoted,
+ * relative or split in ways a check would have to parse as Node does. A test that needs one sets it for its own child.
  */
-function checkOptionPaths(value, name, environment, platform) {
+const NODE_OUTPUT_OPTIONS = Object.freeze([
+    '--cpu-prof',
+    '--cpu-prof-dir',
+    '--cpu-prof-name',
+    '--diagnostic-dir',
+    '--heap-prof',
+    '--heap-prof-dir',
+    '--heap-prof-name',
+    '--heapsnapshot-near-heap-limit',
+    '--heapsnapshot-signal',
+    '--localstorage-file',
+    '--prof',
+    '--redirect-warnings',
+    '--report-dir',
+    '--report-directory',
+    '--report-filename',
+    '--report-on-fatalerror',
+    '--report-on-signal',
+    '--report-uncaught-exception',
+    '--trace-event-file-pattern',
+    '--write-snapshot-as-array-buffer',
+]);
+
+/**
+ * NODE_OUTPUT_OPTIONS at Node's own defaults, which node --test passes on to every test process: they write nothing
+ * (a limit of 0) or only below the working directory (the trace pattern, used only with tracing turned on).
+ */
+const NODE_OUTPUT_DEFAULTS = Object.freeze([
+    '--heapsnapshot-near-heap-limit=0',
+    '--trace-event-file-pattern=node_trace.${rotation}.log',
+]);
+
+/** Throws when `value` (NODE_OPTIONS, or one command-line argument) holds one of NODE_OUTPUT_OPTIONS. */
+function checkOutputOptions(value, name) {
     if (value === undefined || value === '') {
         return;
     }
-    const paths = platform === 'win32' ? win32 : posix;
     for (const word of value.split(/\s+/u)) {
-        const token = word.replace(/^["']|["']$/gu, '');
-        const candidate = token.includes('=') ? token.slice(token.indexOf('=') + 1) : token;
-        if (candidate !== '' && paths.isAbsolute(candidate)) {
-            assertOutsideErdenDirectories(candidate, name, environment, platform);
+        const option = word
+            .replace(/^["']+/u, '')
+            .split('=')[0]
+            .replaceAll('_', '-');
+        if (NODE_OUTPUT_OPTIONS.includes(option) && !NODE_OUTPUT_DEFAULTS.includes(word)) {
+            throw new Error(
+                `${name} holds ${option}, which an isolated run does not take: Node would write where it says`,
+            );
         }
     }
 }
 
 /**
- * What Node applied at startup and cannot be undone by changing the environment afterward: the report directory and
- * options (NODE_OPTIONS, command-line flags) and the coverage directory. Each path they name must be outside the
- * user's Erden directories; the report settings are then turned off for this process.
+ * What Node applied at startup and cannot be undone by changing the environment afterward: its output options
+ * (NODE_OPTIONS, command-line flags) are refused, the coverage and report directories must be outside the user's
+ * Erden directories, and the report settings are turned off for this process.
  */
 export function checkStartupOptions(environment = process.env, platform = process.platform) {
     const paths = platform === 'win32' ? win32 : posix;
-    checkOptionPaths(environment.NODE_OPTIONS, 'NODE_OPTIONS', environment, platform);
+    checkOutputOptions(environment.NODE_OPTIONS, 'NODE_OPTIONS');
     for (const argument of process.execArgv) {
-        checkOptionPaths(argument, 'the Node command line', environment, platform);
+        checkOutputOptions(argument, 'the Node command line');
     }
     // Single locations, checked whole.
     for (const [name, value] of [

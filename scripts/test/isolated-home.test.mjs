@@ -833,7 +833,7 @@ test('an inherited isolated environment keeps only what a fresh one would, and t
         const isolated = { ...userDirectoriesUnder(base), ERDEN_ISOLATED_HOME: base, PATH: '/usr/bin', LANG: 'C' };
         const worker = workerEnvironment({
             ...isolated,
-            NODE_OPTIONS: '--report-on-signal --report-directory=/somewhere',
+            NODE_OPTIONS: '--max-old-space-size=4096',
             NODE_V8_COVERAGE: '/somewhere',
             GH_TOKEN: 'secret',
             CARGO_TARGET_DIR: join(base, 'target'),
@@ -876,19 +876,25 @@ test(
                 () => workerEnvironment({ ...isolated, NODE_V8_COVERAGE: join(realConfig, 'coverage') }),
                 /NODE_V8_COVERAGE .* leads into/u,
             );
-            assert.throws(
-                () =>
-                    checkStartupOptions(
-                        { NODE_OPTIONS: `--report-on-signal --report-directory=${realConfig}` },
-                        'linux',
-                    ),
-                /NODE_OPTIONS .* leads into/u,
-            );
+            // Node's output options are refused whatever their value: quoted, relative or a sibling.
+            for (const options of [
+                `--report-on-signal --report-directory=${realConfig}`,
+                `--diagnostic-dir="${realConfig}" --heapsnapshot-signal=SIGUSR2`,
+                '--diagnostic-dir=diag',
+                `--report-directory=${realConfig} backup`,
+            ]) {
+                assert.throws(
+                    () => checkStartupOptions({ NODE_OPTIONS: options }, 'linux'),
+                    /NODE_OPTIONS holds --(?:report-on-signal|diagnostic-dir|report-directory)/u,
+                    options,
+                );
+            }
+            checkStartupOptions({ NODE_OPTIONS: '--conditions=development --max-old-space-size=4096' }, 'linux');
             assert.throws(
                 () => checkStartupOptions({ NODE_V8_COVERAGE: realConfig }, 'linux'),
                 /NODE_V8_COVERAGE .* leads into/u,
             );
-            checkStartupOptions({ NODE_OPTIONS: `--report-directory=${base}` }, 'linux');
+            checkStartupOptions({}, 'linux');
             assert.equal(process.report.reportOnSignal, false);
         } finally {
             rmSync(base, { recursive: true, force: true });
