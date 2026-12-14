@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { test } from 'node:test';
 
 import {
@@ -153,7 +153,7 @@ function frontPathCrates() {
                 assert.notEqual(directory, root, `${crate} inherits from a workspace with no manifest`);
                 directory = dirname(directory);
             }
-            manifests.add(relative(root, join(directory, 'Cargo.toml')));
+            manifests.add(repositoryPath(join(directory, 'Cargo.toml')));
         }
         let dependencies = false;
         let table = false;
@@ -167,11 +167,16 @@ function frontPathCrates() {
             }
             const path = /(?:^|[{,]\s*)path\s*=\s*"([^"]+)"/u.exec(line);
             if (path !== null && (dependencies || table)) {
-                pending.push(relative(root, resolve(root, crate, path[1])));
+                pending.push(repositoryPath(resolve(root, crate, path[1])));
             }
         }
     }
     return { crates: [...crates].sort(), manifests: [...manifests].sort() };
+}
+
+/** `path` relative to the repository, with '/' separators as FRONT_EXPORT_PATHS has them, on Windows too. */
+function repositoryPath(path) {
+    return relative(root, path).split(sep).join('/');
 }
 
 function exported(path) {
