@@ -1261,14 +1261,31 @@ export function evaluate(inputs) {
                         );
                     }
                 }
-                // A file whose comment attributes third-party terms ships whole: its notice is the attribution.
-                for (const { file: name, expression } of attributed) {
+                // What a reviewed text attributes ships: a comment block's own text, once per distinct text, or a
+                // license-like file whole.
+                const attributedNotices = new Map();
+                for (const { file: name, expression, text } of attributed) {
                     const holding = [...files, ...others].find((file) => file.name === name);
-                    if (holding !== undefined && !set.digests.has(normalizedDigest(holding.bytes))) {
+                    const bytes = text === undefined ? holding?.bytes : Buffer.from(text, 'utf8');
+                    if (bytes === undefined) {
+                        continue;
+                    }
+                    const digest = normalizedDigest(bytes);
+                    const carried = attributedNotices.get(digest) ?? {
+                        block: text !== undefined,
+                        names: [],
+                        expressions: [],
+                    };
+                    carried.names.push(name);
+                    carried.expressions.push(expression);
+                    attributedNotices.set(digest, carried);
+                }
+                for (const [digest, { block, names, expressions }] of attributedNotices) {
+                    if (!set.digests.has(digest)) {
                         fail(
                             'notice-license-missing',
                             subject,
-                            `${notice.set} lacks ${name}, whose comment attributes ${expression} (sha256:${normalizedDigest(holding.bytes)})`,
+                            `${notice.set} lacks the ${block ? 'comment' : 'file'} of ${[...new Set(names)].join(', ')} that states ${[...new Set(expressions)].join(', ')} (sha256:${digest})`,
                         );
                     }
                 }

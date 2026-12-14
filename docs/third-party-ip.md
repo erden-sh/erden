@@ -214,8 +214,12 @@ Apache-2.0`) or none is explained and adds nothing. Any other text is attributed
   headers) or third-party terms (code adapted from another project, which a resolution records as the declared
   expression AND the added terms). Every license of what it states must be in the package's effective expression
   (`license-contradiction` otherwise); it is judged for the file's use and selects its licenses as an SPDX line does;
-  and the file itself is the attribution, so every notices set of the package must carry the whole file, by its
-  normalized SHA-256 (`notice-license-missing` otherwise). Where the block states no terms (polyval's BearSSL code),
+  and its text is the attribution: every notices set that ships the package must carry the comment block's own text
+  (comment markers included, LF line endings, a final newline: `attributedNoticeText`), once per distinct text, or
+  for a license-like file the whole file, by its SHA-256 (`notice-license-missing` otherwise). The front's notices
+  generator (native-cli/qualification/generate-notices.mjs) writes each such block of a linked crate to `licenses/`
+  and lists, under the crate, the files it covers; it reads them as the evaluator does, from the files the entries
+  locate. The engines' committed notices (erden-shacl, erden-reasoner) are written by their own generators. Where the block states no terms (polyval's BearSSL code),
   the entry cites the upstream license it stands on, its URL and SHA-256.
 - Not covered: a comment block with no notice marker is not read, nor are files of other kinds (a Markdown or text
   file `include_str!` compiles in), except for `SPDX-License-Identifier` lines, license title lines and template
@@ -277,6 +281,7 @@ the archive's report covers them. Erden publishes no container image.
 | a framework resolution turning a declared `MIT AND MPL-2.0` into `MIT OR MPL-2.0`                                                                                                         | `entry-basis`                               |
 | a source comment with an `SPDX-License-Identifier: MIT` line, then "Commercial use is prohibited."; a copyright line, then `SPDX-License-Identifier: MIT; commercial use is prohibited.`  | `license-unknown`                           |
 | a reviewed text without its `expression`                                                                                                                                                  | `entry-incomplete`                          |
+| a comment stating MIT alone in a crate declared `MIT OR Apache-2.0` (attributed), its text not in the notices; the same with its text in the notices                                      | `notice-license-missing`; none              |
 | a LICENSE-GPL beside a crate's MIT text, shipped in its notices                                                                                                                           | `license-banned`                            |
 | an `SPDX-License-Identifier: LicenseRef-Proprietary` line in a crate's source                                                                                                             | `license-unknown`                           |
 | a pointer to MIT in place of its terms, shipped in the notices                                                                                                                            | `license-text-missing`                      |

@@ -28,7 +28,7 @@ import {
 } from './evaluate.mjs';
 import { loadPolicy } from './licenses.mjs';
 import { crateSources, npmCachePath, npmTarballs, pinnedNodeExecutable, sha256 } from './sources.mjs';
-import { TEMPLATES } from './texts.mjs';
+import { TEMPLATES, attributedNoticeText, commentBlocks, completeLicenses, residual } from './texts.mjs';
 
 /** Runs the evaluator CLI twice, each in its own process, and refuses unless the two reports are the same bytes. */
 export function checkDeterminism({ source, tree, facts, npmCache = npmCachePath(source) }) {
@@ -967,6 +967,35 @@ export function mutationSuite({ source, tree, facts, npmCache = npmCachePath(sou
                 crates: withCrateFiles(mitOnly, (files) => files.set('src/spdx.rs', Buffer.from(text))),
                 depInfo: withCompiled(mitOnly, ['src/spdx.rs']),
             }),
+        })),
+        ...[
+            ['not in its notices', 'notice-license-missing', false],
+            ['its text (not the whole file) in its notices', null, true],
+        ].map(([where, rule, shipped]) => ({
+            name: `${crateId(mitOnly)} declared MIT OR Apache-2.0, a compiled source whose comment, a reviewed text, states MIT alone (one alternative: attributed), ${where}`,
+            rule,
+            changes: () => {
+                const source =
+                    '//! Example Lib is copyright its authors and available under an MIT license.\npub fn attributed() {}\n';
+                const [block] = commentBlocks('src/attributed.rs', source);
+                const entry = {
+                    sha256: residual(block.text, completeLicenses(block.text), undefined, { header: true }).sha256,
+                    locations: [`cargo:${crateId(mitOnly)} src/attributed.rs`],
+                    expression: 'MIT',
+                    meaning: 'none: a test entry',
+                    reviewed: '2026-12-14',
+                };
+                return {
+                    metadata: relicensed(crateId(mitOnly), 'MIT OR Apache-2.0'),
+                    policy: {
+                        ...policy,
+                        reviewedTexts: { ...policy.reviewedTexts, entries: [...policy.reviewedTexts.entries, entry] },
+                    },
+                    crates: withCrateFiles(mitOnly, (files) => files.set('src/attributed.rs', Buffer.from(source))),
+                    depInfo: withCompiled(mitOnly, ['src/attributed.rs']),
+                    ...(shipped ? withNotices(noticeSets(mitOnly), [attributedNoticeText(block.text)]) : {}),
+                };
+            },
         })),
         {
             name: `a reviewed text that does not say what it states (no expression)`,

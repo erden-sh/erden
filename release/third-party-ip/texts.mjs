@@ -680,6 +680,15 @@ export function groundedHolders(authors = [], reviewedHolders = []) {
 }
 
 /**
+ * The notice of an attributed comment block (licenseFileProblems `attributed`): the block's text as written, comment
+ * markers included, with LF line endings and a final newline. The notices generators write it, and the evaluator looks
+ * for its SHA-256, so both take it from here.
+ */
+export function attributedNoticeText(blockText) {
+    return `${String(blockText).replaceAll('\r\n', '\n')}\n`;
+}
+
+/**
  * Whether a line is an SPDX-License-Identifier line and nothing else: the tag, an expression that parses, and at most
  * the closer of a block comment or an HTML comment. Anything after the expression (`MIT; commercial use is prohibited.`) is text of
  * its own.
@@ -1095,7 +1104,8 @@ function hasNoticeMarker(body, policy) {
  *   notice files (`license-text-missing`).
  * - A comment block whose reviewed text has an `expression` attributes third-party terms: every license of it must be
  *   in `declared` (`license-contradiction`), it is judged for the file's use and selects its licenses as an SPDX line
- *   does, and the file is returned in `attributed`, `{ file, expression }`, whose notice the notices must carry.
+ *   does, and the file is returned in `attributed`, `{ file, expression, text }`: the notices must carry `text`
+ *   (attributedNoticeText, the block's own text), or for a license-like file (no `text`) the whole file.
  */
 export function licenseFileProblems({
     declared,
@@ -1136,7 +1146,7 @@ export function licenseFileProblems({
     // A reviewed text that states terms other than exactly the declared expression (one alternative of it, a part of
     // it, or third-party terms): every license of it must be in the declared expression, it is judged for the file's
     // use and selects its licenses as an SPDX line does, and the file is attributed: the notices must carry it.
-    function attribute(sha256, file, where) {
+    function attribute(sha256, file, where, block) {
         const stated = reviewedEntries.get(sha256)?.expression;
         if (
             stated === undefined ||
@@ -1162,8 +1172,14 @@ export function licenseFileProblems({
                     needed.set(license.split(' WITH ')[0], file.name);
                 }
             }
-            if (!attributed.some((each) => each.file === file.name && each.expression === stated)) {
-                attributed.push({ file: file.name, expression: stated });
+            // A comment block's notice is its own text (attributedNoticeText); a license-like file's, the whole file.
+            const record = {
+                file: file.name,
+                expression: stated,
+                ...(block === undefined ? {} : { text: attributedNoticeText(block.text) }),
+            };
+            if (!attributed.some((each) => JSON.stringify(each) === JSON.stringify(record))) {
+                attributed.push(record);
             }
         }
     }
@@ -1318,7 +1334,7 @@ export function licenseFileProblems({
                 }
                 const terms = completeLicenses(block.text);
                 const left = residual(block.text, terms, grounded, { header: true });
-                attribute(left.sha256, file, `${file.name} has a comment at line ${block.line} that`);
+                attribute(left.sha256, file, `${file.name} has a comment at line ${block.line} that`, block);
                 if (left.sha256 !== undefined && !reviewed.has(left.sha256)) {
                     problems.push({
                         rule: 'license-unknown',

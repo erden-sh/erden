@@ -33,6 +33,7 @@ import { failureSummary } from '../../release/third-party-ip/mutations.mjs';
 import { integrityOf, npmTarballs, pinnedNodeExecutable, tarballUrl } from '../../release/third-party-ip/sources.mjs';
 import {
     TEMPLATES,
+    attributedNoticeText,
     commentBlocks,
     completeLicenses,
     copyrightHolder,
@@ -1016,7 +1017,18 @@ test('a comment attributing third-party terms counts only as a reviewed text wit
             recorded.problems.map((problem) => problem.reason),
             problems,
         );
-        assert.deepEqual(recorded.attributed, [{ file: 'src/adapted.rs', expression }]);
+        // The notices carry the block's own text (comment markers, LF, a final newline), not the whole file.
+        assert.deepEqual(recorded.attributed, [
+            {
+                file: 'src/adapted.rs',
+                expression,
+                text: '//! Adapted in part from Example Lib.\n//! Example Lib is copyright its authors and available under an MIT license.\n',
+            },
+        ]);
+        assert.equal(
+            recorded.attributed[0].text,
+            attributedNoticeText(commentBlocks('src/adapted.rs', adapted)[0].text),
+        );
         assert.ok(recorded.justifying.has(expression));
     }
     // An expression the declaration does not include contradicts it (beside the MIT license file Apache-2.0 does not

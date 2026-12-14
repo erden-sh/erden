@@ -14,6 +14,10 @@
 // and what only they use), which are in the SBOM and the notices but not in the executable. Erden's own crates
 // (erden-front, erden-gate, erden-reasoner, erden-shacl) are covered by the archive's LICENSE and NOTICE.
 //
+// A comment block of a linked crate that a reviewed text attributes (release/third-party-ip/policy.json `reviewedTexts`:
+// it states other terms than exactly the crate's declared expression) is written to licenses/ by its own text, once per
+// distinct text, and listed under the crate with the files it covers.
+//
 // Third-party code ported into Erden's crates (ported/PORTED.json, checked by ported.mjs) is in the notices of every
 // set whose executable links a crate holding it: a "Ported code" section of THIRD-PARTY-NOTICES.md, each upstream's
 // license text in licenses/ beside the crates' ones, and a component of the SBOM.
@@ -31,8 +35,14 @@ import { basename, dirname, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { FRONT_TARGETS } from '../../release/build-front.mjs';
-import { loadPolicy, parseStrictJson, selectLicenses } from '../../release/third-party-ip/licenses.mjs';
-import { hasCompleteText } from '../../release/third-party-ip/texts.mjs';
+import {
+    entryFor,
+    judgeLicense,
+    loadPolicy,
+    parseStrictJson,
+    selectLicenses,
+} from '../../release/third-party-ip/licenses.mjs';
+import { hasCompleteText, licenseFileProblems } from '../../release/third-party-ip/texts.mjs';
 
 import { portedDigest, portedEntriesFor, portedLicenseSelection, portedProblems } from './ported.mjs';
 
@@ -320,8 +330,106 @@ function record({ item, linked }) {
         vendoredPath: item.vendoredPath ?? null,
         linked,
         files: files.map(({ originalName, path, bytes, sha256 }) => ({ originalName, path, bytes, sha256 })),
+        attributed: linked ? attributedComments(item) : [],
     };
 }
+
+// ---- Attributed comments (begin). Kept apart from the per-crate license files so that a change to those merges
+// cleanly with this one.
+
+/**
+ * The comment blocks of a linked crate that a reviewed text attributes (release/third-party-ip/policy.json
+ * `reviewedTexts`: a text that states other terms than exactly the crate's declared expression, or its resolution's),
+ * read as the evaluator reads them (licenseFileProblems `attributed`) from the files the entries locate in the crate.
+ * One record per distinct text, `{ sha256, bytes, expression, files }`, ordered by digest: the notices carry each
+ * text once and list the files it covers.
+ */
+function attributedComments(item) {
+    if (item.vendoredPath !== undefined) {
+        return [];
+    }
+    const component = `${item.name}@${item.version}`;
+    const paths = [
+        ...new Set(
+            (ipPolicy.reviewedTexts?.entries ?? []).flatMap((entry) =>
+                (entry.locations ?? [])
+                    .map((location) => /^(?:cargo:)?(\S+) (.+)$/u.exec(location))
+                    .filter((match) => match !== null && match[1] === component)
+                    .map((match) => match[2]),
+            ),
+        ),
+    ]
+        .filter((path) => !/^(?:kept|standard) /u.test(path) && existsSync(join(dirname(item.manifest_path), path)))
+        .sort();
+    if (paths.length === 0) {
+        return [];
+    }
+    // The crate's resolution, pinned to its Cargo.lock checksum (cargo metadata gives none), stands for its declaration.
+    const resolution = entryFor(ipPolicy, 'resolutions', {
+        ecosystem: 'cargo',
+        name: item.name,
+        version: item.version,
+        checksum: lockedChecksum(item.name, item.version),
+    });
+    const { attributed } = licenseFileProblems({
+        declared: resolution?.license ?? item.license,
+        selected: [],
+        files: paths.map((path) => ({
+            name: path,
+            bytes: readFileSync(join(dirname(item.manifest_path), path)),
+            own: false,
+            licenseLike: false,
+            use: 'incorporated',
+        })),
+        policy: ipPolicy,
+        ported: false,
+        judgeFile: (expression) => judgeLicense(expression, ipPolicy, { use: 'incorporated', hasText: () => true }),
+        authors: item.authors ?? [],
+    });
+    const texts = new Map();
+    for (const { file, expression, text } of attributed.filter((each) => each.text !== undefined)) {
+        const bytes = Buffer.from(text, 'utf8');
+        const digest = hash(bytes);
+        const record = texts.get(digest) ?? { sha256: digest, bytes, expression, files: [] };
+        record.files.push(file);
+        texts.set(digest, record);
+    }
+    return [...texts.values()]
+        .map((record) => ({ ...record, files: [...new Set(record.files)].sort() }))
+        .sort((left, right) => (left.sha256 < right.sha256 ? -1 : 1));
+}
+
+/** The checksum native-cli/Cargo.lock records for `name` at `version`, or undefined. */
+function lockedChecksum(name, version) {
+    for (const block of readFileSync(join(crate, 'Cargo.lock'), 'utf8').split('[[package]]').slice(1)) {
+        if (
+            /^name = "([^"]+)"$/mu.exec(block)?.[1] === name &&
+            /^version = "([^"]+)"$/mu.exec(block)?.[1] === version
+        ) {
+            return /^checksum = "([0-9a-f]+)"$/mu.exec(block)?.[1];
+        }
+    }
+    return undefined;
+}
+
+/** Writes each attributed comment of `entries` to `<directory>/licenses/<sha256>.txt`. */
+function writeAttributedComments(directory, entries) {
+    for (const entry of entries) {
+        for (const comment of entry.attributed) {
+            writeFileSync(join(directory, 'licenses', `${comment.sha256}.txt`), comment.bytes);
+        }
+    }
+}
+
+/** The lines under a crate's notice line that name its attributed comments and the files each covers. */
+function attributedCommentLines(entry) {
+    return entry.attributed.map(
+        (comment) =>
+            `    - the comment stating \`${comment.expression}\`: licenses/${comment.sha256}.txt (sha256:${comment.sha256}), in ${comment.files.map((file) => `\`${file}\``).join(', ')}`,
+    );
+}
+
+// ---- Attributed comments (end).
 
 function purl(entry) {
     const base = `pkg:cargo/${encodeURIComponent(entry.name)}@${encodeURIComponent(entry.version)}`;
@@ -346,6 +454,7 @@ function writeSet(set, entries, ported, targets, lock) {
             writeFileSync(join(directory, 'licenses', `${file.sha256}.txt`), file.bytes);
         }
     }
+    writeAttributedComments(directory, entries);
     const linked = entries.filter((entry) => entry.linked);
     const buildTime = entries.filter((entry) => !entry.linked);
     const lines = [
@@ -355,7 +464,7 @@ function writeSet(set, entries, ported, targets, lock) {
         '',
         '## Linked into the executable',
         '',
-        ...linked.flatMap((entry) => [noticeLine(entry), '']),
+        ...linked.flatMap((entry) => [noticeLine(entry), ...attributedCommentLines(entry), '']),
         '## Used only to build it',
         '',
         'Build scripts, procedural macros and the crates only they use. None of their code is in the executable.',

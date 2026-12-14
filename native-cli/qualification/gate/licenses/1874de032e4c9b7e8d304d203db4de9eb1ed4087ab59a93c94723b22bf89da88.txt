@@ -1,0 +1,19 @@
+//! VPCLMULQDQ optimized POLYVAL implementation using R/F Algorithm
+//! Adapted from the implementation in the Apache 2.0 + MIT-licensed HPCrypt library
+//! Copyright (c) 2024 HPCrypt Contributors
+//!
+//! Uses the R/F algorithm from "Efficient GHASH Implementation Using CLMUL":
+//! - 4 CLMULs per block for multiplication (R and F terms)
+//! - 1 CLMUL for reduction (Lemma 3)
+//! - 4-block aggregated processing with single reduction
+//!
+//! Key equations:
+//! - D = swap(H) ⊕ (H0 × P1)
+//! - R = M0×D1 ⊕ M1×H1
+//! - F = M0×D0 ⊕ M1×H0
+//! - Result = R ⊕ F1 ⊕ (x^64×F0) ⊕ (P1×F0)
+//!
+//! POLYVAL operates in GF(2^128) with polynomial x^128 + x^127 + x^126 + x^121 + 1
+//! Unlike GHASH, POLYVAL uses little-endian byte ordering (no byte swap needed).
+//!
+//! <https://eprint.iacr.org/2025/2171.pdf>
