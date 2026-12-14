@@ -726,7 +726,9 @@ export function evaluate(inputs) {
             files: list.length,
             sha256: sha256(Buffer.from(list.map((input) => `${input.path} ${input.sha256}\n`).join(''))),
         });
-        item.bundledFiles = list.map((input) => input.path);
+        // Only what contributes bytes to the bundle is incorporated: a module esbuild resolved and tree-shook away
+        // (bytesInOutput 0) is not. Facts without bytesInOutput count every input.
+        item.bundledFiles = list.filter((input) => input.bytesInOutput !== 0).map((input) => input.path);
     }
 
     // ---- Linked: the crates of each shipped Rust binary.
@@ -1243,7 +1245,7 @@ export function evaluate(inputs) {
                 // The text whose complete terms selected each license ships, wherever it is in the package.
                 const set = noticeSets.get(notice.set.split('/')[1]) ?? { digests: new Set() };
                 for (const [license, names] of justifying) {
-                    const holding = files.filter((file) => names.includes(file.name));
+                    const holding = [...files, ...others].filter((file) => names.includes(file.name));
                     if (holding.length > 0 && !holding.some((file) => set.digests.has(normalizedDigest(file.bytes)))) {
                         fail(
                             'notice-license-missing',

@@ -591,7 +591,7 @@ export function isCopyrightStatement(line, grounded = UNGROUNDED) {
         oneClause(words) &&
         namesOnly(words) &&
         !/[;:]\s|,(?!\s*[\p{Lu}0-9<])|[;!?:,]$/u.test(match[1]) &&
-        grounded.test(match[1].replace(/\.$/u, ''))
+        grounded.test(copyrightHolder(line) ?? '')
     );
 }
 
@@ -623,7 +623,7 @@ const COPYRIGHT_MARKS = /^\s*(?:(?:Copyright|COPYRIGHT|\([cC]\)|©)\s*)+/u;
 
 /**
  * The holder a copyright line names, or undefined when the line is not one: what follows the marks, the years and
- * "by", without "All rights reserved." or a final period. "Copyright (c) 2016 Example, Inc. All rights reserved." names
+ * "by", without "All rights reserved.", a final e-mail address in angle brackets, or a final period. "Copyright (c) 2016 Example, Inc. All rights reserved." names
  * "Example, Inc".
  */
 export function copyrightHolder(line) {
@@ -642,6 +642,7 @@ export function copyrightHolder(line) {
         .replace(/^[0-9]{4}(?:\s*(?:-+|–|,)\s*[0-9]{4})*,?\s*/u, '')
         .replace(/^by\s+/u, '')
         .replace(/[.,]?\s*All rights reserved\.?\s*$/iu, '')
+        .replace(/\s*<[^<>\s]+@[^<>\s]+>\s*$/u, '')
         .replace(/[\s.]+$/u, '')
         .trim();
 }
@@ -901,39 +902,72 @@ const SLASH_COMMENTS = /\.(?:rs|[cm]?[jt]sx?|c|h|cc|cpp|cxx|hh|hpp|hxx|css|scss|
 const HASH_COMMENTS = /\.(?:py|sh|bash|toml|ttl|ya?ml|rb|pl)$/iu;
 
 /**
- * The header comment of a source file, `{ text, doc }`, or undefined when it has none (or its kind of file is not
- * one SLASH_COMMENTS or HASH_COMMENTS names): everything before its first token that is not a comment, after a byte
- * order mark and a `#!` interpreter line (not Rust's `#![`), whitespace between comments included. `doc` when any of
- * it is a documentation comment (Rust's `//!`, `///`, `/*!` and `/**`; JSDoc's `/**`). A header without a letter or
- * digit is none.
+ * The comment blocks of a source file, each `{ text, line, doc }` (its 1-based first line): every run of comments of
+ * one kind (documentation or other) with only whitespace and no blank line between them, anywhere in the file, as
+ * written (comment markers included). Empty for a kind of file
+ * SLASH_COMMENTS or HASH_COMMENTS does not name. Strings are skipped (quotes, JavaScript's template literals, Rust's
+ * raw strings and character literals, not its lifetimes), so `"http://x"` is not a comment; a regular expression
+ * literal is not told apart from code. A `#!` interpreter line (not Rust's `#![`) is not a comment. `doc` for a block
+ * of documentation comments (Rust's `//!`, `///`, `/*!` and `/**`; JSDoc's `/**`).
  */
-export function headerComment(name, text) {
+export function commentBlocks(name, text) {
     const slash = SLASH_COMMENTS.test(name);
     const hash = HASH_COMMENTS.test(name);
     if (!slash && !hash) {
-        return undefined;
+        return [];
     }
     const rust = /\.rs$/iu.test(name);
+    const blocks = [];
+    let block;
     function lineEnd(at) {
         const end = text.indexOf('\n', at);
-        return end === -1 ? text.length : end + 1;
+        return end === -1 ? text.length : end;
     }
-    let start = text.startsWith('\uFEFF') ? 1 : 0;
-    if (text.startsWith('#!', start) && !text.startsWith('#![', start)) {
-        start = lineEnd(start);
-    }
-    let at = start;
-    let doc = false;
-    for (;;) {
-        while (at < text.length && /\s/u.test(text[at])) {
-            at += 1;
+    function add(from, to, doc) {
+        // A blank line, or a change between documentation and other comments, starts another block.
+        if (block !== undefined && (block.doc !== doc || /\n[^\S\n]*\r?\n/u.test(text.slice(block.to, from)))) {
+            close();
         }
-        if (slash && text.startsWith('//', at)) {
-            doc ||=
-                rust && (text.startsWith('//!', at) || (text.startsWith('///', at) && !text.startsWith('////', at)));
-            at = lineEnd(at);
+        if (block === undefined) {
+            block = { from, to, doc };
+        } else {
+            block.to = to;
+        }
+    }
+    let counted = 0;
+    let line = 1;
+    function close() {
+        if (block !== undefined) {
+            const body = text.slice(block.from, block.to);
+            if (/[\p{L}\p{N}]/u.test(body)) {
+                for (let index = text.indexOf('\n', counted); index !== -1 && index < block.from;) {
+                    line += 1;
+                    index = text.indexOf('\n', index + 1);
+                }
+                counted = block.from;
+                blocks.push({ text: body, line, doc: block.doc });
+            }
+            block = undefined;
+        }
+    }
+    let at = text.startsWith('﻿') ? 1 : 0;
+    if (text.startsWith('#!', at) && !text.startsWith('#![', at)) {
+        at = lineEnd(at);
+    }
+    while (at < text.length) {
+        const char = text[at];
+        if (/\s/u.test(char)) {
+            at += 1;
+        } else if (slash && text.startsWith('//', at)) {
+            const end = lineEnd(at);
+            add(
+                at,
+                end,
+                rust && (text.startsWith('//!', at) || (text.startsWith('///', at) && !text.startsWith('////', at))),
+            );
+            at = end;
         } else if (slash && text.startsWith('/*', at)) {
-            doc ||=
+            const doc =
                 (text.startsWith('/**', at) && !text.startsWith('/**/', at) && !text.startsWith('/***', at)) ||
                 (rust && text.startsWith('/*!', at));
             let depth = 0;
@@ -952,15 +986,63 @@ export function headerComment(name, text) {
                     index += 1;
                 }
             }
+            add(at, index, doc);
             at = index;
-        } else if (hash && text[at] === '#') {
-            at = lineEnd(at);
+        } else if (hash && char === '#' && !(rust && text.startsWith('#[', at))) {
+            const end = lineEnd(at);
+            add(at, end, false);
+            at = end;
         } else {
-            break;
+            close();
+            at = skipToken(text, at, rust);
         }
     }
-    const header = text.slice(start, at);
-    return /[\p{L}\p{N}]/u.test(header) ? { text: header, doc } : undefined;
+    close();
+    return blocks;
+}
+
+/** Where the token at `at` (not whitespace or a comment) ends: a string or character literal whole, else one character. */
+function skipToken(text, at, rust) {
+    const char = text[at];
+    if (rust) {
+        const raw = /^b?r(#*)"/u.exec(text.slice(at, at + 260));
+        if (raw !== null && (at === 0 || !/[\p{L}\p{N}_]/u.test(text[at - 1]))) {
+            const end = text.indexOf(`"${raw[1]}`, at + raw[0].length);
+            return end === -1 ? text.length : end + 1 + raw[1].length;
+        }
+        if (char === "'") {
+            const literal = /^'(?:\\u\{[0-9a-fA-F]+\}|\\x[0-9a-fA-F]{2}|\\.|[^\\'\n])'/u.exec(text.slice(at, at + 16));
+            // A character literal whole; a lifetime ('a) is one character.
+            return literal === null ? at + 1 : at + literal[0].length;
+        }
+    }
+    if (char === '"' || char === "'" || (!rust && char === '`')) {
+        let index = at + 1;
+        while (index < text.length && text[index] !== char) {
+            if (char !== '`' && text[index] === '\n') {
+                return index;
+            }
+            index += text[index] === '\\' ? 2 : 1;
+        }
+        return index + 1;
+    }
+    return at + 1;
+}
+
+/**
+ * Whether a comment block holds a notice marker, and so is license text to explain: a copyright line (`copyright` in
+ * any case, `©`, or `(c)` before a year or a capitalized word), an `SPDX-` tag, a license title line (licenseTitles), or a
+ * sentence of a license template (licenseSentences, complete terms included).
+ */
+function hasNoticeMarker(body, policy) {
+    if (/copyright|©|SPDX-[A-Za-z]+:/iu.test(body) || /\([cC]\)\s*(?:[0-9]{4}|\p{Lu}\p{Ll})/u.test(body)) {
+        return true;
+    }
+    if (licenseTitles(body, policy).length > 0) {
+        return true;
+    }
+    const { complete, partial } = licenseSentences(body);
+    return complete.length > 0 || partial.length > 0;
 }
 
 /**
@@ -1107,8 +1189,10 @@ export function licenseFileProblems({
                 judge(identifier, `${file.name} (a ${identifier} title)`, file.use);
             }
             // A license's text in a source file (a notice in a header comment) governs the file: complete terms are
-            // judged as the file's SPDX line would be, select what needs its terms in a license file, and must be
-            // covered by the declaration; a sentence of a template without its complete terms is refused.
+            // judged as the file's SPDX line would be, select what needs its terms in a license file, and, in a file
+            // the archive uses, must be covered by the declaration; a sentence of a template without its complete
+            // terms is refused there. A file the archive does not use (effect's unbundled modules) is judged by
+            // class only.
             const { complete: held, partial } = licenseSentences(text);
             for (const id of held.filter((each) => !isExceptionTemplate(each))) {
                 const verdict = judgeFile(id, file);
@@ -1125,7 +1209,7 @@ export function licenseFileProblems({
                         rule: verdict.rule,
                         reason: `${file.name} holds the complete ${id} terms: ${verdict.reasons.join('; ')}`,
                     });
-                } else if (!declaredLeaves.includes(id) && !declaredFamilies.has(family(id))) {
+                } else if (file.use !== 'unused' && !declaredLeaves.includes(id) && !declaredFamilies.has(family(id))) {
                     problems.push({
                         rule: 'license-contradiction',
                         reason: `${file.name} holds the complete ${id} terms, which ${String(declared)} does not cover`,
@@ -1155,23 +1239,25 @@ export function licenseFileProblems({
                             file.use,
                         );
                     }
-                } else {
+                } else if (file.use !== 'unused') {
                     problems.push({
                         rule: 'license-contradiction',
                         reason: `${file.name} holds a sentence of the ${names} text (${quoted}) without the complete terms, which ${String(declared)} does not cover`,
                     });
                 }
             }
-            // The header comment of an incorporated file (headerComment) is license text: explained to the word as a
-            // license file is, its SPDX-License-Identifier lines judged above.
-            const header = file.use === 'incorporated' ? headerComment(file.name, text) : undefined;
-            if (header !== undefined) {
-                const terms = completeLicenses(header.text);
-                const left = residual(header.text, terms, grounded, { header: true });
+            // A comment block of an incorporated file with a notice marker (hasNoticeMarker) is license text:
+            // explained to the word as a license file is, its SPDX-License-Identifier lines judged above.
+            for (const block of file.use === 'incorporated' ? commentBlocks(file.name, text) : []) {
+                if (!hasNoticeMarker(block.text, policy)) {
+                    continue;
+                }
+                const terms = completeLicenses(block.text);
+                const left = residual(block.text, terms, grounded, { header: true });
                 if (left.sha256 !== undefined && !reviewed.has(left.sha256)) {
                     problems.push({
                         rule: 'license-unknown',
-                        reason: `${file.name} has a header comment${header.doc ? ' (documentation comments)' : ''} no SPDX template${terms.length > 0 ? ` of ${terms.join(', ')}` : ''} explains, and it is not a reviewed text (sha256:${left.sha256} of it normalized): ${quoteLines(left.lines)}`,
+                        reason: `${file.name} has a comment with a notice at line ${block.line}${block.doc ? ' (documentation comments)' : ''} no SPDX template${terms.length > 0 ? ` of ${terms.join(', ')}` : ''} explains, and it is not a reviewed text (sha256:${left.sha256} of it normalized): ${quoteLines(left.lines)}`,
                     });
                 }
             }
@@ -1262,9 +1348,11 @@ export function licenseFileProblems({
             });
         }
     }
+    // The files whose complete terms justify each selected license: they must ship (justifying), wherever they are, a
+    // source file holding them included (libm's SunPro terms in src/math).
     const texts = files.filter(
         (file) =>
-            file.licenseLike &&
+            !file.licenseLike ||
             !NOTICE_LIKE.test(
                 file.name
                     .replace(/^(?:kept|standard) /u, '')
@@ -1272,10 +1360,13 @@ export function licenseFileProblems({
                     .at(-1),
             ),
     );
-    // The files whose complete terms justify each selected license: they must ship (justifying), wherever they are.
     const justifying = new Map();
     for (const [id, by] of needed) {
-        const holding = texts.filter((file) => hasCompleteText(id, file.bytes.toString('utf8')));
+        const holding = texts.filter((file) =>
+            file.licenseLike
+                ? hasCompleteText(id, file.bytes.toString('utf8'))
+                : licenseSentences(file.bytes.toString('utf8')).complete.includes(id),
+        );
         justifying.set(
             id,
             holding.map((file) => file.name),
@@ -1283,7 +1374,7 @@ export function licenseFileProblems({
         if (holding.length === 0) {
             problems.push({
                 rule: 'license-text-missing',
-                reason: `no license file has the complete ${id} terms (its SPDX template, list ${provenance().licenseListVersion})${by === 'the package' ? '' : `, which ${by} selects`}`,
+                reason: `no file has the complete ${id} terms (its SPDX template, list ${provenance().licenseListVersion})${by === 'the package' ? '' : `, which ${by} selects`}`,
             });
         }
         if (

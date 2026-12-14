@@ -31,11 +31,11 @@ import {
 import { integrityOf, npmTarballs, pinnedNodeExecutable, tarballUrl } from '../../release/third-party-ip/sources.mjs';
 import {
     TEMPLATES,
+    commentBlocks,
     completeLicenses,
     copyrightHolder,
     groundedHolders,
     hasCopyrightLine,
-    headerComment,
     isCopyrightStatement,
     licenseFileProblems,
     licenseTitles,
@@ -513,8 +513,8 @@ test('license files are read by SPDX template, title and name, and every license
                 ['src/vendored.js', templateText('BSD-3-Clause'), { licenseLike: false, own: false }],
             ],
         ),
-        // What its terms select needs them in a license file too.
-        ['license-contradiction', 'license-text-missing'],
+        // What its terms select needs a file with them: this one.
+        ['license-contradiction'],
     );
     // The MIT warranty sentence in an MIT package's source is MIT's.
     assert.deepEqual(
@@ -528,20 +528,29 @@ test('license files are read by SPDX template, title and name, and every license
         ),
         [],
     );
-    // The header comment of an incorporated source file (everything before its first token that is not a comment) is
-    // license text, explained to the word; its SPDX-License-Identifier line is judged as the file's expression.
+    // A comment block of an incorporated source file that holds a notice marker (a copyright line, an SPDX tag, a
+    // license title, a template sentence), wherever it is, is license text, explained to the word; its
+    // SPDX-License-Identifier line is judged as the file's expression. A block with no marker is not read: the
+    // "educational purposes" header passes (the documented gap).
     // REUSE-IgnoreStart
-    const headers = [
-        ['// You can use this software only for educational purposes.\nexport const a = 1;\n', ['license-unknown']],
+    const comments = [
+        ['// You can use this software only for educational purposes.\nexport const a = 1;\n', []],
         [
             '#!/usr/bin/env node\n/*! Copyright 2026 Example Authors */\n// SPDX-License-Identifier: MIT\nexport const a = 1;\n',
             [],
         ],
-        ['/**\n * Parses things.\n */\nexport const a = 1;\n', ['license-unknown']],
-        ['export const a = 1;\n// You can use this software only for educational purposes.\n', []],
+        ['/**\n * Parses things.\n */\nexport const a = 1;\n', []],
+        [
+            'export const a = 1;\n// Copyright 2026 Example Authors.\n// You can use this software only for educational purposes.\n',
+            ['license-unknown'],
+        ],
+        ['export const a = 1;\n/** (c) 2026 Example Authors, for educational use only. */\n', ['license-unknown']],
+        ['const url = "// Copyright 2026 Example Authors, for educational use only.";\n', []],
+        ['export const a = 1;\n// Copyright 2026 Somebody Else\n', ['license-unknown']],
+        ['export const a = 1;\n// (c) double-close: open, close, close again.\n', []],
     ];
     // REUSE-IgnoreEnd
-    for (const [text, expected] of headers) {
+    for (const [text, expected] of comments) {
         assert.deepEqual(
             problems(
                 'MIT',
@@ -555,24 +564,29 @@ test('license files are read by SPDX template, title and name, and every license
             text,
         );
     }
-    // An unused file's header is not read.
+    // An unused file's comments are not read.
     assert.deepEqual(
         problems(
             'MIT',
             ['MIT'],
             [
                 ['LICENSE', mit],
-                ['test/index.js', headers[0][0], { licenseLike: false, own: false, use: 'unused' }],
+                ['test/index.js', comments[3][0], { licenseLike: false, own: false, use: 'unused' }],
             ],
         ),
         [],
     );
-    assert.deepEqual(headerComment('src/lib.rs', '// a\n/* b /* c */ d */\n#![no_std]\n//! e\n'), {
-        text: '// a\n/* b /* c */ d */\n',
-        doc: false,
-    });
-    assert.equal(headerComment('src/lib.rs', '//! Crate docs.\nfn a() {}\n').doc, true);
-    assert.equal(headerComment('data.bin', '// a\n'), undefined);
+    assert.deepEqual(
+        commentBlocks(
+            'src/lib.rs',
+            '// a\n/* b /* c */ d */\n#![no_std]\nlet s = "// no"; let r = r#"/* no */"#; fn f<\'a>() {}\n//! e\n',
+        ),
+        [
+            { text: '// a\n/* b /* c */ d */', line: 1, doc: false },
+            { text: '//! e', line: 5, doc: true },
+        ],
+    );
+    assert.deepEqual(commentBlocks('data.bin', '// a\n'), []);
     // Complete terms in a source header select their license like an SPDX line: its license file must ship (Astra:
     // `MIT OR BSD-3-Clause`, BSD-3-Clause's terms in a bundled source, its text only at an unused tests/LICENSE-BSD).
     const selecting = licenseFileProblems({
@@ -599,7 +613,7 @@ test('license files are read by SPDX template, title and name, and every license
         selecting.justifying,
         new Map([
             ['MIT', ['LICENSE']],
-            ['BSD-3-Clause', ['tests/LICENSE-BSD']],
+            ['BSD-3-Clause', ['src/vendored.js', 'tests/LICENSE-BSD']],
         ]),
     );
     // The files whose complete terms select a license are reported, wherever they are, for the notices to ship.

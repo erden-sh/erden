@@ -90,7 +90,7 @@ function libPathOf(file, cliName) {
  * Bundles the CLI deployed at `lib` (or any directory laid out as its package, with dependencies resolvable from
  * it) into `outfile`. Refuses if the modules that read files beside themselves are not SIDECAR_URL_MODULES.
  * Returns the bundle's size, its SHA-256 and its inputs (from esbuild's metafile): each input's package, version,
- * path inside the package and SHA-256 as read from the deployment, for the third-party IP evaluation
+ * path inside the package, SHA-256 as read from the deployment and the bytes it contributes to the output, for the third-party IP evaluation
  * (release/third-party-ip/evaluate.mjs).
  */
 export async function bundleCli(lib, outfile) {
@@ -164,6 +164,13 @@ export async function bundleCli(lib, outfile) {
                 `found ${found.join(', ')}\nlisted ${expected.join(', ')}`,
         );
     }
+    // What each input contributes to the output: a module esbuild resolved but tree-shook away contributes 0 bytes.
+    const contributed = new Map();
+    for (const output of Object.values(result.metafile.outputs)) {
+        for (const [input, { bytesInOutput }] of Object.entries(output.inputs)) {
+            contributed.set(input, (contributed.get(input) ?? 0) + bytesInOutput);
+        }
+    }
     const inputs = Object.keys(result.metafile.inputs)
         .sort()
         .map((input) => {
@@ -174,6 +181,7 @@ export async function bundleCli(lib, outfile) {
                 version: manifest.version,
                 path: relative(directory, path).split(sep).join('/'),
                 sha256: createHash('sha256').update(readFileSync(path)).digest('hex'),
+                bytesInOutput: contributed.get(input) ?? 0,
             };
         });
     const bundle = readFileSync(outfile);

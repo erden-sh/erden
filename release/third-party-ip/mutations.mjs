@@ -745,13 +745,35 @@ export function mutationSuite({ source, tree, facts, npmCache = npmCachePath(sou
             },
         })),
         {
-            name: `a bundled file of ${bundledOnly.name}@${bundledOnly.version} headed "// You can use this software only for educational purposes."`,
+            name: `a module of ${bundledOnly.name}@${bundledOnly.version} with the complete ISC terms that esbuild resolved but tree-shook away (bytesInOutput 0): not incorporated`,
+            rule: null,
+            changes: () => {
+                const bytes = Buffer.from(
+                    `${readFileSync(join(source, 'LICENSES/ISC.txt'), 'utf8')}\nmodule.exports = 1;\n`,
+                );
+                return {
+                    npm: withFiles(bundledOnly.name, bundledOnly.version, (files) => files.set('lib/shaken.js', bytes)),
+                    ...withNotices([], [], (recorded) =>
+                        recorded.bundle.inputs.push({
+                            package: bundledOnly.name,
+                            path: 'lib/shaken.js',
+                            sha256: sha256(bytes),
+                            version: bundledOnly.version,
+                            bytesInOutput: 0,
+                        }),
+                    ),
+                };
+            },
+        },
+        {
+            name: `a bundled file of ${bundledOnly.name}@${bundledOnly.version} with a copyright comment saying "You can use this software only for educational purposes."`,
             rule: 'license-unknown',
             changes: () => {
                 const bytes = Buffer.from(
-                    '// You can use this software only for educational purposes.\nmodule.exports = 1;\n',
+                    '// Copyright 2026 Example Authors.\n// You can use this software only for educational purposes.\nmodule.exports = 1;\n',
                 );
                 return {
+                    policy: exampleHolders,
                     npm: withFiles(bundledOnly.name, bundledOnly.version, (files) => files.set('lib/edu.js', bytes)),
                     // The metafile lists it among the bundle's inputs.
                     ...withNotices([], [], (recorded) =>
@@ -817,14 +839,14 @@ export function mutationSuite({ source, tree, facts, npmCache = npmCachePath(sou
             },
         },
         {
-            name: `a source file of ${crateId(mitOnly)} that rustc compiles in with a 2004 Sun notice after its first token (a sentence of SunPro, not its terms, which MIT does not cover)`,
+            name: `a source file of ${crateId(mitOnly)} that rustc compiles in with a sentence of the SunPro terms in a string (not its terms, which MIT does not cover)`,
             rule: 'license-contradiction',
             changes: () => ({
                 crates: withCrateFiles(mitOnly, (files) =>
                     files.set(
                         'src/sun.rs',
                         Buffer.from(
-                            'pub fn exp() {}\n/*\n * Copyright (C) 2004 by Sun Microsystems, Inc. All rights reserved.\n *\n * Permission to use, copy, modify, and distribute this\n * software is freely granted, provided that this notice\n * is preserved.\n */\n',
+                            'pub const NOTICE: &str = "Permission to use, copy, modify, and distribute this software is freely granted, provided that this notice is preserved.";\n',
                         ),
                     ),
                 ),

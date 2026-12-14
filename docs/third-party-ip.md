@@ -132,7 +132,7 @@ Anything else fails (`closure-unattributed`). A modified third-party file fails 
 
 **Licenses.** Each component's declared expression (or its resolution) is judged under its use. Then every file of
 the component, at any depth, is read (`release/third-party-ip/texts.mjs`), each with its own use: a package's bundled
-files (the esbuild metafile's inputs) are incorporated, its verbatim ones redistributed, the rest unused. A crate's
+files (the esbuild metafile's inputs that contribute bytes to its output, `bytesInOutput` above 0) are incorporated, its verbatim ones redistributed, the rest unused. A crate's
 files are used as the crate is when rustc compiles them in, unused otherwise: the evaluator runs `cargo check
 --release --locked --offline` of each shipped binary's workspace for its target (the front with the `--cfg` flags of
 its build record, failing closed on a toolchain that isn't the record's), and reads each crate's dep-info (`.d`),
@@ -180,22 +180,28 @@ Authors`, but not one followed by another sentence, not even "All rights reserve
   without an exception), and an unused file's by class.
 - Every license a license-like file holds or names, at any depth (a NOTICE, an inventory, the text of included
   material, even material the published package does not contain), must be one the declared expression covers;
-  otherwise it fails as `license-contradiction`. A source file's own license text counts the same way: a file that
+  otherwise it fails as `license-contradiction`. A source file's own license text counts the same way, in a file the
+  archive uses (one it does not use is judged by class only): a file that
   holds the complete terms of a license is judged as its SPDX line would be (what that selects needs its complete
   terms in a license file, which the notices must carry), and one that holds a sentence of a license's template
   without its complete terms fails as `license-unknown`.
-- The header comment of every incorporated source file is license text, explained to the word as a license file is
-  (templates, grounded copyright statements, reviewed texts), else `license-unknown`. The header is everything before
-  the file's first token that is not a comment, after a byte order mark and a `#!` interpreter line (not Rust's
-  `#![`), whitespace between comments included: `//` and `/* */` comments (Rust's nest) in `.rs`, `.js`, `.mjs`,
-  `.cjs`, `.ts`, `.jsx`, `.tsx`, C, C++, CSS, Go and Java files, `#` comments in `.py`, `.sh`, `.toml`, `.ttl`,
-  `.yml`, `.rb` and `.pl` files; documentation comments (`//!`, `///`, `/**`, `/*!`) are comments too. In a header,
-  an `SPDX-License-Identifier:` line is explained, since the line itself is judged as the file's expression, and an
+- Every comment block of an incorporated source file that holds a notice marker is license text, explained to the
+  word as a license file is (templates, grounded copyright statements, reviewed texts), else `license-unknown`. A
+  comment block is a run of comments of one kind with only whitespace and no blank line between them, anywhere in
+  the file; documentation comments (`//!`, `///`, `/**`, `/*!`) are blocks of their own, and read the same way: `//` and `/* */` comments (Rust's nest) in `.rs`, `.js`, `.mjs`, `.cjs`,
+  `.ts`, `.jsx`, `.tsx`, C, C++, CSS, Go and Java files, `#` comments in `.py`, `.sh`, `.toml`, `.ttl`, `.yml`, `.rb`
+  and `.pl` files. Strings and character literals are skipped; a JavaScript regular expression literal is not told
+  apart from code, and a `#!` interpreter line is not a comment. The notice markers are a copyright line (`copyright`
+  in any case, `©`, or `(c)` before a year or a capitalized word), an `SPDX-` tag, a license title line, and a sentence of a
+  license template (at least eight words, ending in punctuation), complete terms included. In a block, an
+  `SPDX-License-Identifier:` line is explained, since the line itself is judged as the file's expression, and an
   `SPDX-FileCopyrightText:` line is a copyright statement.
-- Not covered: comments after a source file's first token, and files of other kinds (a Markdown or text file
-  `include_str!` compiles in) are not explained word for word. In them only `SPDX-License-Identifier` lines, license
-  title lines and sentences of a license template (at least eight words, ending in punctuation) are found, so a
-  restriction written there in words of its own passes.
+- Not covered: a comment block with no notice marker is not read, nor are files of other kinds (a Markdown or text
+  file `include_str!` compiles in), except for `SPDX-License-Identifier` lines, license title lines and template
+  sentences. A restriction written in words of its own, with no marker, passes: a bundled file headed `// You can use
+this software only for educational purposes.` is not refused. Explaining every comment word for word instead was
+  measured on the archive at 43,677 lines in 1,972 files (1,678 of them documentation comments), which no review could
+  keep up with.
 
 Packages that publish no license file use the kept texts their policy names, each checked against the SHA-256 that
 `PROVENANCE.json` records with its source URL.
@@ -203,7 +209,8 @@ Packages that publish no license file use the kept texts their policy names, eac
 **Notices.** For each component, the archive's own THIRD-PARTY-NOTICES must list it (`- name version:`). They must also
 carry each of its license, copyright and NOTICE files (Apache NOTICE included), compared by SHA-256, and, for each
 license it selects, a file whose complete terms selected it, wherever that file is in the package (a `tests/LICENSE`
-that is its only MIT text ships too).
+that is its only MIT text ships too, and so does a source file holding complete terms, as libm's SunPro terms in
+`src/math`).
 
 - A missing license text or entry fails as `notice-license-missing`.
 - A missing NOTICE or copyright file fails as `notice-file-missing`.
