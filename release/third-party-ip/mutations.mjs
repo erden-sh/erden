@@ -169,12 +169,25 @@ export function mutationSuite({ source, tree, facts, npmCache = npmCachePath(sou
             !item.checksum.startsWith('git:') &&
             item.contributions.some((contribution) => contribution.kind === 'linked' && !contribution.procMacro),
     );
-    const mitOnly = linked.find(
-        (item) =>
+    function isMitOnly(item) {
+        return (
             item.license.declared === 'MIT' &&
             item.license.files.length === 1 &&
-            item.license.files[0].kind === 'license',
-    );
+            item.license.files[0].kind === 'license'
+        );
+    }
+    // Preferably one whose license text the base explains (its copyright holder grounded), so that what a mutation
+    // adds is the finding.
+    const mitOnly =
+        linked.find(
+            (item) =>
+                isMitOnly(item) &&
+                !base.failures.some(
+                    (failure) =>
+                        failure.subject === `cargo:${item.name}@${item.version}` &&
+                        failure.reason.startsWith(`${item.license.files[0].name} has text`),
+                ),
+        ) ?? linked.find(isMitOnly);
     const anyCrate = linked[0];
     // A crate with exactly an Apache-2.0 and an MIT text (aead today): declared Apache-2.0 alone, its MIT text
     // contradicts the declaration while the Apache terms stay complete.
@@ -397,6 +410,23 @@ export function mutationSuite({ source, tree, facts, npmCache = npmCachePath(sou
     // The MIT terms (the template's text after its copyright line), with a copyright line or without one.
     const MIT_TERMS = templateText('MIT').replace(/^[\s\S]*?Copyright \(c\) <year> <copyright holders>\s*/u, '');
     const MIT_EXAMPLE = `Copyright (c) 2026 Example Authors\n\n${MIT_TERMS}`;
+    // The fixtures' copyright lines name "Example Authors": a reviewed holder (policy.reviewedHolders) where a mutation
+    // adds one, so that what it adds is its finding alone.
+    const exampleHolders = {
+        ...policy,
+        reviewedHolders: {
+            ...policy.reviewedHolders,
+            entries: [
+                ...(policy.reviewedHolders?.entries ?? []),
+                {
+                    holder: 'Example Authors',
+                    locations: ['release/third-party-ip/mutations.mjs'],
+                    reviewed: '2026-12-13',
+                },
+            ],
+        },
+    };
+    const BSD_EXAMPLE = templateText('BSD-3-Clause').replace(/^Copyright.*$/mu, 'Copyright (c) 2026 Example Authors.');
     const mitText = crates
         .registry(mitOnly.name, mitOnly.version, mitOnly.checksum)
         .get(mitOnly.license.files[0].name)
@@ -479,6 +509,7 @@ export function mutationSuite({ source, tree, facts, npmCache = npmCachePath(sou
                 apache === undefined
                     ? undefined
                     : () => ({
+                          policy: exampleHolders,
                           npm: withFiles(apache.name, apache.version, (files) =>
                               files.set('NOTICE', Buffer.from('Copyright 2026 Example Authors.\n')),
                           ),
@@ -601,8 +632,9 @@ export function mutationSuite({ source, tree, facts, npmCache = npmCachePath(sou
             name: `a NOTICE nested at vendor/NOTICE in ${bundledOnly.name}@${bundledOnly.version}, not shipped`,
             rule: 'notice-file-missing',
             changes: () => ({
+                policy: exampleHolders,
                 npm: withFiles(bundledOnly.name, bundledOnly.version, (files) =>
-                    files.set('vendor/NOTICE', Buffer.from('Copyright 2026 Example Vendor.\n')),
+                    files.set('vendor/NOTICE', Buffer.from('Copyright 2026 Example Authors.\n')),
                 ),
             }),
         },
@@ -672,6 +704,7 @@ export function mutationSuite({ source, tree, facts, npmCache = npmCachePath(sou
             name: `${crateId(mitOnly)}'s only complete MIT text at tests/LICENSE, not shipped`,
             rule: 'notice-license-missing',
             changes: () => ({
+                policy: exampleHolders,
                 crates: withCrateFiles(mitOnly, (files) => {
                     for (const file of mitOnly.license.files) {
                         files.delete(file.name);
@@ -679,6 +712,55 @@ export function mutationSuite({ source, tree, facts, npmCache = npmCachePath(sou
                     files.set('tests/LICENSE', Buffer.from(MIT_EXAMPLE));
                 }),
             }),
+        },
+        {
+            name: `${crateId(mitOnly)} declared MIT OR BSD-3-Clause, the complete BSD-3-Clause terms in the header of a source rustc compiles in, its text only at an unused tests/LICENSE-BSD, the notices MIT only`,
+            rule: 'notice-license-missing',
+            changes: () => ({
+                policy: exampleHolders,
+                metadata: relicensed(crateId(mitOnly), 'MIT OR BSD-3-Clause'),
+                crates: withCrateFiles(mitOnly, (files) => {
+                    files.set('src/bsd.rs', Buffer.from(`/*\n${BSD_EXAMPLE}\n*/\npub fn bsd() {}\n`));
+                    files.set('tests/LICENSE-BSD', Buffer.from(BSD_EXAMPLE));
+                }),
+                depInfo: withCompiled(mitOnly, ['src/bsd.rs']),
+            }),
+        },
+        ...[
+            ['appended to', (line) => `${mitText}\n${line}\n`],
+            ['as the copyright line of', (line) => `${line}\n\n${MIT_TERMS}`],
+        ].map(([where, text]) => ({
+            name: `"Copyright 2026 Example Noncommercial Use Only." (a holder not among its authors) ${where} the MIT text of ${crateId(mitOnly)}, shipped in its notices`,
+            rule: 'license-unknown',
+            changes: () => {
+                const [name] = mitOnly.license.files.map((file) => file.name);
+                const changed = text('Copyright 2026 Example Noncommercial Use Only.');
+                return {
+                    crates: withCrateFiles(mitOnly, (files) => files.set(name, Buffer.from(changed))),
+                    ...withNotices(noticeSets(mitOnly), [changed]),
+                };
+            },
+        })),
+        {
+            name: `a bundled file of ${bundledOnly.name}@${bundledOnly.version} headed "// You can use this software only for educational purposes."`,
+            rule: 'license-unknown',
+            changes: () => {
+                const bytes = Buffer.from(
+                    '// You can use this software only for educational purposes.\nmodule.exports = 1;\n',
+                );
+                return {
+                    npm: withFiles(bundledOnly.name, bundledOnly.version, (files) => files.set('lib/edu.js', bytes)),
+                    // The metafile lists it among the bundle's inputs.
+                    ...withNotices([], [], (recorded) =>
+                        recorded.bundle.inputs.push({
+                            package: bundledOnly.name,
+                            path: 'lib/edu.js',
+                            sha256: sha256(bytes),
+                            version: bundledOnly.version,
+                        }),
+                    ),
+                };
+            },
         },
         ...[
             'Copyright 2026 Example. Commercial use is prohibited.',

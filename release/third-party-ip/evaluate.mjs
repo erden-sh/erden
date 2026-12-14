@@ -45,7 +45,7 @@ import {
     staleEntryFor,
 } from './licenses.mjs';
 import { crateSources, npmCachePath, npmTarballs, pinnedNodeExecutable, sha256 } from './sources.mjs';
-import { hasCompleteText, licenseFileProblems, reviewedTextProblems } from './texts.mjs';
+import { hasCompleteText, licenseFileProblems, reviewedHolderProblems, reviewedTextProblems } from './texts.mjs';
 
 export const REPORT_SCHEMA = 'erden.third-party-ip-report/v1';
 export const FACTS_SCHEMA = 'erden.third-party-ip-facts/v1';
@@ -807,6 +807,7 @@ export function evaluate(inputs) {
                 }
                 const copy = component('cargo', item.name, item.version, null);
                 copy.declared = item.license;
+                copy.authors ??= item.authors ?? [];
                 copy.verified = {
                     by: "vendored: a modified copy kept in the repository; its original's published bytes: stage 2",
                     path: entry.path,
@@ -824,6 +825,7 @@ export function evaluate(inputs) {
             const locked = lock.get(`${item.name}@${item.version}@${item.source}`);
             const crate = component('cargo', item.name, item.version, locked?.checksum ?? null);
             crate.declared = item.license;
+            crate.authors ??= item.authors ?? [];
             // What rustc compiled of it (depinfo.mjs), as absolute paths, across the binaries it is in.
             const files = compiled.packages.get(item.id);
             crate.compiled ??= {
@@ -968,7 +970,9 @@ export function evaluate(inputs) {
         /** The paths of the component's files, and how to read each. */
         let all = [];
         if (item.ecosystem === 'npm' && item.published !== undefined) {
-            item.declared = declaredOf(JSON.parse(item.published.get('package.json').toString('utf8')));
+            const manifest = JSON.parse(item.published.get('package.json').toString('utf8'));
+            item.declared = declaredOf(manifest);
+            item.authors = npmAuthors(manifest);
             all = [...item.published.keys()].map((path) => ({ path, read: () => item.published.get(path) }));
         } else if (item.ecosystem === 'cargo' && item.published !== undefined) {
             all = [...item.published.keys()].map((path) => ({ path, read: () => item.published.get(path) }));
@@ -1206,6 +1210,7 @@ export function evaluate(inputs) {
                             ccByOnCode: (license) => entryFor(policy, 'ccByOnCode', identity, license),
                         }),
                     copyleftException: (license) => entryFor(policy, 'copyleftExceptions', identity, license),
+                    authors: item.authors ?? [],
                 });
                 identified = read.identified;
                 justifying = read.justifying;
@@ -1293,6 +1298,11 @@ export function evaluate(inputs) {
     }
 
     // ---- Reviewed texts: each entry complete.
+    for (const entry of policy.reviewedHolders?.entries ?? []) {
+        for (const problem of reviewedHolderProblems(entry)) {
+            fail('entry-incomplete', `reviewedHolders ${String(entry?.holder)}`, problem);
+        }
+    }
     for (const entry of policy.reviewedTexts?.entries ?? []) {
         for (const problem of reviewedTextProblems(entry)) {
             fail('entry-incomplete', `reviewedTexts ${String(entry?.sha256)}`, problem);
@@ -1385,6 +1395,35 @@ export function evaluate(inputs) {
             spans: executableSpans.filter((span) => span.description?.includes('stage 2')),
         },
     };
+}
+
+/**
+ * A package.json's people, each as written and by name alone: `author`, `contributors` and `maintainers`, a string
+ * ("Name <e-mail> (url)") or `{ name, email, url }`.
+ */
+export function npmAuthors(manifest) {
+    const people = [
+        manifest.author,
+        ...[manifest.contributors, manifest.maintainers].flatMap((list) => (Array.isArray(list) ? list : [])),
+    ];
+    return people.flatMap((person) => {
+        if (typeof person === 'string') {
+            return [person];
+        }
+        if (person !== null && typeof person === 'object') {
+            const parts = [
+                person.name,
+                person.email === undefined ? undefined : `<${person.email}>`,
+                person.url === undefined ? undefined : `(${person.url})`,
+            ].filter((part) => typeof part === 'string');
+            return typeof person.name === 'string'
+                ? [person.name, parts.join(' ')]
+                : parts.length > 0
+                  ? [parts.join(' ')]
+                  : [];
+        }
+        return [];
+    });
 }
 
 /** The rules a report's failures break, sorted and unique. */

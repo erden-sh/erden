@@ -386,6 +386,26 @@ function namesOnly(words, vocabulary = new Set()) {
     });
 }
 
+/**
+ * Whether the copyright lines a variable part takes the holder of name grounded holders (groundedHolders): a template's
+ * copyright line ("Copyright (c) <year> <copyright holders>") explains a holder only as a bare statement would.
+ */
+function holdersGrounded(taken, lines, grounded) {
+    const byLine = new Map();
+    for (const word of taken) {
+        byLine.set(word.line, [...(byLine.get(word.line) ?? []), word.raw]);
+    }
+    return [...byLine].every(([line, raw]) => {
+        const holder = copyrightHolder(lines[line] ?? '');
+        // Only a line whose holder the part takes (not its marks or years alone).
+        const named = raw
+            .join(' ')
+            .replace(COPYRIGHT_MARKS, '')
+            .replace(/^[0-9\s,–-]*/u, '');
+        return holder === undefined || !/[\p{L}]/u.test(named) || grounded.test(holder);
+    });
+}
+
 /** The spans of a match's variable parts, each `{ span, name }` (its group's name). */
 function variableSpans(match) {
     return Object.entries(match.indices.groups ?? {})
@@ -422,7 +442,7 @@ function extend(list, normalized, cursor, holes) {
  * template may start and end with, less what a variable part takes when it is long or normative (a template's
  * variable parts are a holder's name, a year, a project's name: they explain nothing else).
  */
-function explainedSpans(words, normalized, ids) {
+function explainedSpans(words, normalized, ids, lines, grounded) {
     const spans = [];
     let reversed;
     function reversedText() {
@@ -457,7 +477,8 @@ function explainedSpans(words, normalized, ids) {
                         !namesOnly(
                             taken.map((word) => word.raw),
                             template.vocabularies.get(name),
-                        )
+                        ) ||
+                        !holdersGrounded(taken, lines, grounded)
                     );
                 })
                 .map(({ span }) => span)
@@ -516,22 +537,22 @@ const unexplainedMemo = new Map();
  * as written, and those of its words. A word is explained when every letter and digit of it is inside what a template
  * explains.
  */
-export function unexplainedLines(text, ids) {
-    const key = `${ids.join(' ')}\0${text}`;
+export function unexplainedLines(text, ids, grounded = UNGROUNDED) {
+    const key = `${grounded.key}\0${ids.join(' ')}\0${text}`;
     if (!unexplainedMemo.has(key)) {
-        unexplainedMemo.set(key, findUnexplained(text, ids));
+        unexplainedMemo.set(key, findUnexplained(text, ids, grounded));
     }
     return unexplainedMemo.get(key);
 }
 
-function findUnexplained(text, ids) {
+function findUnexplained(text, ids, grounded) {
     const words = textWords(text);
     const normalized = words.map((word) => word.norm).join('');
     const covered = new Uint8Array(normalized.length);
-    for (const [from, to] of explainedSpans(words, normalized, ids)) {
+    const lines = text.normalize('NFKC').split(/\r?\n/u);
+    for (const [from, to] of explainedSpans(words, normalized, ids, lines, grounded)) {
         covered.fill(1, from, to);
     }
-    const lines = text.normalize('NFKC').split(/\r?\n/u);
     const found = new Map();
     for (const word of words) {
         for (let index = word.start; index < word.end; index += 1) {
@@ -556,10 +577,10 @@ function findUnexplained(text, ids) {
  * 2026 Example. Commercial use is prohibited.", "Copyright 2026 Example who prohibits commercial use." and "Copyright
  * 2026 Example. All rights reserved." are not.
  */
-export function isCopyrightStatement(line) {
+export function isCopyrightStatement(line, grounded = UNGROUNDED) {
     const match =
         /^\s*(?:(?:Copyright|COPYRIGHT|\([cC]\)|©)\s*)+(?:[0-9]{4}(?:\s*(?:-+|–|,)\s*[0-9]{4})*,?)\s+(?:by\s+)?(\S.*?)\s*$/u.exec(
-            line.normalize('NFKC'),
+            asCopyrightLine(line),
         );
     if (match === null) {
         return false;
@@ -569,8 +590,92 @@ export function isCopyrightStatement(line) {
         /^[\p{Lu}<"'(]/u.test(match[1]) &&
         oneClause(words) &&
         namesOnly(words) &&
-        !/[;:]\s|,(?!\s*[\p{Lu}0-9<])|[;!?:,]$/u.test(match[1])
+        !/[;:]\s|,(?!\s*[\p{Lu}0-9<])|[;!?:,]$/u.test(match[1]) &&
+        grounded.test(match[1].replace(/\.$/u, ''))
     );
+}
+
+/**
+ * A line as a copyright statement is read: without its comment leader, and an `SPDX-FileCopyrightText:` line as the
+ * copyright statement it is ("SPDX-FileCopyrightText: 2020 Example" is "Copyright 2020 Example").
+ */
+function asCopyrightLine(line) {
+    const text = uncommented(line);
+    const spdx = /^\s*SPDX-FileCopyrightText:\s*/u.exec(text);
+    if (spdx === null) {
+        return text;
+    }
+    const rest = text.slice(spdx[0].length);
+    return COPYRIGHT_MARKS.test(rest) ? rest : `Copyright ${rest}`;
+}
+
+/** A line without its comment's leader, opening (`/*`, `/**`, `/*!`) and closing (`*\/`). */
+function uncommented(line) {
+    return line
+        .normalize('NFKC')
+        .replace(/^\s*\/\*+!?[ \t]?/u, '')
+        .replace(LEADER, '')
+        .replace(/\s*\*+\/\s*$/u, '');
+}
+
+/** What starts a copyright statement: `Copyright`, `(c)` or `©`, any of them. */
+const COPYRIGHT_MARKS = /^\s*(?:(?:Copyright|COPYRIGHT|\([cC]\)|©)\s*)+/u;
+
+/**
+ * The holder a copyright line names, or undefined when the line is not one: what follows the marks, the years and
+ * "by", without "All rights reserved." or a final period. "Copyright (c) 2016 Example, Inc. All rights reserved." names
+ * "Example, Inc".
+ */
+export function copyrightHolder(line) {
+    const text = asCopyrightLine(line);
+    const marks = COPYRIGHT_MARKS.exec(text);
+    const rest = marks === null ? '' : text.slice(marks[0].length);
+    // "COPYRIGHT HOLDERS BE LIABLE" and "copyright holders" are a license's wording: a line without a year or a mark
+    // (`(c)`, `©`) is a statement only when a name follows.
+    if (
+        marks === null ||
+        (!/\([cC]\)|©/u.test(marks[0]) && !/^[0-9]{4}/u.test(rest) && !/^(?:[<"']|\p{Lu}\p{Ll})/u.test(rest))
+    ) {
+        return undefined;
+    }
+    return rest
+        .replace(/^[0-9]{4}(?:\s*(?:-+|–|,)\s*[0-9]{4})*,?\s*/u, '')
+        .replace(/^by\s+/u, '')
+        .replace(/[.,]?\s*All rights reserved\.?\s*$/iu, '')
+        .replace(/[\s.]+$/u, '')
+        .trim();
+}
+
+/** One space for each run of whitespace, none at either end. */
+function collapse(text) {
+    return text.normalize('NFKC').replaceAll(/\s+/gu, ' ').trim();
+}
+
+/** No holder grounded: what reads a text without a package's authors. */
+const UNGROUNDED = {
+    key: '',
+    test() {
+        return false;
+    },
+};
+
+/**
+ * The copyright holders a package's own copyright lines may name (`{ key, test(holder) }`): a holder is grounded when
+ * it equals or is contained in one of the package's authors (Cargo.toml `authors`; package.json `author`,
+ * `contributors` and `maintainers`), or equals a reviewed holder (policy.reviewedHolders) exactly. A copyright line of
+ * any other holder is text no template explains: free capitalized words could otherwise state a restriction
+ * ("Copyright 2026 Example Noncommercial Use Only.").
+ */
+export function groundedHolders(authors = [], reviewedHolders = []) {
+    const names = authors.map((author) => collapse(String(author))).filter((name) => name.length > 0);
+    const exact = new Set(reviewedHolders.map((holder) => collapse(String(holder))));
+    return {
+        key: JSON.stringify([names, [...exact].sort()]),
+        test(holder) {
+            const wanted = collapse(holder);
+            return wanted.length > 0 && (exact.has(wanted) || names.some((name) => name.includes(wanted)));
+        },
+    };
 }
 
 /**
@@ -578,8 +683,12 @@ export function isCopyrightStatement(line) {
  * (unexplainedLines) that are not bare copyright statements, normalized (normalize). Returns `{ lines, sha256 }`
  * (no lines, and sha256 undefined, when nothing is left).
  */
-export function residual(text, ids) {
-    const lines = unexplainedLines(text, ids).filter((line) => !isCopyrightStatement(line.text));
+export function residual(text, ids, grounded = UNGROUNDED, { header = false } = {}) {
+    const lines = unexplainedLines(text, ids, grounded).filter(
+        (line) =>
+            !isCopyrightStatement(line.text, grounded) &&
+            !(header && /^\s*SPDX-License-Identifier:\s*\S/u.test(uncommented(line.text))),
+    );
     if (lines.length === 0) {
         return { lines, sha256: undefined };
     }
@@ -761,6 +870,99 @@ export function reviewedTextProblems(entry) {
     return problems;
 }
 
+/** What a reason quotes of unexplained lines: the first three, each cut at 100 characters, and how many more. */
+function quoteLines(lines) {
+    return `${lines
+        .slice(0, 3)
+        .map(({ text: line }) => JSON.stringify(line.length > 100 ? `${line.slice(0, 100)}...` : line.trim()))
+        .join(', ')}${lines.length > 3 ? `, and ${lines.length - 3} more lines` : ''}`;
+}
+
+/**
+ * What a policy.reviewedHolders entry lacks: `holder` (the exact holder, as copyrightHolder reads it), `locations`
+ * (where its lines are) and `reviewed` (the date). An incomplete entry grounds nothing.
+ */
+export function reviewedHolderProblems(entry) {
+    const problems = [];
+    if (typeof entry?.holder !== 'string' || entry.holder.trim().length === 0) {
+        problems.push('no holder');
+    }
+    if (!Array.isArray(entry?.locations) || entry.locations.length === 0) {
+        problems.push('no locations');
+    }
+    if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/u.test(entry?.reviewed ?? '')) {
+        problems.push('no reviewed date');
+    }
+    return problems;
+}
+
+/** Source files whose comments are `//` and `/* ... *\/` (Rust's nest), and those whose comments are `#`. */
+const SLASH_COMMENTS = /\.(?:rs|[cm]?[jt]sx?|c|h|cc|cpp|cxx|hh|hpp|hxx|css|scss|less|go|java)$/iu;
+const HASH_COMMENTS = /\.(?:py|sh|bash|toml|ttl|ya?ml|rb|pl)$/iu;
+
+/**
+ * The header comment of a source file, `{ text, doc }`, or undefined when it has none (or its kind of file is not
+ * one SLASH_COMMENTS or HASH_COMMENTS names): everything before its first token that is not a comment, after a byte
+ * order mark and a `#!` interpreter line (not Rust's `#![`), whitespace between comments included. `doc` when any of
+ * it is a documentation comment (Rust's `//!`, `///`, `/*!` and `/**`; JSDoc's `/**`). A header without a letter or
+ * digit is none.
+ */
+export function headerComment(name, text) {
+    const slash = SLASH_COMMENTS.test(name);
+    const hash = HASH_COMMENTS.test(name);
+    if (!slash && !hash) {
+        return undefined;
+    }
+    const rust = /\.rs$/iu.test(name);
+    function lineEnd(at) {
+        const end = text.indexOf('\n', at);
+        return end === -1 ? text.length : end + 1;
+    }
+    let start = text.startsWith('\uFEFF') ? 1 : 0;
+    if (text.startsWith('#!', start) && !text.startsWith('#![', start)) {
+        start = lineEnd(start);
+    }
+    let at = start;
+    let doc = false;
+    for (;;) {
+        while (at < text.length && /\s/u.test(text[at])) {
+            at += 1;
+        }
+        if (slash && text.startsWith('//', at)) {
+            doc ||=
+                rust && (text.startsWith('//!', at) || (text.startsWith('///', at) && !text.startsWith('////', at)));
+            at = lineEnd(at);
+        } else if (slash && text.startsWith('/*', at)) {
+            doc ||=
+                (text.startsWith('/**', at) && !text.startsWith('/**/', at) && !text.startsWith('/***', at)) ||
+                (rust && text.startsWith('/*!', at));
+            let depth = 0;
+            let index = at;
+            while (index < text.length) {
+                if (text.startsWith('*/', index)) {
+                    depth -= 1;
+                    index += 2;
+                    if (depth === 0) {
+                        break;
+                    }
+                } else if (text.startsWith('/*', index) && (rust || depth === 0)) {
+                    depth += 1;
+                    index += 2;
+                } else {
+                    index += 1;
+                }
+            }
+            at = index;
+        } else if (hash && text[at] === '#') {
+            at = lineEnd(at);
+        } else {
+            break;
+        }
+    }
+    const header = text.slice(start, at);
+    return /[\p{L}\p{N}]/u.test(header) ? { text: header, doc } : undefined;
+}
+
 /**
  * The problems of a component's files, each `{ rule, reason }`, and what each license-like file was read as
  * (`identified`). `files` are every file of the component, `{ name, bytes, own, use, licenseLike }`: `own` for its own
@@ -769,7 +971,9 @@ export function reviewedTextProblems(entry) {
  * file (or a kept or standard text). `declared` is the effective expression, `selected` its selection;
  * `judgeFile(expression, file)` judges a file's own SPDX expression for that file's use (judgeLicense), and
  * `copyleftException(license)` is the exact exception entry for a conditional license, and `declarationRefused`
- * whether the package's declaration was refused (its files are still read).
+ * whether the package's declaration was refused (its files are still read); `authors` the package's own (Cargo.toml
+ * `authors`; package.json `author`, `contributors`, `maintainers`), the holders its copyright lines may name
+ * (groundedHolders).
  * - Every file: each SPDX-License-Identifier line is that file's license. In a source file it is judged as the
  *   file's own declaration, for the file's use, whatever the package declares (an MPL-2.0-only file is incorporated
  *   MPL-2.0 in an `MIT OR MPL-2.0` package), and what it selects needs its complete terms like the package's own.
@@ -795,8 +999,16 @@ export function licenseFileProblems({
     judgeFile,
     copyleftException,
     declarationRefused = false,
+    authors = [],
 }) {
     const problems = [];
+    // The holders its copyright lines may name: its authors, and the reviewed holders (policy.reviewedHolders).
+    const grounded = groundedHolders(
+        authors,
+        (policy.reviewedHolders?.entries ?? [])
+            .filter((entry) => reviewedHolderProblems(entry).length === 0)
+            .map((entry) => entry.holder),
+    );
     const identified = [];
     const tree = parseExpression(declared ?? '');
     const declaredLeaves = tree === undefined ? [] : leaves(tree).map((leaf) => leaf.license.replace(/\+$/u, ''));
@@ -889,11 +1101,19 @@ export function licenseFileProblems({
                 judge(identifier, `${file.name} (a ${identifier} title)`, file.use);
             }
             // A license's text in a source file (a notice in a header comment) governs the file: complete terms are
-            // judged as the file's SPDX line would be and must be covered by the declaration; a sentence of a
-            // template without its complete terms is refused.
+            // judged as the file's SPDX line would be, select what needs its terms in a license file, and must be
+            // covered by the declaration; a sentence of a template without its complete terms is refused.
             const { complete: held, partial } = licenseSentences(text);
             for (const id of held.filter((each) => !isExceptionTemplate(each))) {
                 const verdict = judgeFile(id, file);
+                // What it selects needs its complete terms in a license file, as an SPDX line's selection does.
+                if (verdict.ok && file.use !== 'unused') {
+                    for (const license of verdict.selected) {
+                        if (!needed.has(license.split(' WITH ')[0])) {
+                            needed.set(license.split(' WITH ')[0], file.name);
+                        }
+                    }
+                }
                 if (!verdict.ok) {
                     problems.push({
                         rule: verdict.rule,
@@ -936,12 +1156,25 @@ export function licenseFileProblems({
                     });
                 }
             }
+            // The header comment of an incorporated file (headerComment) is license text: explained to the word as a
+            // license file is, its SPDX-License-Identifier lines judged above.
+            const header = file.use === 'incorporated' ? headerComment(file.name, text) : undefined;
+            if (header !== undefined) {
+                const terms = completeLicenses(header.text);
+                const left = residual(header.text, terms, grounded, { header: true });
+                if (left.sha256 !== undefined && !reviewed.has(left.sha256)) {
+                    problems.push({
+                        rule: 'license-unknown',
+                        reason: `${file.name} has a header comment${header.doc ? ' (documentation comments)' : ''} no SPDX template${terms.length > 0 ? ` of ${terms.join(', ')}` : ''} explains, and it is not a reviewed text (sha256:${left.sha256} of it normalized): ${quoteLines(left.lines)}`,
+                    });
+                }
+            }
             continue;
         }
         // A license-like file: its templates, then what they leave, which only a reviewed text explains.
         const json = /\.json$/iu.test(base);
         const complete = completeLicenses(text);
-        const rest = residual(text, complete);
+        const rest = residual(text, complete, grounded);
         const explained = rest.sha256 === undefined || reviewed.has(rest.sha256);
         const leftText = rest.lines.map((line) => line.text).join('\n');
         // What it names, to judge and to compare with the declaration (names only in a short file, a notice or JSON);
@@ -1018,12 +1251,7 @@ export function licenseFileProblems({
         if (!explained) {
             problems.push({
                 rule: 'license-unknown',
-                reason: `${where} has text no SPDX template${complete.length > 0 ? ` of ${complete.join(', ')}` : ''} explains, and it is not a reviewed text (sha256:${rest.sha256} of it normalized): ${rest.lines
-                    .slice(0, 3)
-                    .map(({ text: line }) =>
-                        JSON.stringify(line.length > 100 ? `${line.slice(0, 100)}...` : line.trim()),
-                    )
-                    .join(', ')}${rest.lines.length > 3 ? `, and ${rest.lines.length - 3} more lines` : ''}`,
+                reason: `${where} has text no SPDX template${complete.length > 0 ? ` of ${complete.join(', ')}` : ''} explains, and it is not a reviewed text (sha256:${rest.sha256} of it normalized): ${quoteLines(rest.lines)}`,
             });
         }
     }

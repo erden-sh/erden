@@ -254,6 +254,10 @@
         ],
         "needsCopyright": ["BSD-2-Clause", "BSD-3-Clause", "ISC", "MIT", "Zlib", "Unicode-3.0"]
     },
+    "reviewedHolders": {
+        "description": "Copyright holders a component's copyright lines may name besides its own authors (Cargo.toml authors; package.json author, contributors and maintainers), each exact: a copyright line of any other holder is text no template explains (release/third-party-ip/texts.mjs groundedHolders), refused unless a reviewed text. Each entry gives the holder, where its lines are, and the date it was reviewed.",
+        "entries": []
+    },
     "reviewedTexts": {
         "description": "Text in a license or notice file that no SPDX template at the pinned version explains (release/third-party-ip/texts.mjs residual: the file's unexplained lines less bare copyright statements, normalized), accepted only by the exact SHA-256 of that text. Each entry gives where the text is, what it means, and the date it was reviewed; any other unexplained text is refused.",
         "entries": [

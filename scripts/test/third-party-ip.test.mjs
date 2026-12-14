@@ -11,7 +11,13 @@ import { test } from 'node:test';
 import { gzipSync } from 'node:zlib';
 
 import { parseDepInfo } from '../../release/third-party-ip/depinfo.mjs';
-import { canonicalJson, linkedCrates, nodeForRebuild, readCargoLock } from '../../release/third-party-ip/evaluate.mjs';
+import {
+    canonicalJson,
+    linkedCrates,
+    nodeForRebuild,
+    npmAuthors,
+    readCargoLock,
+} from '../../release/third-party-ip/evaluate.mjs';
 import {
     duplicateKeys,
     entryFor,
@@ -26,7 +32,10 @@ import { integrityOf, npmTarballs, pinnedNodeExecutable, tarballUrl } from '../.
 import {
     TEMPLATES,
     completeLicenses,
+    copyrightHolder,
+    groundedHolders,
     hasCopyrightLine,
+    headerComment,
     isCopyrightStatement,
     licenseFileProblems,
     licenseTitles,
@@ -232,6 +241,7 @@ test('license files are read by SPDX template, title and name, and every license
                     use: file.use === 'incorporated' ? 'incorporated' : 'redistributed',
                     data: file.use === 'unused',
                 }),
+            authors: ['Example Authors <authors@example.com>'],
             ...options,
         }).problems.map((problem) => problem.rule);
     }
@@ -338,13 +348,20 @@ test('license files are read by SPDX template, title and name, and every license
         ['license-unknown'],
     );
     // A bare copyright statement is explained; anything after it on the line is not.
+    const holders = groundedHolders(['Kyle E. Mitchell', 'Example, Inc', 'Example Authors <authors@example.com>']);
     for (const line of [
         'Copyright (c) 2015 Kyle E. Mitchell',
         'Copyright (c) 2019, 2020 Example, Inc.',
         '© 2020 Example Authors <authors@example.com>',
+        '// SPDX-FileCopyrightText: 2020 Example Authors',
     ]) {
-        assert.equal(isCopyrightStatement(line), true, line);
+        assert.equal(isCopyrightStatement(line, holders), true, line);
+        // A holder is grounded only by the package's authors or a reviewed holder.
+        assert.equal(isCopyrightStatement(line), false, line);
     }
+    assert.equal(isCopyrightStatement('Copyright 2026 Example Noncommercial Use Only.', holders), false);
+    assert.equal(copyrightHolder('Copyright (c) 2016 Example, Inc. All rights reserved.'), 'Example, Inc');
+    assert.equal(copyrightHolder('COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM'), undefined);
     for (const line of [
         'Copyright 2026 Example. Commercial use is prohibited.',
         'Copyright 2026 Example, commercial use is prohibited.',
@@ -365,6 +382,46 @@ test('license files are read by SPDX template, title and name, and every license
     ]) {
         assert.deepEqual(problems('MIT', ['MIT'], [['LICENSE', `${mit}\n${line}\n`]]), ['license-unknown'], line);
     }
+    // A copyright line's holder must be grounded: one of the package's authors, or a reviewed holder. Free
+    // capitalized words could otherwise state a restriction, after the terms or as the template's own copyright line.
+    const restricting = 'Copyright 2026 Example Noncommercial Use Only.';
+    const mitTerms = mit.replace(/^Copyright.*\n\s*/u, '');
+    for (const text of [`${mit}\n${restricting}\n`, `${restricting}\n\n${mitTerms}`]) {
+        assert.deepEqual(problems('MIT', ['MIT'], [['LICENSE', text]]), ['license-unknown'], text.slice(0, 60));
+    }
+    assert.deepEqual(problems('MIT', ['MIT'], [['LICENSE', mit]], { authors: [] }), ['license-unknown']);
+    assert.deepEqual(problems('MIT', ['MIT'], [['LICENSE', mit]], { authors: ['Other Person'] }), ['license-unknown']);
+    // A package.json's people ground its holders, as written and by name.
+    assert.deepEqual(
+        npmAuthors({
+            author: 'Example Authors <authors@example.com>',
+            contributors: [{ name: 'Example Vendor', url: 'https://example.com' }],
+            maintainers: 'not a list',
+        }),
+        ['Example Authors <authors@example.com>', 'Example Vendor', 'Example Vendor (https://example.com)'],
+    );
+    const reviewedHolder = { holder: 'Example Authors', locations: ['test LICENSE'], reviewed: '2026-12-13' };
+    assert.deepEqual(
+        problems('MIT', ['MIT'], [['LICENSE', mit]], {
+            authors: [],
+            policy: { ...policy, reviewedHolders: { entries: [reviewedHolder] } },
+        }),
+        [],
+    );
+    // An entry without its locations grounds nothing.
+    assert.deepEqual(
+        problems('MIT', ['MIT'], [['LICENSE', mit]], {
+            authors: [],
+            policy: { ...policy, reviewedHolders: { entries: [{ ...reviewedHolder, locations: [] }] } },
+        }),
+        ['license-unknown'],
+    );
+    // BSD's own copyright line explains a grounded holder only.
+    const bsd = templateText('BSD-3-Clause').replace(/^Copyright.*$/mu, 'Copyright (c) 2026 Example Authors.');
+    assert.deepEqual(problems('BSD-3-Clause', ['BSD-3-Clause'], [['LICENSE', bsd]]), []);
+    assert.deepEqual(problems('BSD-3-Clause', ['BSD-3-Clause'], [['LICENSE', bsd]], { authors: [] }), [
+        'license-unknown',
+    ]);
     // A notice that restricts use, a title with a condition under it, a JSON license file with terms of its own: each
     // is text no template explains.
     assert.deepEqual(
@@ -441,7 +498,7 @@ test('license files are read by SPDX template, title and name, and every license
                 ['src/exp.rs', sun, { licenseLike: false, own: false }],
             ],
         ),
-        ['license-unknown'],
+        ['license-unknown', 'license-unknown'],
     );
     assert.deepEqual(
         problems(
@@ -452,7 +509,8 @@ test('license files are read by SPDX template, title and name, and every license
                 ['src/vendored.js', templateText('BSD-3-Clause'), { licenseLike: false, own: false }],
             ],
         ),
-        ['license-contradiction'],
+        // What its terms select needs them in a license file too.
+        ['license-contradiction', 'license-text-missing'],
     );
     // The MIT warranty sentence in an MIT package's source is MIT's.
     assert.deepEqual(
@@ -461,10 +519,84 @@ test('license files are read by SPDX template, title and name, and every license
             ['MIT'],
             [
                 ['LICENSE', mit],
-                ['src/lib.rs', `// ${mit.split('\n').at(-2)}\n`, { licenseLike: false, own: false }],
+                ['src/lib.rs', `fn main() {}\n// ${mit.split('\n').at(-2)}\n`, { licenseLike: false, own: false }],
             ],
         ),
         [],
+    );
+    // The header comment of an incorporated source file (everything before its first token that is not a comment) is
+    // license text, explained to the word; its SPDX-License-Identifier line is judged as the file's expression.
+    // REUSE-IgnoreStart
+    const headers = [
+        ['// You can use this software only for educational purposes.\nexport const a = 1;\n', ['license-unknown']],
+        [
+            '#!/usr/bin/env node\n/*! Copyright 2026 Example Authors */\n// SPDX-License-Identifier: MIT\nexport const a = 1;\n',
+            [],
+        ],
+        ['/**\n * Parses things.\n */\nexport const a = 1;\n', ['license-unknown']],
+        ['export const a = 1;\n// You can use this software only for educational purposes.\n', []],
+    ];
+    // REUSE-IgnoreEnd
+    for (const [text, expected] of headers) {
+        assert.deepEqual(
+            problems(
+                'MIT',
+                ['MIT'],
+                [
+                    ['LICENSE', mit],
+                    ['dist/index.js', text, { licenseLike: false, own: false }],
+                ],
+            ),
+            expected,
+            text,
+        );
+    }
+    // An unused file's header is not read.
+    assert.deepEqual(
+        problems(
+            'MIT',
+            ['MIT'],
+            [
+                ['LICENSE', mit],
+                ['test/index.js', headers[0][0], { licenseLike: false, own: false, use: 'unused' }],
+            ],
+        ),
+        [],
+    );
+    assert.deepEqual(headerComment('src/lib.rs', '// a\n/* b /* c */ d */\n#![no_std]\n//! e\n'), {
+        text: '// a\n/* b /* c */ d */\n',
+        doc: false,
+    });
+    assert.equal(headerComment('src/lib.rs', '//! Crate docs.\nfn a() {}\n').doc, true);
+    assert.equal(headerComment('data.bin', '// a\n'), undefined);
+    // Complete terms in a source header select their license like an SPDX line: its license file must ship (Astra:
+    // `MIT OR BSD-3-Clause`, BSD-3-Clause's terms in a bundled source, its text only at an unused tests/LICENSE-BSD).
+    const selecting = licenseFileProblems({
+        declared: 'MIT OR BSD-3-Clause',
+        selected: ['MIT'],
+        files: [
+            { name: 'LICENSE', bytes: Buffer.from(mit), own: true, licenseLike: true, use: 'incorporated' },
+            {
+                name: 'src/vendored.js',
+                bytes: Buffer.from(`/*\n${bsd}\n*/\nexport const a = 1;\n`),
+                own: false,
+                licenseLike: false,
+                use: 'incorporated',
+            },
+            { name: 'tests/LICENSE-BSD', bytes: Buffer.from(bsd), own: false, licenseLike: true, use: 'unused' },
+        ],
+        policy,
+        ported: false,
+        authors: ['Example Authors'],
+        judgeFile: (expression) => judgeLicense(expression, policy, { use: 'incorporated', hasText: () => true }),
+    });
+    assert.deepEqual(selecting.problems, []);
+    assert.deepEqual(
+        selecting.justifying,
+        new Map([
+            ['MIT', ['LICENSE']],
+            ['BSD-3-Clause', ['tests/LICENSE-BSD']],
+        ]),
     );
     // The files whose complete terms select a license are reported, wherever they are, for the notices to ship.
     assert.deepEqual(
@@ -556,7 +688,7 @@ test('license files are read by SPDX template, title and name, and every license
         ),
         ['license-unknown'],
     );
-    // A notice of copyright statements alone is explained.
+    // A notice of copyright statements of grounded holders alone is explained.
     assert.deepEqual(
         problems(
             'MIT',
@@ -565,6 +697,7 @@ test('license files are read by SPDX template, title and name, and every license
                 ['LICENSE', mit],
                 ['NOTICE', 'Copyright 2026 Example\nCopyright (c) 2025 Example Vendor Inc.'],
             ],
+            { authors: ['Example Authors', 'Example Vendor Inc.'] },
         ),
         [],
     );

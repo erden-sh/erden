@@ -151,11 +151,17 @@ beside other files (`src/unicode_tables/LICENSE-UNICODE`, `vendor/LICENSE`) is t
   template match, with what the template may start and end with (the GNU GPL the LGPL-3.0 text carries is
   LGPL-3.0's, not a GPL text), where a variable part explains what it takes only when that is at most 120 characters
   and one clause; by a line that is a bare copyright statement and nothing else (`Copyright (c) 2026 Example
-Authors`, but not one followed by another sentence, not even "All rights reserved."); or by a reviewed text: the
+Authors`, but not one followed by another sentence, not even "All rights reserved.") whose holder is grounded; or by a reviewed text: the
   SHA-256 of exactly what the templates leave of the file (less bare copyright statements), normalized, listed in
   `policy.json` `reviewedTexts`, each entry with its locations, its meaning and the date it was reviewed. One word
   more is another text. Anything else fails as `license-unknown`. A title alone ("Mozilla Public License Version
   2.0") explains nothing after it.
+- A copyright holder is grounded when it equals or is contained in one of the package's own authors (Cargo.toml
+  `authors`; package.json `author`, `contributors` and `maintainers`), or equals an entry of `policy.json`
+  `reviewedHolders` exactly (each with the holder, its locations and the date it was reviewed). This holds for a bare
+  copyright statement and for a template's copyright line alike (MIT's `Copyright (c) <year> <copyright holders>`):
+  free capitalized words could otherwise state a restriction (`Copyright 2026 Example Noncommercial Use Only.`). A
+  copyright line of any other holder is text no template explains, refused unless it is part of a reviewed text.
 - What's left of a license-like file is also read for license titles (`licenseTitles`, which names the banned
   families too: a GNU GPL text is GPL-3.0-only, so banned), `LicenseRef-` identifiers and, in a short file, a notice
   or JSON, the licenses it names; each is judged by class, and a refused one is the file's finding. An own license
@@ -172,8 +178,21 @@ Authors`, but not one followed by another sentence, not even "All rights reserve
 - Every license a license-like file holds or names, at any depth (a NOTICE, an inventory, the text of included
   material, even material the published package does not contain), must be one the declared expression covers;
   otherwise it fails as `license-contradiction`. A source file's own license text counts the same way: a file that
-  holds the complete terms of a license is judged as its SPDX line would be, and one that holds a sentence of a
-  license's template without its complete terms fails as `license-unknown`.
+  holds the complete terms of a license is judged as its SPDX line would be (what that selects needs its complete
+  terms in a license file, which the notices must carry), and one that holds a sentence of a license's template
+  without its complete terms fails as `license-unknown`.
+- The header comment of every incorporated source file is license text, explained to the word as a license file is
+  (templates, grounded copyright statements, reviewed texts), else `license-unknown`. The header is everything before
+  the file's first token that is not a comment, after a byte order mark and a `#!` interpreter line (not Rust's
+  `#![`), whitespace between comments included: `//` and `/* */` comments (Rust's nest) in `.rs`, `.js`, `.mjs`,
+  `.cjs`, `.ts`, `.jsx`, `.tsx`, C, C++, CSS, Go and Java files, `#` comments in `.py`, `.sh`, `.toml`, `.ttl`,
+  `.yml`, `.rb` and `.pl` files; documentation comments (`//!`, `///`, `/**`, `/*!`) are comments too. In a header,
+  an `SPDX-License-Identifier:` line is explained, since the line itself is judged as the file's expression, and an
+  `SPDX-FileCopyrightText:` line is a copyright statement.
+- Not covered: comments after a source file's first token, and files of other kinds (a Markdown or text file
+  `include_str!` compiles in) are not explained word for word. In them only `SPDX-License-Identifier` lines, license
+  title lines and sentences of a license template (at least eight words, ending in punctuation) are found, so a
+  restriction written there in words of its own passes.
 
 Packages that publish no license file use the kept texts their policy names, each checked against the SHA-256 that
 `PROVENANCE.json` records with its source URL.
