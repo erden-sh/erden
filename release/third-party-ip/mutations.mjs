@@ -584,6 +584,20 @@ export function mutationSuite({ source, tree, facts, npmCache = npmCachePath(sou
             }),
         },
         {
+            name: `a framework resolution of ${crateId(mitOnly)}, declared MIT AND MPL-2.0, to MIT OR MPL-2.0 (the same licenses, the MPL-2.0 obligation dropped)`,
+            rule: 'entry-basis',
+            changes: () => ({
+                metadata: relicensed(crateId(mitOnly), 'MIT AND MPL-2.0'),
+                policy: {
+                    ...policy,
+                    resolutions: [
+                        ...policy.resolutions,
+                        { ...resolution(mitOnly, 'license-contradiction', 'MIT OR MPL-2.0'), basis: 'framework' },
+                    ],
+                },
+            }),
+        },
+        {
             name: `a LICENSE-GPL beside the MIT text (${crateId(mitOnly)}), shipped in its notices`,
             rule: 'license-banned',
             changes: () => ({
@@ -934,6 +948,47 @@ export function mutationSuite({ source, tree, facts, npmCache = npmCachePath(sou
                 depInfo: withCompiled(mitOnly, ['src/word.rs']),
             }),
         })),
+        // REUSE-IgnoreStart
+        ...[
+            [
+                'an SPDX-License-Identifier line, then "Commercial use is prohibited."',
+                '// SPDX-License-Identifier: MIT\n// Commercial use is prohibited.\npub fn spdx() {}\n',
+            ],
+            [
+                'a copyright line, then "SPDX-License-Identifier: MIT; commercial use is prohibited." on one line',
+                '// Copyright 2026 Example Authors.\n// SPDX-License-Identifier: MIT; commercial use is prohibited.\npub fn spdx() {}\n',
+            ],
+        ].map(([what, text]) => ({
+            // REUSE-IgnoreEnd
+            name: `a source file of ${crateId(mitOnly)} that rustc compiles in, its comment ${what}`,
+            rule: 'license-unknown',
+            changes: () => ({
+                policy: exampleHolders,
+                crates: withCrateFiles(mitOnly, (files) => files.set('src/spdx.rs', Buffer.from(text))),
+                depInfo: withCompiled(mitOnly, ['src/spdx.rs']),
+            }),
+        })),
+        {
+            name: `a reviewed text that does not say what it states (no expression)`,
+            rule: 'entry-incomplete',
+            changes: () => ({
+                policy: {
+                    ...policy,
+                    reviewedTexts: {
+                        ...policy.reviewedTexts,
+                        entries: [
+                            ...policy.reviewedTexts.entries,
+                            {
+                                sha256: '0'.repeat(64),
+                                locations: ['release/third-party-ip/mutations.mjs'],
+                                meaning: 'none: a test entry',
+                                reviewed: '2026-12-14',
+                            },
+                        ],
+                    },
+                },
+            }),
+        },
         {
             name: `an ISC text at licenses/third-party/vendored/LICENSE in ${crateId(mitOnly)}, declared MIT, shipped in its notices`,
             rule: 'license-contradiction',

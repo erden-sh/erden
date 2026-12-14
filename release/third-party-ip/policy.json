@@ -565,7 +565,7 @@
         ]
     },
     "reviewedTexts": {
-        "description": "Text in a license or notice file that no SPDX template at the pinned version explains (release/third-party-ip/texts.mjs residual: the file's unexplained lines less bare copyright statements, normalized), accepted only by the exact SHA-256 of that text. Each entry gives where the text is, what it means, and the date it was reviewed; any other unexplained text is refused.",
+        "description": "Text in a license or notice file, or in a source comment with a notice marker, that no SPDX template at the pinned version explains (release/third-party-ip/texts.mjs residual: the unexplained lines less bare copyright statements, normalized), accepted only by the exact SHA-256 of that text. Each entry gives where the text is, the expression it states (an SPDX expression, or none when it states no terms), what it means, and the date it was reviewed; any other unexplained text is refused. A text that states anything but exactly the package's declared expression is attributed: its licenses must be in the declared expression, and the notices must carry the file.",
         "entries": [
             {
                 "sha256": "01b98cb7ca27f8ad6f727face9067398a76b429cf7b3535495c38cbcac2d9a1c",
@@ -590,8 +590,16 @@
                     "npm:base64-js@1.5.1 LICENSE",
                     "npm:event-target-shim@5.0.1 LICENSE"
                 ],
+                "expression": "none",
                 "meaning": "The heading \"The MIT License (MIT)\" above an MIT text that the MIT template matches in full; it adds no terms.",
                 "reviewed": "2026-12-13"
+            },
+            {
+                "sha256": "01cedc60057fcf3889360f4dc87d3c365ee55c16f20540f5bbc71cf98b3db3cb",
+                "locations": ["cargo:libm@0.2.16 src/math/generic/fma.rs"],
+                "expression": "MIT",
+                "meaning": "libm's origin header under an SPDX identifier line naming MIT: \"origin: musl src/math/fma.c. Ported to generic Rust algorithm in 2025, TG.\" (musl, whose license is MIT). MIT, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
+                "reviewed": "2026-12-14"
             },
             {
                 "sha256": "072e862d0bb76d0da57686974eb81ff5cabbc5f6b98244daed4b96ee8db97369",
@@ -600,12 +608,14 @@
                     "cargo:rand_chacha@0.9.0 COPYRIGHT",
                     "cargo:rand_core@0.9.5 COPYRIGHT"
                 ],
+                "expression": "MIT OR Apache-2.0",
                 "meaning": "The Rand COPYRIGHT file: contributors keep their copyrights, no assignment is needed to contribute, and Rand is under Apache-2.0 or MIT at the user's option (the declared \"MIT OR Apache-2.0\"), including the code it takes from the Rust project. Attribution and a pointer; no terms of its own.",
                 "reviewed": "2026-12-13"
             },
             {
                 "sha256": "080b769a2e0ef778ed0be30f47893ad88800bf726093dc55f3dfc10baa39c26d",
                 "locations": ["cargo:libm@0.2.16 src/math/j1.rs"],
+                "expression": "SunPro",
                 "meaning": "libm's origin header: the FreeBSD msun source it was ported from, Sun Microsystems' 1993 copyright above the SunPro permission the SunPro template explains, then algorithm notes. SunPro, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
                 "reviewed": "2026-12-14"
             },
@@ -619,24 +629,28 @@
                     "cargo:memchr@2.8.3 COPYING",
                     "cargo:memchr@2.8.4 COPYING"
                 ],
+                "expression": "Unlicense OR MIT",
                 "meaning": "Says the project is under the Unlicense or MIT, at the user's choice: the declared \"Unlicense OR MIT\", whose texts (UNLICENSE, LICENSE-MIT) the templates match. No terms of its own.",
                 "reviewed": "2026-12-13"
             },
             {
                 "sha256": "0e006fd16f8a203b16d90dbd1cca177ef85edd998cdff0fc7d2ab77615f0bffc",
                 "locations": ["npm:spdx-expression-parse@5.0.0 LICENSE"],
+                "expression": "none",
                 "meaning": "Above an MIT text that the template matches in full: the heading \"The MIT License\", the copyright line \"Copyright (c) 2015 Kyle E. Mitchell & other authors listed in AUTHORS\" (outside the bare-statement grammar: a word of the holder is not a capitalized name). Headings and attribution only; no terms of their own.",
                 "reviewed": "2026-12-13"
             },
             {
                 "sha256": "10b7d54592eb9b45d5e0ed7d9109b3e1092a2773affc1bef34c04b4e13323318",
                 "locations": ["npm:spdx-correct@4.0.0 index.js"],
+                "expression": "Apache-2.0",
                 "meaning": "The Apache-2.0 standard header with \"Copyright spdx-correct.js contributors\": the declared Apache-2.0.",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "11d1bdebf4419b936a4cf9b2e4c79b9b21a10a5d684e242eb85e31106b59cd36",
                 "locations": ["cargo:libm@0.2.16 src/math/k_tanf.rs"],
+                "expression": "SunPro",
                 "meaning": "libm's origin header: the FreeBSD msun source it was ported from, Sun Microsystems' 2004 copyright and its permission (\"Permission to use, copy, modify, and distribute this software is freely granted, provided that this notice is preserved\", the SunPro grant without the \"Developed at SunSoft\" line, so the SunPro template does not match it), then algorithm notes. SunPro, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
                 "reviewed": "2026-12-14"
             },
@@ -651,30 +665,35 @@
                     "cargo:wkt@0.14.0 src/types/point.rs",
                     "cargo:wkt@0.14.0 src/types/polygon.rs"
                 ],
+                "expression": "Apache-2.0",
                 "meaning": "The Apache-2.0 standard header with the copyright \"2014-2015 The GeoRust Developers\": Apache-2.0, a part of the declared \"MIT OR Apache-2.0\".",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "17f1df747c4057c9265db0aeecc9d6eb0971005d8afbc512fdfc3f2ece39a7d6",
                 "locations": ["cargo:libm@0.2.16 src/math/k_tan.rs"],
+                "expression": "SunPro",
                 "meaning": "libm's origin header: the FreeBSD msun source it was ported from, Sun Microsystems' 2004 copyright and its permission (\"Permission to use, copy, modify, and distribute this software is freely granted, provided that this notice is preserved\", the SunPro grant without the \"Developed at SunSoft\" line, so the SunPro template does not match it), then algorithm notes. SunPro, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "1a834591b1e37d3ea39d6c6951acbc84bdf55a07ff58ee85910149dba7a21761",
                 "locations": ["cargo:libm@0.2.16 src/math/cbrtf.rs"],
+                "expression": "SunPro",
                 "meaning": "libm's origin header: the FreeBSD msun source it was ported from, Sun Microsystems' 1993 copyright with the float conversion credit to Ian Lance Taylor of Cygnus Support and Bruce D. Evans's debugging or optimization credit above the SunPro permission the SunPro template explains, then algorithm notes. SunPro, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "1ad71e663e86de701de13bf371c9d9ce866829896ef24df4e21ccba983d00b18",
                 "locations": ["cargo:libm@0.2.16 src/math/log.rs"],
+                "expression": "SunPro",
                 "meaning": "libm's origin header: the FreeBSD msun source it was ported from, Sun Microsystems' 1993 copyright above the SunPro permission the SunPro template explains, then algorithm notes. SunPro, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "1ae69530b340fadc029c67f2c07adfbcbf203ddb7ce6ba25e41a0f1e2a1ce7f1",
                 "locations": ["npm:jsonc-parser@3.3.1 LICENSE.md"],
+                "expression": "none",
                 "meaning": "Above an MIT text that the template matches in full: the heading \"The MIT License (MIT)\", the copyright line \"Copyright (c) Microsoft\" (outside the bare-statement grammar: no year before the holder). Headings and attribution only; no terms of their own.",
                 "reviewed": "2026-12-13"
             },
@@ -692,30 +711,35 @@
                     "cargo:geojson@1.0.0 src/lib.rs",
                     "cargo:geojson@1.0.0 src/util.rs"
                 ],
+                "expression": "Apache-2.0",
                 "meaning": "The Apache-2.0 standard header with no copyright line: the declared Apache-2.0 of approx, and a part of the declared \"MIT/Apache-2.0\" of geojson.",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "1cf21e8d45a10df77361b9ccb2ab049de51a5b49cc778825c5241b63b1d44b3f",
                 "locations": ["cargo:libm@0.2.16 src/math/exp2.rs"],
+                "expression": "BSD-2-Clause",
                 "meaning": "libm's origin header for the FreeBSD msun exp2 source: David Schultz's 2005 copyright (\"All rights reserved.\") and the BSD-2-Clause terms, of which the template explains the conditions. BSD-2-Clause, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\".",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "1fbde0d04da250b0c6deb524a4ddf0a7c4a6f9200b1d3aa7793bd012d72fdad9",
                 "locations": ["cargo:libm@0.2.16 src/math/acosf.rs"],
+                "expression": "SunPro",
                 "meaning": "libm's origin header: the FreeBSD msun source it was ported from, Sun Microsystems' 1993 copyright with the float conversion credit to Ian Lance Taylor of Cygnus Support above the SunPro permission the SunPro template explains, then algorithm notes. SunPro, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "2067d913cc87d96dbcc0883dbbdfc8e6b6ed0b1e4816d34cd75ead6d109b8c83",
                 "locations": ["cargo:libm@0.2.16 src/math/powf.rs"],
+                "expression": "SunPro",
                 "meaning": "libm's origin header: the FreeBSD msun source it was ported from, Sun Microsystems' 1993 copyright with the float conversion credit to Ian Lance Taylor of Cygnus Support above the SunPro permission the SunPro template explains, then algorithm notes. SunPro, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "20bd996aee43dbcd9a9fd5d3f6313f5d96b84c0e8c912ce5b91354ab36d727af",
                 "locations": ["cargo:libm@0.2.16 src/math/jn.rs"],
+                "expression": "SunPro",
                 "meaning": "libm's origin header: the FreeBSD msun source it was ported from, Sun Microsystems' 1993 copyright above the SunPro permission the SunPro template explains, then algorithm notes. SunPro, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
                 "reviewed": "2026-12-14"
             },
@@ -736,24 +760,35 @@
                     "cargo:purrdf-stack@3.0.1 licenses/NOTICE.txt",
                     "cargo:purrdf-xsd@3.0.1 licenses/NOTICE.txt"
                 ],
+                "expression": "MIT OR Apache-2.0 OR MulanPSL-2.0",
                 "meaning": "The PurRDF recipient notice (licenses/NOTICE.txt): the first-party code is MIT OR Apache-2.0 OR MulanPSL-2.0 at the recipient's choice, the three complete texts beside it (the templates match them); third-party and derived material keeps its own terms in addition; documentation with CC-BY-4.0 headers keeps that grant; no trademark rights are granted. It lists no third-party material. It states no terms of its own.",
                 "reviewed": "2026-12-13"
             },
             {
                 "sha256": "217fbc6766ddb9373e3daeea30f712b61aa0610e91fdd01921a8db96794645f0",
                 "locations": ["cargo:log@0.4.32 src/lib.rs"],
+                "expression": "MIT OR Apache-2.0",
                 "meaning": "The Rust pointer header with the copyright \"2015 The Rust Project Developers\": \"Licensed under the Apache License, Version 2.0 ... or the MIT license ..., at your option.\" The declared \"MIT OR Apache-2.0\".",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "224a92f7421b876050eb2e8aeef3bfe23abe84f0c102a1c5f93f8a41b14e59be",
                 "locations": ["cargo:log@0.4.32 src/macros.rs"],
+                "expression": "MIT OR Apache-2.0",
                 "meaning": "The Rust pointer header with the copyright \"2014-2015 The Rust Project Developers\": \"Licensed under the Apache License, Version 2.0 ... or the MIT license ..., at your option.\" The declared \"MIT OR Apache-2.0\".",
+                "reviewed": "2026-12-14"
+            },
+            {
+                "sha256": "24b292928966abe7e440eeeba528a385fea9f97cf4de3e4520449bae8a8880a7",
+                "locations": ["cargo:libm@0.2.16 src/math/fma.rs"],
+                "expression": "MIT",
+                "meaning": "libm's origin header under an SPDX identifier line naming MIT: \"origin: musl src/math/fma.c, fmaf.c Ported to generic Rust algorithm in 2025, TG.\" (musl, whose license is MIT). MIT, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "255c95c98048f932e6309a19c0a1c3cf59fd59e8cdcef829ab05d07154d44c6c",
                 "locations": ["npm:rdf-canonize@5.0.0 LICENSE"],
+                "expression": "none",
                 "meaning": "The heading \"New BSD License (3-clause)\", the \"All rights reserved.\" after the copyright line, and the BSD-3-Clause liability sentence with the holder's name (DIGITAL BAZAAR) in place of \"THE COPYRIGHT HOLDER OR CONTRIBUTORS\": the template varies that name, but an all-capitals name is outside the variable grammar. The rest of the text the BSD-3-Clause template matches in full; no terms of their own.",
                 "reviewed": "2026-12-13"
             },
@@ -771,24 +806,28 @@
                     "cargo:parking_lot_core@0.9.12 src/util.rs",
                     "cargo:parking_lot_core@0.9.12 src/word_lock.rs"
                 ],
+                "expression": "MIT OR Apache-2.0",
                 "meaning": "The Rust pointer header: \"Licensed under the Apache License, Version 2.0 ... or the MIT license ..., at your option.\" The declared \"MIT OR Apache-2.0\".",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "271da1ea459ac806947f696c5c85be69026a6542861061150dfa2cf56b1c5256",
                 "locations": ["cargo:libm@0.2.16 src/math/j0.rs"],
+                "expression": "SunPro",
                 "meaning": "libm's origin header: the FreeBSD msun source it was ported from, Sun Microsystems' 1993 copyright above the SunPro permission the SunPro template explains, then algorithm notes. SunPro, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "2b9b7ad46c9f4daec677b3ed8925433fda7e306c7895eed5dc81b109fdf6d5d1",
                 "locations": ["cargo:siphasher@1.0.5 COPYING"],
+                "expression": "MIT OR Apache-2.0",
                 "meaning": "Says the crate is under Apache-2.0 or MIT, at the user's option (the declared \"MIT OR Apache-2.0\"), pointing to LICENSE-APACHE and LICENSE-MIT, which the templates match. No terms of its own.",
                 "reviewed": "2026-12-13"
             },
             {
                 "sha256": "2e54f5bb282df645d1c6ee282be5669b2a88d0a8939e3794cc02abe0dfbe2f2b",
                 "locations": ["cargo:libm@0.2.16 src/math/asinf.rs"],
+                "expression": "SunPro",
                 "meaning": "libm's origin header: the FreeBSD msun source it was ported from, Sun Microsystems' 1993 copyright with the float conversion credit to Ian Lance Taylor of Cygnus Support above the SunPro permission the SunPro template explains, then algorithm notes. SunPro, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
                 "reviewed": "2026-12-14"
             },
@@ -800,48 +839,56 @@
                     "cargo:wkt@0.14.0 src/types/multipoint.rs",
                     "cargo:wkt@0.14.0 src/types/multipolygon.rs"
                 ],
+                "expression": "Apache-2.0",
                 "meaning": "The Apache-2.0 standard header with the copyright \"2015 The GeoRust Developers\": Apache-2.0, a part of the declared \"MIT OR Apache-2.0\".",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "2f29288ddde4229c5760acad412355706c910c0bdf2919bafbfc804387b78f48",
                 "locations": ["cargo:rstar@0.12.2 kept LICENSE-MIT"],
+                "expression": "none",
                 "meaning": "Above an MIT text that the template matches in full: the copyright line \"Copyright (c) 2018 The rstar project developers\" (outside the bare-statement grammar: a word of the holder is not a capitalized name). Headings and attribution only; no terms of their own.",
                 "reviewed": "2026-12-13"
             },
             {
                 "sha256": "32af226757422f7f0f0210bff73a6d9025ec1acdd43e646ae77ba3d455f56c16",
                 "locations": ["cargo:purrdf-sparql-results@3.0.1 licenses/inventory.json"],
+                "expression": "MIT OR Apache-2.0 OR MulanPSL-2.0",
                 "meaning": "PurRDF's machine-readable inventory (licenses/inventory.json) of the same: the first-party and package expression MIT OR Apache-2.0 OR MulanPSL-2.0, the SHA-256 of each license file beside it (CC-BY-4.0.txt, LICENSE-APACHE, LICENSE-MIT, LICENSE-MULAN, NOTICE.txt), and the crate's profile name. It lists no third-party material. It states no terms of its own.",
                 "reviewed": "2026-12-13"
             },
             {
                 "sha256": "3590f45932efc90d101f32646eb767be8ed53b4badccdb3014be50ffd5d8c951",
                 "locations": ["cargo:arrayvec@0.7.8 LICENSE-MIT", "cargo:arrayvec@0.7.9 LICENSE-MIT"],
+                "expression": "none",
                 "meaning": "Above an MIT text that the template matches in full: the copyright line \"Copyright (c) Ulrik Sverdrup \"bluss\" 2015-2023\" (outside the bare-statement grammar: no year before the holder). Headings and attribution only; no terms of their own.",
                 "reviewed": "2026-12-13"
             },
             {
                 "sha256": "3ee2a8e3b5ee0632f2e2e084fcd394d05841662d44e6c1eaf1567427d3497e68",
                 "locations": ["cargo:libm@0.2.16 src/math/expf.rs"],
+                "expression": "SunPro",
                 "meaning": "libm's origin header: the FreeBSD msun source it was ported from, Sun Microsystems' 1993 copyright with the float conversion credit to Ian Lance Taylor of Cygnus Support above the SunPro permission the SunPro template explains, then algorithm notes. SunPro, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "410091f8bd56586f23f23cdd58caaa708e2f5ff034db9ce1bffe6cba8bc45b82",
                 "locations": ["npm:setimmediate@1.0.5 LICENSE.txt"],
+                "expression": "none",
                 "meaning": "A copyright line whose holders list includes the lower-case \"llc\"; a copyright statement and nothing else.",
                 "reviewed": "2026-12-13"
             },
             {
                 "sha256": "4257d572eaba5091a37a23d3b0e4f50752bb9f8b8ec92bf53c3c0a32f39a383e",
                 "locations": ["cargo:libm@0.2.16 src/math/sincosf.rs", "cargo:libm@0.2.16 src/math/sinf.rs"],
+                "expression": "SunPro",
                 "meaning": "libm's origin header: the FreeBSD msun source it was ported from, Sun Microsystems' 1993 copyright with the float conversion credit to Ian Lance Taylor of Cygnus Support and Bruce D. Evans's debugging or optimization credit above the SunPro permission the SunPro template explains, then algorithm notes. SunPro, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "44f8d7ee326bccef155e689690b919db374ebae45adc9a1a936e03eebaaee53c",
                 "locations": ["cargo:libm@0.2.16 src/math/erf.rs"],
+                "expression": "SunPro",
                 "meaning": "libm's origin header: the FreeBSD msun source it was ported from, Sun Microsystems' 1993 copyright above the SunPro permission the SunPro template explains, then algorithm notes. SunPro, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
                 "reviewed": "2026-12-14"
             },
@@ -859,48 +906,56 @@
             {
                 "sha256": "47d1c5ba243a34ce99ad171f9c51b09c273ba1d38d4eb48ccb227c0a3c0826a4",
                 "locations": ["npm:readable-stream@4.7.0 LICENSE", "npm:string_decoder@1.3.0 LICENSE"],
+                "expression": "MIT",
                 "meaning": "The preamble of the Node.js MIT text copied into the package: it says the MIT terms below (which the MIT template matches) apply to Node.js and the joyent/node parts, with the two copyright lines, each followed by \"All rights reserved.\". Attribution and scope only; no terms of their own.",
                 "reviewed": "2026-12-13"
             },
             {
                 "sha256": "489ee723f8ec9dd7b90ca04119ca99b3fd47f788ab3c69192ab6bdf144030222",
                 "locations": ["cargo:libm@0.2.16 src/math/lgammaf_r.rs"],
+                "expression": "SunPro",
                 "meaning": "libm's origin header: the FreeBSD msun source it was ported from, Sun Microsystems' 1993 copyright with the float conversion credit to Ian Lance Taylor of Cygnus Support above the SunPro permission the SunPro template explains, then algorithm notes. SunPro, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "4af8ab8aea302db77ae7957b4039ed1df9f368c8b81f849b0c005d9e6768f977",
                 "locations": ["cargo:libm@0.2.16 src/math/asin.rs"],
+                "expression": "SunPro",
                 "meaning": "libm's origin header: the FreeBSD msun source it was ported from, Sun Microsystems' 1993 copyright above the SunPro permission the SunPro template explains, then algorithm notes. SunPro, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "4d845bc03880ee9266bf4cae5a5957c9ba61fcd8ca65ae1b97575586a31b65ff",
                 "locations": ["npm:semver@7.8.5 LICENSE"],
+                "expression": "none",
                 "meaning": "Above an ISC text that the template matches in full: the heading \"The ISC License\", the copyright line \"Copyright (c) Isaac Z. Schlueter and Contributors\" (outside the bare-statement grammar: no year before the holder). Headings and attribution only; no terms of their own.",
                 "reviewed": "2026-12-13"
             },
             {
                 "sha256": "4fd473df84a337812ab082ed33f84c13b5ca197644e4ea6671c8b2cf9ec9a9eb",
                 "locations": ["cargo:hex@0.4.3 src/lib.rs"],
+                "expression": "MIT OR Apache-2.0",
                 "meaning": "The Rust pointer header with the copyright \"(c) 2015-2020 The rust-hex Developers\": \"Licensed under the Apache License, Version 2.0 ... or the MIT license ..., at your option.\" The declared \"MIT OR Apache-2.0\".",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "510ec456b2571114a88a63400626147b09afa96d5a92027d2148561d7fed3745",
                 "locations": ["cargo:purrdf-sparql-algebra@3.0.1 licenses/inventory.json"],
+                "expression": "MIT OR Apache-2.0 OR MulanPSL-2.0",
                 "meaning": "PurRDF's machine-readable inventory (licenses/inventory.json) of the same: the first-party and package expression MIT OR Apache-2.0 OR MulanPSL-2.0, the SHA-256 of each license file beside it (CC-BY-4.0.txt, LICENSE-APACHE, LICENSE-MIT, LICENSE-MULAN, NOTICE.txt), and the crate's profile name. It lists no third-party material. It states no terms of its own.",
                 "reviewed": "2026-12-13"
             },
             {
                 "sha256": "539a24cd4c00e1438598cea1daa9997d904b396acb8689b1654c75e18ff85cc2",
                 "locations": ["cargo:libm@0.2.16 src/math/k_sinf.rs"],
+                "expression": "SunPro",
                 "meaning": "libm's origin header: the FreeBSD msun source it was ported from, Sun Microsystems' 1993 copyright with the float conversion credit to Ian Lance Taylor of Cygnus Support and Bruce D. Evans's debugging or optimization credit above the SunPro permission the SunPro template explains, then algorithm notes. SunPro, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "53d7aee97c757aa007a62e5c5347d80481e2fdded3a57dd12d6f1f2cefe97aaa",
                 "locations": ["cargo:purrdf-core@3.0.1 licenses/inventory.json"],
+                "expression": "(MIT OR Apache-2.0 OR MulanPSL-2.0) AND Unicode-3.0",
                 "meaning": "PurRDF's machine-readable inventory (licenses/inventory.json) of the same: the first-party and package expression MIT OR Apache-2.0 OR MulanPSL-2.0, the SHA-256 of each license file beside it (CC-BY-4.0.txt, LICENSE-APACHE, LICENSE-MIT, LICENSE-MULAN, NOTICE.txt), and the crate's profile name. It lists this third-party material: unicode (Unicode-3.0; generated and vendored Unicode data; terms apply in addition to the first-party grant). It states no terms of its own.",
                 "reviewed": "2026-12-13"
             },
@@ -911,18 +966,21 @@
                     "cargo:purrdf-iri@3.0.1 src/idna_tables.rs",
                     "cargo:purrdf-lex@3.0.1 src/unicode_tables.rs"
                 ],
+                "expression": "(MIT OR Apache-2.0 OR MulanPSL-2.0) AND Unicode-3.0",
                 "meaning": "The SPDX header of the Unicode block table: the package copyright, \"SPDX-FileCopyrightText: Unicode, Inc.\" for the Unicode data, and the identifier \"(MIT OR Apache-2.0 OR MulanPSL-2.0) AND Unicode-3.0\", which is the declared license or a part of it.",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "57921924e28698f171ca5f131a5460e9cb4c46565770d31bc55782deb72e48cc",
                 "locations": ["cargo:num-traits@0.2.19 src/lib.rs"],
+                "expression": "MIT OR Apache-2.0",
                 "meaning": "The Rust pointer header with the copyright \"2013-2014 The Rust Project Developers\": \"Licensed under the Apache License, Version 2.0 ... or the MIT license ..., at your option.\" The declared \"MIT OR Apache-2.0\".",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "583d827e4dd2f445d57b889b73a8a499d73ee2b997e7115a62838afcf5cba653",
                 "locations": ["cargo:libm@0.2.16 src/math/jnf.rs"],
+                "expression": "SunPro",
                 "meaning": "libm's origin header: the FreeBSD msun source it was ported from, Sun Microsystems' 1993 copyright with the float conversion credit to Ian Lance Taylor of Cygnus Support above the SunPro permission the SunPro template explains, then algorithm notes. SunPro, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
                 "reviewed": "2026-12-14"
             },
@@ -934,38 +992,51 @@
                 "reviewed": "2026-12-14"
             },
             {
+                "sha256": "5c66c7b86ee2e78aca0de5cd2f51711fb6f27de0f688783ee4dddeee97351788",
+                "locations": ["cargo:libm@0.2.16 src/math/generic/trunc.rs"],
+                "expression": "MIT",
+                "meaning": "libm's origin header under an SPDX identifier line naming MIT: \"origin: musl src/math/trunc.c\" (musl, whose license is MIT). MIT, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
+                "reviewed": "2026-12-14"
+            },
+            {
                 "sha256": "5c6e1be2b8196dd315f2b6bc1c86c178569f31466abf060796e73b43616ea925",
                 "locations": ["cargo:purrdf-stack@3.0.1 licenses/inventory.json"],
+                "expression": "MIT OR Apache-2.0 OR MulanPSL-2.0",
                 "meaning": "PurRDF's machine-readable inventory (licenses/inventory.json) of the same: the first-party and package expression MIT OR Apache-2.0 OR MulanPSL-2.0, the SHA-256 of each license file beside it (CC-BY-4.0.txt, LICENSE-APACHE, LICENSE-MIT, LICENSE-MULAN, NOTICE.txt), and the crate's profile name. It lists no third-party material. It states no terms of its own.",
                 "reviewed": "2026-12-13"
             },
             {
                 "sha256": "600c3f8e1992265a979eb0dde7abe47008197026487330d49433c9df85dbeab3",
                 "locations": ["npm:yaml@2.9.1 LICENSE"],
+                "expression": "none",
                 "meaning": "Above an ISC text that the template matches in full: the copyright line \"Copyright Eemeli Aro <e-mail address>\" (outside the bare-statement grammar: no year before the holder). Headings and attribution only; no terms of their own.",
                 "reviewed": "2026-12-13"
             },
             {
                 "sha256": "65d472d8f7c763fa5c5482e4235aa9e4c5ac8fbb129905b5f80b4e97d477751b",
                 "locations": ["cargo:i_key_sort@0.6.0 LICENSE", "cargo:i_tree@0.16.0 LICENSE"],
+                "expression": "none",
                 "meaning": "Above an MIT text that the template matches in full: the copyright line \"Copyright (c) 2024 iShape-Rust\" (outside the bare-statement grammar: a word of the holder is not a capitalized name). Headings and attribution only; no terms of their own.",
                 "reviewed": "2026-12-13"
             },
             {
                 "sha256": "6792e795896e2b3960a6e068b581e3172d041c05fb3193e6d2bb746574e855ec",
                 "locations": ["cargo:libm@0.2.16 src/math/expm1.rs"],
+                "expression": "SunPro",
                 "meaning": "libm's origin header: the FreeBSD msun source it was ported from, Sun Microsystems' 1993 copyright above the SunPro permission the SunPro template explains, then algorithm notes. SunPro, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "69439556b589bc82d04fd0389e22db68d16493db74813a41db6046752a648af6",
                 "locations": ["cargo:libm@0.2.16 src/math/j0f.rs"],
+                "expression": "SunPro",
                 "meaning": "libm's origin header: the FreeBSD msun source it was ported from, Sun Microsystems' 1993 copyright with the float conversion credit to Ian Lance Taylor of Cygnus Support above the SunPro permission the SunPro template explains, then algorithm notes. SunPro, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "69b438f35b96005800bf71719665d0e9896c561b62fc800414b4713a4c415f6a",
                 "locations": ["cargo:libm@0.2.16 src/math/cbrt.rs"],
+                "expression": "MIT",
                 "meaning": "libm's origin header for cbrt, whose SPDX identifier line names MIT: ported from core-math, copyright 2021-2022 Alexei Sibidanov, ported to Rust in 2025 by Trevor Gross. MIT, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\".",
                 "reviewed": "2026-12-14"
             },
@@ -979,54 +1050,63 @@
             {
                 "sha256": "6bc945117d7a53564c8a3c30dbe3c8641568de3fda25e820a0d78b6b5bce4d57",
                 "locations": ["cargo:libm@0.2.16 src/math/atan2f.rs"],
+                "expression": "SunPro",
                 "meaning": "libm's origin header: the FreeBSD msun source it was ported from, Sun Microsystems' 1993 copyright with the float conversion credit to Ian Lance Taylor of Cygnus Support above the SunPro permission the SunPro template explains, then algorithm notes. SunPro, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "6c0618d22c1d3d45c1bce7ce47ba9a96d7d799bda832db7158ea178666c7408d",
                 "locations": ["cargo:libm@0.2.16 src/math/atanf.rs"],
+                "expression": "SunPro",
                 "meaning": "libm's origin header: the FreeBSD msun source it was ported from, Sun Microsystems' 1993 copyright with the float conversion credit to Ian Lance Taylor of Cygnus Support above the SunPro permission the SunPro template explains, then algorithm notes. SunPro, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "6cd261f013e4f2987878b6a98c8c3ef4040bb87f3b70dfc343dab8699bfb31b7",
                 "locations": ["npm:process@0.11.10 LICENSE"],
+                "expression": "none",
                 "meaning": "The heading \"(The MIT License)\" above an MIT text that the MIT template matches in full; it adds no terms.",
                 "reviewed": "2026-12-13"
             },
             {
                 "sha256": "6dc1d9a54b7c69f40c9cc82f67e676abc5e72bf7e260585dd3f2d9da3c2989e1",
                 "locations": ["cargo:scopeguard@1.2.0 LICENSE-MIT"],
+                "expression": "none",
                 "meaning": "Above an MIT text that the template matches in full: the copyright line \"Copyright (c) 2016-2019 Ulrik Sverdrup \"bluss\" and scopeguard developers\" (outside the bare-statement grammar: a word of the holder is not a capitalized name). Headings and attribution only; no terms of their own.",
                 "reviewed": "2026-12-13"
             },
             {
                 "sha256": "6df01dd73b99ea3c3b9c52932c45c0c34a6110aa5800fb91ad3a48c3688dd58f",
                 "locations": ["cargo:purrdf-rdf@3.0.1 licenses/NOTICE.txt"],
+                "expression": "MIT OR Apache-2.0 OR MulanPSL-2.0",
                 "meaning": "The PurRDF recipient notice (licenses/NOTICE.txt): the first-party code is MIT OR Apache-2.0 OR MulanPSL-2.0 at the recipient's choice, the three complete texts beside it (the templates match them); third-party and derived material keeps its own terms in addition; documentation with CC-BY-4.0 headers keeps that grant; no trademark rights are granted. It lists this third-party material: csvw (LicenseRef-W3C-Document; source-only conformance data; original notices remain authoritative); jsonld-w3c (LicenseRef-W3C-Test-Suite; source-only conformance data; original notices remain authoritative); obographs (BSD-3-Clause; source-only conformance data; original notices remain authoritative); rdf-w3c (LicenseRef-W3C-Test-Suite; source-only conformance data; original notices remain authoritative); rdfc (W3C-20150513; source-only conformance data; original notices remain authoritative). All of it is source-only conformance data, absent from the published crate (its paths are not in it), so it ships nothing; its licenses are not the crate's. It states no terms of its own.",
                 "reviewed": "2026-12-13"
             },
             {
                 "sha256": "724a8676a203bf51d4bc9c55979c5ed080bfe2db0f26f117f9385cfe66f5bc09",
                 "locations": ["cargo:aead@0.6.1 LICENSE-MIT"],
+                "expression": "none",
                 "meaning": "Above an MIT text that the template matches in full: the copyright line \"Copyright (c) 2019 MobileCoin, LLC\" (outside the bare-statement grammar: a word of the holder is not a capitalized name). Headings and attribution only; no terms of their own.",
                 "reviewed": "2026-12-13"
             },
             {
                 "sha256": "7525c815c0e6445a875a59f3a4436fe8b462847933b068af63a5b0b569778d58",
                 "locations": ["npm:n3@2.1.1 LICENSE.md"],
+                "expression": "none",
                 "meaning": "Above an MIT text that the template matches in full: the heading \"# License\", the heading \"The MIT License (MIT)\", the copyright line \"Copyright ©2012–present Ruben Verborgh\" (outside the bare-statement grammar: years given as \"2012–present\"). Headings and attribution only; no terms of their own.",
                 "reviewed": "2026-12-13"
             },
             {
                 "sha256": "7626f0150c94fcefd755d0f68faa45fdb35fa654027e28b20be09e0b6636593a",
                 "locations": ["cargo:libm@0.2.16 src/math/tan.rs"],
+                "expression": "SunPro",
                 "meaning": "libm's origin header: the FreeBSD msun source it was ported from, Sun Microsystems' 1993 copyright above the SunPro permission the SunPro template explains, then algorithm notes. SunPro, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "763926806f682a9cb50d44fc8960cf966577d66cbcfb75db3ea04b3f19020ff1",
                 "locations": ["cargo:equivalent@1.0.2 LICENSE-MIT", "cargo:equivalent@1.0.3 LICENSE-MIT"],
+                "expression": "none",
                 "meaning": "A copyright line with years and no holder, above an MIT text that the MIT template matches in full. Attribution only; no terms of its own.",
                 "reviewed": "2026-12-13"
             },
@@ -1056,12 +1136,14 @@
                     "cargo:zerocopy@0.8.66 src/util/mod.rs",
                     "cargo:zerocopy@0.8.66 src/wrappers.rs"
                 ],
+                "expression": "BSD-2-Clause OR Apache-2.0 OR MIT",
                 "meaning": "The zerocopy pointer header: \"Licensed under\" the BSD license in LICENSE-BSD (BSD-2-Clause), Apache-2.0 or MIT \"at your option\". The declared \"BSD-2-Clause OR Apache-2.0 OR MIT\".",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "7702a8e1451e2fb56bbea029cc576ec6a901b6594be6e8d75ceb789fa1d2632e",
                 "locations": ["cargo:libm@0.2.16 src/math/j1f.rs"],
+                "expression": "SunPro",
                 "meaning": "libm's origin header: the FreeBSD msun source it was ported from, Sun Microsystems' 1993 copyright with the float conversion credit to Ian Lance Taylor of Cygnus Support above the SunPro permission the SunPro template explains, then algorithm notes. SunPro, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
                 "reviewed": "2026-12-14"
             },
@@ -1072,24 +1154,35 @@
                     "cargo:i_overlay@4.0.7 kept LICENSE",
                     "cargo:i_shape@1.14.0 LICENSE"
                 ],
+                "expression": "none",
                 "meaning": "Above an MIT text that the template matches in full: the copyright line \"Copyright (c) 2023 iShape-Rust\" (outside the bare-statement grammar: a word of the holder is not a capitalized name). Headings and attribution only; no terms of their own.",
                 "reviewed": "2026-12-13"
             },
             {
                 "sha256": "8016f2af31a607a091fa8424cfbe10832eeb751e128af914c76e1a0ec4edc333",
                 "locations": ["cargo:purrdf-deflate@3.0.1 licenses/inventory.json"],
+                "expression": "MIT OR Apache-2.0 OR MulanPSL-2.0",
                 "meaning": "PurRDF's machine-readable inventory (licenses/inventory.json) of the same: the first-party and package expression MIT OR Apache-2.0 OR MulanPSL-2.0, the SHA-256 of each license file beside it (CC-BY-4.0.txt, LICENSE-APACHE, LICENSE-MIT, LICENSE-MULAN, NOTICE.txt), and the crate's profile name. It lists no third-party material. It states no terms of its own.",
                 "reviewed": "2026-12-13"
             },
             {
                 "sha256": "81dae06963c5701cb2847b2986f0595577975279f3533a15ecfc881370368631",
                 "locations": ["cargo:libm@0.2.16 src/math/sin.rs"],
+                "expression": "SunPro",
                 "meaning": "libm's origin header: the FreeBSD msun source it was ported from, Sun Microsystems' 1993 copyright above the SunPro permission the SunPro template explains, then algorithm notes. SunPro, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
+                "reviewed": "2026-12-14"
+            },
+            {
+                "sha256": "8246adbf21cf99d95c80dac7a7d3e95d4f78b8706509a8b277406da29b540c36",
+                "locations": ["cargo:libm@0.2.16 src/math/generic/sqrt.rs"],
+                "expression": "MIT",
+                "meaning": "libm's origin header under an SPDX identifier line naming MIT: \"origin: musl src/math/sqrt.c. Ported to generic Rust algorithm in 2025, TG.\" (musl, whose license is MIT). MIT, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "826525afac66fa782b133be1c55eb1be69cd5eb2b034e5bfd7c8b837df65e42e",
                 "locations": ["cargo:purrdf-events@3.0.1 licenses/inventory.json"],
+                "expression": "MIT OR Apache-2.0 OR MulanPSL-2.0",
                 "meaning": "PurRDF's machine-readable inventory (licenses/inventory.json) of the same: the first-party and package expression MIT OR Apache-2.0 OR MulanPSL-2.0, the SHA-256 of each license file beside it (CC-BY-4.0.txt, LICENSE-APACHE, LICENSE-MIT, LICENSE-MULAN, NOTICE.txt), and the crate's profile name. It lists no third-party material. It states no terms of its own.",
                 "reviewed": "2026-12-13"
             },
@@ -1098,12 +1191,14 @@
                 "locations": [
                     "cargo:purrdf-lex@3.0.1 licenses/third-party/libyaml-emitter/1-libyaml-COPYRIGHT-MIT.txt"
                 ],
+                "expression": "none",
                 "meaning": "Above an MIT text that the template matches in full: the copyright line \"Copyright (c) 2017-2020 Ingy döt Net\" (outside the bare-statement grammar: a word of the holder is not a capitalized name). Headings and attribution only; no terms of their own.",
                 "reviewed": "2026-12-13"
             },
             {
                 "sha256": "8449c80765ae02fcdeb7befe4555e5b2aa37fad2945d3846cf6aaebe26b00102",
                 "locations": ["cargo:arrayvec@0.7.8 src/char.rs", "cargo:arrayvec@0.7.9 src/char.rs"],
+                "expression": "MIT OR Apache-2.0",
                 "meaning": "The Rust pointer header with the copyright \"2012-2016 The Rust Project Developers\": \"Licensed under the Apache License, Version 2.0 ... or the MIT license ..., at your option.\" The declared \"MIT OR Apache-2.0\".",
                 "reviewed": "2026-12-14"
             },
@@ -1114,18 +1209,21 @@
                     "npm:jsonc-parser@3.3.1 lib/esm/impl/scanner.js",
                     "npm:jsonc-parser@3.3.1 lib/esm/main.js"
                 ],
+                "expression": "MIT",
                 "meaning": "Microsoft's copyright (\"All rights reserved.\") and \"Licensed under the MIT License. See License.txt in the project root\": a pointer to the declared MIT.",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "8a5db0663316ce24473762f56119404ce002ee12aa97c04451a00744599159ec",
                 "locations": ["cargo:libm@0.2.16 src/math/k_sin.rs"],
+                "expression": "SunPro",
                 "meaning": "libm's origin header: the FreeBSD msun source it was ported from, Sun Microsystems' 1993 copyright above the SunPro permission the SunPro template explains, then algorithm notes. SunPro, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "8f88609b9c4ec1c2b009dea357eb53054937be5aee7c2f305e1075531b4e8702",
                 "locations": ["cargo:libm@0.2.16 src/math/exp.rs"],
+                "expression": "SunPro",
                 "meaning": "libm's origin header: the FreeBSD msun source it was ported from, Sun Microsystems' 2004 copyright and its permission (\"Permission to use, copy, modify, and distribute this software is freely granted, provided that this notice is preserved\", the SunPro grant without the \"Developed at SunSoft\" line, so the SunPro template does not match it), then algorithm notes. SunPro, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
                 "reviewed": "2026-12-14"
             },
@@ -1135,72 +1233,84 @@
                     "cargo:purrdf-core@3.0.1 licenses/NOTICE.txt",
                     "cargo:purrdf-iri@3.0.1 licenses/NOTICE.txt"
                 ],
+                "expression": "(MIT OR Apache-2.0 OR MulanPSL-2.0) AND Unicode-3.0",
                 "meaning": "The PurRDF recipient notice (licenses/NOTICE.txt): the first-party code is MIT OR Apache-2.0 OR MulanPSL-2.0 at the recipient's choice, the three complete texts beside it (the templates match them); third-party and derived material keeps its own terms in addition; documentation with CC-BY-4.0 headers keeps that grant; no trademark rights are granted. It lists this third-party material: unicode (Unicode-3.0; generated and vendored Unicode data; terms apply in addition to the first-party grant). It states no terms of its own.",
                 "reviewed": "2026-12-13"
             },
             {
                 "sha256": "90729dd13df4861e8674dc7f7d06cccbce340b841aed08b5268a6a8745d44f91",
                 "locations": ["cargo:libm@0.2.16 src/math/log10.rs"],
+                "expression": "SunPro",
                 "meaning": "libm's origin header: the FreeBSD msun source it was ported from, Sun Microsystems' 1993 copyright above the SunPro permission the SunPro template explains, then algorithm notes. SunPro, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "90f2d91146f71ac9bda46b0ae1e173c433c18264584172f039d80758ca7cfaf3",
                 "locations": ["cargo:purrdf-hash@3.0.1 licenses/inventory.json"],
+                "expression": "MIT OR Apache-2.0 OR MulanPSL-2.0",
                 "meaning": "PurRDF's machine-readable inventory (licenses/inventory.json) of the same: the first-party and package expression MIT OR Apache-2.0 OR MulanPSL-2.0, the SHA-256 of each license file beside it (CC-BY-4.0.txt, LICENSE-APACHE, LICENSE-MIT, LICENSE-MULAN, NOTICE.txt), and the crate's profile name. It lists no third-party material. It states no terms of its own.",
                 "reviewed": "2026-12-13"
             },
             {
                 "sha256": "910c630742484b3f7a85e773b4b281bfc8533936da377b88931594942a7b4aaf",
                 "locations": ["cargo:libm@0.2.16 src/math/k_cosf.rs"],
+                "expression": "SunPro",
                 "meaning": "libm's origin header: the FreeBSD msun source it was ported from, Sun Microsystems' 1993 copyright with the float conversion credit to Ian Lance Taylor of Cygnus Support and Bruce D. Evans's debugging or optimization credit above the SunPro permission the SunPro template explains, then algorithm notes. SunPro, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "926f452b1e269d79b53e6f62e786aab0c08404311dd8ec73772b4e9e7518c1b6",
                 "locations": ["cargo:typenum@1.20.1 LICENSE"],
+                "expression": "MIT OR Apache-2.0",
                 "meaning": "The SPDX expression \"MIT OR Apache-2.0\", the whole file: a pointer to the LICENSE-MIT and LICENSE-APACHE texts beside it, which the templates match. No terms of its own.",
                 "reviewed": "2026-12-13"
             },
             {
                 "sha256": "941df2cde079be8d23762bc6051851ca55f6e1adf08bafed5393bdb8424abe88",
                 "locations": ["cargo:purrdf-ed25519@3.0.1 licenses/inventory.json"],
+                "expression": "MIT OR Apache-2.0 OR MulanPSL-2.0",
                 "meaning": "PurRDF's machine-readable inventory (licenses/inventory.json) of the same: the first-party and package expression MIT OR Apache-2.0 OR MulanPSL-2.0, the SHA-256 of each license file beside it (CC-BY-4.0.txt, LICENSE-APACHE, LICENSE-MIT, LICENSE-MULAN, NOTICE.txt), and the crate's profile name. It lists no third-party material. It states no terms of its own.",
                 "reviewed": "2026-12-13"
             },
             {
                 "sha256": "94cf34cd6c71707793fb47cdd905f0e149866e8890175b8381dc2e954bafb20f",
                 "locations": ["npm:events@3.3.0 LICENSE"],
+                "expression": "none",
                 "meaning": "Above an MIT text that the template matches in full: the heading \"MIT\", the copyright line \"Copyright Joyent, Inc. and other Node contributors.\" (outside the bare-statement grammar: no year before the holder). Headings and attribution only; no terms of their own.",
                 "reviewed": "2026-12-13"
             },
             {
                 "sha256": "9553eee737c209135846633cd8995eb0abf6e0c069aa359de920b3cfd05817ad",
                 "locations": ["cargo:libm@0.2.16 src/math/rem_pio2_large.rs"],
+                "expression": "SunPro",
                 "meaning": "libm's origin header: the FreeBSD msun source it was ported from, Sun Microsystems' 1993 copyright above the SunPro permission the SunPro template explains, then algorithm notes. SunPro, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "96765a3610eb7f89648585fcaa7fa2166853a8700b0f8e0f213b3720774a454d",
                 "locations": ["cargo:libm@0.2.16 src/math/log1p.rs"],
+                "expression": "SunPro",
                 "meaning": "libm's origin header: the FreeBSD msun source it was ported from, Sun Microsystems' 1993 copyright above the SunPro permission the SunPro template explains, then algorithm notes. SunPro, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "987b41fcc29762257faf06095d45e9f170fc08273fa404bbd326770fdbf57b6e",
                 "locations": ["cargo:libm@0.2.16 src/math/cos.rs"],
+                "expression": "SunPro",
                 "meaning": "libm's origin header: the FreeBSD msun source it was ported from, Sun Microsystems' 1993 copyright above the SunPro permission the SunPro template explains, then algorithm notes. SunPro, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "98dcc10dfdc71b7784a0b0d1f470fc460a4d9bc102a45ab19714a13cd5eaaad7",
                 "locations": ["npm:event-target-shim@5.0.1 dist/event-target-shim.js"],
+                "expression": "MIT",
                 "meaning": "The author and copyright of event-target-shim (2015 Toru Nagashima, \"All rights reserved.\") and a pointer to the package's LICENSE file for the full license, which is the declared MIT; no terms of its own.",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "98e6c02a527c2af7727eb34b61c84e98eb598b4e295efab78dae85d2ceadcfe7",
                 "locations": ["npm:buffer@6.0.3 LICENSE"],
+                "expression": "none",
                 "meaning": "Above an MIT text that the template matches in full: the heading \"The MIT License (MIT)\", the copyright line \"Copyright (c) Feross Aboukhadijeh, and other contributors.\" (outside the bare-statement grammar: no year before the holder). Headings and attribution only; no terms of their own.",
                 "reviewed": "2026-12-13"
             },
@@ -1215,78 +1325,98 @@
                     "npm:readable-stream@4.7.0 lib/stream.js",
                     "npm:string_decoder@1.3.0 lib/string_decoder.js"
                 ],
+                "expression": "MIT",
                 "meaning": "The copyright line \"Copyright Joyent, Inc. and other Node contributors.\" above the MIT text the MIT template explains, in the Node.js stream sources readable-stream carries; the declared MIT, no other terms.",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "99adb45457f41609b70589892d46baa3aeb8508bb926f4e57096b868d6ebaae9",
                 "locations": ["cargo:libm@0.2.16 src/math/acos.rs"],
+                "expression": "SunPro",
                 "meaning": "libm's origin header: the FreeBSD msun source it was ported from, Sun Microsystems' 1993 copyright above the SunPro permission the SunPro template explains, then algorithm notes. SunPro, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "99dedb5cdab7b2d342b1019a5e10c852beeef1290d1eba78042c21480c946ade",
                 "locations": ["cargo:libm@0.2.16 src/math/erff.rs"],
+                "expression": "SunPro",
                 "meaning": "libm's origin header: the FreeBSD msun source it was ported from, Sun Microsystems' 1993 copyright with the float conversion credit to Ian Lance Taylor of Cygnus Support above the SunPro permission the SunPro template explains, then algorithm notes. SunPro, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "9d9bf4bfd9463318a26b7bbd0f93b8b720adc86effb29480e31ab993ee31da00",
                 "locations": ["cargo:purrdf-iri@3.0.1 licenses/inventory.json"],
+                "expression": "(MIT OR Apache-2.0 OR MulanPSL-2.0) AND Unicode-3.0",
                 "meaning": "PurRDF's machine-readable inventory (licenses/inventory.json) of the same: the first-party and package expression MIT OR Apache-2.0 OR MulanPSL-2.0, the SHA-256 of each license file beside it (CC-BY-4.0.txt, LICENSE-APACHE, LICENSE-MIT, LICENSE-MULAN, NOTICE.txt), and the crate's profile name. It lists this third-party material: unicode (Unicode-3.0; generated and vendored Unicode data; terms apply in addition to the first-party grant). It states no terms of its own.",
                 "reviewed": "2026-12-13"
             },
             {
                 "sha256": "a43f8c0f8d77be273b1ea184eb0fe0288aeb8fd5ffcb989d74e220a44b507f18",
                 "locations": ["cargo:libm@0.2.16 src/math/rem_pio2.rs"],
+                "expression": "SunPro",
                 "meaning": "libm's origin header: the FreeBSD msun source it was ported from, Sun Microsystems' 1993 copyright with Bruce D. Evans's debugging or optimization credit above the SunPro permission the SunPro template explains, then algorithm notes. SunPro, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "a597def6eaf769d0c2c44d9bac758fc70cd0646242ae9b96cf98b75b160e8b9e",
                 "locations": ["cargo:libm@0.2.16 src/math/k_cos.rs"],
+                "expression": "SunPro",
                 "meaning": "libm's origin header: the FreeBSD msun source it was ported from, Sun Microsystems' 1993 copyright above the SunPro permission the SunPro template explains, then algorithm notes. SunPro, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "a6c902c54705699b27b31a46e77373f791f3c15beb835a691f3ef631b788f483",
                 "locations": ["cargo:purrdf-xsd@3.0.1 licenses/inventory.json"],
+                "expression": "MIT OR Apache-2.0 OR MulanPSL-2.0",
                 "meaning": "PurRDF's machine-readable inventory (licenses/inventory.json) of the same: the first-party and package expression MIT OR Apache-2.0 OR MulanPSL-2.0, the SHA-256 of each license file beside it (CC-BY-4.0.txt, LICENSE-APACHE, LICENSE-MIT, LICENSE-MULAN, NOTICE.txt), and the crate's profile name. It lists no third-party material. It states no terms of its own.",
                 "reviewed": "2026-12-13"
             },
             {
                 "sha256": "a9dd3083feca0e8eee7516d25a5ed8bdb2448150de5bae81208fb895b8207407",
                 "locations": ["cargo:libm@0.2.16 src/math/rem_pio2f.rs"],
+                "expression": "SunPro",
                 "meaning": "libm's origin header: the FreeBSD msun source it was ported from, Sun Microsystems' 1993 copyright with the float conversion credit to Ian Lance Taylor of Cygnus Support and Bruce D. Evans's debugging or optimization credit above the SunPro permission the SunPro template explains, then algorithm notes. SunPro, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "ab49b13be75319bf390f45fed4a5de24036d0728aff610b2226ea2900a14d63d",
                 "locations": ["cargo:getrandom@0.3.4 LICENSE-MIT"],
+                "expression": "none",
                 "meaning": "Above an MIT text that the template matches in full: the copyright line \"Copyright (c) 2018-2025 The rust-random Project Developers\" (outside the bare-statement grammar: a word of the holder is not a capitalized name). Headings and attribution only; no terms of their own.",
                 "reviewed": "2026-12-13"
             },
             {
                 "sha256": "ab562eb6b053bc3ea010177d5b7613559db4baffb7771766ca680001aa67fc5a",
                 "locations": ["cargo:purrdf-slice@3.0.1 licenses/inventory.json"],
+                "expression": "MIT OR Apache-2.0 OR MulanPSL-2.0",
                 "meaning": "PurRDF's machine-readable inventory (licenses/inventory.json) of the same: the first-party and package expression MIT OR Apache-2.0 OR MulanPSL-2.0, the SHA-256 of each license file beside it (CC-BY-4.0.txt, LICENSE-APACHE, LICENSE-MIT, LICENSE-MULAN, NOTICE.txt), and the crate's profile name. It lists no third-party material. It states no terms of its own.",
                 "reviewed": "2026-12-13"
             },
             {
                 "sha256": "aec93da3695e27adbe45327c2a027ee8c8787dd1b25e9443c1b6a90023279008",
                 "locations": ["cargo:hex@0.4.3 LICENSE-MIT"],
+                "expression": "none",
                 "meaning": "Above an MIT text that the template matches in full: the copyright line \"Copyright (c) 2015-2020 The rust-hex Developers\" (outside the bare-statement grammar: a word of the holder is not a capitalized name). Headings and attribution only; no terms of their own.",
                 "reviewed": "2026-12-13"
             },
             {
+                "sha256": "b13dbf0fb891e8a73271e4355077028aa036d477210db24642762900a1677c5a",
+                "locations": ["cargo:libm@0.2.16 src/math/generic/floor.rs"],
+                "expression": "MIT",
+                "meaning": "libm's origin header under an SPDX identifier line naming MIT: \"origin: musl src/math/floor.c\" (musl, whose license is MIT). MIT, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
+                "reviewed": "2026-12-14"
+            },
+            {
                 "sha256": "b3c41eae861e6637bcf3a164cf772b66c434ed51d2408f9d7306e343c471b189",
                 "locations": ["cargo:purrdf-rdf@3.0.1 licenses/inventory.json"],
+                "expression": "MIT OR Apache-2.0 OR MulanPSL-2.0",
                 "meaning": "PurRDF's machine-readable inventory (licenses/inventory.json) of the same: the first-party and package expression MIT OR Apache-2.0 OR MulanPSL-2.0, the SHA-256 of each license file beside it (CC-BY-4.0.txt, LICENSE-APACHE, LICENSE-MIT, LICENSE-MULAN, NOTICE.txt), and the crate's profile name. It lists this third-party material: csvw (LicenseRef-W3C-Document; source-only conformance data; original notices remain authoritative); jsonld-w3c (LicenseRef-W3C-Test-Suite; source-only conformance data; original notices remain authoritative); obographs (BSD-3-Clause; source-only conformance data; original notices remain authoritative); rdf-w3c (LicenseRef-W3C-Test-Suite; source-only conformance data; original notices remain authoritative); rdfc (W3C-20150513; source-only conformance data; original notices remain authoritative). All of it is source-only conformance data, absent from the published crate (its paths are not in it), so it ships nothing; its licenses are not the crate's. It states no terms of its own.",
                 "reviewed": "2026-12-13"
             },
             {
                 "sha256": "b668694e16bc89807524e05acdf1bece82c39e61cb32d06b2a7344efd7a0c8f5",
                 "locations": ["cargo:libm@0.2.16 src/math/logf.rs"],
+                "expression": "SunPro",
                 "meaning": "libm's origin header: the FreeBSD msun source it was ported from, Sun Microsystems' 1993 copyright with the float conversion credit to Ian Lance Taylor of Cygnus Support above the SunPro permission the SunPro template explains, then algorithm notes. SunPro, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
                 "reviewed": "2026-12-14"
             },
@@ -1300,12 +1430,14 @@
             {
                 "sha256": "bbe854143baba86e086b37d04667174518ebe038d251fd0fff8ec6e634588f5f",
                 "locations": ["cargo:libm@0.2.16 src/math/pow.rs"],
+                "expression": "SunPro",
                 "meaning": "libm's origin header: the FreeBSD msun source it was ported from, Sun Microsystems' 2004 copyright and its permission (\"Permission to use, copy, modify, and distribute this software is freely granted, provided that this notice is preserved\", the SunPro grant without the \"Developed at SunSoft\" line, so the SunPro template does not match it), then algorithm notes. SunPro, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "bd6a893b14d8b842f9c86207f7693025af1121024290b2c580df7f2a5453657d",
                 "locations": ["cargo:wkt@0.14.0 src/geo_types_from_wkt.rs"],
+                "expression": "Apache-2.0",
                 "meaning": "The Apache-2.0 standard header with the copyright \"2014-2018 The GeoRust Developers\": Apache-2.0, a part of the declared \"MIT OR Apache-2.0\".",
                 "reviewed": "2026-12-14"
             },
@@ -1331,12 +1463,14 @@
                     "cargo:zerocopy@0.8.66 src/ref.rs",
                     "cargo:zerocopy@0.8.66 src/split_at.rs"
                 ],
+                "expression": "BSD-2-Clause OR Apache-2.0 OR MIT",
                 "meaning": "The zerocopy pointer header: \"Licensed under\" the BSD license in LICENSE-BSD (BSD-2-Clause), Apache-2.0 or MIT \"at your option\". The declared \"BSD-2-Clause OR Apache-2.0 OR MIT\".",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "bf86bbef2f452c332278c426b2858e9a639d391b9524988510f6a48939a95e2a",
                 "locations": ["cargo:libm@0.2.16 src/math/sincos.rs"],
+                "expression": "SunPro",
                 "meaning": "libm's origin header: the FreeBSD msun source it was ported from, Sun Microsystems' 1993 copyright above the SunPro permission the SunPro template explains, then algorithm notes. SunPro, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
                 "reviewed": "2026-12-14"
             },
@@ -1358,84 +1492,105 @@
                     "cargo:ryu@1.0.23 src/f2s.rs",
                     "cargo:ryu@1.0.23 src/f2s_intrinsics.rs"
                 ],
+                "expression": "Apache-2.0 OR BSL-1.0",
                 "meaning": "The note that the file is translated from the C ryu, copyright 2018 Ulf Adams, and the ryu license header: the contents may be used under Apache-2.0 or, alternatively, the Boost Software License 1.0, with an \"AS IS\" disclaimer. The declared \"Apache-2.0 OR BSL-1.0\".",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "c1173fdadeffb355d386b6196c680306f2ab2ab68af02229f3cf963b6b6e7394",
                 "locations": ["cargo:siphasher@1.0.5 src/sip.rs", "cargo:siphasher@1.0.5 src/sip128.rs"],
+                "expression": "MIT OR Apache-2.0",
                 "meaning": "The Rust pointer header with the copyright \"2012-2015 The Rust Project Developers\": \"Licensed under the Apache License, Version 2.0 ... or the MIT license ..., at your option.\" The declared \"MIT OR Apache-2.0\".",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "c58222455e0e2f6f34087645f4de180aa5a9f7fe7839d323ee3421bc650d337f",
                 "locations": ["cargo:zerocopy@0.8.56 LICENSE-BSD", "cargo:zerocopy@0.8.66 LICENSE-BSD"],
+                "expression": "none",
                 "meaning": "The BSD liability sentence with \"THE COPYRIGHT OWNER OR CONTRIBUTORS\" in place of the template's example \"THE COPYRIGHT HOLDER OR CONTRIBUTORS\" (a variable part; \"OWNER\" is outside its words). The rest the template matches in full; no terms of its own.",
                 "reviewed": "2026-12-13"
             },
             {
                 "sha256": "c590835de75edb0a5da3b50d88d0d2e728038c3db00594003e3d7b90d02050dc",
                 "locations": ["npm:safe-buffer@5.2.1 LICENSE"],
+                "expression": "none",
                 "meaning": "Above an MIT text that the template matches in full: the heading \"The MIT License (MIT)\", the copyright line \"Copyright (c) Feross Aboukhadijeh\" (outside the bare-statement grammar: no year before the holder). Headings and attribution only; no terms of their own.",
                 "reviewed": "2026-12-13"
             },
             {
                 "sha256": "c73507ffeb1271daf498eea247e4b1c6136b48854576e8802ac84f5d8e7eefb7",
                 "locations": ["cargo:purrdf-cdt@3.0.1 licenses/inventory.json"],
+                "expression": "MIT OR Apache-2.0 OR MulanPSL-2.0",
                 "meaning": "PurRDF's machine-readable inventory (licenses/inventory.json) of the same: the first-party and package expression MIT OR Apache-2.0 OR MulanPSL-2.0, the SHA-256 of each license file beside it (CC-BY-4.0.txt, LICENSE-APACHE, LICENSE-MIT, LICENSE-MULAN, NOTICE.txt), and the crate's profile name. It lists no third-party material. It states no terms of its own.",
                 "reviewed": "2026-12-13"
             },
             {
                 "sha256": "cb5b0c8cc0215758f4a801c5d9dcef9951d7c3a3b8a98856a9e4c49bcac2b38d",
                 "locations": ["cargo:libm@0.2.16 src/math/tanf.rs"],
+                "expression": "SunPro",
                 "meaning": "libm's origin header: the FreeBSD msun source it was ported from, Sun Microsystems' 1993 copyright with the float conversion credit to Ian Lance Taylor of Cygnus Support and Bruce D. Evans's debugging or optimization credit above the SunPro permission the SunPro template explains, then algorithm notes. SunPro, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "d7901493fe03271d6406fef4673e90d54c214c03d2cc480ddae1a1e8d3df96d5",
                 "locations": ["cargo:libm@0.2.16 src/math/exp2f.rs"],
+                "expression": "BSD-2-Clause",
                 "meaning": "libm's origin header for the FreeBSD msun exp2 source: David Schultz's 2005 copyright (\"All rights reserved.\") and the BSD-2-Clause terms, of which the template explains the conditions. BSD-2-Clause, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\".",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "d7c82a364bb9885e9338cb4973f2f3fb60d3fadb1c6112e5b2dfaa732934e170",
                 "locations": ["cargo:libm@0.2.16 src/math/expm1f.rs"],
+                "expression": "SunPro",
                 "meaning": "libm's origin header: the FreeBSD msun source it was ported from, Sun Microsystems' 1993 copyright with the float conversion credit to Ian Lance Taylor of Cygnus Support above the SunPro permission the SunPro template explains, then algorithm notes. SunPro, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "d8a30be7f576e62df12c6a5967d3ef645525ff4e7a6d609a72bc9963960633b1",
                 "locations": ["cargo:libm@0.2.16 src/math/log2.rs"],
+                "expression": "SunPro",
                 "meaning": "libm's origin header: the FreeBSD msun source it was ported from, Sun Microsystems' 1993 copyright above the SunPro permission the SunPro template explains, then algorithm notes. SunPro, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "da656c06d90a2bdb48ca316b5247753ea04620d2965e4ddae69e20bb18c75f6e",
                 "locations": ["cargo:purrdf-datalog@3.0.1 licenses/inventory.json"],
+                "expression": "MIT OR Apache-2.0 OR MulanPSL-2.0",
                 "meaning": "PurRDF's machine-readable inventory (licenses/inventory.json) of the same: the first-party and package expression MIT OR Apache-2.0 OR MulanPSL-2.0, the SHA-256 of each license file beside it (CC-BY-4.0.txt, LICENSE-APACHE, LICENSE-MIT, LICENSE-MULAN, NOTICE.txt), and the crate's profile name. It lists no third-party material. It states no terms of its own.",
                 "reviewed": "2026-12-13"
             },
             {
+                "sha256": "dd4570895c6c6b2ad6e98025877efac9000d38424fa9b8317886fb1b488f3462",
+                "locations": ["cargo:libm@0.2.16 src/math/generic/rint.rs"],
+                "expression": "MIT",
+                "meaning": "libm's origin header under an SPDX identifier line naming MIT: \"origin: musl src/math/rint.c\" (musl, whose license is MIT). MIT, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
+                "reviewed": "2026-12-14"
+            },
+            {
                 "sha256": "e068083e64875a00e9fbb067ea1ec796540d0b966d89bbffb6fb2d3a120cc1fc",
                 "locations": ["cargo:libm@0.2.16 src/math/cosf.rs"],
+                "expression": "SunPro",
                 "meaning": "libm's origin header: the FreeBSD msun source it was ported from, Sun Microsystems' 1993 copyright with the float conversion credit to Ian Lance Taylor of Cygnus Support and Bruce D. Evans's debugging or optimization credit above the SunPro permission the SunPro template explains, then algorithm notes. SunPro, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "e0f99560f9c98f9b0d259af1149a2e12f731a6074259635fcefc8aac30026d3d",
                 "locations": ["cargo:libm@0.2.16 src/math/log2f.rs"],
+                "expression": "SunPro",
                 "meaning": "libm's origin header: the FreeBSD msun source it was ported from, Sun Microsystems' 1993 copyright above the SunPro permission the SunPro template explains, then algorithm notes. SunPro, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "e37099585c46486ef28ebaf8cb248cc7bff8bdf62a7f8ea6a95a86d7f96956dc",
                 "locations": ["cargo:libm@0.2.16 src/math/log1pf.rs"],
+                "expression": "SunPro",
                 "meaning": "libm's origin header: the FreeBSD msun source it was ported from, Sun Microsystems' 1993 copyright above the SunPro permission the SunPro template explains, then algorithm notes. SunPro, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "e3b47c83660ab6e4275602ec008e6553e95c612e06cc7a49f750c3d17cf22eec",
                 "locations": ["cargo:cpubits@0.1.1 src/lib.rs"],
+                "expression": "MIT OR Apache-2.0",
                 "meaning": "The vendored cfg_if macro's attribution, \"Copyright (c) 2014 Alex Crichton. Dual-licensed Apache 2.0 + MIT.\": the same choice as the declared \"MIT OR Apache-2.0\".",
                 "reviewed": "2026-12-14"
             },
@@ -1482,12 +1637,14 @@
                     "cargo:rand_core@0.9.5 src/os.rs",
                     "cargo:robust@1.2.0 src/lib.rs"
                 ],
+                "expression": "MIT OR Apache-2.0",
                 "meaning": "The Rust pointer header: \"Licensed under the Apache License, Version 2.0 ... or the MIT license ..., at your option.\" The declared \"MIT OR Apache-2.0\".",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "ea47ab031d8680efedf1f5b0b7009700cc18c18146ac7c9891882a0f519dd66a",
                 "locations": ["cargo:purrdf-gts@3.0.1 licenses/inventory.json"],
+                "expression": "MIT OR Apache-2.0 OR MulanPSL-2.0",
                 "meaning": "PurRDF's machine-readable inventory (licenses/inventory.json) of the same: the first-party and package expression MIT OR Apache-2.0 OR MulanPSL-2.0, the SHA-256 of each license file beside it (CC-BY-4.0.txt, LICENSE-APACHE, LICENSE-MIT, LICENSE-MULAN, NOTICE.txt), and the crate's profile name. It lists no third-party material. It states no terms of its own.",
                 "reviewed": "2026-12-13"
             },
@@ -1498,66 +1655,84 @@
                     "cargo:either@1.19.0 LICENSE-MIT",
                     "cargo:itertools@0.11.0 LICENSE-MIT"
                 ],
+                "expression": "none",
                 "meaning": "A copyright line with years and no holder, above an MIT text that the MIT template matches in full. Attribution only; no terms of its own.",
                 "reviewed": "2026-12-13"
             },
             {
                 "sha256": "f0b5a94c9c07a6412805b28cae85a47658b6b8f552f7875b16f2fafd41060aa4",
                 "locations": ["cargo:purrdf-lex@3.0.1 licenses/inventory.json"],
+                "expression": "(MIT OR Apache-2.0 OR MulanPSL-2.0) AND MIT AND Unicode-3.0",
                 "meaning": "PurRDF's machine-readable inventory (licenses/inventory.json) of the same: the first-party and package expression MIT OR Apache-2.0 OR MulanPSL-2.0, the SHA-256 of each license file beside it (CC-BY-4.0.txt, LICENSE-APACHE, LICENSE-MIT, LICENSE-MULAN, NOTICE.txt), and the crate's profile name. It lists this third-party material: libyaml-emitter (MIT; emitter style/layout decisions reproduced from unsafe-libyaml 0.2.11; retained MIT permission notice); unicode (Unicode-3.0; generated and vendored Unicode data; terms apply in addition to the first-party grant). It states no terms of its own.",
                 "reviewed": "2026-12-13"
             },
             {
                 "sha256": "f16f6f5357027e5c48dfc3f1f3810393bc089a49e63522d06911bc1a81163c37",
                 "locations": ["cargo:libm@0.2.16 src/math/log10f.rs"],
+                "expression": "SunPro",
                 "meaning": "libm's origin header: the FreeBSD msun source it was ported from, Sun Microsystems' 1993 copyright above the SunPro permission the SunPro template explains, then algorithm notes. SunPro, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "f1a5279f6250d2e8e0bf68a08008031e892646c589698622799d1f5a17037a73",
                 "locations": ["cargo:purrdf-sparql-eval@3.0.1 licenses/inventory.json"],
+                "expression": "MIT OR Apache-2.0 OR MulanPSL-2.0",
                 "meaning": "PurRDF's machine-readable inventory (licenses/inventory.json) of the same: the first-party and package expression MIT OR Apache-2.0 OR MulanPSL-2.0, the SHA-256 of each license file beside it (CC-BY-4.0.txt, LICENSE-APACHE, LICENSE-MIT, LICENSE-MULAN, NOTICE.txt), and the crate's profile name. It lists no third-party material. It states no terms of its own.",
                 "reviewed": "2026-12-13"
             },
             {
                 "sha256": "f1b6de1beab064945833e0f31d45ab50e993de4c36f6279c0bd2b5e66fc3ce31",
                 "locations": ["cargo:libm@0.2.16 src/math/atan2.rs"],
+                "expression": "SunPro",
                 "meaning": "libm's origin header: the FreeBSD msun source it was ported from, Sun Microsystems' 1993 copyright above the SunPro permission the SunPro template explains, then algorithm notes. SunPro, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "f4c74746271b445bd007aa7e2293f2740cef8b80ea2282bf0e2823d37cd92cb9",
                 "locations": ["cargo:earcutr@0.4.3 LICENSE"],
+                "expression": "none",
                 "meaning": "The heading \"ISC License\" above an ISC text that the ISC template matches in full; it adds no terms.",
                 "reviewed": "2026-12-13"
             },
             {
                 "sha256": "f4ece262da8f8c4739ec3dbeabd874035602387ab4c319798bd3a56f8515a8da",
                 "locations": ["cargo:libc@0.2.190 LICENSE-MIT", "cargo:libc@0.2.191 LICENSE-MIT"],
+                "expression": "none",
                 "meaning": "Above an MIT text that the template matches in full: the copyright line \"Copyright (c) The Rust Project Developers\" (outside the bare-statement grammar: no year before the holder). Headings and attribution only; no terms of their own.",
                 "reviewed": "2026-12-13"
             },
             {
                 "sha256": "f53241c3901e9daffefdae5080284fcee8c808f84964cf1099cd174f25c17e37",
                 "locations": ["cargo:purrdf-entail@0.12.0 crates/entail/src/reasoner/module.rs"],
+                "expression": "MIT OR Apache-2.0",
                 "meaning": "purrdf-entail's module-extraction documentation: the algorithm is standard (\"algorithms are not copyrightable\"), and \"The RDF-native shape of this implementation is lifted, with the copyright owner's authorization, from Blackcat Informatics' `gmeow-ontology` and relicensed here under `MIT OR Apache-2.0`.\" The declared \"MIT OR Apache-2.0\"; no other terms.",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "f8e3b234a93cdf38d03e757ae95b1da4a6cfd6a53fcab76411cefbecb539c3ab",
                 "locations": ["cargo:libm@0.2.16 src/math/atan.rs"],
+                "expression": "SunPro",
                 "meaning": "libm's origin header: the FreeBSD msun source it was ported from, Sun Microsystems' 1993 copyright above the SunPro permission the SunPro template explains, then algorithm notes. SunPro, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
                 "reviewed": "2026-12-14"
             },
             {
                 "sha256": "fa43b15e30d92dd36d06858d069e6c79f61c8ab0b82ff5dc3057d6e9841a2a2b",
                 "locations": ["cargo:purrdf-lex@3.0.1 licenses/NOTICE.txt"],
+                "expression": "(MIT OR Apache-2.0 OR MulanPSL-2.0) AND MIT AND Unicode-3.0",
                 "meaning": "The PurRDF recipient notice (licenses/NOTICE.txt): the first-party code is MIT OR Apache-2.0 OR MulanPSL-2.0 at the recipient's choice, the three complete texts beside it (the templates match them); third-party and derived material keeps its own terms in addition; documentation with CC-BY-4.0 headers keeps that grant; no trademark rights are granted. It lists this third-party material: libyaml-emitter (MIT; emitter style/layout decisions reproduced from unsafe-libyaml 0.2.11; retained MIT permission notice); unicode (Unicode-3.0; generated and vendored Unicode data; terms apply in addition to the first-party grant). It states no terms of its own.",
                 "reviewed": "2026-12-13"
             },
             {
+                "sha256": "fba6706239d0e1b60f61e8db99f017ebb63b2bba2c296acea793cfd1fef8cc1e",
+                "locations": ["cargo:libm@0.2.16 src/math/generic/ceil.rs"],
+                "expression": "MIT",
+                "meaning": "libm's origin header under an SPDX identifier line naming MIT: \"origin: musl src/math/ceilf.c\" (musl, whose license is MIT). MIT, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
+                "reviewed": "2026-12-14"
+            },
+            {
                 "sha256": "fe4484e21b9d7f4d9758847004bd557ece1eb6d5682cb204ab42caf5fc91749c",
                 "locations": ["cargo:libm@0.2.16 src/math/lgamma_r.rs"],
+                "expression": "SunPro",
                 "meaning": "libm's origin header: the FreeBSD msun source it was ported from, Sun Microsystems' 1993 copyright above the SunPro permission the SunPro template explains, then algorithm notes. SunPro, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
                 "reviewed": "2026-12-14"
             },

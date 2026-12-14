@@ -450,26 +450,80 @@ export function entryProblems(kind, entry, policy) {
 }
 
 /**
- * Why a resolution goes beyond its basis, or nothing: one recorded under the approved framework (`basis` framework,
- * not an owner decision) may add to the `declared` expression only licenses of the permissive class.
+ * An expression in a canonical form, or undefined when it does not parse: operands of AND and OR flattened and sorted,
+ * so that `Apache-2.0 OR MIT`, `MIT OR Apache-2.0` and Cargo's `MIT/Apache-2.0` are one.
+ */
+export function canonicalExpression(expression) {
+    const tree = parseExpression(String(expression ?? ''));
+    return tree === undefined ? undefined : canonicalNode(tree);
+}
+
+function canonicalNode(node) {
+    for (const operator of ['and', 'or']) {
+        if (node[operator] !== undefined) {
+            const operands = node[operator]
+                .flatMap((child) => (child[operator] !== undefined ? child[operator] : [child]))
+                .map((child) => {
+                    const text = canonicalNode(child);
+                    return child.and !== undefined || child.or !== undefined ? `(${text})` : text;
+                });
+            return [...new Set(operands)].sort(compareStrings).join(` ${operator.toUpperCase()} `);
+        }
+    }
+    return node.exception === undefined ? node.license : `${node.license} WITH ${node.exception}`;
+}
+
+/** The top-level conjuncts of an expression, each canonical (canonicalExpression). */
+function conjuncts(tree) {
+    return (tree.and ?? [tree]).flatMap((child) =>
+        child.and !== undefined ? conjuncts(child) : [canonicalNode(child)],
+    );
+}
+
+/**
+ * Why a resolution goes beyond its basis, or nothing. One recorded under the approved framework (`basis` framework,
+ * not an owner decision) must keep every obligation of the `declared` expression and add only permissive terms: it is
+ * the declared expression, unchanged (canonicalExpression), AND conjuncts whose every license is permissive. Anything
+ * else needs an owner decision (`basis` owner).
  */
 export function resolutionBasisProblems(resolution, declared, policy) {
     if (resolution?.basis !== 'framework') {
         return [];
     }
+    const name = String(resolution.component);
     const tree = parseExpression(String(resolution.license ?? ''));
     if (tree === undefined) {
         return [];
     }
     const declaredTree = parseExpression(String(declared ?? ''));
-    const before = new Set(declaredTree === undefined ? [] : leaves(declaredTree).map((leaf) => leaf.license));
-    const added = [...new Set(leaves(tree).map((leaf) => leaf.license))].filter((id) => !before.has(id));
-    return added
-        .filter((id) => licenseClass(id.replace(/\+$/u, ''), policy) !== 'permissive')
-        .map(
-            (id) =>
-                `the framework resolution ${String(resolution.component)} adds ${id} (${licenseClass(id.replace(/\+$/u, ''), policy)}), and only an owner decision may add a license that is not permissive`,
-        );
+    const kept = declaredTree === undefined ? [] : conjuncts(declaredTree);
+    const remaining = conjuncts(tree);
+    const problems = [];
+    for (const conjunct of kept) {
+        const at = remaining.indexOf(conjunct);
+        if (at === -1) {
+            problems.push(
+                `the framework resolution ${name} (${String(resolution.license)}) does not keep ${conjunct} of the declared ${String(declared)}, and only an owner decision may change the declared terms`,
+            );
+        } else {
+            remaining.splice(at, 1);
+        }
+    }
+    for (const conjunct of remaining) {
+        const others = [
+            ...new Set(
+                leaves(parseExpression(conjunct))
+                    .map((leaf) => leaf.license.replace(/\+$/u, ''))
+                    .filter((id) => licenseClass(id, policy) !== 'permissive'),
+            ),
+        ];
+        for (const id of others) {
+            problems.push(
+                `the framework resolution ${name} adds ${id} (${licenseClass(id, policy)}), and only an owner decision may add a license that is not permissive`,
+            );
+        }
+    }
+    return problems;
 }
 
 function entryName(entry) {

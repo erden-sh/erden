@@ -75,8 +75,11 @@ Each policy file (and PORTED.json) is read strictly: a key given twice in one ob
   its texts must be in the notices. Each states its `basis`: `owner`, a decision of the owner (libm's), or
   `framework`, recorded under the approved license framework without an owner decision (geo, oxttl and polyval: the
   permissive third-party terms a source comment attributes). Its `approved` date is the owner's approval for the
-  first, the date it was recorded for the second. A framework resolution may add to the declared expression only
-  licenses of the permissive class; one that adds any other fails as `entry-basis`.
+  first, the date it was recorded for the second. A framework resolution must keep every obligation of the
+  declaration: it is the declared expression, unchanged once its operands are sorted and flattened, AND conjuncts
+  whose every license is permissive (`(MIT OR Apache-2.0) AND MIT` for a crate declared `MIT OR Apache-2.0`). Any
+  other change, even to the same licenses (`MIT AND MPL-2.0` to `MIT OR MPL-2.0`), needs an owner decision, and fails
+  as `entry-basis`.
 - `ccByOnCode`: a code component accepted under a CC-BY license, with the reason.
 
 ## The evaluator
@@ -197,13 +200,19 @@ Authors`, but not one followed by another sentence, not even "All rights reserve
   and `.pl` files. Strings and character literals are skipped; a JavaScript regular expression literal is not told
   apart from code, and a `#!` interpreter line is not a comment. The notice markers are a copyright line (the whole word
   `copyright`, `copyrights` or `copyrighted` in any case, not `copyrightable`; `©`; or `(c)` before a year or a
-  capitalized word), an `SPDX-` tag, a license title line, and a sentence of a
+  capitalized word), an `SPDX-` tag (any, `SPDX-License-Identifier:` included), a license title line, and a sentence of a
   license template (at least eight words, ending in punctuation), complete terms included. In a block, an
-  `SPDX-License-Identifier:` line is explained, since the line itself is judged as the file's expression, and an
+  `SPDX-License-Identifier:` line is explained, since the line itself is judged as the file's expression, only when it
+  is the tag and an expression that parses and nothing more but a comment's closer: anything after the expression
+  (`MIT; commercial use is prohibited.`) is text to explain. An
   `SPDX-FileCopyrightText:` line is a copyright statement.
-- A comment block that attributes third-party terms (code adapted from another project under its own license) is
-  explained only by a reviewed text with an `expression`: the terms it adds. Every license of that expression must be
-  in the package's effective expression, which a resolution records as the declared one AND the added terms
+- Every reviewed text states its `expression`: the terms the text states, an SPDX expression, or `none` when it states
+  no terms (a heading, a copyright line); an entry without one is incomplete (`entry-incomplete`). A text that states
+  exactly the package's declared expression (compared with operands sorted, so `Apache-2.0 OR MIT` is `MIT OR
+Apache-2.0`) or none is explained and adds nothing. Any other text is attributed: one alternative of the
+  declaration (wkt's and geojson's Apache-2.0-only headers in `MIT OR Apache-2.0` crates), a part of it (libm's SunPro
+  headers) or third-party terms (code adapted from another project, which a resolution records as the declared
+  expression AND the added terms). Every license of what it states must be in the package's effective expression
   (`license-contradiction` otherwise); it is judged for the file's use and selects its licenses as an SPDX line does;
   and the file itself is the attribution, so every notices set of the package must carry the whole file, by its
   normalized SHA-256 (`notice-license-missing` otherwise). Where the block states no terms (polyval's BearSSL code),
@@ -265,6 +274,9 @@ the archive's report covers them. Erden publishes no container image.
 | a NOTICE file removed from the notices (purrdf's licenses/NOTICE.txt today), and an Apache NOTICE that a bundled Apache-2.0 package (spdx-correct) is published with but the notices lack | `notice-file-missing`                       |
 | a resolution naming GPL-3.0-only for a crate                                                                                                                                              | `license-banned`                            |
 | a framework resolution adding MPL-2.0 as an alternative (`MIT AND (MIT OR MPL-2.0)`)                                                                                                      | `entry-basis`                               |
+| a framework resolution turning a declared `MIT AND MPL-2.0` into `MIT OR MPL-2.0`                                                                                                         | `entry-basis`                               |
+| a source comment with an `SPDX-License-Identifier: MIT` line, then "Commercial use is prohibited."; a copyright line, then `SPDX-License-Identifier: MIT; commercial use is prohibited.`  | `license-unknown`                           |
+| a reviewed text without its `expression`                                                                                                                                                  | `entry-incomplete`                          |
 | a LICENSE-GPL beside a crate's MIT text, shipped in its notices                                                                                                                           | `license-banned`                            |
 | an `SPDX-License-Identifier: LicenseRef-Proprietary` line in a crate's source                                                                                                             | `license-unknown`                           |
 | a pointer to MIT in place of its terms, shipped in the notices                                                                                                                            | `license-text-missing`                      |

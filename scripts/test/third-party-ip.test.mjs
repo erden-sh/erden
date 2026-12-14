@@ -225,6 +225,24 @@ test('an entry needs every field of its schema and applies only to its exact com
     );
     // A framework resolution adds only permissive licenses; an owner decision is not limited so.
     assert.deepEqual(resolutionBasisProblems(settled, 'MIT OR Apache-2.0', policy), []);
+    assert.deepEqual(resolutionBasisProblems(settled, 'Apache-2.0 OR MIT', policy), []);
+    assert.deepEqual(
+        resolutionBasisProblems(
+            { ...settled, license: '(Apache-2.0 OR MIT) AND Apache-2.0 AND MIT' },
+            'MIT/Apache-2.0',
+            policy,
+        ),
+        [],
+    );
+    // It must keep the declaration as a conjunct: the same licenses with an obligation dropped are a change.
+    for (const [declared, license] of [
+        ['MIT AND MPL-2.0', 'MIT OR MPL-2.0'],
+        ['MIT AND Apache-2.0', 'MIT OR Apache-2.0'],
+        ['MIT OR Apache-2.0', 'MIT'],
+    ]) {
+        assert.match(resolutionBasisProblems({ ...settled, license }, declared, policy).join(), /does not keep/u);
+        assert.deepEqual(resolutionBasisProblems({ ...settled, license, basis: 'owner' }, declared, policy), []);
+    }
     for (const [license, added] of [
         ['MIT AND (MIT OR MPL-2.0)', 'MPL-2.0 (conditional)'],
         ['MIT AND GPL-3.0-only', 'GPL-3.0-only (banned)'],
@@ -363,7 +381,13 @@ test('license files are read by SPDX template, title and name, and every license
     assert.deepEqual(problems('Unlicense OR MIT', ['MIT'], pointerFiles), ['license-unknown']);
     const digest = createHash('sha256').update(normalize(pointer)).digest('hex');
     assert.equal(residual(pointer, []).sha256, digest);
-    const entry = { sha256: digest, locations: ['test COPYING'], meaning: 'A pointer.', reviewed: '2026-12-13' };
+    const entry = {
+        sha256: digest,
+        locations: ['test COPYING'],
+        expression: 'Unlicense OR MIT',
+        meaning: 'A pointer.',
+        reviewed: '2026-12-13',
+    };
     function reviewing(entries) {
         return { policy: { ...policy, reviewedTexts: { entries } } };
     }
@@ -956,15 +980,45 @@ test('a comment attributing third-party terms counts only as a reviewed text wit
     );
     assert.deepEqual(unreviewed.attributed, []);
     const [, digest] = /sha256:([0-9a-f]{64})/u.exec(unreviewed.problems[0].reason);
-    const entry = { sha256: digest, locations: ['src/adapted.rs'], meaning: 'a test entry', reviewed: '2026-12-14' };
-    // A reviewed text without an expression explains the block and adds nothing.
-    const plain = read('MIT OR Apache-2.0', [entry]);
-    assert.deepEqual(plain.problems, []);
-    assert.deepEqual(plain.attributed, []);
-    // With an expression the effective declaration includes, the file is attributed: its notice must ship.
-    const recorded = read('(MIT OR Apache-2.0) AND MIT', [{ ...entry, expression: 'MIT' }]);
-    assert.deepEqual(recorded.problems, []);
-    assert.deepEqual(recorded.attributed, [{ file: 'src/adapted.rs', expression: 'MIT' }]);
+    const entry = {
+        sha256: digest,
+        locations: ['src/adapted.rs'],
+        expression: 'MIT OR Apache-2.0',
+        meaning: 'a test entry',
+        reviewed: '2026-12-14',
+    };
+    // A reviewed text stating exactly the declared expression (or none) explains the block and adds nothing.
+    for (const [declared, expression] of [
+        ['MIT OR Apache-2.0', 'MIT OR Apache-2.0'],
+        ['MIT OR Apache-2.0', 'Apache-2.0 OR MIT'],
+        ['MIT/Apache-2.0', 'MIT OR Apache-2.0'],
+        ['MIT OR Apache-2.0', 'none'],
+    ]) {
+        const plain = read(declared, [{ ...entry, expression }]);
+        assert.deepEqual(plain.problems, []);
+        assert.deepEqual(plain.attributed, []);
+    }
+    // One alternative of the declaration (an Apache-only header in an MIT OR Apache-2.0 crate), a part of it or
+    // third-party terms: the file is attributed, its notice must ship, and what it states is selected, so its complete
+    // terms are needed (the fixture has only an MIT text).
+    for (const [declared, expression, problems] of [
+        [
+            'MIT OR Apache-2.0',
+            'Apache-2.0',
+            [
+                'no file has the complete Apache-2.0 terms (its SPDX template, list 3.29.0), which src/adapted.rs selects',
+            ],
+        ],
+        ['(MIT OR Apache-2.0) AND MIT', 'MIT', []],
+    ]) {
+        const recorded = read(declared, [{ ...entry, expression }]);
+        assert.deepEqual(
+            recorded.problems.map((problem) => problem.reason),
+            problems,
+        );
+        assert.deepEqual(recorded.attributed, [{ file: 'src/adapted.rs', expression }]);
+        assert.ok(recorded.justifying.has(expression));
+    }
     // An expression the declaration does not include contradicts it (beside the MIT license file Apache-2.0 does not
     // name), and the file is not attributed.
     const contradicted = read('Apache-2.0', [{ ...entry, expression: 'MIT' }]);
@@ -975,15 +1029,41 @@ test('a comment attributing third-party terms counts only as a reviewed text wit
         [
             [
                 'license-contradiction',
-                'src/adapted.rs has a comment at line 1 attributing MIT (a reviewed text), and Apache-2.0 does not include MIT',
+                'src/adapted.rs has a comment at line 1 that states MIT (a reviewed text), and Apache-2.0 does not include MIT',
             ],
         ],
     );
     assert.deepEqual(contradicted.attributed, []);
-    // An entry whose expression is not an SPDX expression is incomplete.
-    assert.deepEqual(reviewedTextProblems({ ...entry, expression: 'MIT ORR' }), [
-        'an expression that is not an SPDX expression',
+    // An entry must say what it states: an SPDX expression, or none.
+    assert.deepEqual(reviewedTextProblems({ ...entry, expression: undefined }), [
+        'no expression (what it states: an SPDX expression, or none)',
     ]);
+    assert.deepEqual(reviewedTextProblems({ ...entry, expression: 'MIT ORR' }), [
+        'an expression that is neither an SPDX expression nor none',
+    ]);
+    // An SPDX tag is a notice marker, and an SPDX line explains itself only when it is the tag and an expression.
+    for (const text of [
+        // REUSE-IgnoreStart
+        '// SPDX-License-Identifier: MIT\n// Commercial use is prohibited.\n',
+        '// Copyright 2026 Example Authors.\n// SPDX-License-Identifier: MIT; commercial use is prohibited.\n',
+        // REUSE-IgnoreEnd
+    ]) {
+        assert.deepEqual(
+            licenseFileProblems({
+                declared: 'MIT',
+                selected: ['MIT'],
+                files: [
+                    { name: 'LICENSE-MIT', bytes: Buffer.from(mit), own: true, licenseLike: true, use: 'incorporated' },
+                    { name: 'src/a.rs', bytes: Buffer.from(text), own: false, licenseLike: false, use: 'incorporated' },
+                ],
+                policy,
+                ported: false,
+                authors: ['Example Authors'],
+                judgeFile: (expression) => judgeLicense(expression, policy, { use: 'incorporated' }),
+            }).problems.map((problem) => problem.rule),
+            ['license-unknown'],
+        );
+    }
     // The notice marker is the whole word: "copyrightable" alone is not one.
     assert.deepEqual(
         licenseFileProblems({

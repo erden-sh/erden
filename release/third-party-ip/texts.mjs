@@ -18,7 +18,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { exceptionClass, leaves, licenseClass, parseExpression } from './licenses.mjs';
+import { canonicalExpression, exceptionClass, leaves, licenseClass, parseExpression } from './licenses.mjs';
 
 export const TEMPLATES = join(import.meta.dirname, 'spdx-templates');
 
@@ -680,15 +680,27 @@ export function groundedHolders(authors = [], reviewedHolders = []) {
 }
 
 /**
+ * Whether a line is an SPDX-License-Identifier line and nothing else: the tag, an expression that parses, and at most
+ * the closer of a block comment or an HTML comment. Anything after the expression (`MIT; commercial use is prohibited.`) is text of
+ * its own.
+ */
+function isSpdxLine(line) {
+    const match = /^\s*SPDX-License-Identifier:(.*)$/u.exec(uncommented(line));
+    if (match === null) {
+        return false;
+    }
+    const expression = match[1].replace(/\s*-->\s*$/u, '').trim();
+    return /^[A-Za-z0-9.+:() -]+$/u.test(expression) && parseExpression(expression) !== undefined;
+}
+
+/**
  * What of a license or notice file its templates do not explain, as one text: its unexplained lines
  * (unexplainedLines) that are not bare copyright statements, normalized (normalize). Returns `{ lines, sha256 }`
  * (no lines, and sha256 undefined, when nothing is left).
  */
 export function residual(text, ids, grounded = UNGROUNDED, { header = false } = {}) {
     const lines = unexplainedLines(text, ids, grounded).filter(
-        (line) =>
-            !isCopyrightStatement(line.text, grounded) &&
-            !(header && /^\s*SPDX-License-Identifier:\s*\S/u.test(uncommented(line.text))),
+        (line) => !isCopyrightStatement(line.text, grounded) && !(header && isSpdxLine(line.text)),
     );
     if (lines.length === 0) {
         return { lines, sha256: undefined };
@@ -852,8 +864,9 @@ function family(id) {
 
 /**
  * What a policy.reviewedTexts entry lacks: `sha256` (of the normalized text, residual), `locations` (where the text is),
- * `meaning` (what it says) and `reviewed` (the date it was reviewed, YYYY-MM-DD); and `expression`, when it has one (the
- * third-party terms a comment attributes, which the package's effective expression must include), an SPDX expression.
+ * `meaning` (what it says), `reviewed` (the date it was reviewed, YYYY-MM-DD) and `expression`: the terms the text
+ * states, an SPDX expression, or `none` when it states none (a heading, a copyright line). A text that states anything
+ * but exactly the package's declared expression is attributed (licenseFileProblems).
  */
 export function reviewedTextProblems(entry) {
     const problems = [];
@@ -869,8 +882,10 @@ export function reviewedTextProblems(entry) {
     if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/u.test(entry?.reviewed ?? '')) {
         problems.push('no reviewed date');
     }
-    if (entry?.expression !== undefined && parseExpression(String(entry.expression)) === undefined) {
-        problems.push('an expression that is not an SPDX expression');
+    if (typeof entry?.expression !== 'string') {
+        problems.push('no expression (what it states: an SPDX expression, or none)');
+    } else if (entry.expression !== 'none' && parseExpression(entry.expression) === undefined) {
+        problems.push('an expression that is neither an SPDX expression nor none');
     }
     return problems;
 }
@@ -897,9 +912,6 @@ export function reviewedHolderProblems(entry) {
     }
     if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/u.test(entry?.reviewed ?? '')) {
         problems.push('no reviewed date');
-    }
-    if (entry?.expression !== undefined && parseExpression(String(entry.expression)) === undefined) {
-        problems.push('an expression that is not an SPDX expression');
     }
     return problems;
 }
@@ -1042,7 +1054,10 @@ function skipToken(text, at, rust) {
  * sentence of a license template (licenseSentences, complete terms included).
  */
 function hasNoticeMarker(body, policy) {
-    if (/\bcopyright(?:s|ed)?\b|©|SPDX-[A-Za-z]+:/iu.test(body) || /\([cC]\)\s*(?:[0-9]{4}|\p{Lu}\p{Ll})/u.test(body)) {
+    if (
+        /\bcopyright(?:s|ed)?\b|©|SPDX-[A-Za-z]+(?:-[A-Za-z]+)*:/iu.test(body) ||
+        /\([cC]\)\s*(?:[0-9]{4}|\p{Lu}\p{Ll})/u.test(body)
+    ) {
         return true;
     }
     if (licenseTitles(body, policy).length > 0) {
@@ -1117,6 +1132,41 @@ export function licenseFileProblems({
     // The source files whose comment attributes third-party terms (a reviewed text with an `expression`): each such
     // file's notice must ship (principle C), `{ file, expression }`.
     const attributed = [];
+    const declaredCanonical = canonicalExpression(declared);
+    // A reviewed text that states terms other than exactly the declared expression (one alternative of it, a part of
+    // it, or third-party terms): every license of it must be in the declared expression, it is judged for the file's
+    // use and selects its licenses as an SPDX line does, and the file is attributed: the notices must carry it.
+    function attribute(sha256, file, where) {
+        const stated = reviewedEntries.get(sha256)?.expression;
+        if (
+            stated === undefined ||
+            stated === 'none' ||
+            file.use === 'unused' ||
+            canonicalExpression(stated) === declaredCanonical
+        ) {
+            return;
+        }
+        const statedLeaves = leaves(parseExpression(stated)).map((leaf) => leaf.license.replace(/\+$/u, ''));
+        const missing = statedLeaves.filter((id) => !declaredLeaves.includes(id));
+        const verdict = judgeFile(stated, file);
+        if (missing.length > 0) {
+            problems.push({
+                rule: 'license-contradiction',
+                reason: `${where} states ${stated} (a reviewed text), and ${String(declared)} does not include ${missing.join(', ')}`,
+            });
+        } else if (!verdict.ok) {
+            problems.push({ rule: verdict.rule, reason: `${where} states ${stated}: ${verdict.reasons.join('; ')}` });
+        } else {
+            for (const license of verdict.selected) {
+                if (!needed.has(license.split(' WITH ')[0])) {
+                    needed.set(license.split(' WITH ')[0], file.name);
+                }
+            }
+            if (!attributed.some((each) => each.file === file.name && each.expression === stated)) {
+                attributed.push({ file: file.name, expression: stated });
+            }
+        }
+    }
     function judge(id, where, use) {
         const kind = licenseClass(id, policy);
         if (kind === 'banned') {
@@ -1268,33 +1318,7 @@ export function licenseFileProblems({
                 }
                 const terms = completeLicenses(block.text);
                 const left = residual(block.text, terms, grounded, { header: true });
-                const added = reviewedEntries.get(left.sha256)?.expression;
-                if (added !== undefined) {
-                    // Third-party terms the comment attributes: part of the package's effective expression (its
-                    // resolution records them), judged for the file's use, needing their complete terms, and the
-                    // file's notice shipped.
-                    const addedLeaves = leaves(parseExpression(added)).map((leaf) => leaf.license.replace(/\+$/u, ''));
-                    const missing = addedLeaves.filter((id) => !declaredLeaves.includes(id));
-                    const verdict = judgeFile(added, file);
-                    if (missing.length > 0) {
-                        problems.push({
-                            rule: 'license-contradiction',
-                            reason: `${file.name} has a comment at line ${block.line} attributing ${added} (a reviewed text), and ${String(declared)} does not include ${missing.join(', ')}`,
-                        });
-                    } else if (!verdict.ok) {
-                        problems.push({
-                            rule: verdict.rule,
-                            reason: `${file.name} has a comment at line ${block.line} attributing ${added}: ${verdict.reasons.join('; ')}`,
-                        });
-                    } else {
-                        for (const license of verdict.selected) {
-                            if (!needed.has(license.split(' WITH ')[0])) {
-                                needed.set(license.split(' WITH ')[0], file.name);
-                            }
-                        }
-                        attributed.push({ file: file.name, expression: added });
-                    }
-                }
+                attribute(left.sha256, file, `${file.name} has a comment at line ${block.line} that`);
                 if (left.sha256 !== undefined && !reviewed.has(left.sha256)) {
                     problems.push({
                         rule: 'license-unknown',
@@ -1309,6 +1333,7 @@ export function licenseFileProblems({
         const complete = completeLicenses(text);
         const rest = residual(text, complete, grounded);
         const explained = rest.sha256 === undefined || reviewed.has(rest.sha256);
+        attribute(rest.sha256, file, file.name);
         const leftText = rest.lines.map((line) => line.text).join('\n');
         // What it names, to judge and to compare with the declaration (names only in a short file, a notice or JSON);
         // naming a license explains none of its text.
