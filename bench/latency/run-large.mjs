@@ -3,6 +3,9 @@
 // Each series is labeled. Normalized-graph equality is checked once per edit; the repeated
 // samples are the incremental path only.
 
+// First, before anything else loads: an environment built from scratch and a temporary home, so that neither this
+// script nor what it runs touches this user's Erden store, caches or settings (scripts/lib/isolate-first.mjs).
+import '../../scripts/lib/isolate-first.mjs';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

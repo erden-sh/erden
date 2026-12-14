@@ -18,6 +18,9 @@
 // of HEAD (release/build-front.mjs --once, in the pinned builder image), kept in ERDEN_FRONT_CACHE when that is set.
 //
 // Usage: node scripts/test-cli-archive.mjs
+// First, before anything else loads: an environment built from scratch and a temporary home, so that neither this
+// script nor what it runs touches this user's Erden store, caches or settings (scripts/lib/isolate-first.mjs).
+import './lib/isolate-first.mjs';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

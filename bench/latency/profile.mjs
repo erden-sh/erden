@@ -3,6 +3,9 @@
 // library timer (in-process, source build) and, when strace is installed, a SEA syscall sketch.
 // Set ERDEN_BENCH_COMMAND to the SEA (or other artifact) for the strace section.
 
+// First, before anything else loads: an environment built from scratch and a temporary home, so that neither this
+// script nor what it runs touches this user's Erden store, caches or settings (scripts/lib/isolate-first.mjs).
+import '../../scripts/lib/isolate-first.mjs';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

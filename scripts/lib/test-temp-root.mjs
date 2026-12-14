@@ -25,7 +25,13 @@ import {
 const ownedRoots = new Map();
 const validatedMountRecords = new WeakMap();
 const ownerUid = typeof process.getuid === 'function' ? process.getuid() : undefined;
-const temporaryDirectory = realpathSync(tmpdir());
+/**
+ * The operating-system temporary directory, read when a root is made rather than at import: a test run's isolation
+ * (scripts/lib/isolated-home.mjs) may move TMPDIR, TEMP and TMP after this module is imported.
+ */
+function temporaryDirectory() {
+    return realpathSync(tmpdir());
+}
 const directoryOpenFlags = constants.O_RDONLY | (constants.O_DIRECTORY ?? 0) | (constants.O_NOFOLLOW ?? 0);
 let mountInfoCache;
 
@@ -201,7 +207,7 @@ function registerTestTempRoot(path, hooks) {
         throw new TypeError('Test temporary-root registration requires one new absolute path');
     }
     const realPath = realpathSync(path);
-    if (dirname(realPath) !== temporaryDirectory) {
+    if (dirname(realPath) !== temporaryDirectory()) {
         throw new Error('Test temporary-root registration escaped the operating-system temporary directory');
     }
     const stats = lstatSync(realPath, { bigint: true });
