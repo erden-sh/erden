@@ -238,21 +238,26 @@ function encodeRecord(context: InstallLockContext, format: string, token: string
     return new TextEncoder().encode(`${JSON.stringify(record)}\n`);
 }
 
-/** Reads a file's identity and record through one handle, so both are of the same file; null when absent. */
+/** The identity of a file that exists but cannot be read: equal to no file's. */
+const UNREADABLE: InstallLockFileIdentity = Object.freeze({ dev: -1n, ino: -1n, mtimeNs: -1n, isFile: false });
+
+/**
+ * Reads a file's identity and record through one handle, so both are of the same file; null when absent. A file that
+ * cannot be read (EACCES, say) has no record and an identity equal to no file's: its holder is unknown.
+ */
 function* readJudged(path: string, formats: ReadonlyArray<string>): InstallLockSteps<Judged | null> {
     let handle: InstallLockHandle;
     try {
         handle = yield* openFile(path, 'r');
     } catch (error) {
-        if (errorCode(error) === 'ENOENT') {
-            return null;
-        }
-        throw error;
+        return errorCode(error) === 'ENOENT' ? null : { identity: UNREADABLE, record: null };
     }
     try {
         const identity = yield* fstat(handle);
         const bytes = (yield* call({ op: 'read', handle })) as Uint8Array;
         return { identity, record: decodeRecord(bytes, formats) };
+    } catch {
+        return { identity: UNREADABLE, record: null };
     } finally {
         yield* closeQuietly(handle);
     }
@@ -297,8 +302,20 @@ function* publishRecord(
     yield* closeQuietly(handle);
     try {
         yield* call({ op: 'link', from: own, to: path });
-    } finally {
+    } catch (error) {
+        try {
+            yield* unlink(own);
+        } catch {
+            // Left to a later sweep, which removes record files once they are old.
+        }
+        throw error;
+    }
+    try {
         yield* unlink(own);
+    } catch (error) {
+        // Published but failing: remove what it published, as a release does, so nothing it made outlives it.
+        yield* removeIfOwnSteps(path, [format], { dev: created.dev, ino: created.ino, token });
+        throw error;
     }
     return created;
 }
@@ -448,14 +465,13 @@ export function* acquireInstallLockSteps(context: InstallLockContext): InstallLo
     throw busy();
 }
 
-/** Whether the lock path still names `held`: the same file, with the same nonce. */
-export function* holdsInstallLockSteps(context: InstallLockContext, held: HeldInstallLock): InstallLockSteps<boolean> {
-    const lockPath = join(context.projectRoot, PROJECT_INSTALL_LOCK);
-    const current = yield* lstat(lockPath);
+/** Whether `path` names `held`: the same file, with the same nonce. */
+function* namesSteps(path: string, formats: ReadonlyArray<string>, held: HeldInstallLock): InstallLockSteps<boolean> {
+    const current = yield* lstat(path);
     if (current === null || current.dev !== held.dev || current.ino !== held.ino) {
         return false;
     }
-    const judged = yield* readJudged(lockPath, [LOCK_FORMAT]);
+    const judged = yield* readJudged(path, formats);
     return (
         judged !== null &&
         judged.identity.dev === held.dev &&
@@ -464,11 +480,25 @@ export function* holdsInstallLockSteps(context: InstallLockContext, held: HeldIn
     );
 }
 
+/** Removes `path` if it still names `held`. */
+function* removeIfOwnSteps(
+    path: string,
+    formats: ReadonlyArray<string>,
+    held: HeldInstallLock,
+): InstallLockSteps<void> {
+    if (yield* namesSteps(path, formats, held)) {
+        yield* unlink(path);
+    }
+}
+
+/** Whether the lock path still names `held`: the same file, with the same nonce. */
+export function* holdsInstallLockSteps(context: InstallLockContext, held: HeldInstallLock): InstallLockSteps<boolean> {
+    return yield* namesSteps(join(context.projectRoot, PROJECT_INSTALL_LOCK), [LOCK_FORMAT], held);
+}
+
 /** Removes the lock if it is still `held`. */
 export function* releaseInstallLockSteps(context: InstallLockContext, held: HeldInstallLock): InstallLockSteps<void> {
-    if (yield* holdsInstallLockSteps(context, held)) {
-        yield* unlink(join(context.projectRoot, PROJECT_INSTALL_LOCK));
-    }
+    yield* removeIfOwnSteps(join(context.projectRoot, PROJECT_INSTALL_LOCK), [LOCK_FORMAT], held);
 }
 
 function identityOf(stats: BigIntStats): InstallLockFileIdentity {
@@ -633,10 +663,12 @@ function procIsOwn(system: InstallLockSystem): boolean {
  * automatically.
  *
  * Linux: the host is /etc/machine-id with the process-ID namespace (/proc/self/ns/pid), so two containers sharing a
- * machine ID, or a container and its host, never compare process IDs; the boot is the kernel's boot ID; the start
- * time is field 22 of /proc/self/stat. A machine ID can be cloned (two machines from one image), so a holder is on this
- * host only when the boot ID matches too: a lock from before a reboot, or from a clone, is never taken over. Without a
- * machine ID, or where /proc is not this PID namespace's own, the host is unknown.
+ * machine ID, or a container and its host, never compare process IDs, and with the time namespace (/proc/self/ns/time),
+ * since /proc shows start times with the reader's boot-time offset; the boot is the kernel's boot ID; the start time is
+ * field 22 of /proc/self/stat. A machine ID can be cloned (two machines from one image), so a holder is on this host
+ * only when the boot ID matches too: a lock from before a reboot, or from a clone, is never taken over. Without any of
+ * them, or where /proc is not this process's own (a /proc of another PID or mount namespace shows another numbering:
+ * /proc/self then names another process ID), the host is unknown.
  *
  * macOS and Windows: no identity of the running system is read here (a host name can be shared), so the host is
  * unknown and locks are never taken over automatically.
@@ -648,11 +680,13 @@ export function currentInstallLockHolder(system: InstallLockSystem = nodeInstall
     }
     const machine = system.readText('/etc/machine-id');
     const namespace = system.readLink('/proc/self/ns/pid');
+    // Start times in /proc are shown with the reader's boot-time offset, which its time namespace sets.
+    const time = system.readLink('/proc/self/ns/time');
     const boot = system.readText('/proc/sys/kernel/random/boot_id');
     const start = procStat(system, 'self')?.start ?? null;
-    const known = machine !== null && namespace !== null && boot !== null && start !== null;
+    const known = machine !== null && namespace !== null && time !== null && boot !== null && start !== null;
     return {
-        host: known ? `${machine}:${namespace}` : null,
+        host: known ? `${machine}:${namespace}:${time}` : null,
         boot: known ? boot : null,
         pid: system.pid,
         start: known ? start : null,

@@ -244,7 +244,7 @@ const linux = process.platform === 'linux';
 
 /** A Linux system as the liveness rule reads it: process 4242, booted once, with an own /proc. */
 function fakeSystem(
-    overrides: Partial<InstallLockSystem> & { files?: Record<string, string> } = {},
+    overrides: Partial<InstallLockSystem> & { files?: Record<string, string>; links?: Record<string, string> } = {},
 ): InstallLockSystem {
     const files: Record<string, string> = {
         '/etc/machine-id': 'fedcba9876543210fedcba9876543210',
@@ -254,7 +254,12 @@ function fakeSystem(
         '/proc/5151/stat': '5151 (sleep) T 1 5151 5151 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 888000 0 0',
         ...overrides.files,
     };
-    const links: Record<string, string> = { '/proc/self': '4242', '/proc/self/ns/pid': 'pid:[4026531836]' };
+    const links: Record<string, string> = {
+        '/proc/self': '4242',
+        '/proc/self/ns/pid': 'pid:[4026531836]',
+        '/proc/self/ns/time': 'time:[4026531834]',
+        ...overrides.links,
+    };
     return {
         platform: 'linux',
         pid: 4242,
@@ -508,7 +513,10 @@ describe('the liveness of an install lock holder', () => {
     const suspended = { ...self, pid: 5151, start: '888000' };
 
     it('is gone only for a process of this very host and boot that no longer runs or was replaced', () => {
-        expect(self).toMatchObject({ host: 'fedcba9876543210fedcba9876543210:pid:[4026531836]', boot: 'boot-one' });
+        expect(self).toMatchObject({
+            host: 'fedcba9876543210fedcba9876543210:pid:[4026531836]:time:[4026531834]',
+            boot: 'boot-one',
+        });
         expect(installLockLiveness(self, suspended, system)).toBe('alive');
         expect(installLockLiveness(self, { ...suspended, pid: 6161 }, system)).toBe('gone');
         expect(installLockLiveness(self, { ...suspended, start: '111' }, system)).toBe('gone');
@@ -517,6 +525,24 @@ describe('the liveness of an install lock holder', () => {
     it('is unknown for another boot of the same machine ID: a reboot cannot be told from a cloned machine', () => {
         // A clone sharing the project: its holder 6161 is not in this host's process table, yet it runs.
         expect(installLockLiveness(self, { ...suspended, pid: 6161, boot: 'boot-two' }, system)).toBe('unknown');
+    });
+
+    it('is unknown across time namespaces, which see start times with other boot-time offsets', () => {
+        // The holder, in another time namespace, recorded its start time with its own offset.
+        const elsewhere = currentInstallLockHolder(
+            fakeSystem({ links: { '/proc/self/ns/time': 'time:[4026532999]' } }),
+        );
+        expect(elsewhere.host).not.toBe(self.host);
+        expect(installLockLiveness(self, { ...elsewhere, pid: 5151, start: '777' }, system)).toBe('unknown');
+        // Where the time namespace cannot be read, nothing is proven.
+        const readable = fakeSystem();
+        const unreadable = {
+            ...readable,
+            readLink: (path: string) => (path === '/proc/self/ns/time' ? null : readable.readLink(path)),
+        };
+        const blind = currentInstallLockHolder(unreadable);
+        expect(blind.host).toBeNull();
+        expect(installLockLiveness(blind, { ...suspended, start: '111' }, unreadable)).toBe('unknown');
     });
 
     it('is unknown on macOS and Windows, where no host identity is proven', () => {
@@ -588,6 +614,60 @@ describe('the project install lock meeting what it cannot read or list', () => {
             expect(await lockResidue(project)).toEqual([]);
         },
     );
+
+    it('removes the lock it linked when removing its own record file then fails', async () => {
+        const project = await fixture('erden-install-lock-eio-');
+        let failed = false;
+        const failing = {
+            ...operations,
+            unlink: async (path: Parameters<typeof operations.unlink>[0]) => {
+                if (!failed && String(path).endsWith('.new')) {
+                    const linked = await fs.lstat(join(project.projectRoot, PROJECT_INSTALL_LOCK)).catch(() => null);
+                    if (linked !== null) {
+                        failed = true;
+                        throw Object.assign(new Error('i/o error'), { code: 'EIO' });
+                    }
+                }
+                await operations.unlink(path);
+            },
+        };
+        await expect(acquireProjectInstallLock(failing, project.projectRoot)).rejects.toMatchObject({ code: 'EIO' });
+        expect(failed).toBe(true);
+        // The lock is gone; only the record file it could not remove is left, for a later sweep.
+        const left = await lockResidue(project);
+        expect(left).not.toContain(PROJECT_INSTALL_LOCK);
+        expect(left.length).toBe(1);
+        expect(left.every((name) => name.endsWith('.new'))).toBe(true);
+        const lease = await acquireProjectInstallLock(operations, project.projectRoot);
+        await lease.release();
+    });
+
+    it.runIf(process.getuid?.() !== 0)('refuses an unreadable lock, naming it for removal', async () => {
+        const project = await fixture('erden-install-lock-unreadable-lock-');
+        await writeLock(project, holderRecord(exitedPid(), 'other-user'));
+        await fs.chmod(join(project.projectRoot, PROJECT_INSTALL_LOCK), 0o000);
+        await expect(acquireProjectInstallLock(operations, project.projectRoot)).rejects.toMatchObject({
+            code: 'PROJECT_DEPENDENCY_STATE_BUSY',
+            message: expect.stringContaining(`remove ${PROJECT_INSTALL_LOCK} and run the command again`) as unknown,
+        });
+        expect(await lockResidue(project)).toEqual([PROJECT_INSTALL_LOCK]);
+    });
+
+    it.runIf(linux && process.getuid?.() !== 0)('refuses past an unreadable claim, naming it for removal', async () => {
+        const project = await fixture('erden-install-lock-unreadable-claim-');
+        await writeLock(project, holderRecord(exitedPid(), 'dead-holder-token'));
+        const claim = `${PROJECT_INSTALL_LOCK}.tdead-holder-token.claim-0`;
+        await fs.writeFile(
+            join(project.projectRoot, claim),
+            `${JSON.stringify(holderRecord(exitedPid(), 'other-user', 'erden.project-install-lock-claim/v1'))}\n`,
+        );
+        await fs.chmod(join(project.projectRoot, claim), 0o000);
+        await expect(acquireProjectInstallLock(operations, project.projectRoot)).rejects.toMatchObject({
+            code: 'PROJECT_DEPENDENCY_STATE_BUSY',
+            message: expect.stringContaining(`remove ${claim} and run the command again`) as unknown,
+        });
+        expect(await lockResidue(project)).toEqual([PROJECT_INSTALL_LOCK, claim]);
+    });
 
     it('removes the lock it created when anything after creating it fails', async () => {
         const project = await fixture('erden-install-lock-unlistable-');

@@ -169,14 +169,17 @@ record cannot be written (for example `ENOSPC`), the file of its own is removed 
 Who holds it. `host`, `boot` and `start` say whether the holder still runs, and where they cannot prove it they are
 null. "Provably this host" means, per platform:
 
-- Linux: the same `/etc/machine-id`, the same process-ID namespace (`/proc/self/ns/pid`) and the same kernel boot ID,
+- Linux: the same `/etc/machine-id`, the same process-ID namespace (`/proc/self/ns/pid`), the same time namespace
+  (`/proc/self/ns/time`: `/proc` shows start times with the reader's boot-time offset, so readers in two time
+  namespaces disagree on a live process's start time) and the same kernel boot ID,
   each read from a `/proc` that is this process's own namespace's: `/proc/self` must name `process.pid`, and so must
   the process-ID field of `/proc/self/stat` (in a PID namespace that sees an ancestor's `/proc`, process IDs there are
-  the ancestor's, so nothing read there about a process ID of this namespace is trusted). The namespace keeps two
+  the ancestor's, so nothing read there about a process ID of this namespace is trusted; a `/proc` mounted from another
+  mount or PID namespace fails the same check). The namespace keeps two
   containers that share a machine ID, or a container and its host, from comparing process IDs. A machine ID can be
   cloned (two machines made from one image sharing a project), so another boot ID is not taken for a reboot: it may be
   a clone that still runs. `start` is the process's start time, field 22 of `/proc/<pid>/stat`. Without a machine ID,
-  boot ID or start time, or with a foreign `/proc`, the host is null.
+  time namespace, boot ID or start time, or with a foreign `/proc`, the host is null.
 - macOS and Windows: nothing here proves the running system's identity (a host name can be shared), so the host is
   null.
 
@@ -202,7 +205,9 @@ lock as usual. Levels are not bounded, so takers that crash one after another ne
 removes claims of any other lock, and the record files (`.new`) of writers that are gone or that are 10 minutes old (a
 crash while writing leaves no record to tell; removing one still in use only fails that acquisition). A record file it
 cannot read (another user's, say) is judged by its age alone, and one it cannot remove is left; if anything after
-creating the lock fails, the lock is removed before the error is reported.
+linking the lock fails (removing its own record file, the sweep), the lock is removed as a release removes it before
+the error is reported. A lock or claim that cannot be read (`EACCES` or any other read error) has an unknown holder:
+the command refuses with `INSTALL_PROJECT_BUSY`, naming that file.
 
 A holder checks that the lock path still names its file with its nonce before every irreversible step: every
 dependency-state recheck and write (before writing the manifest and `erden.lock`, before registering in the store,
