@@ -336,6 +336,8 @@ function main() {
     }
     process.umask(0o022);
     const path = pinnedPath();
+    // Checked before it is created or used: the gate's home and scratch go there.
+    assertOutsideErdenDirectories(TEMPORARY, 'the gate temporary directory');
     mkdirSync(TEMPORARY, { recursive: true });
     if (process.env.ERDEN_GATE_WRAPPED !== '1') {
         // Wrap once: one 16G scope at the lowest priority for the whole run, builders and suites included.
@@ -361,8 +363,6 @@ function main() {
         }
     }
     sampleOtherRuns();
-    // The gate's own temporary parent holds its home and scratch: checked before anything is created in it.
-    assertOutsideErdenDirectories(TEMPORARY, 'the gate temporary directory');
     const home = mkdtempSync(join(TEMPORARY, 'erden-gate-home-'));
     const shared = { ...process.env, PATH: path, TMPDIR: TEMPORARY };
     // Every other step runs with an environment built from scratch (testEnvironment) and the temporary home.

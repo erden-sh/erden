@@ -42,6 +42,9 @@ export const USER_DIRECTORIES = Object.freeze({
 /** Set to the temporary root, so that a script a run starts keeps the run's home instead of making another. */
 export const ISOLATED_HOME_VARIABLE = 'ERDEN_ISOLATED_HOME';
 
+/** At most this many entries are checked below a tool cache (links to directories followed once each); more fails. */
+const TOOL_CACHE_SCAN_LIMIT = 1_000_000;
+
 /** The worktree whose node_modules holds the test runs' own tool caches. */
 const worktree = resolve(import.meta.dirname, '..', '..');
 
@@ -371,8 +374,8 @@ export function testEnvironment(
         }
     }
     // And every link anywhere below the tool cache (npm's _cacache, a generated pnpm store, and whatever a tool makes
-    // there next): the run writes through all of it. The whole tree is scanned, whatever its size.
-    const linked = linkInto(cacheRoot, paths, protectedDirectories, realLocation, Number.POSITIVE_INFINITY);
+    // there next): the run writes through all of it. The whole tree is scanned, up to TOOL_CACHE_SCAN_LIMIT entries.
+    const linked = linkInto(cacheRoot, paths, protectedDirectories, realLocation, TOOL_CACHE_SCAN_LIMIT);
     if (linked !== undefined) {
         throw new Error(`${linked} leads into the user's Erden directories; remove that link`);
     }
@@ -428,9 +431,16 @@ function sharedLocation(
 /** The first symbolic link below `directory` whose target is in `protectedDirectories`, or undefined. */
 function linkInto(directory, paths, protectedDirectories, realLocation, limit = 100_000) {
     const pending = [directory];
+    // Real directories already listed: a link to a directory is followed (a writer goes through it too), once.
+    const listed = new Set();
     let visited = 0;
     while (pending.length > 0) {
         const current = pending.pop();
+        const realCurrent = realLocation(current, paths);
+        if (listed.has(realCurrent)) {
+            continue;
+        }
+        listed.add(realCurrent);
         let entries;
         try {
             entries = readdirSync(current, { withFileTypes: true });
@@ -459,6 +469,9 @@ function linkInto(directory, paths, protectedDirectories, realLocation, limit = 
                     )
                 ) {
                     return path;
+                }
+                if (statSync(path, { throwIfNoEntry: false })?.isDirectory()) {
+                    pending.push(path);
                 }
             } else if (entry.isDirectory()) {
                 pending.push(path);
@@ -636,6 +649,43 @@ export function checkInheritedLocations(environment, { platform = process.platfo
                 protectedDirectories,
                 realLocation: existingRealLocation,
             });
+        }
+    }
+    // And every other location it names: the temporary directories, the user directories and the tool caches, each
+    // with the links in and below it, as testEnvironment checks the run's own.
+    for (const name of [
+        ...TEMPORARY_VARIABLES,
+        ...Object.keys(USER_DIRECTORIES),
+        ISOLATED_HOME_VARIABLE,
+        'npm_config_cache',
+        'npm_config_logs_dir',
+        'pnpm_config_cache_dir',
+        'COREPACK_HOME',
+    ]) {
+        const value = read(name);
+        if (value === undefined || value === '' || !paths.isAbsolute(value)) {
+            continue;
+        }
+        assertOutsideErdenDirectories(value, name, environment, platform);
+        // The tool caches also by their contents (a test fills the temporary and user directories itself, so those
+        // are checked by where they lead only, which keeps this cheap for every worker).
+        const toolCache = [
+            'npm_config_cache',
+            'npm_config_logs_dir',
+            'pnpm_config_cache_dir',
+            'COREPACK_HOME',
+        ].includes(name);
+        if (toolCache && kind(paths.resolve(value)) === 'directory') {
+            const linked = linkInto(
+                paths.resolve(value),
+                paths,
+                protectedDirectories,
+                existingRealLocation,
+                TOOL_CACHE_SCAN_LIMIT,
+            );
+            if (linked !== undefined) {
+                throw new Error(`${name}: ${linked} leads into the user's Erden directories; remove that link`);
+            }
         }
     }
 }

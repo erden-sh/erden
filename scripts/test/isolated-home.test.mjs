@@ -786,3 +786,38 @@ test(
         }
     },
 );
+
+test(
+    'the isolation follows directory links below the tool cache, and re-checks every inherited location',
+    { skip: process.platform === 'win32' },
+    () => {
+        const realConfig = join(userInfo().homedir, '.config', 'erden');
+        const base = mkdtempSync(join(tmpdir(), 'erden-isolation-final-'));
+        try {
+            const home = join(base, 'home');
+            const config = join(home, '.config', 'erden');
+            mkdirSync(config, { recursive: true });
+            const tools = join(base, 'tools');
+            mkdirSync(join(tools, 'tmp'), { recursive: true });
+            // tools/npm links to an ordinary directory elsewhere, whose _cacache links into an Erden directory.
+            const elsewhere = join(base, 'elsewhere');
+            mkdirSync(elsewhere);
+            symlinkSync(config, join(elsewhere, '_cacache'));
+            symlinkSync(elsewhere, join(tools, 'npm'));
+            assert.throws(
+                () => testEnvironment({}, { home, platform: 'linux', cacheRoot: tools, create: false }),
+                /_cacache leads into the user's Erden directories/u,
+            );
+            // An inherited isolated environment whose TMPDIR or npm cache leads into the real Erden directories.
+            const isolated = { ...userDirectoriesUnder(base), ERDEN_ISOLATED_HOME: base };
+            for (const name of ['TMPDIR', 'npm_config_cache']) {
+                assert.throws(
+                    () => workerEnvironment({ ...isolated, [name]: join(realConfig, 'probe') }),
+                    new RegExp(`${name} .* leads into`, 'u'),
+                );
+            }
+        } finally {
+            rmSync(base, { recursive: true, force: true });
+        }
+    },
+);
