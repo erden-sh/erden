@@ -22,6 +22,7 @@
     "ignorePatterns": [
         "native-query/patches/spareval/**",
         ".agents/**",
+        ".cache/**",
         ".claude/**",
         "**/build/**",
         "**/dist/**",

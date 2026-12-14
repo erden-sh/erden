@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
-import type { BigIntStats } from 'node:fs';
+import { constants as fsConstants, type BigIntStats } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
-import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, parse, posix, relative, resolve, sep, win32 } from 'node:path';
 
 import { Context, Effect } from 'effect';
 
@@ -12,6 +12,7 @@ import {
     type LockPackageNode,
     type LockToolchain,
     compareCodePoints,
+    MANIFEST_FILENAMES,
 } from '@erden/contracts';
 import {
     decodeCanonicalPackageManifest,
@@ -44,6 +45,7 @@ import {
     buildStoreProjectReferenceMarker,
     lockSha256,
     registrationIdFor,
+    registrationRootKeyFor,
     STORE_MARKER_LIMITS,
     storeProjectReferenceGenerationSha256,
     type InstallMarker,
@@ -290,7 +292,13 @@ async function lstatOrNull(operations: StoreNodeOperations, path: string): Promi
     }
 }
 
+const PRINTABLE_ASCII = /^[\x20-\x7e]*$/u;
+
 function portableNameKey(value: string): string {
+    // Printable ASCII is already NFC, and its case round trip is plain lower case; the store's own names all are.
+    if (PRINTABLE_ASCII.test(value)) {
+        return value.toLowerCase();
+    }
     return value.normalize('NFC').toUpperCase().toLowerCase().normalize('NFC');
 }
 
@@ -307,7 +315,8 @@ async function readDirectoryBounded(
         nameBytes: LOCAL_PACKAGE_STORE_LIMITS.maxTraversalNameBytes,
     },
 ): Promise<string[]> {
-    const directory = await operations.opendir(path);
+    // Read entries in large batches: a store directory can hold thousands, and each batch is one filesystem call.
+    const directory = await operations.opendir(path, { bufferSize: 1024 });
     const names: string[] = [];
     try {
         for await (const entry of directory) {
@@ -1369,6 +1378,50 @@ async function pathStatus(
     }
 }
 
+const UNKNOWN_REGISTRATION_ENTRY = 'An unknown registration entry requires repair';
+
+/** Reads and authenticates one registration file; `null` when it is corrupt. */
+async function readRegistration(
+    operations: StoreNodeOperations,
+    registrationsRoot: string,
+    name: string,
+    registrationId: string,
+    generationSha256: string,
+): Promise<VerifiedProjectReference | null> {
+    const path = join(registrationsRoot, name);
+    try {
+        const read = await readFileVerified(operations, path, undefined, STORE_MARKER_LIMITS.maxProjectReferenceBytes);
+        const marker = decodeStoreProjectReferenceMarker(read.bytes);
+        if (
+            marker.registrationId !== registrationId ||
+            storeProjectReferenceGenerationSha256(marker) !== generationSha256 ||
+            !modeMatches(operations, read.stats, 0o444)
+        ) {
+            throw new Error('registration binding');
+        }
+        return Object.freeze({
+            marker,
+            generationSha256,
+            path,
+            identity: identity(read.stats),
+            rootStatus: await pathStatus(operations, marker.projectRoot),
+        });
+    } catch {
+        return null;
+    }
+}
+
+function compareReferences(left: VerifiedProjectReference, right: VerifiedProjectReference): number {
+    return compareCodePoints(
+        `${left.marker.registrationId}.${left.generationSha256}`,
+        `${right.marker.registrationId}.${right.generationSha256}`,
+    );
+}
+
+/**
+ * The full scan: every registration in the store, for `erden store status` and `erden store prune` only. Any
+ * corrupt or busy registration anywhere is reported, and both commands refuse to act until the store is clean.
+ */
 async function scanRegistrations(
     operations: StoreNodeOperations,
     registrationsRoot: string,
@@ -1405,52 +1458,753 @@ async function scanRegistrations(
         }
         const final = REGISTRATION_FINAL.exec(name);
         if (final === null) {
-            throw new LocalPackageStoreError(
-                'STORE_REFERENCE_INVALID',
-                'An unknown registration entry requires repair',
-            );
+            throw new LocalPackageStoreError('STORE_REFERENCE_INVALID', UNKNOWN_REGISTRATION_ENTRY);
         }
         const registrationId = final[1] as string;
-        const generationSha256 = final[2] as string;
-        const path = join(registrationsRoot, name);
-        try {
-            const read = await readFileVerified(
-                operations,
-                path,
-                undefined,
-                STORE_MARKER_LIMITS.maxProjectReferenceBytes,
-            );
-            const marker = decodeStoreProjectReferenceMarker(read.bytes);
-            if (
-                marker.registrationId !== registrationId ||
-                storeProjectReferenceGenerationSha256(marker) !== generationSha256 ||
-                !modeMatches(operations, read.stats, 0o444)
-            ) {
-                throw new Error('registration binding');
-            }
-            references.push(
-                Object.freeze({
-                    marker,
-                    generationSha256,
-                    path,
-                    identity: identity(read.stats),
-                    rootStatus: await pathStatus(operations, marker.projectRoot),
-                }),
-            );
-        } catch {
+        const reference = await readRegistration(
+            operations,
+            registrationsRoot,
+            name,
+            registrationId,
+            final[2] as string,
+        );
+        if (reference === null) {
             corrupt.add(registrationId);
+        } else {
+            references.push(reference);
         }
     }
-    references.sort((left, right) =>
-        compareCodePoints(
-            `${left.marker.registrationId}.${left.generationSha256}`,
-            `${right.marker.registrationId}.${right.generationSha256}`,
-        ),
-    );
+    references.sort(compareReferences);
     return deepFreeze({
         references,
         corruptRegistrationIds: [...corrupt].sort(compareCodePoints),
         busyRegistrationIds: [...busy].sort(compareCodePoints),
+    });
+}
+
+/** The registration IDs a root's default manifests have: one per filename that manifest discovery accepts. */
+function defaultRegistrationIds(pathStyle: 'posix' | 'win32', projectRoot: string): ReadonlyArray<string> {
+    const paths = pathStyle === 'win32' ? win32 : posix;
+    return MANIFEST_FILENAMES.map((filename) => registrationIdFor(pathStyle, paths.join(projectRoot, filename)));
+}
+
+/**
+ * The registration ID a registrations/ entry belongs to, by the portable form of its name (final, stage or prune
+ * quarantine: `<id>.` or `.<id>.`). A name that parses as neither belongs to no project.
+ */
+function registrationEntryOwner(name: string): string | null {
+    const key = portableNameKey(name);
+    const offset = key.startsWith('.') ? 1 : 0;
+    const registrationId = key.slice(offset, offset + 64);
+    return key.charAt(offset + 64) === '.' && SHA256.test(registrationId) ? registrationId : null;
+}
+
+function groupByRegistrationId(listing: ReadonlyArray<string>): Map<string, string[]> {
+    const groups = new Map<string, string[]>();
+    for (const name of listing) {
+        const owner = registrationEntryOwner(name);
+        if (owner === null) {
+            continue;
+        }
+        const group = groups.get(owner);
+        if (group === undefined) {
+            groups.set(owner, [name]);
+        } else {
+            group.push(name);
+        }
+    }
+    return groups;
+}
+
+/**
+ * The registration index: a cache beside the store, `<storeRoot>.registration-index/manifests-v1.jsonl`. Each line is
+ * `["<registrationId>","<pathStyle>","<manifestPath>"]`: the manifest a registration ID was derived from, learned by
+ * reading one of that ID's files (docs/store-registrations.md). It lives outside the store root because every released
+ * CLI refuses unknown entries inside it, and none of them lists the store root's parent.
+ *
+ * A line proves itself: it is used only when the SHA-256 registration ID of its manifest path is the line's ID, so no
+ * line, whether stale, swapped, truncated, corrupt or written by someone else, can name a wrong manifest for an ID
+ * without a SHA-256 preimage. The manifest fixes the project root (a registration's root is its manifest's directory,
+ * which the marker decoder enforces), and a file name fixes its ID, so what a line says never goes out of date. Lines
+ * that do not verify are skipped. The index therefore only saves reads: every ID it does not cover is classified by
+ * reading its files, and the outcome is the same with the index present, absent, stale or garbage, except for one case
+ * it can only improve: an ID all of whose files are unreadable now, whose manifest the index learned while one of them
+ * was readable, is known to be another project's rather than possibly this one's.
+ */
+const REGISTRATION_INDEX_SUFFIX = '.registration-index';
+const REGISTRATION_INDEX_FILE = 'manifests-v1.jsonl';
+const REGISTRATION_INDEX_MAX_BYTES = 32 * 1024 * 1024;
+/** Windows has no O_NOFOLLOW; the identity comparisons after opening cover it there. */
+const REGISTRATION_INDEX_NOFOLLOW: number = (fsConstants as Partial<Record<'O_NOFOLLOW', number>>).O_NOFOLLOW ?? 0;
+
+/** The manifest a registration ID was derived from, and the key of the project root that manifest is in. */
+interface RegistrationOwner {
+    readonly pathStyle: 'posix' | 'win32';
+    readonly manifestPath: string;
+    readonly rootKey: string;
+    /** A file of the ID that decoded, as lstat saw it then; an index line counts only while it is unchanged. */
+    readonly proof?: RegistrationProof;
+}
+
+/**
+ * A registration file that decoded under its ID, by name and identity. Registration files are written once and never
+ * changed in place; any change to one (rewritten, replaced, chmod, another link) changes its ctime or inode, so a file
+ * with this identity still decodes. A forged proof can only skip a read that would have found another readable file
+ * or warned about an unreadable one: it never changes an outcome (see scanProjectRegistrations).
+ */
+/** How many index proofs are checked at once (lstat calls in flight). */
+const REGISTRATION_PROOF_BATCH = 64;
+
+interface RegistrationProof {
+    readonly name: string;
+    readonly dev: string;
+    readonly ino: string;
+    readonly size: string;
+    readonly mode: string;
+    readonly mtimeNs: string;
+    readonly ctimeNs: string;
+}
+
+function registrationProofFor(name: string, stats: BigIntStats): RegistrationProof {
+    return Object.freeze({
+        name,
+        dev: stats.dev.toString(10),
+        ino: stats.ino.toString(10),
+        size: stats.size.toString(10),
+        mode: stats.mode.toString(10),
+        mtimeNs: stats.mtimeNs.toString(10),
+        ctimeNs: stats.ctimeNs.toString(10),
+    });
+}
+
+function registrationProofHolds(proof: RegistrationProof, stats: BigIntStats | null): boolean {
+    return (
+        stats !== null &&
+        stats.isFile() &&
+        !stats.isSymbolicLink() &&
+        stats.dev.toString(10) === proof.dev &&
+        stats.ino.toString(10) === proof.ino &&
+        stats.size.toString(10) === proof.size &&
+        stats.mode.toString(10) === proof.mode &&
+        stats.mtimeNs.toString(10) === proof.mtimeNs &&
+        stats.ctimeNs.toString(10) === proof.ctimeNs
+    );
+}
+
+/** The proof fields of an index line, when they are well formed and name a file of `registrationId`. */
+function registrationProofFromLine(registrationId: string, fields: ReadonlyArray<unknown>): RegistrationProof | null {
+    if (fields.length !== 7 || fields.some((field) => typeof field !== 'string')) {
+        return null;
+    }
+    const [name, dev, ino, size, mode, mtimeNs, ctimeNs] = fields as ReadonlyArray<string>;
+    const match =
+        REGISTRATION_FINAL.exec(name as string) ??
+        REGISTRATION_PRUNE.exec(name as string) ??
+        REGISTRATION_STAGE.exec(name as string);
+    if (
+        match === null ||
+        match[1] !== registrationId ||
+        [dev, ino, size, mode, mtimeNs, ctimeNs].some((v) => !/^[0-9]{1,40}$/u.test(v as string))
+    ) {
+        return null;
+    }
+    return Object.freeze({
+        name: name as string,
+        dev: dev as string,
+        ino: ino as string,
+        size: size as string,
+        mode: mode as string,
+        mtimeNs: mtimeNs as string,
+        ctimeNs: ctimeNs as string,
+    });
+}
+
+/** The owner of `registrationId` when `manifestPath` is its preimage; otherwise null. */
+function registrationOwnerFor(
+    registrationId: string,
+    pathStyle: unknown,
+    manifestPath: unknown,
+): RegistrationOwner | null {
+    if ((pathStyle !== 'posix' && pathStyle !== 'win32') || typeof manifestPath !== 'string') {
+        return null;
+    }
+    try {
+        if (registrationIdFor(pathStyle, manifestPath) !== registrationId) {
+            return null;
+        }
+        const paths = pathStyle === 'win32' ? win32 : posix;
+        const rootKey = registrationRootKeyFor(pathStyle, paths.dirname(paths.resolve(manifestPath).normalize('NFC')));
+        return Object.freeze({ pathStyle, manifestPath, rootKey });
+    } catch {
+        return null;
+    }
+}
+
+/** `<parent>/<storeName>.registration-index`: a sibling of the store root, never inside it, however it is spelled. */
+function registrationIndexRoot(storeRoot: string): string {
+    const root = resolve(storeRoot);
+    return join(dirname(root), `${basename(root)}${REGISTRATION_INDEX_SUFFIX}`);
+}
+
+/** A directory or file of the index that only this user can change: not a link, ours, not group- or world-writable. */
+function privateIndexEntry(stats: BigIntStats, kind: 'directory' | 'file'): boolean {
+    const uid = process.getuid?.();
+    return (
+        !stats.isSymbolicLink() &&
+        (kind === 'directory' ? stats.isDirectory() : stats.isFile() && stats.nlink === 1n) &&
+        (uid === undefined || stats.uid === BigInt(uid)) &&
+        (process.platform === 'win32' || (stats.mode & 0o022n) === 0n)
+    );
+}
+
+function sameEntry(left: BigIntStats, right: BigIntStats): boolean {
+    return left.dev === right.dev && left.ino === right.ino;
+}
+
+interface RegistrationIndexRead {
+    readonly owners: Map<string, RegistrationOwner>;
+    /** Lines in the file, verified or not: compaction rewrites a file that has many more than the store needs. */
+    readonly lines: number;
+    /** Over the size the reader reads: damaged, so the next scan replaces it with what it learns. */
+    readonly oversized: boolean;
+}
+
+/** Reads the index; any failure, link, foreign or writable entry reads as an empty index. */
+async function readRegistrationIndex(
+    operations: StoreNodeOperations,
+    storeRoot: string,
+): Promise<RegistrationIndexRead> {
+    const owners = new Map<string, RegistrationOwner>();
+    try {
+        const root = registrationIndexRoot(storeRoot);
+        const before = await operations.lstat(root, { bigint: true });
+        if (!privateIndexEntry(before, 'directory')) {
+            return { owners, lines: 0, oversized: false };
+        }
+        const file = await operations.lstat(join(root, REGISTRATION_INDEX_FILE), { bigint: true });
+        if (privateIndexEntry(file, 'file') && file.size > BigInt(REGISTRATION_INDEX_MAX_BYTES)) {
+            return { owners, lines: 0, oversized: true };
+        }
+        // lstat, open, fstat and lstat again, comparing identities: never a link, never a replaced file.
+        const read = await readFileVerified(
+            operations,
+            join(root, REGISTRATION_INDEX_FILE),
+            undefined,
+            REGISTRATION_INDEX_MAX_BYTES,
+        );
+        const after = await operations.lstat(root, { bigint: true });
+        if (!privateIndexEntry(read.stats, 'file') || !sameEntry(before, after)) {
+            return { owners, lines: 0, oversized: false };
+        }
+        const lines = new TextDecoder('utf-8', { fatal: false }).decode(read.bytes).split('\n');
+        for (const line of lines) {
+            let value: unknown;
+            try {
+                value = JSON.parse(line);
+            } catch {
+                continue;
+            }
+            if (
+                !Array.isArray(value) ||
+                (value.length !== 3 && value.length !== 10) ||
+                typeof value[0] !== 'string' ||
+                !SHA256.test(value[0])
+            ) {
+                continue;
+            }
+            const owner = registrationOwnerFor(value[0], value[1], value[2]);
+            const proof = value.length === 10 ? registrationProofFromLine(value[0], value.slice(3)) : null;
+            if (owner !== null && proof !== null) {
+                // The latest proven line of an ID wins; a line without a proof saves no read, so it adds nothing.
+                owners.set(value[0], Object.freeze({ ...owner, proof }));
+            }
+        }
+        return { owners, lines: lines.length, oversized: false };
+    } catch {
+        return { owners: new Map(), lines: 0, oversized: false };
+    }
+}
+
+/** The index directory, opened and checked once; every change to the index goes through it. */
+interface RegistrationIndexDirectory {
+    readonly path: string;
+    readonly identity: BigIntStats;
+    /** `/proc/self/fd/<fd>`: names entries through the opened directory itself, whatever its path names now. */
+    readonly base: string;
+    readonly handle: FileHandle;
+}
+
+const PROCESS_DESCRIPTORS = '/proc/self/fd';
+
+/**
+ * Whether this process can name entries relative to an open directory, the capability every index write needs: on
+ * Linux, `/proc/self/fd/<fd>/<name>` resolves through the descriptor, not the directory's path. Node has no `openat`,
+ * and on macOS and Windows a check followed by a pathname create, rename or remove could be redirected by a directory
+ * swapped in between, so there the index is only read (with the same checks) and never written: those platforms get the
+ * speed of no index, with the same outcomes.
+ */
+async function directoryAnchorsAvailable(operations: StoreNodeOperations): Promise<boolean> {
+    if (process.platform !== 'linux') {
+        return false;
+    }
+    try {
+        return (await operations.lstat(PROCESS_DESCRIPTORS, { bigint: true })).isDirectory();
+    } catch {
+        return false;
+    }
+}
+
+/** Opens the index directory without following a link and checks it, with its anchor; null when it cannot be anchored. */
+async function openRegistrationIndexDirectory(
+    operations: StoreNodeOperations,
+    path: string,
+): Promise<RegistrationIndexDirectory | null> {
+    let handle: FileHandle | undefined;
+    try {
+        const identity = await operations.lstat(path, { bigint: true });
+        if (!privateIndexEntry(identity, 'directory')) {
+            return null;
+        }
+        handle = await operations.open(
+            path,
+            fsConstants.O_RDONLY | fsConstants.O_DIRECTORY | REGISTRATION_INDEX_NOFOLLOW,
+        );
+        const opened = await operations.stat(handle);
+        const base = `${PROCESS_DESCRIPTORS}/${String(handle.fd)}`;
+        // The anchor must name the very directory that was opened and checked.
+        // `/.` (not join, which drops it) makes lstat resolve the descriptor link to the directory it names.
+        const anchored = await operations.lstat(`${base}/.`, { bigint: true });
+        if (
+            !privateIndexEntry(opened, 'directory') ||
+            !sameEntry(opened, identity) ||
+            !anchored.isDirectory() ||
+            !sameEntry(anchored, opened)
+        ) {
+            await operations.close(handle);
+            return null;
+        }
+        return { path, identity, base, handle };
+    } catch {
+        if (handle !== undefined) {
+            await operations.close(handle).catch(() => undefined);
+        }
+        return null;
+    }
+}
+
+/** Whether the index directory's path still names the directory that was checked; checked before every change. */
+async function registrationIndexDirectoryHolds(
+    operations: StoreNodeOperations,
+    directory: RegistrationIndexDirectory,
+): Promise<boolean> {
+    try {
+        const now = await operations.lstat(directory.path, { bigint: true });
+        return privateIndexEntry(now, 'directory') && sameEntry(now, directory.identity);
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * Appends lines to the index in one write, or with `replace` writes a new index and renames it into place. Best
+ * effort: a failure leaves the index as it was, which only costs later reads, and a torn or interleaved line does not
+ * verify and is skipped. The directory is opened without following a link and checked once, and before each change
+ * (create, rename, remove) its path must still name it, and the change is made through the opened directory itself
+ * (directoryAnchorsAvailable), so a directory replaced after that check is not followed either. After a failed check
+ * nothing is touched, and without that capability nothing is written at all.
+ */
+async function writeRegistrationIndex(
+    operations: StoreNodeOperations,
+    storeRoot: string,
+    entries: ReadonlyArray<readonly [string, RegistrationOwner]>,
+    replace = false,
+): Promise<void> {
+    if (entries.length === 0 && !replace) {
+        return;
+    }
+    if (!(await directoryAnchorsAvailable(operations))) {
+        return;
+    }
+    const root = registrationIndexRoot(storeRoot);
+    try {
+        if ((await lstatOrNull(operations, root)) === null) {
+            await operations.mkdir(root, { mode: 0o700 }).catch((error: unknown) => {
+                if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
+                    throw error;
+                }
+            });
+        }
+    } catch {
+        return;
+    }
+    const directory = await openRegistrationIndexDirectory(operations, root);
+    if (directory === null) {
+        return;
+    }
+    const name = replace ? `.${REGISTRATION_INDEX_FILE}.${operations.token()}.tmp` : REGISTRATION_INDEX_FILE;
+    const path = join(directory.base, name);
+    let handle: FileHandle | undefined;
+    let temporary = false;
+    try {
+        if (!(await registrationIndexDirectoryHolds(operations, directory))) {
+            return;
+        }
+        handle = await operations.open(
+            path,
+            fsConstants.O_WRONLY |
+                fsConstants.O_CREAT |
+                (replace ? fsConstants.O_EXCL : fsConstants.O_APPEND) |
+                REGISTRATION_INDEX_NOFOLLOW,
+            0o600,
+        );
+        temporary = replace;
+        const opened = await operations.stat(handle);
+        const linked = await operations.lstat(path, { bigint: true });
+        if (
+            !privateIndexEntry(opened, 'file') ||
+            !sameEntry(opened, linked) ||
+            !(await registrationIndexDirectoryHolds(operations, directory))
+        ) {
+            return;
+        }
+        const text = entries
+            .flatMap(([registrationId, owner]) =>
+                owner.proof === undefined
+                    ? []
+                    : [
+                          `${JSON.stringify([
+                              registrationId,
+                              owner.pathStyle,
+                              owner.manifestPath,
+                              owner.proof.name,
+                              owner.proof.dev,
+                              owner.proof.ino,
+                              owner.proof.size,
+                              owner.proof.mode,
+                              owner.proof.mtimeNs,
+                              owner.proof.ctimeNs,
+                          ])}\n`,
+                      ],
+            )
+            .join('');
+        await writeAll(operations, handle, new TextEncoder().encode(text));
+        await operations.sync(handle);
+        if (replace) {
+            if (!(await registrationIndexDirectoryHolds(operations, directory))) {
+                return;
+            }
+            await operations.rename(path, join(directory.base, REGISTRATION_INDEX_FILE));
+            temporary = false;
+        }
+    } catch {
+        /* best effort: see readRegistrationIndex */
+    } finally {
+        if (handle !== undefined) {
+            await operations.close(handle).catch(() => undefined);
+        }
+        if (temporary && (await registrationIndexDirectoryHolds(operations, directory))) {
+            await operations.rm(path, { force: true }).catch(() => undefined);
+        }
+        await operations.close(directory.handle).catch(() => undefined);
+    }
+}
+
+/** The rank of a registrations/ name when learning its ID's manifest: generations, then quarantined, then stages. */
+function ownerReadRank(name: string): number {
+    return REGISTRATION_FINAL.test(name) ? 0 : REGISTRATION_PRUNE.test(name) ? 1 : 2;
+}
+
+/** Whether a registrations/ file decodes as a generation of `registrationId` (its manifest hashes to that ID). */
+async function decodesUnder(
+    operations: StoreNodeOperations,
+    registrationsRoot: string,
+    name: string,
+    registrationId: string,
+): Promise<boolean> {
+    try {
+        const read = await readFileVerified(
+            operations,
+            join(registrationsRoot, name),
+            undefined,
+            STORE_MARKER_LIMITS.maxProjectReferenceBytes,
+        );
+        return decodeStoreProjectReferenceMarker(read.bytes).registrationId === registrationId;
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * Learns the manifest of `registrationId` by reading its files until one decodes under that ID. Any such file will do,
+ * a stage or a file with the wrong mode included: the decoder checks that the ID is the digest of the manifest path it
+ * names and that the root is that manifest's directory. Null when none decodes.
+ */
+async function learnRegistrationOwner(
+    operations: StoreNodeOperations,
+    registrationsRoot: string,
+    registrationId: string,
+    names: ReadonlyArray<string>,
+): Promise<RegistrationOwner | null> {
+    const ordered = [...names].sort(
+        (left, right) => ownerReadRank(left) - ownerReadRank(right) || compareCodePoints(left, right),
+    );
+    for (const name of ordered) {
+        const match = REGISTRATION_FINAL.exec(name) ?? REGISTRATION_PRUNE.exec(name) ?? REGISTRATION_STAGE.exec(name);
+        if (match === null || match[1] !== registrationId) {
+            continue;
+        }
+        try {
+            const read = await readFileVerified(
+                operations,
+                join(registrationsRoot, name),
+                undefined,
+                STORE_MARKER_LIMITS.maxProjectReferenceBytes,
+            );
+            const marker = decodeStoreProjectReferenceMarker(read.bytes);
+            const owner =
+                marker.registrationId === registrationId
+                    ? registrationOwnerFor(registrationId, marker.pathStyle, marker.manifestPath)
+                    : null;
+            if (owner !== null) {
+                return Object.freeze({ ...owner, proof: registrationProofFor(name, read.stats) });
+            }
+        } catch {
+            /* unreadable: try the ID's next file */
+        }
+    }
+    return null;
+}
+
+/**
+ * The owner of every registration ID in a listing that can be known: from the index, else by reading the ID's files
+ * (then appended to the index). IDs absent from the result have no readable file and no index line.
+ */
+async function registrationOwners(
+    operations: StoreNodeOperations,
+    storeRoot: string,
+    registrationsRoot: string,
+    groups: ReadonlyMap<string, ReadonlyArray<string>>,
+    compact: boolean,
+): Promise<ReadonlyMap<string, RegistrationOwner>> {
+    const index = await readRegistrationIndex(operations, storeRoot);
+    const owners = new Map<string, RegistrationOwner>();
+    const learned: Array<readonly [string, RegistrationOwner]> = [];
+    // An index line saves the read only while the file it proves is unchanged: then that file still decodes, as the
+    // read would find. Otherwise the ID's files are read, exactly as with no index, so which IDs have an owner (and so
+    // which unreadable files are warned about) never depends on the index. The proofs are checked a batch at a time.
+    const proven = new Set<string>();
+    const candidates = [...groups].filter(([registrationId, names]) => {
+        const proof = index.owners.get(registrationId)?.proof;
+        return proof !== undefined && names.includes(proof.name);
+    });
+    for (let start = 0; start < candidates.length; start += REGISTRATION_PROOF_BATCH) {
+        const batch = candidates.slice(start, start + REGISTRATION_PROOF_BATCH);
+        const holds = await Promise.all(
+            batch.map(async ([registrationId]) => {
+                const proof = index.owners.get(registrationId)?.proof as RegistrationProof;
+                return registrationProofHolds(
+                    proof,
+                    await lstatOrNull(operations, join(registrationsRoot, proof.name)),
+                );
+            }),
+        );
+        for (const [position, [registrationId]] of batch.entries()) {
+            if (holds[position] === true) {
+                proven.add(registrationId);
+            }
+        }
+    }
+    for (const [registrationId, names] of groups) {
+        const known = index.owners.get(registrationId);
+        if (known !== undefined && proven.has(registrationId)) {
+            owners.set(registrationId, known);
+            continue;
+        }
+        const owner = await learnRegistrationOwner(operations, registrationsRoot, registrationId, names);
+        if (owner !== null) {
+            owners.set(registrationId, owner);
+            learned.push([registrationId, owner] as const);
+        }
+    }
+    if (compact && (index.oversized || index.lines > 2 * groups.size + 1024)) {
+        // Lines of pruned registrations accumulate, and an oversized file is unreadable: keep the IDs the store has.
+        await writeRegistrationIndex(operations, storeRoot, [...owners], true);
+    } else {
+        await writeRegistrationIndex(operations, storeRoot, learned);
+    }
+    return owners;
+}
+
+interface ProjectRegistrationScan extends RegistrationScan {
+    /** The registration IDs this project's lookup read: defaults, current, this root's and `previous`-linked. */
+    readonly registrationIds: ReadonlyArray<string>;
+    /** Every registrations/ entry of those IDs, sorted: compared again at the refresh boundary. */
+    readonly names: ReadonlyArray<string>;
+    /** Damaged entries ignored because their IDs are not ones this invocation computes (warned about once). */
+    readonly ignoredNames: ReadonlyArray<string>;
+}
+
+/** The one-line warning for a damaged registration a refresh ignored because it cannot be this project's. */
+function ignoredRegistrationWarning(name: string): string {
+    return `erden: ignoring the unreadable store registration ${name}, which is not this project's; \`erden store status\` lists the store's damaged registrations`;
+}
+
+/**
+ * The per-project scan, used by every command that works on one project (install, add, remove, update and the rest
+ * through registration refresh). It lists the registrations/ directory's names, learns which project root each
+ * registration ID belongs to (registrationOwners), and opens and authenticates only the entries of:
+ *
+ * - the registration IDs of every manifest filename discovery accepts in the root, and of the selected manifest;
+ * - every other ID whose manifest is in this root (a manifest chosen with `--config`, renamed, or removed since);
+ * - and, transitively, the ID of every `previous` link of this root's generations, so a predecessor under another root
+ *   is authenticated and refuses as before.
+ *
+ * Under the IDs this invocation computes (the defaults and the selected manifest), corrupt, busy or unknown entries
+ * refuse exactly as before. Under any other ID, an entry that cannot be read is ignored with a warning naming it: no
+ * readable file says it is this project's, and the index never decides how an unreadable file is treated, so the
+ * outcome is the same with or without the index, on every platform. Other projects' entries are read only to learn their ID's manifest, once per ID, after which the index answers.
+ *
+ * Why this keeps the old concurrency guarantees. A change that could alter this project's head is a new, renamed or
+ * removed entry under one of this root's IDs. The refresh lists the directory again at its boundary
+ * (terminalRegistrationHead), classifies every ID in that listing the same way, and refuses when this root has an ID
+ * the scan did not read, or when the names of the scanned IDs changed. Entries of
+ * other roots cannot change which generation is this project's head (`previous` links of other roots are never
+ * followed), so ignoring them loses nothing.
+ *
+ * - Two installs of different projects at once: neither one's entries belong to the other's IDs, so neither sees the
+ *   other's stage or new final. Their publications still serialize on the store-wide administration marker (an
+ *   exclusive link), so at most one publishes at a time. An install that starts while another's administration files
+ *   exist recovers or refuses them as before (that check stays store-wide), and when both reach the link, the loser
+ *   reports STORE_REFERENCE_BUSY.
+ * - An install concurrent with a prune: prune takes the administration marker before it changes anything, and an
+ *   install refuses while that marker is a prune's and must link it to publish, so their writes never overlap. Prune
+ *   records the digest of every registrations/ name when it plans and checks it again once it holds the marker; an
+ *   entry an install adds after that changes the digest, and prune stops. Prune still scans every registration and
+ *   refuses any corrupt or busy one.
+ *
+ * The registrations/ layout and what an install writes there are unchanged; the index is a cache outside the store.
+ */
+async function scanProjectRegistrations(
+    operations: StoreNodeOperations,
+    storeRoot: string,
+    registrationsRoot: string,
+    pathStyle: 'posix' | 'win32',
+    projectRoot: string,
+    manifestPath: string,
+): Promise<ProjectRegistrationScan> {
+    const groups = groupByRegistrationId(await readDirectoryBounded(operations, registrationsRoot));
+    const owners = await registrationOwners(operations, storeRoot, registrationsRoot, groups, true);
+    const rootKey = registrationRootKeyFor(pathStyle, projectRoot);
+    const selectedId = registrationIdFor(pathStyle, manifestPath);
+    const pending = [...defaultRegistrationIds(pathStyle, projectRoot), selectedId];
+    // The IDs this invocation can compute: only their damaged files can be told to be this project's.
+    const computed = new Set(pending);
+    const ignored = new Set<string>();
+    for (const [registrationId, names] of [...groups].sort(([left], [right]) => compareCodePoints(left, right))) {
+        const owner = owners.get(registrationId);
+        if (owner?.rootKey === rootKey) {
+            pending.push(registrationId);
+        } else if (owner === undefined && !computed.has(registrationId)) {
+            // No file of it can be read and no index line names it: nothing says whose it is.
+            for (const name of names) {
+                ignored.add(name);
+            }
+        }
+    }
+    const portable = new Set<string>();
+    const names: string[] = [];
+    const visited = new Set<string>();
+    const references: VerifiedProjectReference[] = [];
+    const corrupt = new Set<string>();
+    const busy = new Set<string>();
+    const unconfirmed = new Set<string>();
+    for (let registrationId = pending.shift(); registrationId !== undefined; registrationId = pending.shift()) {
+        if (visited.has(registrationId)) {
+            continue;
+        }
+        visited.add(registrationId);
+        const isComputed = computed.has(registrationId);
+        const group = groups.get(registrationId) ?? [];
+        // An ID this invocation does not compute is this project's only if one of its files can be read now. The
+        // index may have named it (only a way to skip reads), so read before deciding anything about its entries:
+        // with every file unreadable, it is treated exactly as an ID nothing names.
+        if (
+            !isComputed &&
+            group.length > 0 &&
+            !owners.has(registrationId) &&
+            (await learnRegistrationOwner(operations, registrationsRoot, registrationId, group)) === null
+        ) {
+            unconfirmed.add(registrationId);
+            for (const name of group) {
+                ignored.add(name);
+            }
+            continue;
+        }
+        for (const name of [...group].sort(compareCodePoints)) {
+            const key = portableNameKey(name);
+            if (portable.has(key)) {
+                throw new LocalPackageStoreError(
+                    'STORE_REFERENCE_INVALID',
+                    'A portable registration-name collision requires repair',
+                );
+            }
+            portable.add(key);
+            names.push(name);
+            if (names.length > LOCAL_PACKAGE_STORE_LIMITS.maxRegistrations * 2) {
+                throw new LocalPackageStoreError(
+                    'STORE_REFERENCE_INVALID',
+                    'The store registration index exceeds its closed entry bound',
+                );
+            }
+            if (REGISTRATION_STAGE.test(name) || REGISTRATION_PRUNE.test(name)) {
+                // Under an ID this invocation computed, any stage or quarantine is this project's, as before. Under
+                // another, only one that can be read shows whose it is.
+                if (isComputed || (await decodesUnder(operations, registrationsRoot, name, registrationId))) {
+                    busy.add(registrationId);
+                } else {
+                    ignored.add(name);
+                }
+                continue;
+            }
+            const final = REGISTRATION_FINAL.exec(name);
+            if (final === null) {
+                if (isComputed) {
+                    throw new LocalPackageStoreError('STORE_REFERENCE_INVALID', UNKNOWN_REGISTRATION_ENTRY);
+                }
+                ignored.add(name);
+                continue;
+            }
+            const reference = await readRegistration(
+                operations,
+                registrationsRoot,
+                name,
+                registrationId,
+                final[2] as string,
+            );
+            if (reference === null) {
+                if (isComputed) {
+                    corrupt.add(registrationId);
+                } else {
+                    ignored.add(name);
+                }
+                continue;
+            }
+            references.push(reference);
+            if (reference.marker.projectRoot === projectRoot && reference.marker.previous !== null) {
+                pending.push(reference.marker.previous.registrationId);
+            }
+        }
+    }
+    references.sort(compareReferences);
+    return deepFreeze({
+        references,
+        corruptRegistrationIds: [...corrupt].sort(compareCodePoints),
+        busyRegistrationIds: [...busy].sort(compareCodePoints),
+        registrationIds: [...visited]
+            .filter((registrationId) => !unconfirmed.has(registrationId))
+            .sort(compareCodePoints),
+        names: names.sort(compareCodePoints),
+        ignoredNames: [...ignored].sort(compareCodePoints),
     });
 }
 
@@ -1518,16 +2272,80 @@ function registrationHead(
     return heads[0] as VerifiedProjectReference;
 }
 
+/**
+ * This root's current head as every readable registration shows it: the IDs this invocation computes, every ID whose
+ * manifest is in this root (from the index, else by reading its files), and the `previous` links of this root's
+ * generations. Unreadable files are skipped, as the scan skips them; an ambiguous history throws.
+ */
+async function currentRegistrationHead(
+    operations: StoreNodeOperations,
+    storeRoot: string,
+    registrationsRoot: string,
+    pathStyle: 'posix' | 'win32',
+    projectRoot: string,
+    manifestPath: string,
+): Promise<VerifiedProjectReference | null> {
+    const groups = groupByRegistrationId(await readDirectoryBounded(operations, registrationsRoot));
+    const owners = await registrationOwners(operations, storeRoot, registrationsRoot, groups, false);
+    const rootKey = registrationRootKeyFor(pathStyle, projectRoot);
+    const pending = [...defaultRegistrationIds(pathStyle, projectRoot), registrationIdFor(pathStyle, manifestPath)];
+    for (const [registrationId] of groups) {
+        if (owners.get(registrationId)?.rootKey === rootKey) {
+            pending.push(registrationId);
+        }
+    }
+    const visited = new Set<string>();
+    const references: VerifiedProjectReference[] = [];
+    for (let registrationId = pending.shift(); registrationId !== undefined; registrationId = pending.shift()) {
+        if (visited.has(registrationId)) {
+            continue;
+        }
+        visited.add(registrationId);
+        for (const name of [...(groups.get(registrationId) ?? [])].sort(compareCodePoints)) {
+            const final = REGISTRATION_FINAL.exec(name);
+            if (final === null) {
+                continue;
+            }
+            const reference = await readRegistration(
+                operations,
+                registrationsRoot,
+                name,
+                registrationId,
+                final[2] as string,
+            );
+            if (reference === null) {
+                continue;
+            }
+            references.push(reference);
+            if (reference.marker.projectRoot === projectRoot && reference.marker.previous !== null) {
+                pending.push(reference.marker.previous.registrationId);
+            }
+        }
+    }
+    references.sort(compareReferences);
+    return registrationHead(references, projectRoot);
+}
+
 async function terminalRegistrationHead(
     operations: StoreNodeOperations,
+    storeRoot: string,
     registrationsRoot: string,
+    pathStyle: 'posix' | 'win32',
     projectRoot: string,
+    manifestPath: string,
     expectedMarker: StoreProjectReferenceMarker,
     expectedGenerationSha256: string,
     expectedIdentity?: FileIdentity,
     allowLinkCtimeDrift = false,
 ): Promise<VerifiedProjectReference> {
-    const scan = await scanRegistrations(operations, registrationsRoot);
+    const scan = await scanProjectRegistrations(
+        operations,
+        storeRoot,
+        registrationsRoot,
+        pathStyle,
+        projectRoot,
+        manifestPath,
+    );
     if (scan.corruptRegistrationIds.length !== 0 || scan.busyRegistrationIds.length !== 0) {
         throw new LocalPackageStoreError(
             'STORE_REFERENCE_INVALID',
@@ -1559,22 +2377,45 @@ async function terminalRegistrationHead(
             'The current registration generation changed before refresh completion',
         );
     }
-    const expectedNames = scan.references.map(({ path }) => basename(path)).sort(compareCodePoints);
-    const finalNames = (await readDirectoryBounded(operations, registrationsRoot)).sort(compareCodePoints);
-    if (expectedNames.length !== finalNames.length || expectedNames.some((name, index) => name !== finalNames[index])) {
+    // One listing serves the boundary comparison and the head's portable-name check. Every ID in it is classified as
+    // the scan classified them, so a generation of this root under an ID the scan did not read (a concurrent install
+    // with another manifest name) refuses here. An ID none of whose files can be read is ignored, as the scan ignores it.
+    const boundary = await readDirectoryBounded(operations, registrationsRoot);
+    const groups = groupByRegistrationId(boundary);
+    const owners = await registrationOwners(operations, storeRoot, registrationsRoot, groups, false);
+    const rootKey = registrationRootKeyFor(pathStyle, projectRoot);
+    const scanned = new Set(scan.registrationIds);
+    const expectedNames = scan.names;
+    const finalNames = [...groups]
+        .filter(([registrationId]) => scanned.has(registrationId))
+        .flatMap(([, names]) => names)
+        .sort(compareCodePoints);
+    // This root's IDs the scan did not read: an owner is known only from a file that decodes (read now, or proven
+    // unchanged since it decoded), so an index line alone decides nothing.
+    let unscannedOwn = false;
+    for (const [registrationId] of groups) {
+        if (!scanned.has(registrationId) && owners.get(registrationId)?.rootKey === rootKey) {
+            unscannedOwn = true;
+            break;
+        }
+    }
+    if (
+        unscannedOwn ||
+        expectedNames.length !== finalNames.length ||
+        expectedNames.some((name, index) => name !== finalNames[index])
+    ) {
         throw new LocalPackageStoreError(
             'STORE_REFERENCE_INVALID',
             'The registration index changed at the refresh boundary',
         );
     }
     try {
-        await assertNoPortableSibling(
-            operations,
-            registrationsRoot,
-            basename(head.path),
-            true,
-            'STORE_REFERENCE_INVALID',
-        );
+        const headName = basename(head.path);
+        const headKey = portableNameKey(headName);
+        const collisions = boundary.filter((name) => portableNameKey(name) === headKey);
+        if (collisions.length !== 1 || collisions[0] !== headName) {
+            throw new Error('registration head name');
+        }
         const final = await readFileVerified(
             operations,
             head.path,
@@ -1829,6 +2670,66 @@ async function assertStoreAdministrationIdle(operations: StoreNodeOperations, st
     }
 }
 
+/**
+ * How long an administration stage without an active marker may go unchanged before its writer counts as gone. A
+ * publication writes its administration stage and links it as the active marker a moment later, with nothing slow
+ * in between, so a stage left alone this long belongs to a process that stopped between the two.
+ */
+export const STALE_ADMIN_STAGE_MILLISECONDS = STALE_OBJECT_STAGE_MILLISECONDS;
+
+/**
+ * Takes over the administration stage a registration publication left when it stopped after writing the stage and
+ * before linking it as the active marker. Without this, one interrupted install blocks every project's refresh with
+ * STORE_REFERENCE_BUSY. Only when no transaction is active and the stage has not changed for
+ * {@link STALE_ADMIN_STAGE_MILLISECONDS}; a younger one may be a live publication and still reports busy.
+ *
+ * A complete registration stage is linked as the active marker, which is exactly the state of a publication
+ * interrupted after its link, and recoverRegistrationAdmin then authenticates and retires it as it always has. The
+ * link is exclusive, so a writer that resumes finds the marker taken and fails as a losing publication does. A stage
+ * that does not decode was never complete, so no process can link it: it is removed.
+ */
+async function reclaimAbandonedAdminStages(
+    operations: StoreNodeOperations,
+    storeRoot: string,
+    now: number = Date.now(),
+): Promise<void> {
+    const state = await scanStoreAdminResidues(operations, storeRoot);
+    if (state.active !== null) {
+        return;
+    }
+    for (const name of state.stageNames) {
+        const path = join(storeRoot, name);
+        const stats = await lstatOrNull(operations, path);
+        if (stats === null || !stats.isFile() || now - Number(stats.mtimeMs) < STALE_ADMIN_STAGE_MILLISECONDS) {
+            continue;
+        }
+        let marker: StoreAdminMarker | null;
+        try {
+            marker = decodeAdminMarker(
+                (await readFileVerified(operations, path, undefined, STORE_MARKER_LIMITS.maxAdminMarkerBytes)).bytes,
+            );
+        } catch {
+            marker = null;
+        }
+        if (marker === null) {
+            await operations.rm(path, { force: true });
+            continue;
+        }
+        if (marker.kind !== 'registration' || name !== `.erden.store-admin.stage-${marker.token}.json`) {
+            continue;
+        }
+        try {
+            await operations.link(path, join(storeRoot, STORE_ADMIN_MARKER));
+        } catch (error) {
+            if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+                return;
+            }
+            throw error;
+        }
+        return;
+    }
+}
+
 async function recoverRegistrationAdmin(
     operations: StoreNodeOperations,
     storeRoot: string,
@@ -1848,7 +2749,13 @@ async function recoverRegistrationAdmin(
     const registrationMarker = marker;
     const stagePath = join(registrationsRoot, marker.stageName);
     const finalPath = join(registrationsRoot, marker.finalName);
-    async function authenticateFinal(): Promise<Awaited<ReturnType<typeof readFileVerified>>> {
+    // `foreign` allows a final that is not this publication's: the same generation (so the same bytes, checked here)
+    // linked by another publisher while this one had not linked its stage yet. A final of another inode was never
+    // this publication's: its link would have made the final its stage's inode, and no other process removes a final
+    // while this marker is active. Nothing of a foreign final is touched.
+    async function authenticateFinal(
+        foreign = false,
+    ): Promise<{ readonly read: Awaited<ReturnType<typeof readFileVerified>>; readonly ours: boolean }> {
         await assertNoPortableSibling(
             operations,
             registrationsRoot,
@@ -1863,23 +2770,33 @@ async function recoverRegistrationAdmin(
             STORE_MARKER_LIMITS.maxProjectReferenceBytes,
         );
         const decoded = decodeStoreProjectReferenceMarker(final.bytes);
+        const ours = sameRenamedStoredFile(registrationMarker.stageIdentity, final.stats);
         if (
             decoded.registrationId !== registrationMarker.registrationId ||
             storeProjectReferenceGenerationSha256(decoded) !== registrationMarker.generationSha256 ||
-            !sameRenamedStoredFile(registrationMarker.stageIdentity, final.stats)
+            (!ours && !foreign)
         ) {
             throw new LocalPackageStoreError(
                 'STORE_ROLLBACK_UNSAFE',
                 'The interrupted registration destination is not the authenticated generation',
             );
         }
-        return final;
+        return { read: final, ours };
     }
     const finalStats = await lstatOrNull(operations, finalPath);
     let finalRead: Awaited<ReturnType<typeof readFileVerified>> | null = null;
     if (finalStats !== null) {
-        finalRead = await authenticateFinal();
+        const final = await authenticateFinal(true);
+        if (final.ours) {
+            finalRead = final.read;
+        }
     }
+    // A final of this generation that this publication did not link (another inode) has the same bytes. Only the
+    // publication holding the marker links or removes a final of its name, so the final is either its own or one that
+    // another install published before this one linked; either way it stays, and only the stage and marker go. A
+    // stage still present must be unlinked (its exact written identity); a stage already gone was removed by a
+    // recovery of this same marker that stopped before removing the marker, so recovery is safe to repeat at every
+    // step.
     const stageStats = await lstatOrNull(operations, stagePath);
     if (stageStats !== null) {
         const stage = await readFileVerified(
@@ -1957,7 +2874,7 @@ async function recoverRegistrationAdmin(
         }
     }
     if (finalRead !== null) {
-        finalRead = await authenticateFinal();
+        finalRead = (await authenticateFinal()).read;
     }
     await removeAuthenticatedFile(
         operations,
@@ -2110,6 +3027,7 @@ async function refreshProjectReferencePromise(
         'STORE_ROOT_UNAVAILABLE',
         0o700,
     );
+    await reclaimAbandonedAdminStages(operations, input.storeRoot);
     const administration = await scanStoreAdminResidues(operations, input.storeRoot);
     const expectedInterruptedAdminStage =
         administration.active?.marker.kind === 'registration'
@@ -2131,7 +3049,17 @@ async function refreshProjectReferencePromise(
     if (recoveredAdministration.active !== null || recoveredAdministration.stageNames.length > 0) {
         throw new LocalPackageStoreError('STORE_REFERENCE_BUSY', 'A store administration transaction remains active');
     }
-    const scan = await scanRegistrations(operations, registrationsRoot);
+    const scan = await scanProjectRegistrations(
+        operations,
+        input.storeRoot,
+        registrationsRoot,
+        pathStyle,
+        projectReal,
+        manifestReal,
+    );
+    for (const name of scan.ignoredNames) {
+        operations.warn(ignoredRegistrationWarning(name));
+    }
     if (scan.corruptRegistrationIds.length > 0 || scan.busyRegistrationIds.length > 0) {
         throw new LocalPackageStoreError(
             'STORE_REFERENCE_INVALID',
@@ -2147,8 +3075,11 @@ async function refreshProjectReferencePromise(
         await recheckDirectoryRoot(operations, registrationsRoot, registrationsSnapshot);
         const terminalHead = await terminalRegistrationHead(
             operations,
+            input.storeRoot,
             registrationsRoot,
+            pathStyle,
             projectReal,
+            manifestReal,
             head.marker,
             head.generationSha256,
             head.identity,
@@ -2193,6 +3124,7 @@ async function refreshProjectReferencePromise(
     await assertNoPortableSibling(operations, registrationsRoot, finalName, false, 'STORE_REPAIR_REQUIRED');
     await assertNoPortableSibling(operations, input.storeRoot, adminStageName, false, 'STORE_REPAIR_REQUIRED');
     await assertNoPortableSibling(operations, input.storeRoot, STORE_ADMIN_MARKER, false, 'STORE_REPAIR_REQUIRED');
+    const owner = registrationOwnerFor(registrationId, pathStyle, manifestReal);
     let stage: Awaited<ReturnType<typeof writeVerifiedFile>> | undefined;
     let adminStage: Awaited<ReturnType<typeof writeVerifiedFile>> | undefined;
     let admin: RegistrationAdminMarker | undefined;
@@ -2224,6 +3156,57 @@ async function refreshProjectReferencePromise(
             active.identity.ino !== adminStage.identity.ino
         ) {
             throw new Error('admin publication');
+        }
+        // Compare-and-swap under the administration marker, which every publication and prune holds: the head this
+        // generation names as `previous` must still be this root's only current head. A concurrent install under
+        // another manifest name may have published since the scan (its stage was then unreadable, so ignored);
+        // publishing anyway would fork the history.
+        const current = await currentRegistrationHead(
+            operations,
+            input.storeRoot,
+            registrationsRoot,
+            pathStyle,
+            projectReal,
+            manifestReal,
+        ).catch(() => undefined);
+        if (current !== undefined && current !== null && current.path === finalPath) {
+            // Another install published this very generation (same bytes, same `previous`) since the scan: it is
+            // already the head. Retire this publication, which never linked, and report the head as found.
+            await recoverRegistrationAdmin(operations, input.storeRoot, registrationsRoot);
+            await recheckDirectoryRoot(operations, input.storeRoot, storeSnapshot);
+            await recheckDirectoryRoot(operations, registrationsRoot, registrationsSnapshot);
+            const terminalHead = await terminalRegistrationHead(
+                operations,
+                input.storeRoot,
+                registrationsRoot,
+                pathStyle,
+                projectReal,
+                manifestReal,
+                current.marker,
+                current.generationSha256,
+                current.identity,
+            );
+            return deepFreeze({
+                status: 'hit',
+                registrationId,
+                generationSha256: terminalHead.generationSha256,
+                lockSha256: terminalHead.marker.lockSha256,
+                packages: terminalHead.marker.archiveSha256s.length,
+            });
+        }
+        if (
+            current === undefined ||
+            (current === null
+                ? marker.previous !== null
+                : marker.previous === null ||
+                  marker.previous.registrationId !== current.marker.registrationId ||
+                  marker.previous.generationSha256 !== current.generationSha256)
+        ) {
+            await recoverRegistrationAdmin(operations, input.storeRoot, registrationsRoot);
+            throw new LocalPackageStoreError(
+                'STORE_REFERENCE_BUSY',
+                'Another install of this project registered a generation first; run the command again',
+            );
         }
         await operations.link(stagePath, finalPath);
         const published = await readFileVerified(operations, finalPath, bytes.byteLength, bytes.byteLength);
@@ -2310,13 +3293,24 @@ async function refreshProjectReferencePromise(
         await recheckDirectoryRoot(operations, registrationsRoot, registrationsSnapshot);
         const terminalHead = await terminalRegistrationHead(
             operations,
+            input.storeRoot,
             registrationsRoot,
+            pathStyle,
             projectReal,
+            manifestReal,
             marker,
             generationSha256,
             stage.identity,
             true,
         );
+        // So other projects' refreshes need not read this generation to learn whose it is: the final as it is now,
+        // with its stage removed (which changed its ctime).
+        const publishedStats = await lstatOrNull(operations, finalPath);
+        if (owner !== null && publishedStats !== null) {
+            await writeRegistrationIndex(operations, input.storeRoot, [
+                [registrationId, Object.freeze({ ...owner, proof: registrationProofFor(finalName, publishedStats) })],
+            ]);
+        }
         return deepFreeze({
             status: 'registered',
             registrationId,

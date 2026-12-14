@@ -36,6 +36,7 @@ import {
     type InstallProjectReport,
 } from '../install/index.js';
 import {
+    isProjectDependencyStateError,
     nodeProjectDependencyStateService,
     type ProjectDependencyStateInspection,
     type ProjectDependencyStateServiceShape,
@@ -103,7 +104,9 @@ export function parseAddDependencySpec(input: string): Readonly<{
     throw new TypeError('Dependency add requires <identifier>@<range>');
 }
 
-export type ProjectDependenciesStateShape = Pick<ProjectDependencyStateServiceShape, 'inspect' | 'recheck' | 'write'>;
+export type ProjectDependenciesStateShape = Pick<ProjectDependencyStateServiceShape, 'inspect' | 'recheck' | 'write'> &
+    // The project install lock; a state service without one (a test double) runs unlocked.
+    Partial<Pick<ProjectDependencyStateServiceShape, 'exclusive'>>;
 
 function sha(bytes: Uint8Array): string {
     return createHash('sha256').update(bytes).digest('hex');
@@ -114,7 +117,11 @@ function lockSha(lock: LockfileV1): string {
 
 function mapFailure(code: ProjectDependenciesError['code'], message: string) {
     return (cause: unknown): ProjectDependenciesError =>
-        isProjectDependenciesError(cause) ? cause : new ProjectDependenciesError(code, message, cause);
+        isProjectDependenciesError(cause)
+            ? cause
+            : isProjectDependencyStateError(cause) && cause.code === 'PROJECT_DEPENDENCY_STATE_BUSY'
+              ? new ProjectDependenciesError('INSTALL_PROJECT_BUSY', cause.message, cause)
+              : new ProjectDependenciesError(code, message, cause);
 }
 
 function exactOptions(
@@ -268,6 +275,40 @@ function inspectState(
                     'PROJECT_DEPENDENCIES_STATE_UNAVAILABLE',
                     'The project dependency state could not be authenticated',
                 ),
+            ),
+        );
+}
+
+/** Runs `use` under the project's install lock (see ProjectDependencyStateServiceShape.exclusive). */
+function withProjectLock<Value>(
+    options: Readonly<{
+        readonly from?: string;
+        readonly manifestPath?: string;
+    }>,
+    toolchain: LockToolchain,
+    states: ProjectDependenciesStateShape,
+    use: (lockedRoot: string | undefined) => Effect.Effect<Value, ProjectDependenciesError>,
+): Effect.Effect<Value, ProjectDependenciesError> {
+    if (states.exclusive === undefined) {
+        return use(undefined);
+    }
+    return states
+        .exclusive(
+            {
+                ...(options.from === undefined ? {} : { from: options.from }),
+                ...(options.manifestPath === undefined ? {} : { explicitPath: options.manifestPath }),
+                toolchain,
+            },
+            (projectRoot) => use(projectRoot),
+        )
+        .pipe(
+            Effect.mapError((error) =>
+                !isProjectDependencyStateError(error)
+                    ? error
+                    : mapFailure(
+                          'PROJECT_DEPENDENCIES_STATE_UNAVAILABLE',
+                          'The project dependency state could not be authenticated',
+                      )(error),
             ),
         );
 }
@@ -643,155 +684,169 @@ function runAdd(
                     ),
                 ),
             );
-        const state = yield* inspectState(options, toolchain, states);
-        const previousRange = state.project.manifest.dependencies[options.identifier];
-        if (previousRange === options.range && state.lockInspection.status === 'available') {
-            const direct = yield* recheckBeforeFailure(
-                Effect.gen(function* () {
-                    const found =
-                        state.lockInspection.status === 'available'
-                            ? state.lockInspection.lock.directDependencies.find(
-                                  ({ identifier }) => identifier === options.identifier,
-                              )
-                            : undefined;
-                    if (found === undefined) {
-                        return yield* Effect.fail(
-                            new ProjectDependenciesError(
-                                'PROJECT_DEPENDENCIES_LOCK_REQUIRED',
-                                'The matching lock does not contain the authored dependency',
+        // From reading the manifest and erden.lock to installing what it commits, this command holds the project's
+        // install lock, so no other install, add, remove or update of this project interleaves with it.
+        return yield* withProjectLock(options, toolchain, states, (lockedRoot) =>
+            Effect.gen(function* () {
+                const state = yield* inspectState(options, toolchain, states);
+                if (lockedRoot !== undefined && state.project.projectRoot !== lockedRoot) {
+                    return yield* Effect.fail(
+                        new ProjectDependenciesError(
+                            'PROJECT_DEPENDENCIES_STATE_UNAVAILABLE',
+                            'The project changed while the command was taking its lock; run the command again',
+                        ),
+                    );
+                }
+                const previousRange = state.project.manifest.dependencies[options.identifier];
+                if (previousRange === options.range && state.lockInspection.status === 'available') {
+                    const direct = yield* recheckBeforeFailure(
+                        Effect.gen(function* () {
+                            const found =
+                                state.lockInspection.status === 'available'
+                                    ? state.lockInspection.lock.directDependencies.find(
+                                          ({ identifier }) => identifier === options.identifier,
+                                      )
+                                    : undefined;
+                            if (found === undefined) {
+                                return yield* Effect.fail(
+                                    new ProjectDependenciesError(
+                                        'PROJECT_DEPENDENCIES_LOCK_REQUIRED',
+                                        'The matching lock does not contain the authored dependency',
+                                    ),
+                                );
+                            }
+                            return found;
+                        }),
+                        state,
+                        states,
+                    );
+                    yield* states
+                        .recheck({ revision: state.revision })
+                        .pipe(
+                            Effect.mapError(
+                                mapFailure(
+                                    'PROJECT_DEPENDENCIES_STATE_UNAVAILABLE',
+                                    'The project dependency state changed before install healing',
+                                ),
                             ),
                         );
-                    }
-                    return found;
-                }),
-                state,
-                states,
-            );
-            yield* states
-                .recheck({ revision: state.revision })
-                .pipe(
-                    Effect.mapError(
-                        mapFailure(
-                            'PROJECT_DEPENDENCIES_STATE_UNAVAILABLE',
-                            'The project dependency state changed before install healing',
-                        ),
-                    ),
-                );
-            const installation = yield* installAfterCommit(
-                state,
-                toolchain,
-                options.storeRoot,
-                'existing',
-                installer,
-                'PROJECT_DEPENDENCIES_INSTALL_FAILED',
-            );
-            return yield* reportEffect({
-                operation: 'add',
-                state,
-                stateStatus: 'unchanged',
-                manifestSha256: sha(state.manifestBytes),
-                lockSha256: lockSha(state.lockInspection.lock),
-                identifier: options.identifier,
-                previousRange: previousRange as string,
-                nextRange: options.range as string,
-                canonicalIri: direct.canonicalIri,
-                resolution: 'existing-lock',
-                changes: [],
-                installation,
-                warnings: [],
-            });
-        }
-        const before = state.lockInspection.lock;
-        const dependencies = Object.fromEntries(Object.entries(state.project.manifest.dependencies));
-        dependencies[options.identifier] = options.range as string;
-        const manifest = changedManifest(state.project.manifest, dependencies);
-        const plan = yield* recheckBeforeFailure(
-            Effect.gen(function* () {
-                if (manifest.registry === undefined) {
-                    return yield* Effect.fail(
-                        new ProjectDependenciesError(
-                            'PROJECT_DEPENDENCIES_REGISTRY_REQUIRED',
-                            'Add a registry origin to the project manifest before adding the first published dependency',
-                        ),
-                    );
-                }
-                const resolved = yield* resolver
-                    .resolve({
-                        manifest,
+                    const installation = yield* installAfterCommit(
+                        state,
                         toolchain,
-                        ...(before === null ? {} : { existingLock: before }),
-                    })
-                    .pipe(Effect.mapError(resolutionError));
-                const added = resolved.lock.directDependencies.find(
-                    ({ identifier }) => identifier === options.identifier,
+                        options.storeRoot,
+                        'existing',
+                        installer,
+                        'PROJECT_DEPENDENCIES_INSTALL_FAILED',
+                    );
+                    return yield* reportEffect({
+                        operation: 'add',
+                        state,
+                        stateStatus: 'unchanged',
+                        manifestSha256: sha(state.manifestBytes),
+                        lockSha256: lockSha(state.lockInspection.lock),
+                        identifier: options.identifier,
+                        previousRange: previousRange as string,
+                        nextRange: options.range as string,
+                        canonicalIri: direct.canonicalIri,
+                        resolution: 'existing-lock',
+                        changes: [],
+                        installation,
+                        warnings: [],
+                    });
+                }
+                const before = state.lockInspection.lock;
+                const dependencies = Object.fromEntries(Object.entries(state.project.manifest.dependencies));
+                dependencies[options.identifier] = options.range as string;
+                const manifest = changedManifest(state.project.manifest, dependencies);
+                const plan = yield* recheckBeforeFailure(
+                    Effect.gen(function* () {
+                        if (manifest.registry === undefined) {
+                            return yield* Effect.fail(
+                                new ProjectDependenciesError(
+                                    'PROJECT_DEPENDENCIES_REGISTRY_REQUIRED',
+                                    'Add a registry origin to the project manifest before adding the first published dependency',
+                                ),
+                            );
+                        }
+                        const resolved = yield* resolver
+                            .resolve({
+                                manifest,
+                                toolchain,
+                                ...(before === null ? {} : { existingLock: before }),
+                            })
+                            .pipe(Effect.mapError(resolutionError));
+                        const added = resolved.lock.directDependencies.find(
+                            ({ identifier }) => identifier === options.identifier,
+                        );
+                        if (added === undefined) {
+                            return yield* Effect.fail(
+                                new ProjectDependenciesError(
+                                    'PROJECT_DEPENDENCIES_RESOLUTION_FAILED',
+                                    'The resolved lock omitted the authored dependency',
+                                ),
+                            );
+                        }
+                        const duplicate =
+                            state.project.manifest.dependencies[options.identifier] === undefined
+                                ? resolved.lock.directDependencies.find(
+                                      ({ identifier, canonicalIri }) =>
+                                          identifier !== options.identifier &&
+                                          canonicalIri === added.canonicalIri &&
+                                          state.project.manifest.dependencies[identifier] !== undefined,
+                                  )
+                                : undefined;
+                        if (duplicate !== undefined) {
+                            return yield* Effect.fail(
+                                new ProjectDependenciesError(
+                                    'PROJECT_DEPENDENCIES_DUPLICATE_CANONICAL',
+                                    'That canonical dependency is already authored under another identifier; remove it before adding a new key',
+                                ),
+                            );
+                        }
+                        return Object.freeze({ manifest, lock: resolved.lock, added });
+                    }),
+                    state,
+                    states,
                 );
-                if (added === undefined) {
-                    return yield* Effect.fail(
-                        new ProjectDependenciesError(
-                            'PROJECT_DEPENDENCIES_RESOLUTION_FAILED',
-                            'The resolved lock omitted the authored dependency',
+                const write = yield* recheckBeforeFailure(
+                    states
+                        .write({
+                            revision: state.revision,
+                            manifest: { kind: 'replace', manifest: plan.manifest },
+                            lock: plan.lock,
+                        })
+                        .pipe(
+                            Effect.mapError(
+                                mapFailure(
+                                    'PROJECT_DEPENDENCIES_COMMIT_FAILED',
+                                    'The dependency manifest and lock could not be committed',
+                                ),
+                            ),
                         ),
-                    );
-                }
-                const duplicate =
-                    state.project.manifest.dependencies[options.identifier] === undefined
-                        ? resolved.lock.directDependencies.find(
-                              ({ identifier, canonicalIri }) =>
-                                  identifier !== options.identifier &&
-                                  canonicalIri === added.canonicalIri &&
-                                  state.project.manifest.dependencies[identifier] !== undefined,
-                          )
-                        : undefined;
-                if (duplicate !== undefined) {
-                    return yield* Effect.fail(
-                        new ProjectDependenciesError(
-                            'PROJECT_DEPENDENCIES_DUPLICATE_CANONICAL',
-                            'That canonical dependency is already authored under another identifier; remove it before adding a new key',
-                        ),
-                    );
-                }
-                return Object.freeze({ manifest, lock: resolved.lock, added });
+                    state,
+                    states,
+                );
+                const installation = yield* committedInstall(write, toolchain, options.storeRoot, installer);
+                return yield* committedReport(write, {
+                    operation: 'add',
+                    state: write.state,
+                    stateStatus: 'written',
+                    manifestSha256: write.manifest.sha256,
+                    lockSha256: write.lock.sha256,
+                    identifier: options.identifier,
+                    previousRange: previousRange ?? null,
+                    nextRange: options.range as string,
+                    canonicalIri: plan.added.canonicalIri,
+                    resolution: 'full-graph',
+                    changes: packageChanges(before, plan.lock),
+                    installation,
+                    warnings: Object.freeze([
+                        'full-graph-reresolved',
+                        ...(state.project.format === 'jsonc' ? ['jsonc-presentation-lost' as const] : []),
+                    ]),
+                });
             }),
-            state,
-            states,
         );
-        const write = yield* recheckBeforeFailure(
-            states
-                .write({
-                    revision: state.revision,
-                    manifest: { kind: 'replace', manifest: plan.manifest },
-                    lock: plan.lock,
-                })
-                .pipe(
-                    Effect.mapError(
-                        mapFailure(
-                            'PROJECT_DEPENDENCIES_COMMIT_FAILED',
-                            'The dependency manifest and lock could not be committed',
-                        ),
-                    ),
-                ),
-            state,
-            states,
-        );
-        const installation = yield* committedInstall(write, toolchain, options.storeRoot, installer);
-        return yield* committedReport(write, {
-            operation: 'add',
-            state: write.state,
-            stateStatus: 'written',
-            manifestSha256: write.manifest.sha256,
-            lockSha256: write.lock.sha256,
-            identifier: options.identifier,
-            previousRange: previousRange ?? null,
-            nextRange: options.range as string,
-            canonicalIri: plan.added.canonicalIri,
-            resolution: 'full-graph',
-            changes: packageChanges(before, plan.lock),
-            installation,
-            warnings: Object.freeze([
-                'full-graph-reresolved',
-                ...(state.project.format === 'jsonc' ? ['jsonc-presentation-lost' as const] : []),
-            ]),
-        });
     });
 }
 
@@ -816,102 +871,121 @@ function runRemove(
                     ),
                 ),
             );
-        const state = yield* inspectState(options, toolchain, states);
-        const plan = yield* recheckBeforeFailure(
+        // From reading the manifest and erden.lock to installing what it commits, this command holds the project's
+        // install lock, so no other install, add, remove or update of this project interleaves with it.
+        return yield* withProjectLock(options, toolchain, states, (lockedRoot) =>
             Effect.gen(function* () {
-                if (state.lockInspection.status !== 'available') {
+                const state = yield* inspectState(options, toolchain, states);
+                if (lockedRoot !== undefined && state.project.projectRoot !== lockedRoot) {
                     return yield* Effect.fail(
                         new ProjectDependenciesError(
-                            'PROJECT_DEPENDENCIES_LOCK_REQUIRED',
-                            'Remove requires a canonical matching erden.lock; run erden install first',
+                            'PROJECT_DEPENDENCIES_STATE_UNAVAILABLE',
+                            'The project changed while the command was taking its lock; run the command again',
                         ),
                     );
                 }
-                const lock = state.lockInspection.lock;
-                let direct = lock.directDependencies.find(({ identifier }) => identifier === options.identifier);
-                if (direct === undefined && isCanonicalOntologyIri(options.identifier)) {
-                    const matches = lock.directDependencies.filter(
-                        ({ canonicalIri }) => canonicalIri === options.identifier,
-                    );
-                    if (matches.length > 1) {
-                        return yield* Effect.fail(
-                            new ProjectDependenciesError(
-                                'PROJECT_DEPENDENCIES_AMBIGUOUS_IDENTIFIER',
-                                'The canonical IRI is authored by more than one dependency key; remove an exact key',
+                const plan = yield* recheckBeforeFailure(
+                    Effect.gen(function* () {
+                        if (state.lockInspection.status !== 'available') {
+                            return yield* Effect.fail(
+                                new ProjectDependenciesError(
+                                    'PROJECT_DEPENDENCIES_LOCK_REQUIRED',
+                                    'Remove requires a canonical matching erden.lock; run erden install first',
+                                ),
+                            );
+                        }
+                        const lock = state.lockInspection.lock;
+                        let direct = lock.directDependencies.find(
+                            ({ identifier }) => identifier === options.identifier,
+                        );
+                        if (direct === undefined && isCanonicalOntologyIri(options.identifier)) {
+                            const matches = lock.directDependencies.filter(
+                                ({ canonicalIri }) => canonicalIri === options.identifier,
+                            );
+                            if (matches.length > 1) {
+                                return yield* Effect.fail(
+                                    new ProjectDependenciesError(
+                                        'PROJECT_DEPENDENCIES_AMBIGUOUS_IDENTIFIER',
+                                        'The canonical IRI is authored by more than one dependency key; remove an exact key',
+                                    ),
+                                );
+                            }
+                            direct = matches[0];
+                        }
+                        if (direct === undefined) {
+                            return yield* Effect.fail(
+                                new ProjectDependenciesError(
+                                    'PROJECT_DEPENDENCIES_NOT_FOUND',
+                                    'The authored dependency was not found',
+                                ),
+                            );
+                        }
+                        const previousRange = state.project.manifest.dependencies[direct.identifier];
+                        if (previousRange === undefined) {
+                            return yield* Effect.fail(
+                                new ProjectDependenciesError(
+                                    'PROJECT_DEPENDENCIES_LOCK_REQUIRED',
+                                    'The authenticated lock and manifest disagree about the dependency key',
+                                ),
+                            );
+                        }
+                        const dependencies = Object.fromEntries(
+                            Object.entries(state.project.manifest.dependencies).filter(
+                                ([identifier]) => identifier !== direct.identifier,
                             ),
                         );
-                    }
-                    direct = matches[0];
-                }
-                if (direct === undefined) {
-                    return yield* Effect.fail(
-                        new ProjectDependenciesError(
-                            'PROJECT_DEPENDENCIES_NOT_FOUND',
-                            'The authored dependency was not found',
-                        ),
-                    );
-                }
-                const previousRange = state.project.manifest.dependencies[direct.identifier];
-                if (previousRange === undefined) {
-                    return yield* Effect.fail(
-                        new ProjectDependenciesError(
-                            'PROJECT_DEPENDENCIES_LOCK_REQUIRED',
-                            'The authenticated lock and manifest disagree about the dependency key',
-                        ),
-                    );
-                }
-                const dependencies = Object.fromEntries(
-                    Object.entries(state.project.manifest.dependencies).filter(
-                        ([identifier]) => identifier !== direct.identifier,
-                    ),
+                        const manifest = changedManifest(state.project.manifest, dependencies);
+                        const pruned = yield* Effect.try({
+                            try: () => pruneLock(lock, manifest, direct.identifier),
+                            catch: mapFailure(
+                                'PROJECT_DEPENDENCIES_LOCK_REQUIRED',
+                                'The authenticated lock graph could not be pruned exactly',
+                            ),
+                        });
+                        return Object.freeze({ lock, direct, previousRange, manifest, pruned });
+                    }),
+                    state,
+                    states,
                 );
-                const manifest = changedManifest(state.project.manifest, dependencies);
-                const pruned = yield* Effect.try({
-                    try: () => pruneLock(lock, manifest, direct.identifier),
-                    catch: mapFailure(
-                        'PROJECT_DEPENDENCIES_LOCK_REQUIRED',
-                        'The authenticated lock graph could not be pruned exactly',
-                    ),
-                });
-                return Object.freeze({ lock, direct, previousRange, manifest, pruned });
-            }),
-            state,
-            states,
-        );
-        const write = yield* recheckBeforeFailure(
-            states
-                .write({
-                    revision: state.revision,
-                    manifest: { kind: 'replace', manifest: plan.manifest },
-                    lock: plan.pruned,
-                })
-                .pipe(
-                    Effect.mapError(
-                        mapFailure(
-                            'PROJECT_DEPENDENCIES_COMMIT_FAILED',
-                            'The dependency manifest and lock could not be committed',
+                const write = yield* recheckBeforeFailure(
+                    states
+                        .write({
+                            revision: state.revision,
+                            manifest: { kind: 'replace', manifest: plan.manifest },
+                            lock: plan.pruned,
+                        })
+                        .pipe(
+                            Effect.mapError(
+                                mapFailure(
+                                    'PROJECT_DEPENDENCIES_COMMIT_FAILED',
+                                    'The dependency manifest and lock could not be committed',
+                                ),
+                            ),
                         ),
-                    ),
-                ),
-            state,
-            states,
+                    state,
+                    states,
+                );
+                const installation = yield* committedInstall(write, toolchain, options.storeRoot, installer);
+                return yield* committedReport(write, {
+                    operation: 'remove',
+                    state: write.state,
+                    stateStatus: 'written',
+                    manifestSha256: write.manifest.sha256,
+                    lockSha256: write.lock.sha256,
+                    identifier: plan.direct.identifier,
+                    previousRange: plan.previousRange,
+                    nextRange: null,
+                    canonicalIri: plan.direct.canonicalIri,
+                    resolution: 'pruned-exact',
+                    changes: packageChanges(plan.lock, plan.pruned),
+                    installation,
+                    warnings:
+                        state.project.format === 'jsonc'
+                            ? Object.freeze(['jsonc-presentation-lost'])
+                            : Object.freeze([]),
+                });
+            }),
         );
-        const installation = yield* committedInstall(write, toolchain, options.storeRoot, installer);
-        return yield* committedReport(write, {
-            operation: 'remove',
-            state: write.state,
-            stateStatus: 'written',
-            manifestSha256: write.manifest.sha256,
-            lockSha256: write.lock.sha256,
-            identifier: plan.direct.identifier,
-            previousRange: plan.previousRange,
-            nextRange: null,
-            canonicalIri: plan.direct.canonicalIri,
-            resolution: 'pruned-exact',
-            changes: packageChanges(plan.lock, plan.pruned),
-            installation,
-            warnings: state.project.format === 'jsonc' ? Object.freeze(['jsonc-presentation-lost']) : Object.freeze([]),
-        });
     });
 }
 
@@ -937,132 +1011,155 @@ function runUpdate(
                     ),
                 ),
             );
-        const state = yield* inspectState(options, toolchain, states);
-        const plan = yield* recheckBeforeFailure(
+        // From reading the manifest and erden.lock to installing what it commits, this command holds the project's
+        // install lock, so no other install, add, remove or update of this project interleaves with it.
+        return yield* withProjectLock(options, toolchain, states, (lockedRoot) =>
             Effect.gen(function* () {
-                if (state.lockInspection.status !== 'available') {
+                const state = yield* inspectState(options, toolchain, states);
+                if (lockedRoot !== undefined && state.project.projectRoot !== lockedRoot) {
                     return yield* Effect.fail(
                         new ProjectDependenciesError(
-                            'PROJECT_DEPENDENCIES_LOCK_REQUIRED',
-                            'Update requires a canonical matching erden.lock; run erden install first',
+                            'PROJECT_DEPENDENCIES_STATE_UNAVAILABLE',
+                            'The project changed while the command was taking its lock; run the command again',
                         ),
                     );
                 }
-                const before = state.lockInspection.lock;
-                const direct =
-                    options.identifier === undefined
-                        ? undefined
-                        : before.directDependencies.find(({ identifier }) => identifier === options.identifier);
-                if (options.identifier !== undefined && direct === undefined) {
-                    return yield* Effect.fail(
-                        new ProjectDependenciesError(
-                            'PROJECT_DEPENDENCIES_NOT_FOUND',
-                            'The exact authored dependency target was not found',
-                        ),
-                    );
-                }
-                if (before.packages.length > 0 && state.project.manifest.registry === undefined) {
-                    return yield* Effect.fail(
-                        new ProjectDependenciesError(
-                            'PROJECT_DEPENDENCIES_REGISTRY_REQUIRED',
-                            'Configure a registry origin before updating published dependencies',
-                        ),
-                    );
-                }
-                const resolved = yield* resolver
-                    .resolve({
-                        manifest: state.project.manifest,
-                        toolchain,
-                        existingLock: before,
-                        selection:
+                const plan = yield* recheckBeforeFailure(
+                    Effect.gen(function* () {
+                        if (state.lockInspection.status !== 'available') {
+                            return yield* Effect.fail(
+                                new ProjectDependenciesError(
+                                    'PROJECT_DEPENDENCIES_LOCK_REQUIRED',
+                                    'Update requires a canonical matching erden.lock; run erden install first',
+                                ),
+                            );
+                        }
+                        const before = state.lockInspection.lock;
+                        const direct =
                             options.identifier === undefined
-                                ? { kind: 'update-full-graph' }
-                                : { kind: 'update-targeted-frozen', identifier: options.identifier },
-                    })
-                    .pipe(Effect.mapError(resolutionError));
-                const changes = packageChanges(before, resolved.lock);
-                const beforeSha256 = lockSha(before);
-                const afterSha256 = lockSha(resolved.lock);
-                if ((changes.length === 0) !== (beforeSha256 === afterSha256)) {
-                    return yield* Effect.fail(
-                        new ProjectDependenciesError(
-                            'PROJECT_DEPENDENCIES_RESOLUTION_FAILED',
-                            'The dependency update produced contradictory exact lock changes',
-                        ),
+                                ? undefined
+                                : before.directDependencies.find(({ identifier }) => identifier === options.identifier);
+                        if (options.identifier !== undefined && direct === undefined) {
+                            return yield* Effect.fail(
+                                new ProjectDependenciesError(
+                                    'PROJECT_DEPENDENCIES_NOT_FOUND',
+                                    'The exact authored dependency target was not found',
+                                ),
+                            );
+                        }
+                        if (before.packages.length > 0 && state.project.manifest.registry === undefined) {
+                            return yield* Effect.fail(
+                                new ProjectDependenciesError(
+                                    'PROJECT_DEPENDENCIES_REGISTRY_REQUIRED',
+                                    'Configure a registry origin before updating published dependencies',
+                                ),
+                            );
+                        }
+                        const resolved = yield* resolver
+                            .resolve({
+                                manifest: state.project.manifest,
+                                toolchain,
+                                existingLock: before,
+                                selection:
+                                    options.identifier === undefined
+                                        ? { kind: 'update-full-graph' }
+                                        : { kind: 'update-targeted-frozen', identifier: options.identifier },
+                            })
+                            .pipe(Effect.mapError(resolutionError));
+                        const changes = packageChanges(before, resolved.lock);
+                        const beforeSha256 = lockSha(before);
+                        const afterSha256 = lockSha(resolved.lock);
+                        if ((changes.length === 0) !== (beforeSha256 === afterSha256)) {
+                            return yield* Effect.fail(
+                                new ProjectDependenciesError(
+                                    'PROJECT_DEPENDENCIES_RESOLUTION_FAILED',
+                                    'The dependency update produced contradictory exact lock changes',
+                                ),
+                            );
+                        }
+                        return Object.freeze({
+                            before,
+                            lock: resolved.lock,
+                            changes,
+                            beforeSha256,
+                            afterSha256,
+                            strategy:
+                                options.identifier === undefined
+                                    ? ('full-graph' as const)
+                                    : ('targeted-frozen' as const),
+                            target:
+                                direct === undefined
+                                    ? null
+                                    : Object.freeze({
+                                          identifier: direct.identifier,
+                                          canonicalIri: direct.canonicalIri,
+                                      }),
+                        });
+                    }),
+                    state,
+                    states,
+                );
+                if (plan.changes.length === 0) {
+                    yield* states
+                        .recheck({ revision: state.revision })
+                        .pipe(
+                            Effect.mapError(
+                                mapFailure(
+                                    'PROJECT_DEPENDENCIES_STATE_UNAVAILABLE',
+                                    'The project dependency state changed before install healing',
+                                ),
+                            ),
+                        );
+                    const installation = yield* installAfterCommit(
+                        state,
+                        toolchain,
+                        options.storeRoot,
+                        'existing',
+                        installer,
+                        'PROJECT_DEPENDENCIES_INSTALL_FAILED',
                     );
+                    return yield* updateReportEffect({
+                        state,
+                        stateStatus: 'unchanged',
+                        manifestSha256: sha(state.manifestBytes),
+                        lockSha256: plan.beforeSha256,
+                        strategy: plan.strategy,
+                        target: plan.target,
+                        changes: [],
+                        installation,
+                    });
                 }
-                return Object.freeze({
-                    before,
-                    lock: resolved.lock,
-                    changes,
-                    beforeSha256,
-                    afterSha256,
-                    strategy: options.identifier === undefined ? ('full-graph' as const) : ('targeted-frozen' as const),
-                    target:
-                        direct === undefined
-                            ? null
-                            : Object.freeze({ identifier: direct.identifier, canonicalIri: direct.canonicalIri }),
+                const write = yield* recheckBeforeFailure(
+                    states
+                        .write({
+                            revision: state.revision,
+                            manifest: { kind: 'preserve' },
+                            lock: plan.lock,
+                        })
+                        .pipe(
+                            Effect.mapError(
+                                mapFailure(
+                                    'PROJECT_DEPENDENCIES_COMMIT_FAILED',
+                                    'The updated lock could not be committed',
+                                ),
+                            ),
+                        ),
+                    state,
+                    states,
+                );
+                const installation = yield* committedInstall(write, toolchain, options.storeRoot, installer);
+                return yield* committedUpdateReport(write, {
+                    state: write.state,
+                    stateStatus: 'written',
+                    manifestSha256: write.manifest.sha256,
+                    lockSha256: write.lock.sha256,
+                    strategy: plan.strategy,
+                    target: plan.target,
+                    changes: plan.changes,
+                    installation,
                 });
             }),
-            state,
-            states,
         );
-        if (plan.changes.length === 0) {
-            yield* states
-                .recheck({ revision: state.revision })
-                .pipe(
-                    Effect.mapError(
-                        mapFailure(
-                            'PROJECT_DEPENDENCIES_STATE_UNAVAILABLE',
-                            'The project dependency state changed before install healing',
-                        ),
-                    ),
-                );
-            const installation = yield* installAfterCommit(
-                state,
-                toolchain,
-                options.storeRoot,
-                'existing',
-                installer,
-                'PROJECT_DEPENDENCIES_INSTALL_FAILED',
-            );
-            return yield* updateReportEffect({
-                state,
-                stateStatus: 'unchanged',
-                manifestSha256: sha(state.manifestBytes),
-                lockSha256: plan.beforeSha256,
-                strategy: plan.strategy,
-                target: plan.target,
-                changes: [],
-                installation,
-            });
-        }
-        const write = yield* recheckBeforeFailure(
-            states
-                .write({
-                    revision: state.revision,
-                    manifest: { kind: 'preserve' },
-                    lock: plan.lock,
-                })
-                .pipe(
-                    Effect.mapError(
-                        mapFailure('PROJECT_DEPENDENCIES_COMMIT_FAILED', 'The updated lock could not be committed'),
-                    ),
-                ),
-            state,
-            states,
-        );
-        const installation = yield* committedInstall(write, toolchain, options.storeRoot, installer);
-        return yield* committedUpdateReport(write, {
-            state: write.state,
-            stateStatus: 'written',
-            manifestSha256: write.manifest.sha256,
-            lockSha256: write.lock.sha256,
-            strategy: plan.strategy,
-            target: plan.target,
-            changes: plan.changes,
-            installation,
-        });
     });
 }
 

@@ -17,6 +17,7 @@ import {
     applyEnvironment,
     assertOutsideErdenDirectories,
     changedEntries,
+    COPIED_VARIABLES,
     installedPnpmStore,
     otherTestRuns,
     snapshotDirectories,
@@ -195,7 +196,10 @@ export function testSteps({ scratch, target = hostTarget(), musl = hostTarget('m
         // The archive's native front: one build of HEAD in the pinned builder image, kept by its sources' key.
         { ...pnpm('test:cli:archive'), env: { ERDEN_FRONT_CACHE: join(cacheRoot(), 'fronts') } },
         pnpm('test:guards'),
-        pnpm('test:workspace'),
+        // The released CLIs the store compatibility test runs (built once per tag under .cache/released-cli/), which
+        // then fails rather than skips without them.
+        node('released CLIs', 'scripts/build-released-cli.mjs', '--offline'),
+        { ...pnpm('test:workspace'), env: { ERDEN_REQUIRE_RELEASED_CLIS: '1' } },
         pnpm('test:distribution:clean'),
         pnpm('test:distribution:clean:pnpm'),
         cargo('reasoner'),
@@ -372,8 +376,9 @@ export function stepEnvironment(step, { shared, isolated }) {
         return { ...shared, ...step.env };
     }
     // The step's own variables are declared, so that a script or vitest worker it starts keeps them when it filters
-    // the inherited environment (inheritedEnvironment).
-    const declared = Object.keys(step.env ?? {});
+    // the inherited environment (inheritedEnvironment), which checks each as a location. A copied variable names no
+    // location and is kept anyway, so it is not declared.
+    const declared = Object.keys(step.env ?? {}).filter((name) => !COPIED_VARIABLES.includes(name));
     return {
         ...isolated,
         ...step.env,

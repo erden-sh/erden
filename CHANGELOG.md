@@ -154,11 +154,38 @@ Changes to the `erden` CLI that a user or a script can see. Each release's notes
 
 ### Fixed
 
+- **Other projects' registrations no longer slow down or block a project's install.** `erden install`, `add`,
+  `remove` and `update` used to read and verify every project registration in the local package store before
+  registering their own project. With about 1,100 registrations an install took 1.4 s, and another project's corrupt
+  registration or a registration it was writing at that moment made the install fail with exit 3. They now read only
+  their own project's registrations, so install time no longer grows with the number of projects in the store, and
+  only a problem with a registration of this project's manifest (a default name, or the one given with `--config`)
+  stops it. Another unreadable registration is skipped with a one-line warning naming the file and pointing to
+  `erden store status`. Two installs of one project under different manifest names at once can no longer both publish
+  on the same previous registration and leave a history no later install accepts: the second one now reports
+  `STORE_REFERENCE_BUSY`, and running it again succeeds. Two identical installs of one project at once no longer leave
+  the store blocked for every project with `STORE_ROLLBACK_UNSAFE`. Commands that change one project (`install`, `add`, `remove`,
+  `update`) no longer run at the same time: while one runs, another refuses with the new code `INSTALL_PROJECT_BUSY`
+  ("another erden install is running in this project; run it again when it finishes"), instead of possibly leaving an
+  older lock registered or installed over a newer one. The lock is `.erden.install-lock.json` in the project root; one
+  left by a command that stopped is taken over once its process is provably gone (on Linux, on the same machine ID,
+  process-ID and time namespaces and boot: no process of its ID; a reused ID needs the lock removed by hand), through
+  a takeover claim next to it
+  (`.erden.install-lock.json.*.claim-*`). A live command is never taken over, however long it is suspended; a lock
+  whose holder cannot be checked (another machine or boot, macOS, Windows) is never taken over automatically, and the
+  refusal names its holder and says which file to remove once that process has stopped. `erden pack` leaves the lock and its claims out of the package. An identical install killed while recovering no longer
+  leaves the store blocked. `erden store status` and `erden store prune` still read every registration and still refuse
+  while any of them is corrupt or being written. An install that stopped partway through publishing no longer blocks
+  every other project once it has been idle for 10 minutes. The store's layout does not change, so earlier releases
+  keep working with it: a small cache next to the store (`$XDG_DATA_HOME/erden/store/v1.registration-index/`), safe to
+  delete, remembers which project each registration belongs to. It is written only on Linux, where it can be changed
+  safely through its directory; on macOS and Windows it is read but never written, so there an install still reads
+  other projects' registrations, with the same results. See [docs/store-registrations.md](docs/store-registrations.md).
+
 - **`erden query` serves cached inferences only from the current reasoner and profile.** An entry of the entailment
   cache is now used only when the reasoner name, version and calculus digest, and the profile id and digest it records
   are the current toolchain's, and its input and certificate digests are SHA-256 digests. Any other entry is a miss:
   the query reasons again and replaces it. Before, any non-empty provenance was accepted and printed as the answer's.
-
 - **Package extraction never changes the mode of a swapped-in symlink's target.** Extraction set each created
   directory's and staged file's mode by path and only then checked that the path was still what it created. Someone
   with write access to the destination's parent could swap a directory or file for a symlink in that window, and the

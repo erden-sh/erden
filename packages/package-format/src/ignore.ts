@@ -142,7 +142,10 @@ export function isAlwaysExcludedPackagePath(path: string): boolean {
         candidate === '.git' ||
         candidate.startsWith('.git/') ||
         candidate === '.erden' ||
-        candidate.startsWith('.erden/')
+        candidate.startsWith('.erden/') ||
+        // The project install lock and its takeover claims, left by an install that is running or stopped.
+        candidate === '.erden.install-lock.json' ||
+        candidate.startsWith('.erden.install-lock.json.')
     );
 }
 

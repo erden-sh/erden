@@ -563,6 +563,14 @@ Fix:
      $ erden init <dir>
 Docs: https://erden.sh/docs/errors/init-transaction-failed
 "#),
+    (r#"INSTALL_PROJECT_BUSY"#, r#"{"code":"INSTALL_PROJECT_BUSY","cause":"Another erden install, add, remove or update is running in this project and holds its install lock (.erden.install-lock.json). A lock left by a command that stopped is taken over once its process is provably gone; one whose process Erden cannot check (on another machine, from before a reboot, on macOS or Windows) is never taken over automatically.","fix":[{"description":"Wait for the other erden command in this project to finish"},{"description":"Run your erden install, add, remove or update command again"},{"description":"If the message names a process Erden cannot check and you know it has stopped, remove the lock it names","command":"rm .erden.install-lock.json"}],"docs":"https://erden.sh/docs/errors/install-project-busy"}"#, r#"Cause: Another erden install, add, remove or update is running in this project and holds its install lock (.erden.install-lock.json). A lock left by a command that stopped is taken over once its process is provably gone; one whose process Erden cannot check (on another machine, from before a reboot, on macOS or Windows) is never taken over automatically.
+Fix:
+  1. Wait for the other erden command in this project to finish
+  2. Run your erden install, add, remove or update command again
+  3. If the message names a process Erden cannot check and you know it has stopped, remove the lock it names
+     $ rm .erden.install-lock.json
+Docs: https://erden.sh/docs/errors/install-project-busy
+"#),
     (r#"INSTALL_PROJECT_FROZEN_LOCK_REQUIRED"#, r#"{"code":"INSTALL_PROJECT_FROZEN_LOCK_REQUIRED","cause":"With --frozen-lockfile, erden.lock is missing or does not match the manifest and the current Erden toolchain, and install may not rewrite it.","fix":[{"description":"Update the lock without the flag","command":"erden install"},{"description":"Commit the new lock","command":"git add erden.lock"},{"description":"Run the frozen install again","command":"erden install --frozen-lockfile"}],"docs":"https://erden.sh/docs/errors/install-project-frozen-lock-required"}"#, r#"Cause: With --frozen-lockfile, erden.lock is missing or does not match the manifest and the current Erden toolchain, and install may not rewrite it.
 Fix:
   1. Update the lock without the flag

@@ -13,7 +13,9 @@ export type ProjectDependenciesErrorCode =
     | 'PROJECT_DEPENDENCIES_COMMIT_FAILED'
     | 'PROJECT_DEPENDENCIES_INSTALL_FAILED'
     | 'PROJECT_DEPENDENCIES_COMMITTED_NOT_INSTALLED'
-    | 'PROJECT_DEPENDENCIES_REPORT_INVALID';
+    | 'PROJECT_DEPENDENCIES_REPORT_INVALID'
+    /** Another erden install, add, remove or update holds this project's install lock. */
+    | 'INSTALL_PROJECT_BUSY';
 
 const branded = new WeakSet<object>();
 

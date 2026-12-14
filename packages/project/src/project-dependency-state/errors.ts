@@ -5,7 +5,9 @@ export type ProjectDependencyStateErrorCode =
     | 'PROJECT_DEPENDENCY_STATE_TRANSACTION_PRESENT'
     | 'PROJECT_DEPENDENCY_STATE_STALE_REVISION'
     | 'PROJECT_DEPENDENCY_STATE_IO_FAILURE'
-    | 'PROJECT_DEPENDENCY_STATE_ROLLBACK_UNSAFE';
+    | 'PROJECT_DEPENDENCY_STATE_ROLLBACK_UNSAFE'
+    /** Another Erden command holds the project's install lock (install-lock.ts). */
+    | 'PROJECT_DEPENDENCY_STATE_BUSY';
 
 const brandedErrors = new WeakSet<object>();
 

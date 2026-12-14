@@ -39,6 +39,7 @@
     },
     "ignorePatterns": [
         ".agents/**",
+        ".cache/**",
         ".claude/**",
         "**/build/**",
         "**/dist/**",

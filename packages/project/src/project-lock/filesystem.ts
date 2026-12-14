@@ -9,6 +9,7 @@ export interface ProjectLockNodeOperations {
     readonly realpath: typeof fs.realpath;
     readonly link: typeof fs.link;
     readonly unlink: typeof fs.unlink;
+    readonly utimes: typeof fs.utimes;
     readonly chmod: typeof fs.chmod;
     readonly read: (
         handle: FileHandle,
@@ -41,6 +42,7 @@ const nodeOperations: ProjectLockNodeOperations = Object.freeze({
     realpath: fs.realpath,
     link: fs.link,
     unlink: fs.unlink,
+    utimes: fs.utimes,
     chmod: fs.chmod,
     read: async (handle: FileHandle, buffer: Uint8Array, offset: number, length: number, position: number) =>
         await handle.read(buffer, offset, length, position),
