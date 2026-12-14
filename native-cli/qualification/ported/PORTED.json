@@ -16,12 +16,8 @@
                     "sha256": "d4dc58571be1260e45f2fb8ab174e0a838c9ca361720e1b0e2ca020c037988b2"
                 }
             },
-            "aliases": [
-                "iarna-toml"
-            ],
-            "files": [
-                "native-store/src/contracts/manifest/toml.rs"
-            ],
+            "aliases": ["iarna-toml"],
+            "files": ["native-store/src/contracts/manifest/toml.rs"],
             "references": {},
             "description": "The TOML parser of lib/parser.js and lib/toml-parser.js, as the state machine it is (one state function per state), with its error messages and positions, and the error formatting of parse-string.js and parse-pretty-error.js."
         },
@@ -39,9 +35,7 @@
                     "sha256": "c3a24c02d678e5f0711623dcf3ab3f243b273c2633f638a1fa8e35fb7c7f8e4d"
                 }
             },
-            "files": [
-                "native-store/src/contracts/manifest/jsonc.rs"
-            ],
+            "files": ["native-store/src/contracts/manifest/jsonc.rs"],
             "references": {},
             "description": "The scanner of src/impl/scanner.ts, `visit` and `parseTree` of src/impl/parser.ts with their error recovery, and `getNodeValue`, over UTF-16 offsets."
         },
@@ -59,9 +53,7 @@
                     "sha256": "70e26495341839bb3702ba9ce0b4ba401236a045d182cc2ca4465382aa192b5b"
                 }
             },
-            "aliases": [
-                "N3.js"
-            ],
+            "aliases": ["N3.js"],
             "files": [
                 "native-gate/src/turtle.rs",
                 "native-query/src/dataset/term.rs",
@@ -88,9 +80,7 @@
                     "sha256": "ce809f30d8416b87c46a5affa6e5f8cdad868df31045986ea510bed856b397aa"
                 }
             },
-            "files": [
-                "native-gate/src/turtle.rs"
-            ],
+            "files": ["native-gate/src/turtle.rs"],
             "references": {},
             "description": "The canonical N-Quads serialization of lib/NQuads.js (`_stringLiteralEscape`'s escape map and the UTF-16 order of the sorted lines) and the first-degree blank-node hash of lib/RDFC10Sync.js, for the graph digests."
         },
@@ -108,12 +98,8 @@
                     "sha256": "4ec3d4c66cd87f5c8d8ad911b10f99bf27cb00cdfcff82621956e379186b016b"
                 }
             },
-            "aliases": [
-                "node-semver"
-            ],
-            "files": [
-                "native-package-format/src/semver.rs"
-            ],
+            "aliases": ["node-semver"],
+            "files": ["native-package-format/src/semver.rs"],
             "references": {
                 "native-package-format/src/lib.rs": "Lists semver.rs among the crate's modules.",
                 "native-package-format/src/version_order.rs": "Calls semver.rs and says where node-semver's `compare` throws.",
@@ -135,9 +121,7 @@
                     "sha256": "5bba27375d93e9119f76c1015f7672cf9ad5f70952296e0842fb2243d6376869"
                 }
             },
-            "aliases": [
-                "eemeli/yaml"
-            ],
+            "aliases": ["eemeli/yaml"],
             "files": [
                 "native-store/src/yaml/compose.rs",
                 "native-store/src/yaml/cst.rs",
