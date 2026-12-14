@@ -465,9 +465,9 @@ async function writeHandle(
             writtenBytes = offset;
         }
         await operations.sync(handle);
+        await operations.chmod(handle, 0o644, path);
         await operations.close(handle);
         handle = undefined;
-        await operations.chmod(path, 0o644);
         const written = await readHandle(operations, path, bytes.byteLength, signal);
         if (
             created.dev !== written.identity.dev ||

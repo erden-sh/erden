@@ -1,0 +1,7 @@
+{
+    "node": "v26.13.1",
+    "enospc": "ENOSPC: no space left on device, write",
+    "fsync": "EINVAL: invalid argument, fsync",
+    "write": "EBADF: bad file descriptor, write",
+    "read": "EBADF: bad file descriptor, read"
+}

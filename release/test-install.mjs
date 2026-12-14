@@ -61,13 +61,19 @@ fi
 native=\${2:-}
 if [ -n "$native" ]; then
     cp -R "$native" "$work/native"
-    # ERDEN_NODE_CLI names nothing: a check handed to the Node.js CLI would fail to start.
-    ERDEN_FUTURE_FLAGS=${NATIVE_CHECK_FLAGS} ERDEN_NODE_CLI=/nonexistent/erden-node "$erden" check native --json > native-check.json
-    ERDEN_FUTURE_FLAGS=${NATIVE_CHECK_FLAGS} ERDEN_NODE_CLI=/nonexistent/erden-node "$erden" check native --json > native-warm.json
+    # The Node.js CLI out of reach: while these run, lib/erden-node only fails, so a check handed to it would fail.
+    # (ERDEN_NODE_CLI cannot do this: the front answers only for the Node.js CLI whose engine resolvers it verified,
+    # so it hands every engine command to an ERDEN_NODE_CLI elsewhere.)
+    mv "$single" "$single.real"
+    printf '#!/bin/sh\\necho "lib/erden-node ran: the front handed the command off" >&2\\nexit 97\\n' > "$single"
+    chmod 755 "$single"
+    ERDEN_FUTURE_FLAGS=${NATIVE_CHECK_FLAGS} "$erden" check native --json > native-check.json
+    ERDEN_FUTURE_FLAGS=${NATIVE_CHECK_FLAGS} "$erden" check native --json > native-warm.json
     cmp native-check.json native-warm.json
     # The shipped default: no flag set, the front answers the native check itself.
-    env -u ERDEN_FUTURE_FLAGS ERDEN_NODE_CLI=/nonexistent/erden-node "$erden" check native --json > native-default.json
+    env -u ERDEN_FUTURE_FLAGS "$erden" check native --json > native-default.json
     cmp native-check.json native-default.json
+    mv "$single.real" "$single"
     # Both runs exited 0, so the check passed; its report is longer than the summary below keeps.
     echo passed > native-check.txt
 fi

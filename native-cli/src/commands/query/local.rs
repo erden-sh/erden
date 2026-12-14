@@ -116,7 +116,7 @@ pub fn run(arguments: &LocalArguments) -> Option<Answer> {
             };
             let answered = run_questions(Path::new(&root), &dataset, &command, &worker).ok().map(answer)?;
             // The front answers: only now may the engine verification records be written (src/engines.rs).
-            records.keep();
+            crate::commands::install::common::commit(Some(records));
             Some(answered)
         }
         Source::File(file) => {
@@ -151,7 +151,7 @@ pub fn run(arguments: &LocalArguments) -> Option<Answer> {
             };
             let (root, records) = project_root(&from)?;
             let answered = rendered(local::run_query(Path::new(&root), &dataset, &bytes, checked, &options, &worker).ok()?)?;
-            records.keep();
+            crate::commands::install::common::commit(Some(records));
             Some(answered)
         }
     }

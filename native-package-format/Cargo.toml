@@ -11,7 +11,9 @@ path = "src/lib.rs"
 
 [dependencies]
 icu_normalizer = "=2.4.0"
-regex = "=1.13.2"
+# The version native-query pins (the WebAssembly build's), as both link into the native front and Cargo takes one
+# 1.x regex per graph.
+regex = "=1.12.4"
 sha2 = "=0.10.9"
 url = "=2.5.8"
 

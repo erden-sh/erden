@@ -60,7 +60,12 @@ export interface StoreNodeOperations {
     readonly opendir: typeof fs.opendir;
     readonly rename: typeof fs.rename;
     readonly realpath: typeof fs.realpath;
-    readonly chmod: typeof fs.chmod;
+    /**
+     * Sets a mode through an open handle (`fchmod`): a file this operation created and still holds, or an entry opened
+     * with `O_NOFOLLOW` and checked against its captured identity. A path-based chmod would follow a symlink swapped
+     * in for the path. `path` names the entry for diagnostics and test injection only.
+     */
+    readonly chmod: (handle: FileHandle, mode: number, path: string) => Promise<void>;
     readonly rm: typeof fs.rm;
     readonly rmdir: typeof fs.rmdir;
     readonly link: typeof fs.link;
@@ -97,7 +102,9 @@ const nodeStoreOperations: StoreNodeOperations = Object.freeze({
     opendir: fs.opendir,
     rename: fs.rename,
     realpath: fs.realpath,
-    chmod: fs.chmod,
+    chmod: async (handle: FileHandle, mode: number) => {
+        await handle.chmod(mode);
+    },
     rm: fs.rm,
     rmdir: fs.rmdir,
     link: fs.link,

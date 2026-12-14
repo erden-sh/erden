@@ -64,8 +64,9 @@ On a merge conflict in `src/generated/mod.rs`, take either side and run the gene
 
 ## Parity bar and the differential
 
-The bar is `bench/cli/diff.mjs`: for every case, standard output, standard error, exit code, project files (names,
-modes, bytes) and the entries under home, cache and config are identical to the Node.js CLI's, and the front answers
+The bar is `bench/cli/diff.mjs`: for every case, standard output, standard error, exit code, project files and the
+package store (`home/.local/share/erden`: names, modes, link counts, bytes, link targets) and the entries under home,
+cache and config are identical to the Node.js CLI's, and the front answers
 (`expect: 'native'`) or hands off (`expect: 'node'`) as the case says.
 
 - Add cases for what you answer **and** for what you deliberately hand off (usage errors, unported flags, refusals).

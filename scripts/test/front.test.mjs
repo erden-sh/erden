@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { test } from 'node:test';
 
 import {
@@ -19,6 +19,7 @@ import {
     portedDigest,
     portedEntriesFor,
     portedNoticeProblems,
+    citedSourcePaths,
     portedProblems,
     readPorted,
     rustComments,
@@ -27,6 +28,7 @@ import {
 import { checkedFront } from '../../release/build-cli-archive.mjs';
 import {
     FRONT_BUILD_DEFINITION_PATHS,
+    FRONT_EXPORT_PATHS,
     FRONT_RECORD_SCHEMA,
     FRONT_SOURCE_DATE_EPOCH,
     builtAsDefined,
@@ -125,6 +127,98 @@ test('the committed front notices are of native-cli/Cargo.lock and name every ta
         assert.ok(sbom.components.length > 0, set);
     }
     assert.equal(NOTICE_SETS['x86_64-unknown-linux-gnu'], 'gate');
+});
+
+/**
+ * The crates native-cli builds from paths, transitively (normal and build dependencies, every target), each with the
+ * workspace manifest it inherits from, if any: repository-relative.
+ */
+function frontPathCrates() {
+    const crates = new Set();
+    const manifests = new Set();
+    const pending = ['native-cli'];
+    while (pending.length > 0) {
+        const crate = pending.pop();
+        if (crates.has(crate)) {
+            continue;
+        }
+        crates.add(crate);
+        const text = readFileSync(join(root, crate, 'Cargo.toml'), 'utf8');
+        if (/^[\w-]+(?:\.[\w-]+)*\.workspace\s*=\s*true/mu.test(text)) {
+            let directory = dirname(join(root, crate));
+            while (
+                !existsSync(join(directory, 'Cargo.toml')) ||
+                !/^\[workspace\]/mu.test(readFileSync(join(directory, 'Cargo.toml'), 'utf8'))
+            ) {
+                assert.notEqual(directory, root, `${crate} inherits from a workspace with no manifest`);
+                directory = dirname(directory);
+            }
+            manifests.add(repositoryPath(join(directory, 'Cargo.toml')));
+        }
+        let dependencies = false;
+        let table = false;
+        for (const line of text.split('\n')) {
+            const header = /^\[([^\]]+)\]\s*$/u.exec(line);
+            if (header !== null) {
+                const name = header[1].replace(/^target\.(?:'[^']*'|"[^"]*"|[^.]+)\./u, '');
+                dependencies = /^(?:build-)?dependencies$/u.test(name);
+                table = /^(?:build-)?dependencies\.[\w-]+$/u.test(name);
+                continue;
+            }
+            const path = /(?:^|[{,]\s*)path\s*=\s*"([^"]+)"/u.exec(line);
+            if (path !== null && (dependencies || table)) {
+                pending.push(repositoryPath(resolve(root, crate, path[1])));
+            }
+        }
+    }
+    return { crates: [...crates].sort(), manifests: [...manifests].sort() };
+}
+
+/** `path` relative to the repository, with '/' separators as FRONT_EXPORT_PATHS has them, on Windows too. */
+function repositoryPath(path) {
+    return relative(root, path).split(sep).join('/');
+}
+
+function exported(path) {
+    return FRONT_EXPORT_PATHS.some((entry) => path === entry || path.startsWith(`${entry}/`));
+}
+
+test('the front export and source key cover every crate native-cli builds from a path', (context) => {
+    const { crates, manifests } = frontPathCrates();
+    // The crates this guard is known to find: a new one must be exported, or the clean release build cannot resolve it.
+    for (const crate of ['native-gate', 'native-package-format', 'native-store']) {
+        assert.ok(crates.includes(crate), `${crate} is not found as a path dependency`);
+    }
+    for (const path of [...crates, ...manifests]) {
+        assert.ok(exported(path), `${path} is built by native-cli but missing from FRONT_EXPORT_PATHS`);
+    }
+    // The source key changes with any of them: a commit that differs from HEAD in one file there.
+    const directory = mkdtempSync(join(tmpdir(), 'erden-front-key-'));
+    context.after(() => rmSync(directory, { recursive: true, force: true }));
+    // A fixed identity for the probe commits: a CI runner has none of its own, and git commit-tree refuses without one.
+    const env = {
+        ...process.env,
+        GIT_INDEX_FILE: join(directory, 'index'),
+        GIT_AUTHOR_NAME: 'front key probe',
+        GIT_AUTHOR_EMAIL: 'probe@invalid',
+        GIT_COMMITTER_NAME: 'front key probe',
+        GIT_COMMITTER_EMAIL: 'probe@invalid',
+    };
+    function git(args, input) {
+        return execFileSync('git', args, { cwd: root, env, encoding: 'utf8', input }).trim();
+    }
+    const head = git(['rev-parse', 'HEAD']);
+    const key = frontSourceKey(head);
+    const blob = git(['hash-object', '-w', '--stdin'], 'front source key probe\n');
+    // A file added in each crate, and each workspace manifest replaced.
+    const probes = [...crates.map((crate) => `${crate}/front-key-probe`), ...manifests];
+    for (const path of probes) {
+        git(['read-tree', head]);
+        git(['update-index', '--add', '--cacheinfo', `100644,${blob},${path}`]);
+        const tree = git(['write-tree']);
+        const commit = git(['commit-tree', tree, '-p', head, '-m', 'probe']);
+        assert.notEqual(frontSourceKey(commit), key, `the front source key ignores ${path}`);
+    }
 });
 
 test('the kept license texts are exactly those PROVENANCE.json lists, with their digests, of locked crates', (context) => {
@@ -459,7 +553,7 @@ test('every Rust file with third-party code is in PORTED.json, with its license 
     for (const comment of [
         '// Follows n3@2.1.1.',
         '//n3 lexer behavior.',
-        '/*n3/src/N3Lexer.js*/',
+        '/*n3/src*/',
         '/// `n3`.',
         '////n3 lexer',
         '// Uses n3@latest.',
@@ -488,7 +582,7 @@ test('every Rust file with third-party code is in PORTED.json, with its license 
         [
             "//! Ported from js-yaml's loader.",
             '//! Ported from js-yaml/lib/loader.js.',
-            '//! Translated from `lib/loader.js` of the yaml package.',
+            '//! Translated from `lib/loader.js` of the js-yaml package.',
             '//! Ported from packages/project/src/no-such-file.ts.',
             '//! Ported from packages/project/src/project-dependency-state/operation.ts, not ported from V8.',
             '//! A port of `@erden/package-format` (packages/package-format).',
@@ -496,44 +590,128 @@ test('every Rust file with third-party code is in PORTED.json, with its license 
         ].join('\n'),
     );
     assert.deepEqual(portedProblems(copy, { sourceRoot: root }), [
+        "native-gate/src/extra.rs:2 cites js-yaml/lib/loader.js, which is not Erden's, but no ported/PORTED.json entry lists native-gate/src/extra.rs and mentions does not explain it",
         `native-gate/src/extra.rs:1 says code came from "js-yaml's loader.", which no ported/PORTED.json entry names`,
         'native-gate/src/extra.rs:2 says code came from "js-yaml/lib/loader.js.", which no ported/PORTED.json entry names',
-        'native-gate/src/extra.rs:3 says code came from "`lib/loader.js` of the yaml package.", which no ported/PORTED.json entry names',
+        'native-gate/src/extra.rs:3 says code came from "`lib/loader.js` of the js-yaml package.", which no ported/PORTED.json entry names',
         'native-gate/src/extra.rs:4 says code came from "packages/project/src/no-such-file.ts.", which no ported/PORTED.json entry names',
+    ]);
+
+    // A file that cites an upstream source file by path is inventoried, whatever its wording: no port wording, entry
+    // name or exact version is needed (native-store/src/node_path.rs once cited lib/path.js of Node.js in prose
+    // alone). Each form is found alone, in a file with no other citation: relative, `./`, `../`, absolute, a URL, and
+    // with a fragment or a line.
+    const extra = join(copy, 'native-gate', 'src', 'extra.rs');
+    function unlisted(cited) {
+        return `native-gate/src/extra.rs:1 cites ${cited}, which is not Erden's, but no ported/PORTED.json entry lists native-gate/src/extra.rs and mentions does not explain it`;
+    }
+    for (const [comment, cited] of [
+        ['//! Follows deps/uv/src/uv-common.c.', 'deps/uv/src/uv-common.c'],
+        ['//! Follows ./deps/uv/src/uv-common.c.', './deps/uv/src/uv-common.c'],
+        ['//! Follows ../deps/uv/src/uv-common.c.', '../deps/uv/src/uv-common.c'],
+        ['//! Follows /deps/uv/src/uv-common.c.', '/deps/uv/src/uv-common.c'],
+        ['//! Follows https://example.com/upstream/src/uv-common.c.', 'https://example.com/upstream/src/uv-common.c'],
+        ['//! Follows (`deps/uv/src/uv-common.c#L10`).', 'deps/uv/src/uv-common.c'],
+        ["//! As deps/uv/src/uv-common.c:120's table.", 'deps/uv/src/uv-common.c'],
+        ['//! Follows [deps/uv/src/uv-common.c](https://example.com).', 'deps/uv/src/uv-common.c'],
+        [
+            '//! Follows [the table](https://example.com/upstream/src/uv-common.c).',
+            'https://example.com/upstream/src/uv-common.c',
+        ],
+        ['//! Follows <https://example.com/upstream/src/uv-common.c>.', 'https://example.com/upstream/src/uv-common.c'],
+        ['//! Follows "deps/uv/src/uv-common.c".', 'deps/uv/src/uv-common.c'],
+    ]) {
+        fresh();
+        writeFileSync(extra, `${comment}\n`);
+        assert.deepEqual(portedProblems(copy, { sourceRoot: root }), [unlisted(cited)], comment);
+    }
+    // Erden's own paths pass, each alone: a path of the repository, also after `./`, `../` or `/`; a path relative to a
+    // package or crate root; build output in a directory of the repository; a URL of Erden's repository. A word
+    // without a `/` is no citation: product names end like files (`Node.js`).
+    for (const comment of [
+        '//! Follows packages/project/src/store/operation.ts.',
+        '//! Follows ./packages/project/src/store/operation.ts.',
+        '//! Follows ../packages/project/src/store/operation.ts.',
+        '//! Follows /packages/project/src/store/operation.ts.',
+        '//! Follows store/operation.ts.',
+        '//! Follows [operation](packages/project/src/store/operation.ts).',
+        '//! Follows [packages/project/src/store/operation.ts](https://github.com/erden-sh/erden).',
+        "//! Follows 'packages/project/src/store/operation.ts'.",
+        '//! As apps/cli/dist/bin.js runs it.',
+        '//! Follows https://github.com/erden-sh/erden/blob/main/packages/project/src/store/operation.ts.',
+        '//! As Node.js does.',
+    ]) {
+        fresh();
+        writeFileSync(extra, `${comment}\n`);
+        assert.deepEqual(portedProblems(copy, { sourceRoot: root }), [], comment);
+    }
+    assert.deepEqual(citedSourcePaths('See (`./lib/path.js#L3`), https://example.com/a/b.c?raw and Node.js.'), [
+        './lib/path.js',
+        'https://example.com/a/b.c',
+    ]);
+    assert.deepEqual(citedSourcePaths('See [lib/path.js](https://example.com/x/y.js), [a](b/c.ts) and <d/e.c>.'), [
+        'lib/path.js',
+        'https://example.com/x/y.js',
+        'b/c.ts',
+        'd/e.c',
+    ]);
+    // Listed in an entry, or explained by `mentions`, the file passes; node_path.rs, unlisted and without the aliases
+    // that name its upstream, still fails by its citation; js_string.rs, though listed, fails by its port wording, whose
+    // source only the alias named.
+    edit((ported) => {
+        ported.entries['nodejs@26.13.1'].references['native-gate/src/extra.rs'] = 'a test';
+    });
+    writeFileSync(extra, '//! Follows deps/uv/src/uv-common.c.\n');
+    assert.deepEqual(portedProblems(copy, { sourceRoot: root }), []);
+    edit((ported) => {
+        ported.mentions.libuv = { 'native-gate/src/extra.rs': 'a test' };
+    });
+    writeFileSync(extra, '//! Follows deps/uv/src/uv-common.c.\n');
+    assert.deepEqual(portedProblems(copy, { sourceRoot: root }), []);
+    edit((ported) => {
+        ported.entries['nodejs@26.13.1'].aliases = [];
+        ported.entries['nodejs@26.13.1'].files = [
+            'native-query/src/js_string.rs',
+            'native-store/src/store/system_errors.rs',
+        ];
+    });
+    assert.deepEqual(portedProblems(copy, { sourceRoot: root }), [
+        'native-query/src/js_string.rs:53 says code came from "lib/path.js of", which no ported/PORTED.json entry names',
+        "native-store/src/node_path.rs:1 cites lib/path.js, which is not Erden's, but no ported/PORTED.json entry lists native-store/src/node_path.rs and mentions does not explain it",
     ]);
 
     // A third-party npm package at an exact version, unless `mentions` explains the file.
     fresh();
-    writeFileSync(join(copy, 'native-gate', 'src', 'extra.rs'), '// As yaml 2.9.1 reads it.\n');
+    writeFileSync(join(copy, 'native-gate', 'src', 'extra.rs'), '// As typescript 7.0.2 reads it.\n');
     assert.deepEqual(portedProblems(copy, { sourceRoot: root }), [
-        'native-gate/src/extra.rs:1 names yaml at an exact version, which no ported/PORTED.json entry names',
+        'native-gate/src/extra.rs:1 names typescript at an exact version, which no ported/PORTED.json entry names',
     ]);
     edit((ported) => {
-        ported.mentions.yaml = { 'native-gate/src/extra.rs': 'a test' };
+        ported.mentions.typescript = { 'native-gate/src/extra.rs': 'a test' };
     });
-    writeFileSync(join(copy, 'native-gate', 'src', 'extra.rs'), '// As yaml 2.9.1 reads it.\n');
+    writeFileSync(join(copy, 'native-gate', 'src', 'extra.rs'), '// As typescript 7.0.2 reads it.\n');
     assert.deepEqual(portedProblems(copy, { sourceRoot: root }), []);
 
     // A scoped npm entry keeps its texts one level down, in ported/@scope/name@version/; an unlisted directory there
     // is still found.
     edit((ported) => {
-        ported.entries['@iarna/toml@2.2.5'] = {
+        ported.entries['@example/parser@1.0.0'] = {
             ...structuredClone(ported.entries['semver@7.8.5']),
-            project: '@iarna/toml',
+            project: '@example/parser',
             aliases: [],
             files: ['native-gate/src/extra.rs'],
             references: {},
         };
     });
-    const scoped = join(copy, 'native-cli', 'qualification', 'ported', '@iarna');
-    cpSync(join(copy, 'native-cli', 'qualification', 'ported', 'semver@7.8.5'), join(scoped, 'toml@2.2.5'), {
+    const scoped = join(copy, 'native-cli', 'qualification', 'ported', '@example');
+    cpSync(join(copy, 'native-cli', 'qualification', 'ported', 'semver@7.8.5'), join(scoped, 'parser@1.0.0'), {
         recursive: true,
     });
-    writeFileSync(join(copy, 'native-gate', 'src', 'extra.rs'), '//! A port of @iarna/toml.\n');
+    writeFileSync(join(copy, 'native-gate', 'src', 'extra.rs'), '//! A port of @example/parser.\n');
     assert.deepEqual(portedProblems(copy, { sourceRoot: root }), []);
-    cpSync(join(scoped, 'toml@2.2.5'), join(scoped, 'other@1.0.0'), { recursive: true });
+    cpSync(join(scoped, 'parser@1.0.0'), join(scoped, 'other@1.0.0'), { recursive: true });
     assert.deepEqual(portedProblems(copy, { sourceRoot: root }), [
-        'ported/@iarna/other@1.0.0 is not an entry of ported/PORTED.json',
+        'ported/@example/other@1.0.0 is not an entry of ported/PORTED.json',
     ]);
 
     // Aliases, when given, are names.
@@ -725,13 +903,20 @@ test('each front notice set carries every ported entry of the crates it links, a
     }
     assert.equal(index.ported.gate['n3@2.1.1'], 'MIT');
     assert.equal(index.ported.gate['rdf-canonize@5.0.0'], 'BSD-3-Clause');
+    // Both fronts link erden-store and erden-package-format, so both carry the code they port.
+    for (const set of ['gate', 'launcher']) {
+        for (const crate of ['erden-package-format', 'erden-store']) {
+            assert.ok(Object.hasOwn(index.linkedCrates[set], crate), `${set} ${crate}`);
+        }
+        assert.equal(index.ported[set]['semver@7.8.5'], 'ISC', set);
+        assert.equal(index.ported[set]['@iarna/toml@2.2.5'], 'ISC', set);
+        assert.equal(index.ported[set]['jsonc-parser@3.3.1'], 'MIT', set);
+        assert.equal(index.ported[set]['yaml@2.9.1'], 'ISC', set);
+    }
 
-    // Were a front to link another crate with ported code (the launcher the native gate, or any front
-    // native-package-format), its committed notices would lack those entries, and this test fails.
-    for (const [set, crate, missing] of [
-        ['launcher', 'erden-gate', ['n3@2.1.1', 'rdf-canonize@5.0.0']],
-        ['gate', 'erden-package-format', ['semver@7.8.5']],
-    ]) {
+    // Were a front to link another crate with ported code (the launcher the native gate), its committed notices would
+    // lack those entries, and this test fails.
+    for (const [set, crate, missing] of [['launcher', 'erden-gate', ['n3@2.1.1', 'rdf-canonize@5.0.0']]]) {
         const keys = portedEntriesFor([...Object.keys(index.linkedCrates[set]), crate], root).map(({ key }) => key);
         assert.deepEqual(
             portedNoticeProblems(join(qualification, set), keys, root).filter((problem) =>

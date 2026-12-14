@@ -18,4 +18,5 @@ pub mod lint;
 pub mod lock;
 pub mod query;
 pub mod recovery;
+pub mod store;
 pub mod telemetry;

@@ -6,9 +6,11 @@
 //
 // On Unix `bin/erden` is the native front and `lib/erden-node` the single executable: the front's `help` and
 // `--version` must be the single executable's, byte for byte. Where the front runs the native check (linux-x64), it
-// must answer `erden check --json` on a project the native check takes (`nativeFixture`) itself, with the Node.js CLI
-// out of reach, and print what the single executable prints for it, with the nativeGate flag and without it (the
-// default).
+// must answer `erden check --json` on a project the native check takes (`nativeFixture`) itself, and print what the
+// single executable prints for it, with the nativeGate flag and without it (the default). It runs from a copy of the
+// tree whose lib/erden-node only fails (`unreachableNodeTree`): a front that handed the command off would fail with it.
+// ERDEN_NODE_CLI cannot stand in for that: the front answers only for the Node.js CLI whose engine resolvers it
+// verified, so a front told that the Node.js CLI is elsewhere hands every engine command to it.
 import { spawnSync } from 'node:child_process';
 import { cpSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -114,10 +116,30 @@ export function smokeTest(root, demo, { nativeFixture } = {}) {
     }
 }
 
+/** The exit status of the stand-in lib/erden-node of `unreachableNodeTree`. */
+export const UNREACHABLE_NODE_STATUS = 97;
+
+/**
+ * A copy of the tree at `root`, under `directory`, whose lib/erden-node only says it ran and fails: a command its
+ * bin/erden hands off fails there, so a command that succeeds there was answered by the front.
+ */
+export function unreachableNodeTree(root, directory) {
+    const copy = join(directory, 'unreachable-node-tree');
+    cpSync(root, copy, { recursive: true, verbatimSymlinks: true });
+    const node = join(copy, 'lib', 'erden-node');
+    rmSync(node);
+    writeFileSync(
+        node,
+        `#!/bin/sh\necho 'lib/erden-node ran: the front handed the command off' >&2\nexit ${String(UNREACHABLE_NODE_STATUS)}\n`,
+        { mode: 0o755 },
+    );
+    return copy;
+}
+
 /**
  * The front's checks (Unix): its help and version are the single executable's, and with `nativeFixture` it answers the
- * native check itself (ERDEN_NODE_CLI names a path that does not exist, so a run handed to Node.js would fail) with
- * the single executable's report.
+ * native check itself (from `unreachableNodeTree`, where a run handed to Node.js fails) with the single executable's
+ * report.
  */
 function frontSmoke(root, home, directory, help, nativeFixture) {
     if (erden(root, ['help'], home, directory, 'erden-node') !== help) {
@@ -133,10 +155,8 @@ function frontSmoke(root, home, directory, help, nativeFixture) {
     const project = join(directory, 'native-check');
     cpSync(nativeFixture, project, { recursive: true });
     const flags = { ERDEN_FUTURE_FLAGS: NATIVE_CHECK_FLAGS };
-    const native = erden(root, ['check', project, '--json'], home, directory, 'erden', {
-        ...flags,
-        ERDEN_NODE_CLI: join(directory, 'no-node-cli'),
-    });
+    const unreachable = unreachableNodeTree(root, directory);
+    const native = erden(unreachable, ['check', project, '--json'], home, directory, 'erden', flags);
     const node = erden(root, ['check', project, '--json'], home, directory, 'erden-node', flags);
     if (native !== node) {
         throw new Error(
@@ -144,17 +164,12 @@ function frontSmoke(root, home, directory, help, nativeFixture) {
         );
     }
     // A second run: the engines' recorded verification (no hash) and the native check's cache.
-    const warm = erden(root, ['check', project, '--json'], home, directory, 'erden', {
-        ...flags,
-        ERDEN_NODE_CLI: join(directory, 'no-node-cli'),
-    });
+    const warm = erden(unreachable, ['check', project, '--json'], home, directory, 'erden', flags);
     if (warm !== native) {
         throw new Error('A second native check printed another report');
     }
     // The shipped default: no flag set, the native check is on, and the front answers it with the same report.
-    const byDefault = erden(root, ['check', project, '--json'], home, directory, 'erden', {
-        ERDEN_NODE_CLI: join(directory, 'no-node-cli'),
-    });
+    const byDefault = erden(unreachable, ['check', project, '--json'], home, directory, 'erden');
     if (byDefault !== native) {
         throw new Error("The front's default check did not print the native check's report");
     }

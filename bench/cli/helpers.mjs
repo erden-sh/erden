@@ -1,18 +1,23 @@
 // What the differential's case files (bench/cli/cases/*.mjs) share: the fixtures, manifest edits and environments.
 // No side effects on import: bench/cli/diff.mjs, the harness, imports it too.
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
     chmodSync,
     closeSync,
+    lstatSync,
     openSync,
     readFileSync,
     readSync,
+    readdirSync,
+    renameSync,
+    rmSync,
     statSync,
     utimesSync,
     writeFileSync,
     writeSync,
 } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 
 export const REPO = resolve(import.meta.dirname, '../..');
 export const FIXTURES = join(REPO, 'bench/latency/fixtures');
@@ -57,6 +62,32 @@ export function alterInPlace(path) {
 }
 
 export const FLAG = { ERDEN_FUTURE_FLAGS: 'nativeGate' };
+
+/** The reasoner resolver's known-answer request in a front's release (`distributions` from diff.mjs `engineTree`). */
+function knownAnswerFixture(distributions) {
+    return join(distributions.reasoner, 'fixtures/known-answer.request.json');
+}
+
+/**
+ * The toolchain's known-answer self-test failing for the front (native-cli/src/engines.rs `toolchain`), as variants of
+ * `base(variant)`, a case the front would otherwise answer: the reasoner resolver's fixture missing or altered in the
+ * front's release (the CLI keeps the checkout's, so it answers what the front hands it), and the reasoner giving a
+ * wrong answer (`wrongAnswer` in diff.mjs, on both sides, so the CLI fails its self-test too). The front hands off
+ * each, before it reads the project.
+ */
+export function knownAnswerCases(base) {
+    return [
+        {
+            ...base('reasoner known-answer fixture missing'),
+            frontEngines: (_packages, distributions) => rmSync(knownAnswerFixture(distributions)),
+        },
+        {
+            ...base('reasoner known-answer fixture altered'),
+            frontEngines: (_packages, distributions) => alterInPlace(knownAnswerFixture(distributions)),
+        },
+        { ...base('reasoner gives a wrong known answer'), frontEngines: () => {}, wrongAnswer: true },
+    ];
+}
 export const FLAG_OFF = { ERDEN_FUTURE_FLAGS: 'nativeGate=false' };
 
 /**
@@ -80,4 +111,75 @@ export function futureFlags(flags, requires = '0.4.0') {
             }
             manifest.futureFlags = flags;
         });
+}
+
+/**
+ * A `prepare` that builds a store-backed project (bench/cli/store-fixture.mjs) in the case's root: the project, and the
+ * store under the root's home. `then`, if given, changes the result further (it gets the project directory). Use it
+ * with `fixture: null`.
+ */
+export function storeFixture(scenario, then) {
+    return (project) => {
+        const result = spawnSync(
+            process.execPath,
+            [join(REPO, 'bench/cli/store-fixture.mjs'), dirname(project), scenario],
+            { encoding: 'utf8' },
+        );
+        if (result.status !== 0) {
+            throw new Error(`store fixture ${scenario} failed: ${result.stderr}`);
+        }
+        then?.(project);
+    };
+}
+
+/** A `storeFixture` follow-up: the project directory made read-only, so that a command fails at its first write there. */
+export function readOnlyProject(project) {
+    chmodSync(project, 0o555);
+}
+
+/** A `storeFixture` follow-up: the store's objects directory made read-only, which the store's authentication refuses. */
+export function readOnlyObjects(project) {
+    chmodSync(join(dirname(project), 'home/.local/share/erden/store/v1/objects'), 0o500);
+}
+
+/** A `storeFixture` follow-up: the store's registrations directory made read-only, which only the prune itself refuses. */
+export function readOnlyRegistrations(project) {
+    chmodSync(join(dirname(project), 'home/.local/share/erden/store/v1/registrations'), 0o500);
+}
+
+/** A `storeFixture` follow-up: the project install moved aside and a regular file put at `.erden`. */
+export function installReplacedByFile(project) {
+    renameSync(join(project, '.erden'), join(dirname(project), 'moved-install'));
+    writeFileSync(join(project, '.erden'), 'x\n');
+    chmodSync(join(project, '.erden'), 0o644);
+}
+
+/** A `frontEngines` edit: the front's SHACL engine binary altered at the same size, so its verification fails. */
+export function alterShacl(packages) {
+    alterInPlace(join(packages.shacl, 'bin/erden-shacl'));
+}
+
+/** A `frontEngines` edit: the front's SHACL engine binary removed. */
+export function removeShacl(packages) {
+    rmSync(join(packages.shacl, 'bin/erden-shacl'));
+}
+
+/**
+ * A `storeFixture` follow-up for the `abandoned-download` scenario: its download stage made stale, every entry's
+ * modification time an hour back (staleness is the newest one in the stage), so that an install reclaims it.
+ */
+export function staleStage(project) {
+    const objects = join(dirname(project), 'home/.local/share/erden/store/v1/objects');
+    const hourAgo = new Date(Date.now() - 3_600_000);
+    function backdate(path) {
+        if (lstatSync(path).isDirectory()) {
+            for (const name of readdirSync(path)) {
+                backdate(join(path, name));
+            }
+        }
+        utimesSync(path, hourAgo, hourAgo);
+    }
+    for (const name of readdirSync(objects).filter((entry) => entry.includes('.stage-'))) {
+        backdate(join(objects, name));
+    }
 }

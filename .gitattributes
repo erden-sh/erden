@@ -1,3 +1,7 @@
 # Check out every text file with the committed LF bytes, on every platform and whatever core.autocrlf says.
 # Qualification gates hash checked-out files (reasoner/Cargo.lock, evidence JSON) against recorded digests.
 * text=auto eol=lf
+# jsonc-parser's LICENSE.md is CRLF upstream. Keep its bytes, and those of the notice sets' copies, as the raw file at
+# the commit native-cli/qualification/ported/PORTED.json records, whose SHA-256 it gives.
+native-cli/qualification/ported/jsonc-parser@3.3.1/LICENSE.md -text
+native-cli/qualification/*/licenses/c3a24c02d678e5f0711623dcf3ab3f243b273c2633f638a1fa8e35fb7c7f8e4d.txt -text

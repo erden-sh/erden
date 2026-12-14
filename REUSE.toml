@@ -63,6 +63,42 @@ precedence = "override"
 SPDX-FileCopyrightText = ["2026 Ingenio Ventures Inc", "2012-present Ruben Verborgh", "2016-2021 Digital Bazaar, Inc."]
 SPDX-License-Identifier = "Apache-2.0 AND MIT AND BSD-3-Clause"
 
+# Path functions ported from lib/path.js of Node.js 26.13.1 (MIT), and libuv's errno names and descriptions as that
+# Node.js gives them (MIT), in Apache-2.0 files (native-cli/qualification/ported/PORTED.json).
+[[annotations]]
+path = ["native-query/src/js_string.rs", "native-store/src/node_path.rs", "native-store/src/store/system_errors.rs"]
+precedence = "override"
+SPDX-FileCopyrightText = [
+    "2026 Ingenio Ventures Inc",
+    "Node.js contributors",
+    "Joyent, Inc. and other Node contributors",
+    "2015-present libuv project contributors",
+]
+SPDX-License-Identifier = "Apache-2.0 AND MIT"
+
+# TOML parser ported from @iarna/toml 2.2.5 (ISC), in an Apache-2.0 file (native-cli/qualification/ported/PORTED.json).
+[[annotations]]
+path = "native-store/src/contracts/manifest/toml.rs"
+precedence = "override"
+SPDX-FileCopyrightText = ["2026 Ingenio Ventures Inc", "2016 Rebecca Turner"]
+SPDX-License-Identifier = "Apache-2.0 AND ISC"
+
+# JSONC scanner and parser ported from jsonc-parser 3.3.1 (MIT), in an Apache-2.0 file
+# (native-cli/qualification/ported/PORTED.json).
+[[annotations]]
+path = "native-store/src/contracts/manifest/jsonc.rs"
+precedence = "override"
+SPDX-FileCopyrightText = ["2026 Ingenio Ventures Inc", "Microsoft"]
+SPDX-License-Identifier = "Apache-2.0 AND MIT"
+
+# YAML lexer, parser, composer and value conversion ported from yaml 2.9.1 (ISC), in Apache-2.0 files
+# (native-cli/qualification/ported/PORTED.json).
+[[annotations]]
+path = "native-store/src/yaml/*.rs"
+precedence = "override"
+SPDX-FileCopyrightText = ["2026 Ingenio Ventures Inc", "Eemeli Aro"]
+SPDX-License-Identifier = "Apache-2.0 AND ISC"
+
 # The upstream license texts of the code ported into Erden's Rust crates, byte for byte from each upstream's repository
 # at the commit native-cli/qualification/ported/PORTED.json records. Each stays under the terms it states.
 [[annotations]]

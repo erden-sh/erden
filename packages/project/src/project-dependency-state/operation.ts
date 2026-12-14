@@ -1357,10 +1357,10 @@ async function writeStage(
             writtenBytes = offset;
         }
         await operations.sync(handle);
+        await recheckRoot(operations, rootSnapshot);
+        await operations.chmod(handle, finalMode, path);
         await operations.close(handle);
         handle = undefined;
-        await recheckRoot(operations, rootSnapshot);
-        await operations.chmod(path, finalMode);
         await recheckRoot(operations, rootSnapshot);
         const written = await readFile(operations, path, maximum, kind, signal);
         if (
