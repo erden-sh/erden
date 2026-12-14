@@ -10,10 +10,15 @@
 //   Erden's own (an `@erden/` package, or a path that exists in this repository, as `ownSource` decides) nor named by
 //   an entry ("not ported from" is a denial, not a source);
 // - give a third-party npm package of the lockfile with an exact version (`<name> 1.2.3` or `<name>@1.2.3`) that no
-//   entry names, unless PORTED.json's `mentions` lists the file for that package with why no code came from it.
+//   entry names, unless PORTED.json's `mentions` lists the file for that package with why no code came from it;
+// - cite a source file by path (`lib/path.js`, `src/N3Lexer.js`: a directory, a name and a source extension) that is
+//   not Erden's own, as `ownSourcePath` decides, while no entry lists the file in `files` or `references` and
+//   `mentions` does not explain it. A file that says where its code came from is inventoried whatever its wording:
+//   no port wording, upstream name or version is needed for the citation to count.
 // An entry is a problem when a listed file is missing, a license file is missing, unlisted or not of its recorded
 // SHA-256, its license is refused by the native front's license policy (as code: no content-only license), a listed
 // file is outside the native-* crates, or it is not pinned to a full commit.
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -184,6 +189,62 @@ export function ownSource(source, sourceRoot = repository) {
         }
     }
     return false;
+}
+
+/** A source file a comment cites by path: at least one directory, then a name with a source-code extension. */
+const SOURCE_PATH =
+    /(?<![\w@.+/-])((?:[\w@.+-]+\/)+[\w@.+-]+\.(?:js|mjs|cjs|ts|mts|cts|jsx|tsx|c|h|cc|cpp|hpp|py|go|java|rs))(?![\w/-])/gu;
+
+/**
+ * Erden's own files at `sourceRoot`, repository-relative with `/`: git's index when `sourceRoot` is a checkout, else
+ * every file but dependencies and build output. Third-party code kept in the tree (the ported license texts, and the
+ * crates license-policy.json `vendored` lists) is not Erden's own.
+ */
+export function ownFiles(sourceRoot = repository) {
+    let files;
+    try {
+        files = execFileSync('git', ['ls-files', '-z'], {
+            cwd: sourceRoot,
+            encoding: 'utf8',
+            stdio: ['ignore', 'pipe', 'ignore'],
+            maxBuffer: 256 * 1024 * 1024,
+        })
+            .split('\0')
+            .filter((file) => file !== '');
+    } catch {
+        files = readdirSync(sourceRoot, { recursive: true, withFileTypes: true })
+            .filter((entry) => entry.isFile())
+            .map((entry) => relative(sourceRoot, join(entry.parentPath, entry.name)).split(sep).join('/'))
+            .filter(
+                (file) => !file.split('/').some((part) => ['.git', 'node_modules', 'target', 'dist'].includes(part)),
+            );
+    }
+    const policyPath = join(sourceRoot, 'native-cli', 'qualification', 'license-policy.json');
+    const vendored = existsSync(policyPath)
+        ? Object.values(JSON.parse(readFileSync(policyPath, 'utf8')).vendored ?? {}).map(({ path }) => `${path}/`)
+        : [];
+    return files.filter(
+        (file) =>
+            !file.startsWith('native-cli/qualification/ported/') &&
+            !vendored.some((directory) => file.startsWith(directory)),
+    );
+}
+
+/**
+ * Whether a cited source path is Erden's own: a file of `files` (`ownFiles`) is that path or ends with it (a path
+ * relative to a package's or crate's root, `store/operation.ts`), or the path lies in a directory two levels deep that
+ * holds Erden's files (build output such as `apps/cli/dist/bin.js`). Anything else, `lib/path.js` of Node.js among
+ * them, is an upstream source.
+ */
+export function ownSourcePath(path, files) {
+    if (path.includes('://') || path.split('/').includes('..')) {
+        return false;
+    }
+    const parts = path.split('/');
+    const directory = parts.length > 2 ? `${parts[0]}/${parts[1]}/` : undefined;
+    return files.some(
+        (file) => file === path || file.endsWith(`/${path}`) || (directory !== undefined && file.startsWith(directory)),
+    );
 }
 
 function sha256(bytes) {
@@ -453,9 +514,26 @@ export function portedProblems(root = repository, { sourceRoot = root } = {}) {
             name,
             pattern: new RegExp(`${nameStart(name)}(?:@| v?)\\d+\\.\\d+\\.\\d+`, 'u'),
         }));
+    const inventoried = new Set([
+        ...entries.flatMap(([, entry]) => [...(entry.files ?? []), ...Object.keys(entry.references ?? {})]),
+        ...Object.values(mentions).flatMap((files) => Object.keys(files)),
+    ]);
+    const own = ownFiles(sourceRoot);
     for (const file of nativeRustFiles(root)) {
         const comments = rustComments(readFileSync(join(root, file), 'utf8'));
         const reported = new Set();
+        if (!inventoried.has(file)) {
+            const cited = comments
+                .flatMap((comment) =>
+                    [...comment.text.matchAll(SOURCE_PATH)].map((match) => ({ comment, path: match[1] })),
+                )
+                .find(({ path }) => !ownSourcePath(path, own));
+            if (cited !== undefined) {
+                problems.push(
+                    `${file}:${String(cited.comment.line)} cites ${cited.path}, which is not Erden's, but no ported/PORTED.json entry lists ${file} and mentions does not explain it`,
+                );
+            }
+        }
         for (const { key, entry, name } of named) {
             const listed = (entry.files ?? []).includes(file) || Object.hasOwn(entry.references ?? {}, file);
             const mention = comments.find((comment) => mentionsName(comment.text, name));

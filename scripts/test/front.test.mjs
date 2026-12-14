@@ -19,6 +19,8 @@ import {
     portedDigest,
     portedEntriesFor,
     portedNoticeProblems,
+    ownFiles,
+    ownSourcePath,
     portedProblems,
     readPorted,
     rustComments,
@@ -539,7 +541,7 @@ test('every Rust file with third-party code is in PORTED.json, with its license 
     for (const comment of [
         '// Follows n3@2.1.1.',
         '//n3 lexer behavior.',
-        '/*n3/src/N3Lexer.js*/',
+        '/*n3/src*/',
         '/// `n3`.',
         '////n3 lexer',
         '// Uses n3@latest.',
@@ -576,10 +578,57 @@ test('every Rust file with third-party code is in PORTED.json, with its license 
         ].join('\n'),
     );
     assert.deepEqual(portedProblems(copy, { sourceRoot: root }), [
+        "native-gate/src/extra.rs:2 cites js-yaml/lib/loader.js, which is not Erden's, but no ported/PORTED.json entry lists native-gate/src/extra.rs and mentions does not explain it",
         `native-gate/src/extra.rs:1 says code came from "js-yaml's loader.", which no ported/PORTED.json entry names`,
         'native-gate/src/extra.rs:2 says code came from "js-yaml/lib/loader.js.", which no ported/PORTED.json entry names',
         'native-gate/src/extra.rs:3 says code came from "`lib/loader.js` of the js-yaml package.", which no ported/PORTED.json entry names',
         'native-gate/src/extra.rs:4 says code came from "packages/project/src/no-such-file.ts.", which no ported/PORTED.json entry names',
+    ]);
+
+    // A file that cites an upstream source file by path is inventoried, whatever its wording: no port wording, entry
+    // name or exact version is needed (native-store/src/node_path.rs once cited lib/path.js of Node.js in prose
+    // alone). Erden's own paths pass: a path of the repository, a path relative to a package or crate root, and build
+    // output in a directory of the repository.
+    const citing = [
+        '//! Follows packages/project/src/store/operation.ts and store/operation.ts, as apps/cli/dist/bin.js runs it.',
+        '//! See native-cli/src/engines.rs.',
+        "//! Node.js's `path.posix` (deps/uv/src/uv-common.c of Node 26, MIT).",
+        '//! And https://example.com/upstream/src/x.js.',
+    ].join('\n');
+    fresh();
+    writeFileSync(join(copy, 'native-gate', 'src', 'extra.rs'), citing);
+    assert.deepEqual(portedProblems(copy, { sourceRoot: root }), [
+        "native-gate/src/extra.rs:3 cites deps/uv/src/uv-common.c, which is not Erden's, but no ported/PORTED.json entry lists native-gate/src/extra.rs and mentions does not explain it",
+    ]);
+    for (const [cited, own] of [
+        ['lib/path.js', false],
+        ['src/N3Lexer.js', false],
+        ['https://example.com/upstream/src/x.js', false],
+        ['../packages/project/src/store/operation.ts', false],
+        ['store/operation.ts', true],
+        ['packages/project/src/store/operation.ts', true],
+        ['apps/cli/dist/bin.js', true],
+    ]) {
+        assert.equal(ownSourcePath(cited, ownFiles(root)), own, cited);
+    }
+    // Listed in an entry, or explained by `mentions`, the file passes; node_path.rs, unlisted and without the aliases
+    // that name its upstream, still fails.
+    edit((ported) => {
+        ported.entries['nodejs@26.13.1'].references['native-gate/src/extra.rs'] = 'a test';
+    });
+    writeFileSync(join(copy, 'native-gate', 'src', 'extra.rs'), citing);
+    assert.deepEqual(portedProblems(copy, { sourceRoot: root }), []);
+    edit((ported) => {
+        ported.mentions.libuv = { 'native-gate/src/extra.rs': 'a test' };
+    });
+    writeFileSync(join(copy, 'native-gate', 'src', 'extra.rs'), citing);
+    assert.deepEqual(portedProblems(copy, { sourceRoot: root }), []);
+    edit((ported) => {
+        ported.entries['nodejs@26.13.1'].aliases = [];
+        ported.entries['nodejs@26.13.1'].files = ['native-store/src/store/system_errors.rs'];
+    });
+    assert.deepEqual(portedProblems(copy, { sourceRoot: root }), [
+        "native-store/src/node_path.rs:1 cites lib/path.js, which is not Erden's, but no ported/PORTED.json entry lists native-store/src/node_path.rs and mentions does not explain it",
     ]);
 
     // A third-party npm package at an exact version, unless `mentions` explains the file.
