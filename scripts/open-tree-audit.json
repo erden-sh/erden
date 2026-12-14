@@ -117,8 +117,8 @@
         {
             "check": "email",
             "path": "native-cli/qualification/gate/licenses/",
-            "pattern": "site-policy@w3\\.org|paudley@blackcatinformatics\\.ca",
-            "reason": "third-party license texts of the engine crates the native front links, copied byte for byte, as in shacl/qualification/licenses/"
+            "pattern": "site-policy@w3\\.org|paudley@blackcatinformatics\\.ca|ian@cygnus\\.com|das@FreeBSD\\.ORG|pornin@bolet\\.org",
+            "reason": "third-party license texts of the engine crates the native front links, copied byte for byte, as in shacl/qualification/licenses/, and the attributed comments of linked crates (libm's SunPro and FreeBSD origin headers, polyval's BearSSL credit), copied as written"
         },
         {
             "check": "email",

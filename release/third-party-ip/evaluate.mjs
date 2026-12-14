@@ -1263,17 +1263,20 @@ export function evaluate(inputs) {
                     const holding = [...files, ...others].filter((file) => names.includes(file.name));
                     // A file whose comment a reviewed text attributes holds the terms in that comment: its text
                     // (attributedNoticeText) ships in place of the whole file.
-                    const shipped = (file) =>
-                        set.digests.has(normalizedDigest(file.bytes)) ||
-                        attributed.some(
-                            (each) =>
-                                each.file === file.name &&
-                                each.text !== undefined &&
-                                leaves(parseLicenseExpression(each.expression)).some(
-                                    (leaf) => leaf.license === license,
-                                ) &&
-                                set.digests.has(normalizedDigest(Buffer.from(each.text, 'utf8'))),
+                    function shipped(file) {
+                        return (
+                            set.digests.has(normalizedDigest(file.bytes)) ||
+                            attributed.some(
+                                (each) =>
+                                    each.file === file.name &&
+                                    each.text !== undefined &&
+                                    leaves(parseLicenseExpression(each.expression)).some(
+                                        (leaf) => leaf.license === license,
+                                    ) &&
+                                    set.digests.has(normalizedDigest(Buffer.from(each.text, 'utf8'))),
+                            )
                         );
+                    }
                     if (holding.length > 0 && !holding.some(shipped)) {
                         fail(
                             'notice-license-missing',
