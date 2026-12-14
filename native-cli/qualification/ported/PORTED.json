@@ -1,5 +1,5 @@
 {
-    "comment": "Third-party code that Erden's Rust crates port, translate or closely follow, with the upstream license each port carries. One entry per upstream release, keyed `<npm or crate name>@<version>`: `project`, `repository`, `tag`, `commit` (the full commit the tag points to, which `commitSource` says how it was found), `license` (an SPDX id on the allowed code list in native-cli/qualification/ported.mjs), `copyright`, `licenseFiles` (each kept beside this file in `<key>/<name>`, taken byte for byte from `url`, the raw file at `commit`, with its `sha256`), `names` (the words that name this upstream in a comment, matched case-sensitively as whole words), `files` (every Rust file with code from it), `references` (Rust files that name it without code from it, each with why) and `description` (what was ported). `mentions` lists, per npm package, the Rust files whose comments give it at an exact version without code from it, each with why. generate-notices.mjs puts each entry whose files belong to a crate linked into a front in that front's THIRD-PARTY-NOTICES.md and licenses/, and scripts/test/front.test.mjs fails when a Rust comment names an upstream in a file the entry does not list, uses port wording for a source no entry names, or gives a third-party package at an exact version that neither an entry nor `mentions` covers. See native-cli/qualification/ported.mjs for every check.",
+    "comment": "Third-party code that Erden's Rust crates port, translate or closely follow, with the upstream license each port carries. One entry per upstream release, keyed `<npm or crate name>@<version>`: `project`, `repository`, `tag`, `commit` (the full commit the tag points to, which `commitSource` says how it was found), `license` (an SPDX expression the native front's license policy, native-cli/qualification/license-policy.json, allows for code), `copyright`, `licenseFiles` (each kept beside this file in `<key>/<name>`, taken byte for byte from `url`, the raw file at `commit`, with its `sha256`), `aliases` (optional: other names of this upstream, such as its project name, that count as a mention of it like the package name does; a mention is matched case-insensitively wherever no letter, digit, `.`, `_` or `-` comes before it and no letter, digit, `_` or `-` comes after it), `files` (every Rust file with code from it), `references` (Rust files that name it without code from it, each with why) and `description` (what was ported). `mentions` lists, per npm package, the Rust files whose comments give it at an exact version without code from it, each with why. generate-notices.mjs puts each entry whose files belong to a crate linked into a front in that front's THIRD-PARTY-NOTICES.md and licenses/, and scripts/test/front.test.mjs fails when a Rust comment names an upstream in a file the entry does not list, uses port wording for a source no entry names, or gives a third-party package at an exact version that neither an entry nor `mentions` covers. See native-cli/qualification/ported.mjs for every check.",
     "schemaVersion": 1,
     "entries": {
         "@iarna/toml@2.2.5": {
@@ -16,8 +16,12 @@
                     "sha256": "d4dc58571be1260e45f2fb8ab174e0a838c9ca361720e1b0e2ca020c037988b2"
                 }
             },
-            "names": ["@iarna/toml", "iarna-toml"],
-            "files": ["native-store/src/contracts/manifest/toml.rs"],
+            "aliases": [
+                "iarna-toml"
+            ],
+            "files": [
+                "native-store/src/contracts/manifest/toml.rs"
+            ],
             "references": {},
             "description": "The TOML parser of lib/parser.js and lib/toml-parser.js, as the state machine it is (one state function per state), with its error messages and positions, and the error formatting of parse-string.js and parse-pretty-error.js."
         },
@@ -35,8 +39,9 @@
                     "sha256": "c3a24c02d678e5f0711623dcf3ab3f243b273c2633f638a1fa8e35fb7c7f8e4d"
                 }
             },
-            "names": ["jsonc-parser"],
-            "files": ["native-store/src/contracts/manifest/jsonc.rs"],
+            "files": [
+                "native-store/src/contracts/manifest/jsonc.rs"
+            ],
             "references": {},
             "description": "The scanner of src/impl/scanner.ts, `visit` and `parseTree` of src/impl/parser.ts with their error recovery, and `getNodeValue`, over UTF-16 offsets."
         },
@@ -54,7 +59,9 @@
                     "sha256": "70e26495341839bb3702ba9ce0b4ba401236a045d182cc2ca4465382aa192b5b"
                 }
             },
-            "names": ["n3", "N3.js"],
+            "aliases": [
+                "N3.js"
+            ],
             "files": [
                 "native-gate/src/turtle.rs",
                 "native-query/src/dataset/term.rs",
@@ -62,9 +69,10 @@
             ],
             "references": {
                 "native-gate/src/gate.rs": "Says when the gate parses shapes so that its blank-node labels are those of n3's process-wide counter; the counter itself is in turtle.rs.",
-                "native-query/src/dataset/formats.rs": "Says that `convertTerm` lower-cases a language tag as n3's `DataFactory` does; the RDF/XML and JSON-LD readers there are Oxigraph's."
+                "native-query/src/dataset/formats.rs": "Reads RDF/XML and JSON-LD with the linked Oxigraph crates and maps terms as Erden's own `convertTerm` (packages/ontology/src/source-formats/parse.ts) does, naming where n3's DataFactory lower-cases a language tag and reads a direction back; it calls no n3 code and translates none.",
+                "native-query/src/dataset/project.rs": "Names N3, the Notation3 format, among the source extensions it refuses; not the n3 package."
             },
-            "description": "The Turtle lexer and parser of src/N3Lexer.js and src/N3Parser.js: token rules, `_parseLiteral`, `_unescape`, `_unescapedIri`, the prefixed-name and blank-node patterns, statement order and blank-node counter, `_setBase`, `_resolveIRI` and `_removeDotSegments`. native-query's Turtle and N-Triples reader follows the same lexer and parser, and its terms render as n3's N-Triples `Writer` does."
+            "description": "The Turtle lexer and parser of src/N3Lexer.js and src/N3Parser.js: token rules, `_parseLiteral`, `_unescape`, `_unescapedIri`, the prefixed-name (PN_PREFIX) and blank-node patterns, statement order, list-node allocation (`_readListItem`) and blank-node counter, `_setBase`, `_resolveIRI`, `_resolveRelativeIRI` and `_removeDotSegments` (in native-gate, and again in native-query's dataset reader, where `_removeDotSegments` is a literal port); and, in native-query's term.rs, the term rendering and string escaping of src/N3Writer.js."
         },
         "rdf-canonize@5.0.0": {
             "project": "rdf-canonize",
@@ -80,8 +88,9 @@
                     "sha256": "ce809f30d8416b87c46a5affa6e5f8cdad868df31045986ea510bed856b397aa"
                 }
             },
-            "names": ["rdf-canonize"],
-            "files": ["native-gate/src/turtle.rs"],
+            "files": [
+                "native-gate/src/turtle.rs"
+            ],
             "references": {},
             "description": "The canonical N-Quads serialization of lib/NQuads.js (`_stringLiteralEscape`'s escape map and the UTF-16 order of the sorted lines) and the first-degree blank-node hash of lib/RDFC10Sync.js, for the graph digests."
         },
@@ -99,8 +108,12 @@
                     "sha256": "4ec3d4c66cd87f5c8d8ad911b10f99bf27cb00cdfcff82621956e379186b016b"
                 }
             },
-            "names": ["node-semver"],
-            "files": ["native-package-format/src/semver.rs"],
+            "aliases": [
+                "node-semver"
+            ],
+            "files": [
+                "native-package-format/src/semver.rs"
+            ],
             "references": {
                 "native-package-format/src/lib.rs": "Lists semver.rs among the crate's modules.",
                 "native-package-format/src/version_order.rs": "Calls semver.rs and says where node-semver's `compare` throws.",
@@ -122,7 +135,9 @@
                     "sha256": "5bba27375d93e9119f76c1015f7672cf9ad5f70952296e0842fb2243d6376869"
                 }
             },
-            "names": ["eemeli/yaml"],
+            "aliases": [
+                "eemeli/yaml"
+            ],
             "files": [
                 "native-store/src/yaml/compose.rs",
                 "native-store/src/yaml/cst.rs",
@@ -132,6 +147,11 @@
                 "native-store/src/yaml/tojs.rs"
             ],
             "references": {
+                "native-store/src/contracts/lock/codec.rs": "Names YAML, the format of erden.lock that it reads and writes; the YAML parsing it calls is the port in native-store/src/yaml, listed under yaml@2.9.1.",
+                "native-store/src/contracts/lock/mod.rs": "Names YAML, the format of erden.lock; no code of the yaml package is in it.",
+                "native-store/src/contracts/lock/schema.rs": "Names YAML, the format of a decoded erden.lock; no code of the yaml package is in it.",
+                "native-store/src/contracts/manifest/parsers.rs": "Names YAML, the file format; the YAML parsing it calls is the port in native-store/src/yaml, listed under yaml@2.9.1.",
+                "native-store/src/contracts/manifest/serializers.rs": "Names YAML, one of the manifest formats it writes; no code of the yaml package is in it.",
                 "native-store/src/contracts/manifest/yaml.rs": "Parses YAML manifests with the port in native-store/src/yaml and says which package that port is of."
             },
             "description": "`parseDocument` and `document.toJS` for the options Erden passes: the lexer of parse/lexer.js, the CST parser of parse/parser.js, the composer of compose/*.js and doc/directives.js, and the value conversion of nodes/toJS.js, Alias.js and addPairToJSMap.js, with their errors, warnings and ranges."
@@ -140,8 +160,9 @@
     "mentions": {
         "oxigraph": {
             "native-gate/src/gate.rs": "Says the competency question is parsed with spargebra as the check's oxigraph npm package builds it; spargebra is a linked crate with its own notice.",
-            "native-query/src/dataset/formats.rs": "Says the RDF/XML and JSON-LD sources are parsed with the oxigraph crates as the npm oxigraph@0.5.9 build runs them; those crates are linked, with their own notices.",
-            "native-query/src/engine.rs": "Says the queries are evaluated with the oxigraph crates as the npm oxigraph@0.5.9 build evaluates them; those crates are linked, with their own notices."
+            "native-query/src/dataset/formats.rs": "Says sources are parsed with Oxigraph's parser as the npm oxigraph@0.5.9 build runs it; the oxigraph crate and its parsers are linked, with their own crate notices.",
+            "native-query/src/engine.rs": "Says which calls of the npm oxigraph@0.5.9 build (js/src/store.rs) the engine matches by calling the linked oxigraph crate's API the same way; no code is taken from the binding.",
+            "native-query/src/lib.rs": "Says the query engine is the Oxigraph 0.5.9 the Node.js CLI pins; the oxigraph crate is linked, with its own crate notice."
         }
     }
 }

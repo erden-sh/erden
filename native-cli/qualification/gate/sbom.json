@@ -19,11 +19,11 @@
         "properties": [
             {
                 "name": "erden:cargo-lock-sha256",
-                "value": "sha256:16062c1496a643ba0c40ff8cdb6292effa759b94d8abe199a535f608913e0593"
+                "value": "sha256:08e73d31ccc3a7accffe4c9fe4f4b85c20606b5ea01f58ebb6dafd5444da549c"
             },
             {
                 "name": "erden:ported-sha256",
-                "value": "sha256:f628d4e470a2bd09dd03bfb238306b1ca309efbb9fe3c94f4e4c80b93b0b50c4"
+                "value": "sha256:228dc5fbb3061876337886bb7d3e8d15fba4b3de80d0ff31468c6bc0bfddc4a7"
             },
             {
                 "name": "erden:targets",
@@ -5801,7 +5801,7 @@
                 },
                 {
                     "name": "erden:vendored-copy",
-                    "value": "native-query/vendor/spareval"
+                    "value": "native-query/patches/spareval"
                 }
             ]
         },
@@ -5901,10 +5901,6 @@
                 {
                     "name": "erden:selected-licenses",
                     "value": "MIT"
-                },
-                {
-                    "name": "erden:vendored-copy",
-                    "value": "native-query/vendor/sparopt"
                 }
             ]
         },

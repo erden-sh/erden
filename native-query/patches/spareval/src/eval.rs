@@ -1680,24 +1680,16 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                     let tuple_size = from.capacity();
                     let key_variables = Rc::clone(&key_variables);
                     let mut errors = Vec::default();
-                    // Erden: the groups are kept in insertion order beside a model of the WebAssembly build's
-                    // table, whose iteration order they are answered in (crate::wasm_order).
-                    let mut group_index =
-                        FxHashMap::<Vec<Option<D::InternalTerm>>, usize>::default();
-                    let mut accumulators_for_group = Vec::<(
+                    let mut accumulators_for_group = FxHashMap::<
                         Vec<Option<D::InternalTerm>>,
                         Vec<AccumulatorWrapper<'_, D::InternalTerm>>,
-                    )>::new();
-                    let mut wasm_table = crate::wasm_order::WasmTable::default();
+                    >::default();
                     if key_variables.is_empty() {
                         // There is always a single group if there is no GROUP BY
-                        wasm_table.reserve(1);
-                        wasm_table.insert_new(crate::wasm_order::wasm32_hash(&Vec::<Option<D::InternalTerm>>::new()));
-                        group_index.insert(Vec::new(), 0);
-                        accumulators_for_group.push((
+                        accumulators_for_group.insert(
                             Vec::new(),
                             accumulator_builders.iter().map(|c| c()).collect::<Vec<_>>(),
-                        ));
+                        );
                     }
                     child(from)
                         .filter_map(|result| match result {
@@ -1709,26 +1701,16 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                         })
                         .for_each(|tuple| {
                             // TODO avoid copy for key?
-                            let key: Vec<Option<D::InternalTerm>> = key_variables
+                            let key = key_variables
                                 .iter()
                                 .map(|v| tuple.get(*v).cloned())
                                 .collect();
 
-                            // `HashMap::entry` reserves one slot only when the key is vacant.
-                            let index = if let Some(index) = group_index.get(&key) {
-                                *index
-                            } else {
-                                wasm_table.reserve(1);
-                                wasm_table.insert_new(crate::wasm_order::wasm32_hash(&key));
-                                let index = accumulators_for_group.len();
-                                group_index.insert(key.clone(), index);
-                                accumulators_for_group.push((
-                                    key,
-                                    accumulator_builders.iter().map(|c| c()).collect::<Vec<_>>(),
-                                ));
-                                index
-                            };
-                            for accumulator in &mut accumulators_for_group[index].1 {
+                            let key_accumulators =
+                                accumulators_for_group.entry(key).or_insert_with(|| {
+                                    accumulator_builders.iter().map(|c| c()).collect::<Vec<_>>()
+                                });
+                            for accumulator in key_accumulators {
                                 accumulator.accumulate(&tuple);
                             }
                         });
@@ -1738,14 +1720,7 @@ impl<'a, D: QueryableDataset<'a>> SimpleEvaluator<'a, D> {
                         errors
                             .into_iter()
                             .map(Err)
-                            .chain({
-                                let mut groups =
-                                    accumulators_for_group.into_iter().map(Some).collect::<Vec<_>>();
-                                wasm_table
-                                    .order()
-                                    .into_iter()
-                                    .filter_map(move |entry| groups[entry].take())
-                            }.map(
+                            .chain(accumulators_for_group.into_iter().map(
                                 move |(key, accumulators)| {
                                     let mut result = InternalTuple::with_capacity(tuple_size);
                                     for (variable, value) in key_variables.iter().zip(key) {
@@ -3733,17 +3708,11 @@ impl<'a, D: QueryableDataset<'a>> PathEvaluator<'a, D> {
         term: &D::InternalTerm,
         f: impl FnMut(Option<D::InternalTerm>) -> I + 'a,
     ) -> Box<dyn Iterator<Item = Result<T, QueryEvaluationError>> + 'a> {
-        // Erden: the graphs in the WebAssembly build's FxHashSet order (crate::wasm_order); the size hint of a
-        // `Result` collection is 0.
         match self
             .find_graphs_where_the_node_is_in(term)
-            .collect::<Result<Vec<_>, _>>()
+            .collect::<Result<FxHashSet<_>, _>>()
         {
-            Ok(graph_names) => Box::new(
-                crate::wasm_order::OrderedSet::collect(graph_names, 0)
-                    .into_wasm_order()
-                    .flat_map(f),
-            ),
+            Ok(graph_names) => Box::new(graph_names.into_iter().flat_map(f)),
             Err(error) => Box::new(once(Err(error))),
         }
     }
@@ -4253,8 +4222,7 @@ fn transitive_closure<T: Clone + Eq + Hash, E, NI: Iterator<Item = Result<T, E>>
             }
         })
         .collect::<Vec<_>>();
-    // Erden: the closure in the WebAssembly build's FxHashSet order (crate::wasm_order).
-    let mut all = crate::wasm_order::OrderedSet::collect(todo.iter().cloned(), todo.len());
+    let mut all = todo.iter().cloned().collect::<FxHashSet<_>>();
     while let Some(e) = todo.pop() {
         for e in next(e) {
             match e {
@@ -4267,7 +4235,7 @@ fn transitive_closure<T: Clone + Eq + Hash, E, NI: Iterator<Item = Result<T, E>>
             }
         }
     }
-    errors.into_iter().map(Err).chain(all.into_wasm_order().map(Ok))
+    errors.into_iter().map(Err).chain(all.into_iter().map(Ok))
 }
 
 fn look_in_transitive_closure<T: Clone + Eq + Hash, E, NI: Iterator<Item = Result<T, E>>>(

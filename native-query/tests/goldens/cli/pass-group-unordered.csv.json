@@ -1,4 +1,4 @@
 {
     "exit": 0,
-    "stdout": "type,n\r\nhttp://www.w3.org/2002/07/owl#ObjectProperty,2\r\nhttps://example.invalid/erden/latency-gate/pass#ExportedFunction,1\r\nhttps://example.invalid/erden/latency-gate/pass#Module,1\r\nhttps://example.invalid/erden/latency-gate/pass#Function,1\r\nhttp://www.w3.org/2002/07/owl#Ontology,1\r\nhttp://www.w3.org/2002/07/owl#Class,3\r\nhttp://www.w3.org/2002/07/owl#DatatypeProperty,2\r\n"
+    "stdout": "type,n\r\nhttp://www.w3.org/2002/07/owl#Class,3\r\nhttp://www.w3.org/2002/07/owl#Ontology,1\r\nhttps://example.invalid/erden/latency-gate/pass#Function,1\r\nhttp://www.w3.org/2002/07/owl#ObjectProperty,2\r\nhttp://www.w3.org/2002/07/owl#DatatypeProperty,2\r\nhttps://example.invalid/erden/latency-gate/pass#ExportedFunction,1\r\nhttps://example.invalid/erden/latency-gate/pass#Module,1\r\n"
 }

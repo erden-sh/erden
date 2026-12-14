@@ -1,3 +1,7 @@
+// Ported code. The N-Triples term rendering and string escaping below follow the Writer of N3.js 2.1.1
+// (the `n3` package, https://github.com/rdfjs/N3.js, src/N3Writer.js), Copyright (c) 2012-present
+// Ruben Verborgh, under the MIT License. The license text is in native-cli/qualification/ported/n3@2.1.1/
+// (PORTED.json) and in the native front's third-party notices.
 //! RDF terms as n3 2.1.1 holds them for Erden's assembly, with the two renderings the assembly needs: n3's
 //! N-Triples `Writer` and Erden's `quadKey` (packages/ontology/src/assembly.ts), whose order sorts provenance.
 

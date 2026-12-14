@@ -47,8 +47,7 @@ strip = "symbols"
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(getrandom_backend, values("custom"))'] }
 
-# native-query's sparopt and spareval with their orders as the WebAssembly build computes them (native-query/Cargo.toml
-# says why). A patch applies only from the workspace root, so the front repeats native-query's.
+# native-query's spareval with its correctness fix for `duration + dateTime` (native-query/patches/README.md). A patch
+# applies only from the workspace root, so the front repeats native-query's.
 [patch.crates-io]
-sparopt = { path = "../native-query/vendor/sparopt" }
-spareval = { path = "../native-query/vendor/spareval" }
+spareval = { path = "../native-query/patches/spareval" }

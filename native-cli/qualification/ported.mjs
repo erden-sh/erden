@@ -4,24 +4,31 @@
 //
 // The comments of every Rust file under a native-* crate's src/ are read with string and character literals skipped,
 // so a generated fixture's text never counts. A file is a problem when its comments
-// - name an entry's upstream (one of its `names`, as a whole word) and the entry neither lists it in `files` nor
+// - name an entry's upstream (its package name or one of its `aliases`, as `mentionsName` matches) and the entry neither lists it in `files` nor
 //   explains it in `references`;
 // - say code was ported, translated, adapted, derived, copied or taken from, or is a port of, a source that is neither
-//   Erden's own (a path in this repository, a TypeScript or JavaScript module, Erden's packages or its Node.js CLI) nor
-//   named by an entry ("not ported from" is a denial, not a source);
+//   Erden's own (an `@erden/` package, or a path that exists in this repository, as `ownSource` decides) nor named by
+//   an entry ("not ported from" is a denial, not a source);
 // - give a third-party npm package of the lockfile with an exact version (`<name> 1.2.3` or `<name>@1.2.3`) that no
 //   entry names, unless PORTED.json's `mentions` lists the file for that package with why no code came from it.
 // An entry is a problem when a listed file is missing, a license file is missing, unlisted or not of its recorded
-// SHA-256, its license is not on the allowed code list, or it is not pinned to a full commit.
+// SHA-256, its license is refused by the native front's license policy (as code: no content-only license), a listed
+// file is outside the native-* crates, or it is not pinned to a full commit.
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+
+import { parseLicenseExpression, selectLicenses } from '../../reasoner/qualification/license-policy.mjs';
 
 const qualification = import.meta.dirname;
 const repository = resolve(qualification, '..', '..');
 
-/** The licenses ported code may carry (the owner's code policy). Kept here, not in PORTED.json, which it checks. */
-export const ALLOWED_CODE_LICENSES = Object.freeze([
+/**
+ * The permissive class of third-party-ip-spec section 3 (the owner-approved framework of 2026-12-13): licenses that
+ * ask for attribution only. Ported code is incorporated, so every license selected for it must be one of these.
+ * CC-BY-* is permissive too, but not a software license: on code it needs the owner's approval, so it is not here.
+ */
+export const PORTED_PERMISSIVE = Object.freeze([
     '0BSD',
     'Apache-2.0',
     'BSD-2-Clause',
@@ -37,12 +44,147 @@ export const ALLOWED_CODE_LICENSES = Object.freeze([
     'Zlib',
 ]);
 
+/**
+ * Licenses ported code may carry only as an alternative that is not selected, as a closed list of SPDX identifiers (an
+ * identifier merely shaped like one, `MPL-999.0`, is unclassified and refused):
+ * - weak or file-level copyleft and share-alike content (LGPL, MPL, CDDL, CC-BY-SA): the copyleft exceptions the spec
+ *   allows for crates never apply to ported code;
+ * - CC-BY, which is permissive but needs the owner's approval for code, so it is never selected for ported code.
+ */
+const PORTED_ALTERNATIVE_ONLY = Object.freeze([
+    'CC-BY-1.0',
+    'CC-BY-2.0',
+    'CC-BY-2.5',
+    'CC-BY-3.0',
+    'CC-BY-4.0',
+    'CC-BY-SA-1.0',
+    'CC-BY-SA-2.0',
+    'CC-BY-SA-2.5',
+    'CC-BY-SA-3.0',
+    'CC-BY-SA-4.0',
+    'CDDL-1.0',
+    'CDDL-1.1',
+    'LGPL-2.0-only',
+    'LGPL-2.0-or-later',
+    'LGPL-2.1-only',
+    'LGPL-2.1-or-later',
+    'LGPL-3.0-only',
+    'LGPL-3.0-or-later',
+    'MPL-1.0',
+    'MPL-1.1',
+    'MPL-2.0',
+    'MPL-2.0-no-copyleft-exception',
+]);
+
+/**
+ * The banned class: strong, network or infectious copyleft and source-available licenses, refused in any position of
+ * an expression, an alternative that is not selected included. Any identifier in neither list above is refused anyway
+ * as unclassified; this list only names the reason.
+ */
+const PORTED_BANNED = Object.freeze([
+    /^GPL-/u,
+    /^AGPL-/u,
+    /^SSPL-/u,
+    /^EPL-/u,
+    /^EUPL-/u,
+    /^OSL-/u,
+    /^CPAL-/u,
+    /^RPL-/u,
+    /^FSL-/u,
+    /^SUL-/u,
+    /^BUSL-/u,
+    /^Elastic-/u,
+    /^Commons-Clause$/u,
+    /(?:^|-)NC(?:-|$)/u,
+    /(?:^|-)ND(?:-|$)/u,
+    /noncommercial/iu,
+]);
+
+/** The `{ license, exception? }` leaves of a parsed SPDX expression. */
+function expressionLeaves(node) {
+    if (node.and !== undefined || node.or !== undefined) {
+        return (node.and ?? node.or).flatMap((child) => expressionLeaves(child));
+    }
+    return [node];
+}
+
+/**
+ * The licenses `entry.license` selects for ported code. Ported code is incorporated, so (third-party-ip-spec
+ * section 3):
+ * - no identifier of the banned class may appear anywhere in the expression, not even as an unselected alternative;
+ * - every other identifier must be classified: permissive (`PORTED_PERMISSIVE`) or weak copyleft, the latter only as
+ *   an alternative that is not selected (`PORTED_ALTERNATIVE_ONLY`, CC-BY included); an unknown identifier, a
+ *   `LicenseRef-*` and a `WITH` exception are refused;
+ * - the selection is the native front's license policy's (license-policy.json, read with
+ *   reasoner/qualification/license-policy.mjs, as code, so no content-only license), and every selected license must
+ *   be permissive, whatever that policy or an exception in it allows for crates.
+ * Throws when any of these refuses it.
+ */
+export function portedLicenseSelection(key, entry, root = repository) {
+    const component = `ported ${key}`;
+    const tree = typeof entry.license === 'string' ? parseLicenseExpression(entry.license) : undefined;
+    if (tree === undefined) {
+        throw new Error(`not an SPDX license expression: ${component}`);
+    }
+    for (const leaf of expressionLeaves(tree)) {
+        const identifiers = leaf.exception === undefined ? [leaf.license] : [leaf.license, leaf.exception];
+        const banned = identifiers.find((identifier) => PORTED_BANNED.some((pattern) => pattern.test(identifier)));
+        if (banned !== undefined) {
+            throw new Error(`${banned} is banned, in any position of an expression: ${component}`);
+        }
+        if (leaf.exception !== undefined) {
+            throw new Error(
+                `ported code takes no license exception, not ${leaf.license} WITH ${leaf.exception}: ${component}`,
+            );
+        }
+        const classified = PORTED_PERMISSIVE.includes(leaf.license) || PORTED_ALTERNATIVE_ONLY.includes(leaf.license);
+        if (!classified) {
+            throw new Error(`${leaf.license} is not a classified license for ported code: ${component}`);
+        }
+    }
+    const policy = JSON.parse(readFileSync(join(root, 'native-cli', 'qualification', 'license-policy.json'), 'utf8'));
+    const selected = selectLicenses(entry.license, policy, component, { codeIn: () => ['it is ported code'] });
+    const refused = selected.filter((license) => !PORTED_PERMISSIVE.includes(license));
+    if (refused.length > 0) {
+        throw new Error(`ported code takes only a permissive license, not ${refused.join(' and ')}: ${component}`);
+    }
+    return selected;
+}
+
 /** Port wording, and the words after it that say where the code came from. */
 const PORT_WORDING =
     /\b(?:ported|translated|transliterated|adapted|derived|copied|taken|lifted|port)\s+(?:of|from)\s+((?:\S+\s*){1,6})/giu;
-/** Words that make a source Erden's own. */
-const OWN_SOURCE =
-    /(?:^|[\s`(])(?:packages|apps|reasoner|shacl|native-[a-z-]+|scripts|release|src)\/|\.(?:ts|mjs|js)\b|@erden\/|\bTypeScript\b|\bErden\b|\bNode\.js CLI\b|\bthe CLI\b|\bthe check\b/u;
+
+/**
+ * Whether the words after port wording name Erden's own source: a package of the `@erden/` scope, or a path that
+ * exists in the repository at `sourceRoot` (`packages/project/src/check.ts`, `packages/package-format`). Anything else,
+ * `js-yaml/lib/loader.js` included, is a third-party source.
+ */
+export function ownSource(source, sourceRoot = repository) {
+    for (const word of source.split(/\s+/u)) {
+        const token = word.replace(/^[`'"(\[]+/u, '').replace(/[`'")\],;:.!?]+$/u, '');
+        if (token.startsWith('@erden/')) {
+            return true;
+        }
+        if (!token.includes('/') || token.startsWith('/') || token.split('/').includes('..')) {
+            continue;
+        }
+        const path = resolve(sourceRoot, token);
+        // Inside the repository by path components, with the platform's separator: on Windows `resolve` gives
+        // backslashes, so a `/` prefix test would place every path outside it.
+        const inside = relative(resolve(sourceRoot), path);
+        if (
+            inside !== '' &&
+            inside !== '..' &&
+            !inside.startsWith(`..${sep}`) &&
+            !isAbsolute(inside) &&
+            existsSync(path)
+        ) {
+            return true;
+        }
+    }
+    return false;
+}
 
 function sha256(bytes) {
     return createHash('sha256').update(bytes).digest('hex');
@@ -52,8 +194,34 @@ function escapeRegExp(text) {
     return text.replaceAll(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 }
 
-function wholeWord(name) {
-    return new RegExp(`(?<![A-Za-z0-9_])${escapeRegExp(name)}(?![A-Za-z0-9_])`, 'u');
+/**
+ * Whether `text` mentions `name`, ASCII case ignored, because prose capitalizes names (`N3.js`, `YAML`). Letters,
+ * digits, `.`, `_` and `-` make up npm names, so none may come right before the name, and none but `.` right after it:
+ * `yaml` is not found in `js-yaml`, `pnpm-lock.yaml` or `yaml-language`. Every other neighbor is a boundary (`//n3`,
+ * `/n3`, `n3@latest`, `n3/lib`, `(n3)`, `` `n3` ``), and a `.` after the name always ends it (`n3.`, `n3.js`,
+ * `yaml.v3`), because a missed mention costs a license notice while a false one costs a review. An unscoped name
+ * right after `@<scope>/` is part of a scoped package (`toml` in `@iarna/toml`), which matches only as its own whole
+ * `@scope/name`.
+ */
+export function mentionsName(text, name) {
+    return new RegExp(`${nameStart(name)}(?![a-z0-9_-])`, 'u').test(asciiLower(text));
+}
+
+// `text` with ASCII A-Z lowered and every other character kept. Case-insensitive regular expressions also fold Unicode
+// (the Kelvin sign to `k`, long s to `s`), which would let a non-ASCII neighbor count as a name character.
+export function asciiLower(text) {
+    let lowered = '';
+    for (const character of text) {
+        const code = character.codePointAt(0);
+        lowered += code >= 65 && code <= 90 ? String.fromCodePoint(code + 32) : character;
+    }
+    return lowered;
+}
+
+// `name`, ASCII-lowered, where a mention may start: mentionsName's left boundary and scope exception.
+function nameStart(name) {
+    const scope = name.startsWith('@') ? '' : '(?<!@[a-z0-9._-]+/)';
+    return `(?<![a-z0-9._-])${scope}${escapeRegExp(asciiLower(name))}`;
 }
 
 /** The comments of Rust source `text`, each with its line, string, raw string and character literals skipped. */
@@ -180,7 +348,7 @@ function lockedNpmPackages(root) {
 }
 
 /** Every problem of PORTED.json and the Rust comments under `root`, as messages. */
-export function portedProblems(root = repository) {
+export function portedProblems(root = repository, { sourceRoot = root } = {}) {
     const problems = [];
     const directory = join(root, 'native-cli', 'qualification', 'ported');
     const ported = readPorted(root);
@@ -197,8 +365,10 @@ export function portedProblems(root = repository) {
         }
     }
     for (const [key, entry] of entries) {
-        if (!ALLOWED_CODE_LICENSES.includes(entry.license)) {
-            problems.push(`${key}: ${String(entry.license)} is not on the allowed code license list`);
+        try {
+            portedLicenseSelection(key, entry, root);
+        } catch (error) {
+            problems.push(`${key}: the license policy refuses ${String(entry.license)} (${error.message})`);
         }
         if (typeof entry.commit !== 'string' || !/^[0-9a-f]{40}$/u.test(entry.commit)) {
             problems.push(`${key}: no full upstream commit`);
@@ -211,8 +381,12 @@ export function portedProblems(root = repository) {
                 problems.push(`${key}: no ${field}`);
             }
         }
-        if (!Array.isArray(entry.names) || entry.names.length === 0) {
-            problems.push(`${key}: no names`);
+        if (
+            entry.aliases !== undefined &&
+            (!Array.isArray(entry.aliases) ||
+                entry.aliases.some((alias) => typeof alias !== 'string' || alias.trim() === ''))
+        ) {
+            problems.push(`${key}: aliases is not a list of names`);
         }
         if (!Array.isArray(entry.files) || entry.files.length === 0) {
             problems.push(`${key}: no files`);
@@ -220,6 +394,10 @@ export function portedProblems(root = repository) {
         for (const file of entry.files ?? []) {
             if (!existsSync(join(root, file))) {
                 problems.push(`${key}: ${file} is missing`);
+            }
+            // The fronts' notices carry the native-* crates; an engine binary carries its engine's own notices.
+            if (!/^native-[a-z0-9-]+\//u.test(file)) {
+                problems.push(`${key}: ${file} is outside the native-* crates, whose notices the fronts carry`);
             }
         }
         for (const file of Object.keys(entry.references ?? {})) {
@@ -253,9 +431,14 @@ export function portedProblems(root = repository) {
     }
 
     const named = entries.flatMap(([key, entry]) =>
-        [...(entry.names ?? []), key.slice(0, key.lastIndexOf('@'))].map((name) => ({ key, entry, name })),
+        [
+            key.slice(0, key.lastIndexOf('@')),
+            ...(Array.isArray(entry.aliases) ? entry.aliases : []).filter(
+                (alias) => typeof alias === 'string' && alias.trim() !== '',
+            ),
+        ].map((name) => ({ key, entry, name })),
     );
-    const known = new Set(named.map(({ name }) => name.toLowerCase()));
+    const known = new Set(named.map(({ name }) => asciiLower(name)));
     const mentions = ported.mentions ?? {};
     for (const [name, files] of Object.entries(mentions)) {
         for (const file of Object.keys(files)) {
@@ -265,17 +448,17 @@ export function portedProblems(root = repository) {
         }
     }
     const versioned = lockedNpmPackages(root)
-        .filter((name) => !known.has(name.toLowerCase()))
+        .filter((name) => !known.has(asciiLower(name)))
         .map((name) => ({
             name,
-            pattern: new RegExp(`(?<![A-Za-z0-9_@/-])${escapeRegExp(name)}(?:@| v?)\\d+\\.\\d+\\.\\d+`, 'u'),
+            pattern: new RegExp(`${nameStart(name)}(?:@| v?)\\d+\\.\\d+\\.\\d+`, 'u'),
         }));
     for (const file of nativeRustFiles(root)) {
         const comments = rustComments(readFileSync(join(root, file), 'utf8'));
         const reported = new Set();
         for (const { key, entry, name } of named) {
             const listed = (entry.files ?? []).includes(file) || Object.hasOwn(entry.references ?? {}, file);
-            const mention = comments.find((comment) => wholeWord(name).test(comment.text));
+            const mention = comments.find((comment) => mentionsName(comment.text, name));
             if (!listed && mention !== undefined && !reported.has(key)) {
                 reported.add(key);
                 problems.push(`${file}:${String(mention.line)} names ${name}, but ${key} does not list ${file}`);
@@ -288,15 +471,14 @@ export function portedProblems(root = repository) {
                 if (/\b(?:not|never)\s+$/u.test(comment.text.slice(0, match.index))) {
                     continue;
                 }
-                const lower = source.toLowerCase();
-                if (!OWN_SOURCE.test(source) && ![...known].some((name) => wholeWord(name).test(lower))) {
+                if (!ownSource(source, sourceRoot) && ![...known].some((name) => mentionsName(source, name))) {
                     problems.push(
                         `${file}:${String(comment.line)} says code came from "${source.trim()}", which no ported/PORTED.json entry names`,
                     );
                 }
             }
             for (const { name, pattern } of versioned) {
-                if (pattern.test(comment.text) && !Object.hasOwn(mentions[name] ?? {}, file)) {
+                if (pattern.test(asciiLower(comment.text)) && !Object.hasOwn(mentions[name] ?? {}, file)) {
                     problems.push(
                         `${file}:${String(comment.line)} names ${name} at an exact version, which no ported/PORTED.json entry names`,
                     );

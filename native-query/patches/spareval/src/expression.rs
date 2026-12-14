@@ -213,7 +213,23 @@ pub fn build_expression_evaluator<'a, C: ExpressionEvaluatorContext<'a>>(
             let a = build_expression_evaluator(a, context)?;
             let b = build_expression_evaluator(b, context)?;
             Rc::new(move |tuple| {
-                Some(match NumericBinaryOperands::new(a(tuple)?, b(tuple)?)? {
+                let (a, b) = (a(tuple)?, b(tuple)?);
+                // Erden: correctness fix (native-query/patches/README.md). sparopt treats `+` as commutative and may
+                // swap its operands, so `duration + dateTime|date|time` is evaluated as the written-order sum that
+                // XPath defines (op:add-*-to-dateTime/date/time), instead of being an error.
+                #[cfg(feature = "sep-0002")]
+                let (a, b) = match (&a, &b) {
+                    (
+                        ExpressionTerm::DurationLiteral(_)
+                        | ExpressionTerm::YearMonthDurationLiteral(_)
+                        | ExpressionTerm::DayTimeDurationLiteral(_),
+                        ExpressionTerm::DateTimeLiteral(_)
+                        | ExpressionTerm::DateLiteral(_)
+                        | ExpressionTerm::TimeLiteral(_),
+                    ) => (b, a),
+                    _ => (a, b),
+                };
+                Some(match NumericBinaryOperands::new(a, b)? {
                     NumericBinaryOperands::Float(v1, v2) => ExpressionTerm::FloatLiteral(v1 + v2),
                     NumericBinaryOperands::Double(v1, v2) => ExpressionTerm::DoubleLiteral(v1 + v2),
                     NumericBinaryOperands::Integer(v1, v2) => {

@@ -10,17 +10,19 @@ import { test } from 'node:test';
 import {
     NOTICE_SETS,
     cargoLockDigest,
+    manifestDigests,
     keptLicenseProblems,
     lockedComponents,
     noticeSetOf,
 } from '../../native-cli/qualification/generate-notices.mjs';
 import {
-    ALLOWED_CODE_LICENSES,
     portedDigest,
     portedEntriesFor,
     portedNoticeProblems,
     portedProblems,
+    readPorted,
     rustComments,
+    mentionsName,
 } from '../../native-cli/qualification/ported.mjs';
 import { checkedFront } from '../../release/build-cli-archive.mjs';
 import {
@@ -264,24 +266,235 @@ test('Rust comments are read without string, raw string or character literals', 
     ]);
 });
 
+test('an upstream name matches unless a name character touches it, in every comment form, and every earlier match still matches', () => {
+    // The matcher before npm-name boundaries (d5dfc28): word characters only, over the raw comment text.
+    function oldWholeWord(name) {
+        return new RegExp(`(?<![A-Za-z0-9_])${name.replaceAll(/[.*+?^${}()|[\]\\]/gu, '\\$&')}(?![A-Za-z0-9_])`, 'u');
+    }
+    const wrappers = [
+        (body) => `// ${body}`,
+        (body) => `//${body}`,
+        (body) => `/// ${body}`,
+        (body) => `//! ${body}`,
+        (body) => `////${body}`,
+        (body) => `//// ${body}`,
+        (body) => `/* ${body} */`,
+        (body) => `/*${body}*/`,
+        (body) => `/**\n * ${body}\n */`,
+        (body) => `// \`${body}\``,
+        (body) => `// "${body}"`,
+        (body) => `// '${body}'`,
+        (body) => `// (${body})`,
+        (body) => `// as ${body}'s lexer does`,
+    ];
+    const rows = [];
+    for (const name of ['n3', 'yaml', 'rdf-canonize', '@iarna/toml']) {
+        for (const form of [
+            name,
+            `${name}@1.2.3`,
+            `${name}@latest`,
+            `${name}@beta`,
+            `${name}/lib/x.js`,
+            `lib/${name}`,
+        ]) {
+            for (const period of ['', '.']) {
+                for (const wrap of wrappers) {
+                    rows.push({ name, comment: wrap(`${form}${period}`), found: true });
+                }
+            }
+        }
+    }
+    // Other names that contain the name, which the entry must not claim.
+    for (const [name, text] of [
+        ['yaml', 'js-yaml'],
+        ['yaml', 'js-yaml.'],
+        ['yaml', 'yaml-language'],
+        ['yaml', 'pnpm-lock.yaml'],
+        ['toml', '@iarna/toml'],
+        ['toml', '@iarna/toml@2.2.5'],
+        ['toml', 'toml-edit'],
+        ['@iarna/toml', '@iarna/toml-x'],
+        ['n3', 'n3x'],
+        ['n3', 'n3-<n>'],
+        // Unicode look-alikes are not the ASCII letters: fullwidth N, long s for s, dotless i for i.
+        ['n3', '\uff2e3'],
+        ['n3', '\uff4e3'],
+        ['semver', '\u017femver'],
+        ['rdf-canonize', 'rdf-canon\u0131ze'],
+        ['semver', 'node-semver'],
+    ]) {
+        for (const wrap of wrappers) {
+            rows.push({ name, comment: wrap(text), found: false });
+        }
+    }
+    // Capitalized prose, a `.` that always ends a name, and aliases.
+    for (const [name, text] of [
+        ['n3', 'N3.js'],
+        ['n3', "N3.js's"],
+        ['N3.js', 'N3.js'],
+        ['N3.js', "N3.js's"],
+        ['n3', 'n3.js'],
+        ['yaml', 'YAML'],
+        ['yaml', 'yaml.v3'],
+        ['yaml', 'yaml.parse'],
+        ['semver', 'Semver'],
+        ['node-semver', 'node-semver'],
+        ['node-semver', 'Node-Semver'],
+        // Non-ASCII neighbors are boundaries, even ones that fold to ASCII letters under Unicode case folding: the
+        // Kelvin sign, long s, the Turkish dotted and dotless i, and fullwidth letters.
+        ['n3', '\u212an3'],
+        ['n3', 'n3\u017f'],
+        ['n3', '\u0130n3'],
+        ['n3', 'n3\u0131'],
+        ['n3', '\uff2en3'],
+        ['n3', 'n3\uff4e'],
+        ['semver', '\u212aSemver\u017f'],
+    ]) {
+        for (const wrap of wrappers) {
+            rows.push({ name, comment: wrap(text), found: true });
+        }
+    }
+    for (const { name, comment, found } of rows) {
+        const comments = rustComments(comment);
+        assert.equal(comments.length, 1, comment);
+        const matched = mentionsName(comments[0].text, name);
+        assert.equal(matched, found, `${name} in ${JSON.stringify(comment)}`);
+        // Every comment the earlier matcher found is still found, unless the table lists it as another name.
+        if (oldWholeWord(name).test(comment) && !matched) {
+            assert.equal(found, false, `${name} in ${JSON.stringify(comment)} matched before`);
+        }
+    }
+});
+
+test('an upstream name matches exactly where the boundary rule says, for random contexts around every entry name', () => {
+    // The rule as plain character checks, case ignored: no name character (A-Z, a-z, 0-9, `.`, `_`, `-`) right before an
+    // occurrence and none but `.` right after it; an unscoped name right after `@<scope>/` belongs to the scoped package.
+    function nameCharacter(character) {
+        const code = character.charCodeAt(0);
+        return (
+            (code >= 65 && code <= 90) ||
+            (code >= 97 && code <= 122) ||
+            (code >= 48 && code <= 57) ||
+            character === '.' ||
+            character === '_' ||
+            character === '-'
+        );
+    }
+    // ASCII A-Z lowered one UTF-16 unit at a time; nothing else changes, so indexes stay those of `text`.
+    function fold(text) {
+        let folded = '';
+        for (let index = 0; index < text.length; index += 1) {
+            const code = text.charCodeAt(index);
+            folded += code >= 65 && code <= 90 ? String.fromCharCode(code + 32) : text[index];
+        }
+        return folded;
+    }
+    function oracle(text, name) {
+        const lowerText = fold(text);
+        const lowerName = fold(name);
+        for (let start = lowerText.indexOf(lowerName); start !== -1; start = lowerText.indexOf(lowerName, start + 1)) {
+            if (start > 0 && nameCharacter(text[start - 1])) {
+                continue;
+            }
+            if (!name.startsWith('@') && start > 0 && text[start - 1] === '/') {
+                let scope = start - 2;
+                while (scope >= 0 && nameCharacter(text[scope])) {
+                    scope -= 1;
+                }
+                if (scope < start - 2 && scope >= 0 && text[scope] === '@') {
+                    continue;
+                }
+            }
+            const end = start + name.length;
+            if (end < text.length && nameCharacter(text[end]) && text[end] !== '.') {
+                continue;
+            }
+            return true;
+        }
+        return false;
+    }
+    // A seeded generator (mulberry32), so a failure reproduces.
+    let seed = 0x5eed;
+    function random() {
+        seed = (seed + 0x6d2b79f5) | 0;
+        let value = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+        value = (value + Math.imul(value ^ (value >>> 7), 61 | value)) ^ value;
+        return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+    }
+    const printable = Array.from({ length: 95 }, (_, index) => String.fromCharCode(32 + index));
+    const unicode = [
+        'é',
+        'ß',
+        'λ',
+        '\u212a',
+        '\u017f',
+        '\u0131',
+        '\u0130',
+        '\uff2e',
+        '\uff4e',
+        '\uff13',
+        '—',
+        '“',
+        '”',
+        ' ',
+        '​',
+        '中',
+        '🦀',
+        '\n',
+        '\t',
+    ];
+    // Characters near the boundary, drawn more often so `@scope/`, dots and touching name characters come up.
+    const pointed = ['@', '/', '.', '-', '_', 'a', 'Z', '0', ' ', '`', '*', '!'];
+    function context(length, names) {
+        let text = '';
+        for (let index = 0; index < length; index += 1) {
+            const draw = random();
+            if (draw < 0.05) {
+                text += names[Math.floor(random() * names.length)];
+            } else if (draw < 0.45) {
+                text += pointed[Math.floor(random() * pointed.length)];
+            } else if (draw < 0.9) {
+                text += printable[Math.floor(random() * printable.length)];
+            } else {
+                text += unicode[Math.floor(random() * unicode.length)];
+            }
+        }
+        return text;
+    }
+    const entries = Object.entries(readPorted(root).entries);
+    const names = [
+        ...new Set([
+            ...entries.flatMap(([key, entry]) => [key.slice(0, key.lastIndexOf('@')), ...(entry.aliases ?? [])]),
+            'yaml',
+            'toml',
+            '@iarna/toml',
+        ]),
+    ];
+    assert.ok(
+        ['n3', 'N3.js', 'rdf-canonize', 'semver', 'node-semver'].every((name) => names.includes(name)),
+        names.join(),
+    );
+    // The name as written in prose: each letter upper- or lowercase at random.
+    function cased(name) {
+        return [...name]
+            .map((character) => (random() < 0.5 ? character.toUpperCase() : character.toLowerCase()))
+            .join('');
+    }
+    const seen = { found: 0, missed: 0 };
+    for (const name of names) {
+        for (let round = 0; round < 5000; round += 1) {
+            const text = `${context(Math.floor(random() * 6), names)}${cased(name)}${context(Math.floor(random() * 6), names)}`;
+            const expected = oracle(text, name);
+            seen[expected ? 'found' : 'missed'] += 1;
+            assert.equal(mentionsName(text, name), expected, `${name} in ${JSON.stringify(text)}`);
+        }
+    }
+    // Both outcomes come up often, so the comparison covers each side of the rule.
+    assert.ok(seen.found > 1000 && seen.missed > 1000, JSON.stringify(seen));
+});
+
 test('every Rust file with third-party code is in PORTED.json, with its license kept, pinned and allowed', (context) => {
     assert.deepEqual(portedProblems(root), []);
-    assert.deepEqual([...ALLOWED_CODE_LICENSES].sort(), [
-        '0BSD',
-        'Apache-2.0',
-        'BSD-2-Clause',
-        'BSD-3-Clause',
-        'BSL-1.0',
-        'CC0-1.0',
-        'CDLA-Permissive-2.0',
-        'ISC',
-        'MIT',
-        'MIT-0',
-        'Unicode-3.0',
-        'Unlicense',
-        'Zlib',
-    ]);
-
     const copy = mkdtempSync(join(tmpdir(), 'erden-ported-'));
     context.after(() => rmSync(copy, { recursive: true, force: true }));
     const portedJson = join(copy, 'native-cli', 'qualification', 'ported', 'PORTED.json');
@@ -301,6 +514,10 @@ test('every Rust file with third-party code is in PORTED.json, with its license 
             { recursive: true },
         );
         cpSync(join(root, 'pnpm-lock.yaml'), join(copy, 'pnpm-lock.yaml'));
+        cpSync(
+            join(root, 'native-cli', 'qualification', 'license-policy.json'),
+            join(copy, 'native-cli', 'qualification', 'license-policy.json'),
+        );
         return JSON.parse(readFileSync(portedJson, 'utf8'));
     }
     function edit(change) {
@@ -309,83 +526,217 @@ test('every Rust file with third-party code is in PORTED.json, with its license 
         writeFileSync(portedJson, `${JSON.stringify(ported, null, 4)}\n`);
     }
     fresh();
-    assert.deepEqual(portedProblems(copy), []);
+    assert.deepEqual(portedProblems(copy, { sourceRoot: root }), []);
 
     // An unlisted file that names a listed upstream in a comment, but not in a string.
     writeFileSync(
         join(copy, 'native-gate', 'src', 'extra.rs'),
         '// Follows n3\'s lexer.\nconst A: &str = "rdf-canonize";\n',
     );
-    assert.deepEqual(portedProblems(copy), [
+    assert.deepEqual(portedProblems(copy, { sourceRoot: root }), [
         'native-gate/src/extra.rs:1 names n3, but n3@2.1.1 does not list native-gate/src/extra.rs',
     ]);
+    for (const comment of [
+        '// Follows n3@2.1.1.',
+        '//n3 lexer behavior.',
+        '/*n3/src/N3Lexer.js*/',
+        '/// `n3`.',
+        '////n3 lexer',
+        '// Uses n3@latest.',
+        "// Follows N3.js's lexer.",
+        '// As N3 reads it.',
+    ]) {
+        writeFileSync(join(copy, 'native-gate', 'src', 'extra.rs'), `${comment}\n`);
+        assert.deepEqual(
+            portedProblems(copy, { sourceRoot: root }),
+            ['native-gate/src/extra.rs:1 names n3, but n3@2.1.1 does not list native-gate/src/extra.rs'],
+            comment,
+        );
+    }
+    // An alias counts like the package name: node-semver names semver@7.8.5, though `semver` alone does not match it.
+    writeFileSync(join(copy, 'native-gate', 'src', 'extra.rs'), "// Follows node-semver's compare.\n");
+    assert.deepEqual(portedProblems(copy, { sourceRoot: root }), [
+        'native-gate/src/extra.rs:1 names node-semver, but semver@7.8.5 does not list native-gate/src/extra.rs',
+    ]);
 
-    // Port wording for a source no entry names; Erden's own sources and denials pass.
+    // Port wording for a source no entry names. Only an `@erden/` package or a path that exists in this repository is
+    // Erden's own: a third-party module path (js-yaml/lib/loader.js) or a missing Erden-looking path is not. Denials
+    // pass.
     fresh();
     writeFileSync(
         join(copy, 'native-gate', 'src', 'extra.rs'),
         [
-            "//! Ported from serde_yml's loader.",
-            '//! Ported from packages/project/src/check.ts, not ported from V8.',
-            '//! A port of `@erden/package-format`.',
+            "//! Ported from js-yaml's loader.",
+            '//! Ported from js-yaml/lib/loader.js.',
+            '//! Translated from `lib/loader.js` of the js-yaml package.',
+            '//! Ported from packages/project/src/no-such-file.ts.',
+            '//! Ported from packages/project/src/project-dependency-state/operation.ts, not ported from V8.',
+            '//! A port of `@erden/package-format` (packages/package-format).',
+            '//! Ported from `packages/package-format/src/ignore.ts`: the rules.',
         ].join('\n'),
     );
-    assert.deepEqual(portedProblems(copy), [
-        `native-gate/src/extra.rs:1 says code came from "serde_yml's loader.", which no ported/PORTED.json entry names`,
+    assert.deepEqual(portedProblems(copy, { sourceRoot: root }), [
+        `native-gate/src/extra.rs:1 says code came from "js-yaml's loader.", which no ported/PORTED.json entry names`,
+        'native-gate/src/extra.rs:2 says code came from "js-yaml/lib/loader.js.", which no ported/PORTED.json entry names',
+        'native-gate/src/extra.rs:3 says code came from "`lib/loader.js` of the js-yaml package.", which no ported/PORTED.json entry names',
+        'native-gate/src/extra.rs:4 says code came from "packages/project/src/no-such-file.ts.", which no ported/PORTED.json entry names',
     ]);
 
     // A third-party npm package at an exact version, unless `mentions` explains the file.
     fresh();
     writeFileSync(join(copy, 'native-gate', 'src', 'extra.rs'), '// As typescript 7.0.2 reads it.\n');
-    assert.deepEqual(portedProblems(copy), [
+    assert.deepEqual(portedProblems(copy, { sourceRoot: root }), [
         'native-gate/src/extra.rs:1 names typescript at an exact version, which no ported/PORTED.json entry names',
     ]);
     edit((ported) => {
         ported.mentions.typescript = { 'native-gate/src/extra.rs': 'a test' };
     });
     writeFileSync(join(copy, 'native-gate', 'src', 'extra.rs'), '// As typescript 7.0.2 reads it.\n');
-    assert.deepEqual(portedProblems(copy), []);
+    assert.deepEqual(portedProblems(copy, { sourceRoot: root }), []);
+
+    // A scoped npm entry keeps its texts one level down, in ported/@scope/name@version/; an unlisted directory there
+    // is still found.
+    edit((ported) => {
+        ported.entries['@example/parser@1.0.0'] = {
+            ...structuredClone(ported.entries['semver@7.8.5']),
+            project: '@example/parser',
+            aliases: [],
+            files: ['native-gate/src/extra.rs'],
+            references: {},
+        };
+    });
+    const scoped = join(copy, 'native-cli', 'qualification', 'ported', '@example');
+    cpSync(join(copy, 'native-cli', 'qualification', 'ported', 'semver@7.8.5'), join(scoped, 'parser@1.0.0'), {
+        recursive: true,
+    });
+    writeFileSync(join(copy, 'native-gate', 'src', 'extra.rs'), '//! A port of @example/parser.\n');
+    assert.deepEqual(portedProblems(copy, { sourceRoot: root }), []);
+    cpSync(join(scoped, 'parser@1.0.0'), join(scoped, 'other@1.0.0'), { recursive: true });
+    assert.deepEqual(portedProblems(copy, { sourceRoot: root }), [
+        'ported/@example/other@1.0.0 is not an entry of ported/PORTED.json',
+    ]);
+
+    // Aliases, when given, are names.
+    edit((ported) => {
+        ported.entries['n3@2.1.1'].aliases = ['N3.js', ' '];
+    });
+    assert.deepEqual(portedProblems(copy, { sourceRoot: root }), ['n3@2.1.1: aliases is not a list of names']);
 
     // A listed file that is gone.
     fresh();
     rmSync(join(copy, 'native-package-format', 'src', 'semver.rs'));
-    assert.deepEqual(portedProblems(copy), ['semver@7.8.5: native-package-format/src/semver.rs is missing']);
-
-    // A license text that is altered, missing or not listed, a scoped package's included.
-    fresh();
-    writeFileSync(join(copy, 'native-cli', 'qualification', 'ported', '@iarna', 'toml@2.2.5', 'LICENSE'), 'changed\n');
-    mkdirSync(join(copy, 'native-cli', 'qualification', 'ported', '@iarna', 'toml@2.2.4'));
-    assert.deepEqual(portedProblems(copy), [
-        'ported/@iarna/toml@2.2.4 is not an entry of ported/PORTED.json',
-        '@iarna/toml@2.2.5: ported/@iarna/toml@2.2.5/LICENSE does not have its recorded SHA-256',
+    assert.deepEqual(portedProblems(copy, { sourceRoot: root }), [
+        'semver@7.8.5: native-package-format/src/semver.rs is missing',
     ]);
+
+    // A license text that is altered, missing or not listed.
     fresh();
     writeFileSync(join(copy, 'native-cli', 'qualification', 'ported', 'n3@2.1.1', 'LICENSE.md'), 'changed\n');
-    assert.deepEqual(portedProblems(copy), ['n3@2.1.1: ported/n3@2.1.1/LICENSE.md does not have its recorded SHA-256']);
+    assert.deepEqual(portedProblems(copy, { sourceRoot: root }), [
+        'n3@2.1.1: ported/n3@2.1.1/LICENSE.md does not have its recorded SHA-256',
+    ]);
     fresh();
     rmSync(join(copy, 'native-cli', 'qualification', 'ported', 'rdf-canonize@5.0.0', 'LICENSE'));
     writeFileSync(join(copy, 'native-cli', 'qualification', 'ported', 'rdf-canonize@5.0.0', 'COPYING'), 'x\n');
-    assert.deepEqual(portedProblems(copy), [
+    assert.deepEqual(portedProblems(copy, { sourceRoot: root }), [
         'rdf-canonize@5.0.0: ported/rdf-canonize@5.0.0/LICENSE is missing',
         'rdf-canonize@5.0.0: ported/rdf-canonize@5.0.0/COPYING is not listed',
     ]);
 
-    // A license off the allowed code list, and an entry not pinned to a commit.
+    // Licenses ported code may not take, and an entry not pinned to a commit. Ported code is incorporated, so only a
+    // permissive license may be selected; a banned license is refused in any position, an unselected alternative
+    // included; an unknown identifier, a LicenseRef and a WITH exception are refused; weak copyleft is allowed only as
+    // an alternative that is not selected.
+    for (const license of [
+        'GPL-3.0-only',
+        'SSPL-1.0',
+        'CC-BY-4.0',
+        'LGPL-2.1-or-later',
+        'LicenseRef-Mine',
+        'MIT OR GPL-3.0-only',
+        'MIT OR EPL-2.0',
+        'MIT OR BUSL-1.1',
+        'MIT OR CC-BY-NC-4.0',
+        'MIT OR LicenseRef-Mine',
+        'MulanPSL-2.0 OR MIT',
+        'Apache-2.0 WITH LLVM-exception',
+        'MIT AND MPL-2.0',
+        'MIT OR MPL-999.0',
+        'MIT OR LGPL-made-up',
+        'MIT OR CDDL-not-a-license',
+        'MIT OR CC-BY-SA-999.0',
+    ]) {
+        edit((ported) => {
+            ported.entries['n3@2.1.1'].license = license;
+        });
+        const problems = portedProblems(copy, { sourceRoot: root });
+        assert.equal(problems.length, 1, `${license}: ${problems.join('; ')}`);
+        assert.ok(problems[0].startsWith(`n3@2.1.1: the license policy refuses ${license} (`), problems[0]);
+    }
+    for (const license of [
+        'MIT',
+        'BSD-3-Clause',
+        'ISC',
+        'MIT OR LGPL-2.1-or-later',
+        'MIT OR MPL-2.0',
+        'MIT OR CC-BY-4.0',
+        'MIT OR CC-BY-SA-4.0',
+        'Unlicense',
+        'BSL-1.0',
+    ]) {
+        edit((ported) => {
+            ported.entries['n3@2.1.1'].license = license;
+        });
+        assert.deepEqual(portedProblems(copy, { sourceRoot: root }), [], license);
+    }
+    // Ported code is incorporated, so only a permissive license may be selected for it, even where the crates' policy
+    // admits more: a copyleft license the policy allowed for crates (as a copyleft exception would) stays refused.
+    const policyPath = join(copy, 'native-cli', 'qualification', 'license-policy.json');
+    const policy = JSON.parse(readFileSync(policyPath, 'utf8'));
+    for (const license of ['MPL-2.0', 'LGPL-2.1-or-later', 'CC-BY-4.0']) {
+        edit((ported) => {
+            ported.entries['n3@2.1.1'].license = license;
+        });
+        writeFileSync(
+            policyPath,
+            `${JSON.stringify(
+                {
+                    ...policy,
+                    allowedIdentifiers: [...policy.allowedIdentifiers, license],
+                    alternativeOnlyIdentifiers: policy.alternativeOnlyIdentifiers.filter((id) => id !== license),
+                    selections: { ...policy.selections, [license]: [license] },
+                },
+                null,
+                4,
+            )}\n`,
+        );
+        const problems = portedProblems(copy, { sourceRoot: root });
+        assert.equal(problems.length, 1, `${license}: ${problems.join('; ')}`);
+        assert.ok(problems[0].startsWith(`n3@2.1.1: the license policy refuses ${license} (`), problems[0]);
+        assert.match(problems[0], /ported code takes only a permissive license|not a classified license/u);
+    }
     edit((ported) => {
-        ported.entries['n3@2.1.1'].license = 'GPL-3.0-only';
         ported.entries['semver@7.8.5'].commit = 'v7.8.5';
     });
-    assert.deepEqual(portedProblems(copy), [
-        'n3@2.1.1: GPL-3.0-only is not on the allowed code license list',
+    assert.deepEqual(portedProblems(copy, { sourceRoot: root }), [
         'semver@7.8.5: no full upstream commit',
         "semver@7.8.5: the URL of LICENSE is not at the entry's commit",
+    ]);
+
+    // Ported code outside the native-* crates, whose notices no front carries.
+    edit((ported) => {
+        ported.entries['rdf-canonize@5.0.0'].files.push('turtle.rs');
+    });
+    cpSync(join(root, 'native-gate', 'src', 'turtle.rs'), join(copy, 'turtle.rs'));
+    assert.deepEqual(portedProblems(copy, { sourceRoot: root }), [
+        'rdf-canonize@5.0.0: turtle.rs is outside the native-* crates, whose notices the fronts carry',
     ]);
 
     // An entry that no longer lists a file with its code.
     edit((ported) => {
         ported.entries['rdf-canonize@5.0.0'].files = [];
     });
-    assert.deepEqual(portedProblems(copy), [
+    assert.deepEqual(portedProblems(copy, { sourceRoot: root }), [
         'rdf-canonize@5.0.0: no files',
         'native-gate/src/turtle.rs:4 names rdf-canonize, but rdf-canonize@5.0.0 does not list native-gate/src/turtle.rs',
     ]);
@@ -399,37 +750,83 @@ test('each front notice set carries every ported entry of the crates it links, a
         portedDigest(root),
         'ported/PORTED.json changed: run node native-cli/qualification/generate-notices.mjs',
     );
-    // Both fronts link the store and the package format; the gate front also links the native gate, native query and
-    // the engines.
-    const linked = {
-        gate: [
-            'erden-front',
-            'erden-gate',
-            'erden-package-format',
-            'erden-query',
-            'erden-reasoner',
-            'erden-shacl',
-            'erden-store',
-        ],
-        launcher: ['erden-front', 'erden-package-format', 'erden-store'],
-    };
-    assert.deepEqual(Object.keys(index.ported).sort(), Object.keys(linked).sort());
-    for (const [set, crates] of Object.entries(linked)) {
-        const entries = portedEntriesFor(crates, root);
-        const keys = entries.map(({ key }) => key);
+    // Erden's own crates each set links, as generate-notices.mjs read them from `cargo metadata --filter-platform`. Any
+    // change to an own crate's Cargo.toml (a new path dependency, a target cfg) or to Cargo.lock needs a regeneration,
+    // which reads them again, so a crate newly linked into a front cannot go without its PORTED.json notices.
+    assert.deepEqual(
+        index.cargoManifests,
+        manifestDigests(Object.keys(index.cargoManifests), root),
+        'A Cargo.toml of an own crate changed: run node native-cli/qualification/generate-notices.mjs',
+    );
+    assert.ok(Object.hasOwn(index.cargoManifests, 'native-cli/Cargo.toml'));
+    assert.deepEqual(Object.keys(index.ported).sort(), Object.keys(index.linkedCrates).sort());
+    for (const [set, crates] of Object.entries(index.linkedCrates)) {
+        const entries = portedEntriesFor(Object.keys(crates), root);
         assert.deepEqual(
             index.ported[set],
             Object.fromEntries(entries.map(({ key, entry }) => [key, entry.license])),
             set,
         );
-        assert.deepEqual(portedNoticeProblems(join(qualification, set), keys, root), [], set);
+        assert.deepEqual(
+            portedNoticeProblems(
+                join(qualification, set),
+                entries.map(({ key }) => key),
+                root,
+            ),
+            [],
+            set,
+        );
+    }
+
+    // Every release archive with a front (bin/erden) carries its set's notices (release/build-cli-archive.mjs copies
+    // the set to THIRD-PARTY-NOTICES/erden-front/; the npm platform packages are the archives). Only linux-x64's front
+    // links the native gate (native-cli/Cargo.toml: linux, x86_64, glibc), so only it carries n3 and rdf-canonize.
+    const shipsGate = Object.keys(RELEASE_PLATFORMS)
+        .filter((platform) => shipsFront(platform))
+        .filter((platform) => Object.hasOwn(index.linkedCrates[noticeSetOf(frontTargetOf(platform))], 'erden-gate'));
+    assert.deepEqual(shipsGate, ['linux-x64']);
+    // The gate set links erden-query (native query) beside erden-gate, so n3's entry reaches it through both crates'
+    // ports.
+    const gateSet = noticeSetOf(frontTargetOf('linux-x64'));
+    assert.ok(Object.hasOwn(index.linkedCrates[gateSet], 'erden-query'), gateSet);
+    const n3 = portedEntriesFor(Object.keys(index.linkedCrates[gateSet]), root).find(({ key }) => key === 'n3@2.1.1');
+    assert.ok(
+        n3.files.some((file) => file.startsWith('native-gate/')),
+        JSON.stringify(n3.files),
+    );
+    assert.ok(
+        n3.files.some((file) => file.startsWith('native-query/')),
+        JSON.stringify(n3.files),
+    );
+    for (const platform of Object.keys(RELEASE_PLATFORMS).filter((name) => shipsFront(name))) {
+        const set = noticeSetOf(frontTargetOf(platform));
+        const keys = portedEntriesFor(Object.keys(index.linkedCrates[set]), root).map(({ key }) => key);
+        assert.deepEqual(portedNoticeProblems(join(qualification, set), keys, root), [], platform);
     }
     assert.equal(index.ported.gate['n3@2.1.1'], 'MIT');
     assert.equal(index.ported.gate['rdf-canonize@5.0.0'], 'BSD-3-Clause');
+    // Both fronts link erden-store and erden-package-format, so both carry the code they port.
     for (const set of ['gate', 'launcher']) {
+        for (const crate of ['erden-package-format', 'erden-store']) {
+            assert.ok(Object.hasOwn(index.linkedCrates[set], crate), `${set} ${crate}`);
+        }
+        assert.equal(index.ported[set]['semver@7.8.5'], 'ISC', set);
         assert.equal(index.ported[set]['@iarna/toml@2.2.5'], 'ISC', set);
         assert.equal(index.ported[set]['jsonc-parser@3.3.1'], 'MIT', set);
         assert.equal(index.ported[set]['yaml@2.9.1'], 'ISC', set);
+    }
+
+    // Were a front to link another crate with ported code (the launcher the native gate), its committed notices would
+    // lack those entries, and this test fails.
+    for (const [set, crate, missing] of [['launcher', 'erden-gate', ['n3@2.1.1', 'rdf-canonize@5.0.0']]]) {
+        const keys = portedEntriesFor([...Object.keys(index.linkedCrates[set]), crate], root).map(({ key }) => key);
+        assert.deepEqual(
+            portedNoticeProblems(join(qualification, set), keys, root).filter((problem) =>
+                problem.startsWith('THIRD-PARTY-NOTICES.md has no notice'),
+            ),
+            missing.map((key) => `THIRD-PARTY-NOTICES.md has no notice of ported ${key}`),
+            `${set} + ${crate}`,
+        );
     }
 
     const copy = mkdtempSync(join(tmpdir(), 'erden-ported-notices-'));
@@ -616,11 +1013,11 @@ test('no Cargo configuration reaches a front build for any release target', () =
     }
 });
 
-// The crates native-query vendors (license-policy.json `vendored`): the Oxigraph license texts their READMEs link to
-// ship beside them with the source, as native-query/vendor/PROVENANCE.json records them, and the gate front's notices
-// and SBOM carry each as the published crate it was copied from, marked as a modified copy.
-test('vendored crates keep their license texts and reach the gate front notices', () => {
-    const vendor = join(root, 'native-query', 'vendor');
+// The crates native-query keeps patched (license-policy.json `vendored`, native-query/patches): the Oxigraph license
+// texts their READMEs link to ship beside them with the source, as native-query/patches/PROVENANCE.json records them,
+// and the gate front's notices and SBOM carry each as the published crate it was copied from, marked as a modified copy.
+test('patched crates keep their license texts and reach the gate front notices', () => {
+    const vendor = join(root, 'native-query', 'patches');
     const provenance = JSON.parse(readFileSync(join(vendor, 'PROVENANCE.json'), 'utf8'));
     for (const [name, file] of Object.entries(provenance.files)) {
         assert.equal(sha256(readFileSync(join(vendor, name))), `sha256:${file.sha256}`, name);

@@ -11,30 +11,33 @@
 // - `launcher` (every other target): the front that answers version and help and runs the Node.js CLI otherwise.
 // Each lists the crates linked into the executable, and then the build-time crates (build scripts, procedural macros
 // and what only they use), which are in the SBOM and the notices but not in the executable. Erden's own crates
-// (erden-front, erden-gate, erden-package-format, erden-reasoner, erden-shacl, erden-store) are covered by the
-// archive's LICENSE and NOTICE.
+// (erden-front, erden-gate, erden-package-format, erden-query, erden-reasoner, erden-shacl, erden-store) are covered by
+// the archive's LICENSE and NOTICE.
 //
 // Third-party code ported into Erden's crates (ported/PORTED.json, checked by ported.mjs) is in the notices of every
 // set whose executable links a crate holding it: a "Ported code" section of THIRD-PARTY-NOTICES.md, each upstream's
 // license text in licenses/ beside the crates' ones, and a component of the SBOM.
 //
-// front-notices.json records the native-cli/Cargo.lock and ported/PORTED.json digests the outputs are of;
-// scripts/test/front.test.mjs fails when either changes without a regeneration.
+// front-notices.json records the native-cli/Cargo.lock and ported/PORTED.json digests the outputs are of, the
+// Cargo.toml digest of each of Erden's own crates in the graph (a target `cfg` can change what links without changing
+// the lock), and Erden's own crates each set links; scripts/test/front.test.mjs fails when any of them changes without
+// a regeneration, and when a set's notices lack a PORTED.json entry of a crate it links.
 //
 // Usage: node native-cli/qualification/generate-notices.mjs [--offline]
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { selectLicenses } from '../../reasoner/qualification/license-policy.mjs';
 import { FRONT_TARGETS } from '../../release/build-front.mjs';
 
-import { portedDigest, portedEntriesFor, portedProblems } from './ported.mjs';
+import { portedDigest, portedEntriesFor, portedLicenseSelection, portedProblems } from './ported.mjs';
 
 const qualification = import.meta.dirname;
 const crate = resolve(qualification, '..');
+const repository = resolve(crate, '..');
 const policy = JSON.parse(readFileSync(join(qualification, 'license-policy.json'), 'utf8'));
 /** Erden's own crates: the archive's LICENSE and NOTICE cover them. */
 const OWN_CRATES = Object.freeze([
@@ -58,6 +61,13 @@ function hash(bytes) {
 /** The notice set of a front target. */
 export function noticeSetOf(target) {
     return NOTICE_SETS[target] ?? DEFAULT_NOTICE_SET;
+}
+
+/** The SHA-256 of each Cargo.toml (paths relative to the repository, sorted), as front-notices.json records them. */
+export function manifestDigests(paths, root = repository) {
+    return Object.fromEntries(
+        [...paths].sort().map((path) => [path, `sha256:${hash(readFileSync(join(root, path)))}`]),
+    );
 }
 
 /** The SHA-256 of native-cli/Cargo.lock, as front-notices.json records it. */
@@ -213,8 +223,8 @@ function inventory(target, offline) {
     const own = [...linked]
         .map((id) => packages.get(id))
         .filter((item) => item.source === null && OWN_CRATES.includes(item.name))
-        .map((item) => item.name)
-        .sort();
+        .map((item) => [item.name, item.version])
+        .sort(([left], [right]) => (left < right ? -1 : 1));
     const crates = [...all]
         .map((id) => packages.get(id))
         .filter((item) => !(item.source === null && OWN_CRATES.includes(item.name)))
@@ -237,7 +247,13 @@ function inventory(target, offline) {
         .sort((left, right) =>
             `${left.item.name}@${left.item.version}` < `${right.item.name}@${right.item.version}` ? -1 : 1,
         );
-    return { crates, own };
+    // The manifests of Erden's own crates in the graph, linked or not: a change to one (a dependency, a target `cfg`)
+    // can change what a target links without changing Cargo.lock.
+    const manifests = [...all]
+        .map((id) => packages.get(id))
+        .filter((item) => item.source === null)
+        .map((item) => relative(repository, item.manifest_path).split('\\').join('/'));
+    return { crates, own, manifests };
 }
 
 /** The record of one PORTED.json entry ported into a linked crate: its license texts, checked for complete terms. */
@@ -247,9 +263,11 @@ function portedRecord({ key, entry, files }) {
         const bytes = readFileSync(path);
         return { originalName: name, path, bytes, sha256: hash(bytes), text: bytes.toString('utf8') };
     });
-    const markers = policy.completeTextMarkers[entry.license];
-    if (!Array.isArray(markers) || !texts.some((file) => markers.every((marker) => file.text.includes(marker)))) {
-        throw new Error(`The complete ${entry.license} terms of ported ${key} were not found`);
+    for (const identifier of portedLicenseSelection(key, entry)) {
+        const markers = policy.completeTextMarkers[identifier];
+        if (!Array.isArray(markers) || !texts.some((file) => markers.every((marker) => file.text.includes(marker)))) {
+            throw new Error(`The complete ${identifier} terms of ported ${key} were not found`);
+        }
     }
     return {
         key,
@@ -420,19 +438,23 @@ function main() {
         throw new Error(`ported/PORTED.json does not match the tree:\n${portedFailures.join('\n')}`);
     }
     const sets = new Map();
+    const ownManifests = new Set();
     for (const target of FRONT_TARGETS) {
-        const { crates, own } = inventory(target, values.offline);
+        const { crates, own, manifests } = inventory(target, values.offline);
+        for (const manifest of manifests) {
+            ownManifests.add(manifest);
+        }
         const entries = crates.map(record);
-        const ported = portedEntriesFor(own).map(portedRecord);
+        const ported = portedEntriesFor(own.map(([name]) => name)).map(portedRecord);
         const set = noticeSetOf(target);
         const existing = sets.get(set);
-        const comparable = JSON.stringify([entries, ported]);
+        const comparable = JSON.stringify([entries, ported, own]);
         if (existing !== undefined && existing.comparable !== comparable) {
             throw new Error(
                 `${target}'s crates are not those of the other ${set} targets; give it a notice set of its own`,
             );
         }
-        sets.set(set, { entries, ported, comparable, targets: [...(existing?.targets ?? []), target] });
+        sets.set(set, { entries, ported, own, comparable, targets: [...(existing?.targets ?? []), target] });
     }
     const lock = cargoLockDigest();
     for (const [set, { entries, ported, targets }] of sets) {
@@ -442,6 +464,10 @@ function main() {
         schemaVersion: 1,
         cargoLockSha256: lock,
         portedSha256: portedDigest(),
+        // Erden's own crates each set's executable links, with their versions (which PORTED.json entries it must carry), and the SHA-256 of
+        // every own crate manifest they were read from.
+        linkedCrates: Object.fromEntries([...sets].map(([set, { own }]) => [set, Object.fromEntries(own)])),
+        cargoManifests: manifestDigests([...ownManifests]),
         // Each set's ported entries, with their licenses (an object, which the formatter keeps one entry a line).
         ported: Object.fromEntries(
             [...sets].map(([set, { ported }]) => [

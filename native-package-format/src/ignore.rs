@@ -1,6 +1,6 @@
 //! `ignore.ts`: the package ignore policy (`.erdenignore` over `.gitignore`, one file) and git's per-file rules.
-//! A port of Erden's own TypeScript, which implements the rules from git's documentation (gitignore(5)): no code from
-//! git is in either.
+//! A port of packages/package-format/src/ignore.ts, Erden's own TypeScript, which implements the rules from git's
+//! documentation (gitignore(5)): no code from git is in either.
 //!
 //! The TypeScript builds JavaScript regular expressions with the `u` flag. Here every literal code point is written
 //! as `\x{…}`, JavaScript's `.` keeps its meaning (no line terminators), and bracket expressions are parsed as
