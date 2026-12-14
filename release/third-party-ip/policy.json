@@ -262,8 +262,307 @@
         "needsCopyright": ["BSD-2-Clause", "BSD-3-Clause", "ISC", "MIT", "Zlib", "Unicode-3.0"]
     },
     "reviewedHolders": {
-        "description": "Copyright holders a component's copyright lines may name besides its own authors (Cargo.toml authors; package.json author, contributors and maintainers), each exact: a copyright line of any other holder is text no template explains (release/third-party-ip/texts.mjs groundedHolders), refused unless a reviewed text. Each entry gives the holder, where its lines are, and the date it was reviewed.",
-        "entries": []
+        "description": "Copyright holders a component's copyright lines may name besides its own authors (Cargo.toml authors; package.json author, contributors and maintainers), each exact: a copyright line of any other holder is text no template explains (release/third-party-ip/texts.mjs groundedHolders), refused unless a reviewed text. Each entry gives the holder, where its lines are, and the date it was reviewed. Each entry is a person's or organization's name with no condition or restriction in it, as copyrightHolder reads it (without years, a final e-mail address or period).",
+        "entries": [
+            {
+                "holder": "Amanieu d'Antras",
+                "locations": ["hashbrown@0.17.1 LICENSE-MIT", "hashbrown@0.17.2 LICENSE-MIT"],
+                "reviewed": "2026-12-14"
+            },
+            {
+                "holder": "Arm Limited",
+                "locations": ["libm@0.2.16 LICENSE.txt"],
+                "reviewed": "2026-12-14"
+            },
+            {
+                "holder": "Artyom Pavlov",
+                "locations": [
+                    "aes@0.9.3 LICENSE-MIT",
+                    "aes@0.9.4 LICENSE-MIT",
+                    "ctr@0.10.1 LICENSE-MIT",
+                    "digest@0.10.7 LICENSE-MIT",
+                    "digest@0.11.3 LICENSE-MIT",
+                    "inout@0.2.2 LICENSE-MIT",
+                    "inout@0.2.6 LICENSE-MIT",
+                    "md-5@0.10.6 LICENSE-MIT",
+                    "sha1@0.10.7 LICENSE-MIT",
+                    "sha2@0.10.9 LICENSE-MIT",
+                    "sha2@0.11.0 LICENSE-MIT"
+                ],
+                "reviewed": "2026-12-14"
+            },
+            {
+                "holder": "Blackcat Informatics Inc",
+                "locations": [
+                    "purrdf-cdt@3.0.1 licenses/NOTICE.txt",
+                    "purrdf-core@3.0.1 licenses/NOTICE.txt",
+                    "purrdf-datalog@3.0.1 licenses/NOTICE.txt",
+                    "purrdf-deflate@3.0.1 licenses/NOTICE.txt",
+                    "purrdf-ed25519@3.0.1 licenses/NOTICE.txt",
+                    "purrdf-events@3.0.1 licenses/NOTICE.txt",
+                    "purrdf-gts@3.0.1 licenses/NOTICE.txt",
+                    "purrdf-hash@3.0.1 licenses/NOTICE.txt",
+                    "purrdf-iri@3.0.1 licenses/NOTICE.txt",
+                    "purrdf-lex@3.0.1 licenses/NOTICE.txt",
+                    "purrdf-rdf@3.0.1 licenses/NOTICE.txt",
+                    "purrdf-shapes@3.0.1 licenses/NOTICE.txt",
+                    "purrdf-slice@3.0.1 licenses/NOTICE.txt",
+                    "purrdf-sparql-algebra@3.0.1 licenses/NOTICE.txt",
+                    "purrdf-sparql-eval@3.0.1 licenses/NOTICE.txt",
+                    "purrdf-sparql-results@3.0.1 licenses/NOTICE.txt",
+                    "purrdf-stack@3.0.1 licenses/NOTICE.txt",
+                    "purrdf-xsd@3.0.1 licenses/NOTICE.txt"
+                ],
+                "reviewed": "2026-12-14"
+            },
+            {
+                "holder": "Blackcat Informatics® Inc",
+                "locations": [
+                    "purrdf-cdt@3.0.1 licenses/LICENSE-MIT",
+                    "purrdf-core@0.12.0 LICENSE-MIT",
+                    "purrdf-core@3.0.1 licenses/LICENSE-MIT",
+                    "purrdf-datalog@0.12.0 LICENSE-MIT",
+                    "purrdf-datalog@3.0.1 licenses/LICENSE-MIT",
+                    "purrdf-deflate@3.0.1 licenses/LICENSE-MIT",
+                    "purrdf-ed25519@3.0.1 licenses/LICENSE-MIT",
+                    "purrdf-entail@0.12.0 LICENSE-MIT",
+                    "purrdf-events@0.12.0 LICENSE-MIT",
+                    "purrdf-events@3.0.1 licenses/LICENSE-MIT",
+                    "purrdf-gts@3.0.1 licenses/LICENSE-MIT",
+                    "purrdf-hash@3.0.1 licenses/LICENSE-MIT",
+                    "purrdf-iri@0.12.0 LICENSE-MIT",
+                    "purrdf-iri@3.0.1 licenses/LICENSE-MIT",
+                    "purrdf-lex@3.0.1 licenses/LICENSE-MIT",
+                    "purrdf-rdf@3.0.1 licenses/LICENSE-MIT",
+                    "purrdf-shapes@3.0.1 licenses/LICENSE-MIT",
+                    "purrdf-slice@3.0.1 licenses/LICENSE-MIT",
+                    "purrdf-sparql-algebra@3.0.1 licenses/LICENSE-MIT",
+                    "purrdf-sparql-eval@3.0.1 licenses/LICENSE-MIT",
+                    "purrdf-sparql-results@3.0.1 licenses/LICENSE-MIT",
+                    "purrdf-stack@3.0.1 licenses/LICENSE-MIT",
+                    "purrdf-xsd@0.12.0 LICENSE-MIT",
+                    "purrdf-xsd@3.0.1 licenses/LICENSE-MIT",
+                    "visual-hashing@1.0.0 LICENSE-MIT",
+                    "visual-hashing@1.0.0 LICENSES/MIT.txt"
+                ],
+                "reviewed": "2026-12-14"
+            },
+            {
+                "holder": "Daniel \"Lokathor\" Gee",
+                "locations": ["tinyvec@1.11.0 LICENSE-ZLIB.md"],
+                "reviewed": "2026-12-14"
+            },
+            {
+                "holder": "Developers of the Rand project",
+                "locations": ["rand@0.9.4 LICENSE-MIT", "rand_chacha@0.9.0 LICENSE-MIT", "rand_core@0.9.5 LICENSE-MIT"],
+                "reviewed": "2026-12-14"
+            },
+            {
+                "holder": "Digital Bazaar, Inc",
+                "locations": ["rdf-canonize@5.0.0 LICENSE"],
+                "reviewed": "2026-12-14"
+            },
+            {
+                "holder": "Effectful Technologies Inc",
+                "locations": ["effect@4.0.0-rc.111 LICENSE"],
+                "reviewed": "2026-12-14"
+            },
+            {
+                "holder": "Fair Oaks Labs, Inc",
+                "locations": ["ieee754@1.2.1 LICENSE"],
+                "reviewed": "2026-12-14"
+            },
+            {
+                "holder": "Graydon Hoare",
+                "locations": [
+                    "md-5@0.10.6 LICENSE-MIT",
+                    "sha1@0.10.7 LICENSE-MIT",
+                    "sha2@0.10.9 LICENSE-MIT",
+                    "sha2@0.11.0 LICENSE-MIT"
+                ],
+                "reviewed": "2026-12-14"
+            },
+            {
+                "holder": "Jack O'Connor and Samuel Neves",
+                "locations": ["blake3@1.8.7 LICENSE_A2", "blake3@1.8.7 LICENSE_A2LLVM"],
+                "reviewed": "2026-12-14"
+            },
+            {
+                "holder": "Johann Tuffe",
+                "locations": ["quick-xml@0.37.5 LICENSE-MIT.md"],
+                "reviewed": "2026-12-14"
+            },
+            {
+                "holder": "Kirill Simonov",
+                "locations": ["purrdf-lex@3.0.1 licenses/third-party/libyaml-emitter/1-libyaml-COPYRIGHT-MIT.txt"],
+                "reviewed": "2026-12-14"
+            },
+            {
+                "holder": "Mapbox",
+                "locations": ["earcutr@0.4.3 LICENSE"],
+                "reviewed": "2026-12-14"
+            },
+            {
+                "holder": "Mozilla Foundation",
+                "locations": [
+                    "md-5@0.10.6 LICENSE-MIT",
+                    "sha1@0.10.7 LICENSE-MIT",
+                    "sha2@0.10.9 LICENSE-MIT",
+                    "sha2@0.11.0 LICENSE-MIT"
+                ],
+                "reviewed": "2026-12-14"
+            },
+            {
+                "holder": "Oxigraph developers",
+                "locations": [
+                    "json-event-parser@0.2.3 LICENSE-MIT",
+                    "oxigraph@0.5.9 kept LICENSE-MIT",
+                    "oxiri@0.2.11 LICENSE-MIT",
+                    "oxjsonld@0.2.5 kept LICENSE-MIT",
+                    "oxrdf@0.3.3 kept LICENSE-MIT",
+                    "oxrdfio@0.2.5 kept LICENSE-MIT",
+                    "oxrdfxml@0.2.3 kept LICENSE-MIT",
+                    "oxsdatatypes@0.2.2 kept LICENSE-MIT",
+                    "oxttl@0.2.3 kept LICENSE-MIT",
+                    "sparesults@0.3.3 kept LICENSE-MIT",
+                    "spareval@0.2.6 LICENSE-MIT",
+                    "spargebra@0.4.6 kept LICENSE-MIT",
+                    "spargeo@0.5.5 kept LICENSE-MIT",
+                    "sparopt@0.3.6 LICENSE-MIT"
+                ],
+                "reviewed": "2026-12-14"
+            },
+            {
+                "holder": "Paho Lurie-Gregg",
+                "locations": ["typenum@1.20.1 LICENSE-APACHE", "typenum@1.20.1 LICENSE-MIT"],
+                "reviewed": "2026-12-14"
+            },
+            {
+                "holder": "Project Nayuki, Artyom Pavlov",
+                "locations": ["sha2-asm@0.6.4 LICENSE"],
+                "reviewed": "2026-12-14"
+            },
+            {
+                "holder": "Pyfisch Tpt",
+                "locations": ["oxilangtag@0.1.6 LICENSE"],
+                "reviewed": "2026-12-14"
+            },
+            {
+                "holder": "Sam Rijs, Alex Crichton and contributors",
+                "locations": ["crc32fast@1.5.6 LICENSE-MIT"],
+                "reviewed": "2026-12-14"
+            },
+            {
+                "holder": "Scripta Qumranica Electronica",
+                "locations": ["float_next_after@1.0.0 LICENSE"],
+                "reviewed": "2026-12-14"
+            },
+            {
+                "holder": "The Crossbeam Project Developers",
+                "locations": [
+                    "crossbeam-deque@0.8.7 LICENSE-MIT",
+                    "crossbeam-deque@0.8.8 LICENSE-MIT",
+                    "crossbeam-epoch@0.9.20 LICENSE-MIT",
+                    "crossbeam-epoch@0.9.21 LICENSE-MIT",
+                    "crossbeam-utils@0.8.22 LICENSE-MIT",
+                    "crossbeam-utils@0.8.23 LICENSE-MIT"
+                ],
+                "reviewed": "2026-12-14"
+            },
+            {
+                "holder": "The Fuchsia Authors",
+                "locations": [
+                    "zerocopy@0.8.56 LICENSE-APACHE",
+                    "zerocopy@0.8.56 LICENSE-BSD",
+                    "zerocopy@0.8.56 LICENSE-MIT",
+                    "zerocopy@0.8.66 LICENSE-APACHE",
+                    "zerocopy@0.8.66 LICENSE-BSD",
+                    "zerocopy@0.8.66 LICENSE-MIT"
+                ],
+                "reviewed": "2026-12-14"
+            },
+            {
+                "holder": "The GeoRust Project Developers",
+                "locations": [
+                    "geo-traits@0.3.0 kept LICENSE-MIT",
+                    "geo-types@0.7.19 kept LICENSE-MIT",
+                    "geo@0.31.0 kept LICENSE-MIT",
+                    "robust@1.2.0 LICENSE-MIT",
+                    "wkt@0.14.0 LICENSE-MIT"
+                ],
+                "reviewed": "2026-12-14"
+            },
+            {
+                "holder": "The Rust Project Developers",
+                "locations": [
+                    "geojson@1.0.0 LICENSE-MIT",
+                    "getrandom@0.3.4 LICENSE-MIT",
+                    "hex@0.4.3 LICENSE-MIT",
+                    "lock_api@0.4.14 LICENSE-MIT",
+                    "parking_lot_core@0.9.12 LICENSE-MIT",
+                    "rayon-core@1.13.0 LICENSE-MIT",
+                    "rayon@1.12.0 LICENSE-MIT",
+                    "siphasher@1.0.5 COPYING"
+                ],
+                "reviewed": "2026-12-14"
+            },
+            {
+                "holder": "The RustCrypto Project Developers",
+                "locations": [
+                    "aead@0.6.1 LICENSE-MIT",
+                    "aes-gcm@0.11.1 LICENSE-MIT",
+                    "aes@0.9.3 LICENSE-MIT",
+                    "aes@0.9.4 LICENSE-MIT",
+                    "block-buffer@0.10.4 LICENSE-MIT",
+                    "block-buffer@0.12.1 LICENSE-MIT",
+                    "block-buffer@0.12.2 LICENSE-MIT",
+                    "cmov@0.5.4 LICENSE-MIT",
+                    "const-oid@0.10.2 LICENSE-MIT",
+                    "const-oid@0.10.3 LICENSE-MIT",
+                    "cpubits@0.1.1 LICENSE-MIT",
+                    "cpufeatures@0.2.17 LICENSE-MIT",
+                    "cpufeatures@0.3.0 LICENSE-MIT",
+                    "cpufeatures@0.3.1 LICENSE-MIT",
+                    "cpufeatures@0.3.2 LICENSE-MIT",
+                    "ctutils@0.4.3 LICENSE-MIT",
+                    "ctutils@0.4.9 LICENSE-MIT",
+                    "ghash@0.6.0 LICENSE-MIT",
+                    "hybrid-array@0.4.15 LICENSE-MIT",
+                    "hybrid-array@0.4.16 LICENSE-MIT",
+                    "inout@0.2.2 LICENSE-MIT",
+                    "inout@0.2.6 LICENSE-MIT",
+                    "polyval@0.7.3 LICENSE-MIT",
+                    "sha2@0.11.0 LICENSE-MIT"
+                ],
+                "reviewed": "2026-12-14"
+            },
+            {
+                "holder": "The Spade Developers",
+                "locations": ["spade@2.15.1 LICENSE-MIT"],
+                "reviewed": "2026-12-14"
+            },
+            {
+                "holder": "Tomasz \"Soveu\" Marx",
+                "locations": ["tinyvec_macros@0.1.1 LICENSE-APACHE.md", "tinyvec_macros@0.1.1 LICENSE-ZLIB.md"],
+                "reviewed": "2026-12-14"
+            },
+            {
+                "holder": "Tree Cricket",
+                "locations": ["earcutr@0.4.3 LICENSE"],
+                "reviewed": "2026-12-14"
+            },
+            {
+                "holder": "Unicode, Inc",
+                "locations": [
+                    "purrdf-core@3.0.1 licenses/third-party/unicode/0-Unicode-3.0.txt",
+                    "purrdf-iri@3.0.1 licenses/third-party/unicode/0-Unicode-3.0.txt",
+                    "purrdf-lex@3.0.1 licenses/third-party/unicode/0-Unicode-3.0.txt",
+                    "unicode-ident@1.0.24 LICENSE-UNICODE",
+                    "unicode-ident@1.0.27 LICENSE-UNICODE"
+                ],
+                "reviewed": "2026-12-14"
+            }
+        ]
     },
     "reviewedTexts": {
         "description": "Text in a license or notice file that no SPDX template at the pinned version explains (release/third-party-ip/texts.mjs residual: the file's unexplained lines less bare copyright statements, normalized), accepted only by the exact SHA-256 of that text. Each entry gives where the text is, what it means, and the date it was reviewed; any other unexplained text is refused.",
@@ -660,8 +959,8 @@
             "component": "libm@0.2.16",
             "checksum": "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981",
             "problem": "license-contradiction",
-            "license": "(MIT OR Apache-2.0) AND MIT AND SunPro",
-            "evidence": "Owner decision 2026-12-14. Cargo.toml declares MIT; LICENSE.txt says \"rust-lang/libm as a whole is available for use under the MIT license\" and \"As a contributor, you agree that your code can be used under either the MIT license or the Apache-2.0 license\", and src/math/*.rs carry Sun Microsystems' SunPro notices (\"Permission to use, copy, modify, and distribute this software is freely granted, provided that this notice is preserved.\").",
+            "license": "(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause",
+            "evidence": "Owner decision 2026-12-14. Cargo.toml declares MIT; LICENSE.txt says \"rust-lang/libm as a whole is available for use under the MIT license\" and \"As a contributor, you agree that your code can be used under either the MIT license or the Apache-2.0 license\", and src/math/*.rs carry Sun Microsystems' SunPro notices (\"Permission to use, copy, modify, and distribute this software is freely granted, provided that this notice is preserved.\"), and src/math/exp2.rs and exp2f.rs carry the complete BSD-2-Clause terms.",
             "approved": "2026-12-14"
         }
     ],

@@ -457,9 +457,9 @@
             "redistributed": ["MIT"]
         },
         {
-            "expression": "(MIT OR Apache-2.0) AND MIT AND SunPro",
-            "incorporated": ["MIT", "SunPro"],
-            "redistributed": ["MIT", "SunPro"]
+            "expression": "(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause",
+            "incorporated": ["BSD-2-Clause", "MIT", "SunPro"],
+            "redistributed": ["BSD-2-Clause", "MIT", "SunPro"]
         },
         {
             "expression": "Unicode-DFS-2016",
