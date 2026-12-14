@@ -52,6 +52,7 @@ const NOT_INHERITED = new Map([
     ['ERDEN_GATE_FUZZ_ITERATIONS', "lengthens the native gate's fuzz test on demand; a gate runs the default"],
     ['ERDEN_GATE_STATE', "selects the native gate's state format; its tests choose their own"],
     ['TURTLE_CORPUS', 'an on-demand dump of a Turtle corpus, not part of a test run'],
+    ['ERDEN_DIFF_MARK', "set by bench/cli/diff.mjs for the CLIs it starts, to record a hand-off; not the step's own"],
     ['SOURCE_DATE_EPOCH', "the release build's timestamp; the tests that build an archive pass their own"],
     ['ERDEN_REASONER_TEST_WORKER_MODE', 'set and restored by the test that reads it (packages/ontology/test)'],
     ['GITHUB_OUTPUT', "a workflow step's outputs file; only the minting workflow's own steps write it"],
