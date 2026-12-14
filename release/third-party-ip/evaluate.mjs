@@ -39,6 +39,7 @@ import {
     ENTRY_LISTS,
     entryFor,
     entryProblems,
+    resolutionBasisProblems,
     judgeLicense,
     licenseClass,
     duplicateKeys,
@@ -64,6 +65,7 @@ export const RULES = Object.freeze([
     'cc-by-on-code',
     'entry-incomplete',
     'entry-stale',
+    'entry-basis',
     'license-text-missing',
     'license-contradiction',
     'notice-license-missing',
@@ -1141,6 +1143,9 @@ export function evaluate(inputs) {
         // A resolution names the license that applies where the metadata is missing or contradicts the texts: that
         // license is then judged, and checked against the texts and the notices, like a declared one.
         const resolution = entryFor(policy, 'resolutions', identity);
+        for (const problem of resolutionBasisProblems(resolution, item.declared, policy)) {
+            fail('entry-basis', subject, problem);
+        }
         const declared = resolution?.license ?? item.declared;
         const texts = files.filter((file) => !isNoticeName(file.name));
         // An unverified component (component-unverified) has no published files to judge: it is not judged again.

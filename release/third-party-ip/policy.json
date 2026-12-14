@@ -1592,6 +1592,7 @@
             "problem": "license-contradiction",
             "license": "(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause",
             "evidence": "Owner decision 2026-12-14. Cargo.toml declares MIT; LICENSE.txt says \"rust-lang/libm as a whole is available for use under the MIT license\" and \"As a contributor, you agree that your code can be used under either the MIT license or the Apache-2.0 license\", and src/math/*.rs carry Sun Microsystems' SunPro notices (\"Permission to use, copy, modify, and distribute this software is freely granted, provided that this notice is preserved.\"), and src/math/exp2.rs and exp2f.rs carry the complete BSD-2-Clause terms.",
+            "basis": "owner",
             "approved": "2026-12-14"
         },
         {
@@ -1601,6 +1602,7 @@
             "problem": "license-contradiction",
             "license": "(MIT OR Apache-2.0) AND MIT",
             "evidence": "Recorded 2026-12-14 under the approved license framework (MIT and Apache-2.0 are permissive; third-party terms a source comment attributes are recorded with the declared expression), not an owner decision. Cargo.toml declares \"MIT OR Apache-2.0\"; src/algorithm/rhumb/mod.rs and src/algorithm/line_measures/metric_spaces/rhumb.rs say the code is adapted from Turf.js and the Movable Type geodesy tools: \"Turf.js is copyright its authors and the geodesy tools are copyright Chris Veness; both are available under an MIT license.\"",
+            "basis": "framework",
             "approved": "2026-12-14"
         },
         {
@@ -1610,6 +1612,7 @@
             "problem": "license-contradiction",
             "license": "(MIT OR Apache-2.0) AND MIT",
             "evidence": "Recorded 2026-12-14 under the approved license framework (MIT and Apache-2.0 are permissive; third-party terms a source comment attributes are recorded with the declared expression), not an owner decision. Cargo.toml declares \"MIT OR Apache-2.0\"; src/chunker.rs is adapted from polars, \"Which has the following license: Copyright (c) 2020 Ritchie Vink / Some portions Copyright (c) 2024 NVIDIA CORPORATION & AFFILIATES. All rights reserved.\", followed by the complete MIT terms.",
+            "basis": "framework",
             "approved": "2026-12-14"
         },
         {
@@ -1619,6 +1622,7 @@
             "problem": "license-contradiction",
             "license": "(Apache-2.0 OR MIT) AND Apache-2.0 AND MIT",
             "evidence": "Recorded 2026-12-14 under the approved license framework (MIT and Apache-2.0 are permissive; third-party terms a source comment attributes are recorded with the declared expression), not an owner decision. Cargo.toml declares \"Apache-2.0 OR MIT\"; src/backend/intrinsics/x86.rs is \"Adapted from the implementation in the Apache 2.0 + MIT-licensed HPCrypt library\" (read as both), and src/field_element/mul64.rs is adapted from BearSSL's ghash_ctmul64.c, Copyright (c) 2016 Thomas Pornin, whose LICENSE.txt is MIT.",
+            "basis": "framework",
             "approved": "2026-12-14"
         }
     ],
@@ -1631,7 +1635,8 @@
             "problem": "license-undeclared or license-contradiction",
             "license": "the SPDX expression that applies",
             "evidence": "the quoted text that establishes it, with where it is",
-            "approved": "the owner's approval date, YYYY-MM-DD"
+            "basis": "owner (the owner decided it) or framework (recorded under the approved license framework: it may add only permissive licenses)",
+            "approved": "the date the owner approved it (basis owner) or it was recorded under the approved framework (basis framework), YYYY-MM-DD"
         }
     },
     "ccByOnCode": [],

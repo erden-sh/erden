@@ -416,6 +416,7 @@ export function mutationSuite({ source, tree, facts, npmCache = npmCachePath(sou
             problem,
             license,
             evidence: 'none: a test entry',
+            basis: 'owner',
             approved: '2026-12-13',
         };
     }
@@ -563,6 +564,22 @@ export function mutationSuite({ source, tree, facts, npmCache = npmCachePath(sou
                 policy: {
                     ...policy,
                     resolutions: [...policy.resolutions, resolution(mitOnly, 'license-contradiction', 'GPL-3.0-only')],
+                },
+            }),
+        },
+        {
+            name: `a framework resolution (not an owner decision) of ${crateId(mitOnly)} adding MPL-2.0, a conditional license, as an alternative: MIT AND (MIT OR MPL-2.0)`,
+            rule: 'entry-basis',
+            changes: () => ({
+                policy: {
+                    ...policy,
+                    resolutions: [
+                        ...policy.resolutions,
+                        {
+                            ...resolution(mitOnly, 'license-contradiction', 'MIT AND (MIT OR MPL-2.0)'),
+                            basis: 'framework',
+                        },
+                    ],
                 },
             }),
         },

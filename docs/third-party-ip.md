@@ -58,9 +58,9 @@ LLVM-exception OR MIT` selects MIT; `Apache-2.0 WITH LLVM-exception` alone is re
 
 ### Entries
 
-Three lists in the policy change how one pinned component is judged. Each is empty today. Each entry names the
+Three lists in the policy change how one pinned component is judged. `copyleftExceptions` and `ccByOnCode` are empty today; `resolutions` holds four. Each entry names the
 component as `name@version` with its lockfile checksum (the pnpm-lock integrity or the Cargo.lock checksum) and the
-owner's approval date. Every field of the list's schema is required (`entry-incomplete`). An entry whose component
+approval date (for a resolution, the date of its basis, below). Every field of the list's schema is required (`entry-incomplete`). An entry whose component
 resolves at another version or checksum fails (`entry-stale`): an approval never carries over.
 
 Each policy file (and PORTED.json) is read strictly: a key given twice in one object fails the evaluation
@@ -72,7 +72,11 @@ Each policy file (and PORTED.json) is read strictly: a key given twice in one ob
 - `resolutions`: missing (`license-undeclared`) or contradictory (`license-contradiction`) license metadata, with the
   license that applies and the quoted evidence. The resolved license then stands for the declared one everywhere: it
   is judged (a resolution naming a banned license fails as `license-banned`), checked against the license files, and
-  its texts must be in the notices.
+  its texts must be in the notices. Each states its `basis`: `owner`, a decision of the owner (libm's), or
+  `framework`, recorded under the approved license framework without an owner decision (geo, oxttl and polyval: the
+  permissive third-party terms a source comment attributes). Its `approved` date is the owner's approval for the
+  first, the date it was recorded for the second. A framework resolution may add to the declared expression only
+  licenses of the permissive class; one that adds any other fails as `entry-basis`.
 - `ccByOnCode`: a code component accepted under a CC-BY license, with the reason.
 
 ## The evaluator
@@ -260,6 +264,7 @@ the archive's report covers them. Erden publishes no container image.
 | a license text removed from the notices                                                                                                                                                   | `notice-license-missing`                    |
 | a NOTICE file removed from the notices (purrdf's licenses/NOTICE.txt today), and an Apache NOTICE that a bundled Apache-2.0 package (spdx-correct) is published with but the notices lack | `notice-file-missing`                       |
 | a resolution naming GPL-3.0-only for a crate                                                                                                                                              | `license-banned`                            |
+| a framework resolution adding MPL-2.0 as an alternative (`MIT AND (MIT OR MPL-2.0)`)                                                                                                      | `entry-basis`                               |
 | a LICENSE-GPL beside a crate's MIT text, shipped in its notices                                                                                                                           | `license-banned`                            |
 | an `SPDX-License-Identifier: LicenseRef-Proprietary` line in a crate's source                                                                                                             | `license-unknown`                           |
 | a pointer to MIT in place of its terms, shipped in the notices                                                                                                                            | `license-text-missing`                      |

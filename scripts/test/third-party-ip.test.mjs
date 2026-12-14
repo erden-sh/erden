@@ -26,6 +26,7 @@ import {
     licenseClass,
     loadPolicy,
     parseStrictJson,
+    resolutionBasisProblems,
     staleEntryFor,
 } from '../../release/third-party-ip/licenses.mjs';
 import { failureSummary } from '../../release/third-party-ip/mutations.mjs';
@@ -205,6 +206,38 @@ test('an entry needs every field of its schema and applies only to its exact com
     assert.match(entryProblems('copyleftExceptions', { ...complete, approved: 'today' }, policy).join(), /YYYY-MM-DD/u);
     assert.match(entryProblems('ccByOnCode', { ...complete }, policy).join(), /has no reason/u);
     assert.match(entryProblems('resolutions', { ...complete }, policy).join(), /has no evidence/u);
+    // A resolution states its basis: the owner's decision, or a record under the approved framework.
+    const settled = {
+        ecosystem: 'cargo',
+        component: 'left@1.2.3',
+        checksum: 'abc',
+        problem: 'license-contradiction',
+        license: '(MIT OR Apache-2.0) AND MIT',
+        evidence: 'e',
+        basis: 'framework',
+        approved: '2026-12-14',
+    };
+    assert.deepEqual(entryProblems('resolutions', settled, policy), []);
+    assert.match(entryProblems('resolutions', { ...settled, basis: undefined }, policy).join(), /has no basis/u);
+    assert.match(
+        entryProblems('resolutions', { ...settled, basis: 'coordinator' }, policy).join(),
+        /not owner or framework/u,
+    );
+    // A framework resolution adds only permissive licenses; an owner decision is not limited so.
+    assert.deepEqual(resolutionBasisProblems(settled, 'MIT OR Apache-2.0', policy), []);
+    for (const [license, added] of [
+        ['MIT AND (MIT OR MPL-2.0)', 'MPL-2.0 (conditional)'],
+        ['MIT AND GPL-3.0-only', 'GPL-3.0-only (banned)'],
+        ['MIT AND LicenseRef-Example', 'LicenseRef-Example (unknown)'],
+    ]) {
+        assert.deepEqual(
+            resolutionBasisProblems({ ...settled, license }, 'MIT', policy).map((problem) =>
+                problem.includes(`adds ${added}`),
+            ),
+            [true],
+        );
+        assert.deepEqual(resolutionBasisProblems({ ...settled, license, basis: 'owner' }, 'MIT', policy), []);
+    }
 
     const pinned = { ...policy, copyleftExceptions: [complete] };
     const resolved = { ecosystem: 'cargo', name: 'left', version: '1.2.3', checksum: 'abc' };

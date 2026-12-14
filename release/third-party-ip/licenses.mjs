@@ -443,7 +443,33 @@ export function entryProblems(kind, entry, policy) {
     ) {
         problems.push(`resolutions entry ${name} has problem ${entry.problem}`);
     }
+    if (kind === 'resolutions' && typeof entry.basis === 'string' && !['owner', 'framework'].includes(entry.basis)) {
+        problems.push(`resolutions entry ${name} has basis ${entry.basis}, not owner or framework`);
+    }
     return problems;
+}
+
+/**
+ * Why a resolution goes beyond its basis, or nothing: one recorded under the approved framework (`basis` framework,
+ * not an owner decision) may add to the `declared` expression only licenses of the permissive class.
+ */
+export function resolutionBasisProblems(resolution, declared, policy) {
+    if (resolution?.basis !== 'framework') {
+        return [];
+    }
+    const tree = parseExpression(String(resolution.license ?? ''));
+    if (tree === undefined) {
+        return [];
+    }
+    const declaredTree = parseExpression(String(declared ?? ''));
+    const before = new Set(declaredTree === undefined ? [] : leaves(declaredTree).map((leaf) => leaf.license));
+    const added = [...new Set(leaves(tree).map((leaf) => leaf.license))].filter((id) => !before.has(id));
+    return added
+        .filter((id) => licenseClass(id.replace(/\+$/u, ''), policy) !== 'permissive')
+        .map(
+            (id) =>
+                `the framework resolution ${String(resolution.component)} adds ${id} (${licenseClass(id.replace(/\+$/u, ''), policy)}), and only an owner decision may add a license that is not permissive`,
+        );
 }
 
 function entryName(entry) {
