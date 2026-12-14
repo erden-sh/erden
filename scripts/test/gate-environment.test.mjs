@@ -10,6 +10,7 @@ import {
     COPIED_VARIABLES,
     ISOLATION_VARIABLES,
     SHARED_LOCATIONS,
+    STEP_VARIABLES_VARIABLE,
     TEMPORARY_VARIABLES,
     USER_DIRECTORIES,
     VITEST_VARIABLES,
@@ -274,6 +275,13 @@ test("a step's own variables reach its code, through a vitest worker's isolation
             workerEnvironment(stepEnvironment(requests, { shared, isolated })).ERDEN_DETERMINISM_REQUESTS_OUT,
             requests.env.ERDEN_DETERMINISM_REQUESTS_OUT,
         );
+        // A flag a step sets names no location: it is copied, not declared, and reaches the worker unchecked as one.
+        const workspace = steps.find((step) => step.env?.ERDEN_REQUIRE_RELEASED_CLIS !== undefined);
+        const workspaceEnvironment = stepEnvironment(workspace, { shared, isolated });
+        assert.ok(
+            !(workspaceEnvironment[STEP_VARIABLES_VARIABLE] ?? '').split(',').includes('ERDEN_REQUIRE_RELEASED_CLIS'),
+        );
+        assert.equal(workerEnvironment(workspaceEnvironment).ERDEN_REQUIRE_RELEASED_CLIS, '1');
     } finally {
         cleanupTestTempRoot(root);
     }

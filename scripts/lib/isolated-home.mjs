@@ -117,6 +117,8 @@ export const COPIED_VARIABLES = Object.freeze([
     'HORN_DUMP',
     // Set by the gate in its own scope, so that an engine build does not wrap itself in another (scripts/engine-cache.mjs).
     'ERDEN_GATE_WRAPPED',
+    // Set by the gate's workspace test step: the released-CLI compatibility tests fail instead of skipping without them.
+    'ERDEN_REQUIRE_RELEASED_CLIS',
     // Windows: what the system, cmd.exe and the programs it finds need to run at all.
     'SystemRoot',
     'SystemDrive',
