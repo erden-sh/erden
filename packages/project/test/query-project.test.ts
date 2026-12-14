@@ -1,5 +1,6 @@
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join, posix, win32 } from 'node:path';
 
 import { Effect } from 'effect';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -27,6 +28,8 @@ import {
     makeFixtureDependencyRegistry,
     makeManifestService,
     makeNodeEntailmentCache,
+    defaultEntailmentCacheDirectory,
+    nodeEntailmentCache,
     makeNodeInstallProjectService,
     makeQueryProjectService,
     renderCheckProjectReport,
@@ -192,6 +195,63 @@ describe('QueryProject', () => {
         expect(
             await ask(changed, 'ASK { <https://example.test/root#fido> a <https://example.test/root#Animal> }'),
         ).toBe(true);
+    });
+
+    it('keeps inferences where the environment names the cache when they are written, not when it was made', async () => {
+        // The services that hold this process's cache are made at import, so it reads its directory at each use. Both
+        // variables move, XDG_CACHE_HOME for Unix and LOCALAPPDATA for Windows, and the directory expected is the one
+        // the cache's own rule names for this platform.
+        const made = join(tempRoot(), 'made');
+        const used = join(tempRoot(), 'used');
+        const previous = { XDG_CACHE_HOME: process.env.XDG_CACHE_HOME, LOCALAPPDATA: process.env.LOCALAPPDATA };
+        function point(directory: string): void {
+            process.env.XDG_CACHE_HOME = directory;
+            process.env.LOCALAPPDATA = directory;
+        }
+        try {
+            point(made);
+            const cache = nodeEntailmentCache();
+            point(used);
+            const directory = defaultEntailmentCacheDirectory(process.env, process.platform, homedir());
+            expect(directory?.startsWith(used)).toBe(true);
+            const root = writeProject({ 'ontology.ttl': ONTOLOGY });
+            expect((await prepare(root, {}, queryService(cache))).entailment).toMatchObject({ cached: false });
+            expect(readdirSync(directory as string)).toHaveLength(1);
+            expect(existsSync(made)).toBe(false);
+            expect((await prepare(root, {}, queryService(cache))).entailment).toMatchObject({ cached: true });
+        } finally {
+            if (previous.XDG_CACHE_HOME === undefined) {
+                delete process.env.XDG_CACHE_HOME;
+            } else {
+                process.env.XDG_CACHE_HOME = previous.XDG_CACHE_HOME;
+            }
+            if (previous.LOCALAPPDATA === undefined) {
+                delete process.env.LOCALAPPDATA;
+            } else {
+                process.env.LOCALAPPDATA = previous.LOCALAPPDATA;
+            }
+        }
+    });
+
+    it('names the cache directory from LOCALAPPDATA on Windows and XDG_CACHE_HOME on Linux and macOS', () => {
+        // Each platform's paths are built with that platform's path module, from a fake root of its form.
+        const unixRoot = posix.join(posix.sep, 'erden-test-root');
+        const windowsRoot = win32.join('D:\\', 'erden-test-root');
+        const environment = {
+            XDG_CACHE_HOME: posix.join(unixRoot, 'xdg'),
+            LOCALAPPDATA: win32.join(windowsRoot, 'local'),
+        };
+        expect(defaultEntailmentCacheDirectory(environment, 'win32', undefined)).toBe(
+            win32.join(windowsRoot, 'local', 'Erden', 'cache', 'entailments', 'v1'),
+        );
+        for (const platform of ['linux', 'darwin'] as const) {
+            expect(defaultEntailmentCacheDirectory(environment, platform, undefined)).toBe(
+                posix.join(unixRoot, 'xdg', 'erden', 'entailments', 'v1'),
+            );
+            expect(defaultEntailmentCacheDirectory({}, platform, posix.join(unixRoot, 'home'))).toBe(
+                posix.join(unixRoot, 'home', '.cache', 'erden', 'entailments', 'v1'),
+            );
+        }
     });
 
     it('reasons again over a kept entry whose provenance is not the current reasoner and profile', async () => {

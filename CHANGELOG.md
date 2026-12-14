@@ -171,6 +171,15 @@ Changes to the `erden` CLI that a user or a script can see. Each release's notes
   six platforms, lack it, as does every release that compiles the vocabulary in; it is now included for each of the
   four vocabularies, in the erden-shacl and the native front's notices.
 
+- **Writing `erden.lock`, the dependency transaction files and the package store no longer follows a swapped-in
+  symlink.** `erden install`, `add`, `remove` and `update`, and the store's put, repair and prune, set the mode of each
+  file and directory they create or clean up through an open handle: a staged file through the handle that wrote it,
+  anything else opened without following a final symlink and checked against the identity recorded for it. Before, a
+  path-based chmod could change the mode of whatever a symlink put in place of that path pointed at, even outside the
+  project or the store. Such a swap now stops the command, as other swaps already did. An entry of an abandoned
+  store stage that was made unreadable now stops the store operation that would clean it up, instead of being made
+  writable by path.
+
 - **`erden query` serves cached inferences only from the current reasoner and profile.** An entry of the entailment
   cache is now used only when the reasoner name, version and calculus digest, and the profile id and digest it records
   are the current toolchain's, and its input and certificate digests are SHA-256 digests. Any other entry is a miss:

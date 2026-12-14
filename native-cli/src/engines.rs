@@ -19,10 +19,11 @@
 //! (`Records::keep`), never before a hand-off. The erden-gate executable's pin cache (`pins/`) keys on path, size
 //! and mtime only and writes in place, so it is not reused here.
 //!
-//! The reasoner resolver also runs a known-answer self-test (a spawn of the reasoner) when the CLI inspects the
-//! toolchain for the lock. For a pinned binary that answer is itself pinned byte for byte, so once size and digest
-//! match it cannot fail except where the binary cannot run at all (a noexec mount, a missing loader). The front does
-//! not spawn it.
+//! Every command that needs the engines asks [`toolchain`], the one verification the front has: the CLI's
+//! `CurrentToolchain.inspect` (packages/contracts/src/lock/toolchain.ts), which also reads the reasoner resolver's
+//! known-answer fixture and runs its self-test (a spawn of the reasoner, src/engines/known_answer.rs). A missing or
+//! altered fixture, a wrong answer or a run past the deadline fails it, as it fails the CLI's, and the command hands
+//! off.
 
 use std::fs::{self, File};
 use std::io::{Read, Write};
@@ -194,8 +195,9 @@ impl Pending {
 pub struct Records(Vec<Pending>);
 
 impl Records {
-    /// Writes the records: call it only once nothing can hand the command off.
-    pub fn keep(self) {
+    /// Writes the records, which takes the commit token: only once nothing can hand the command off
+    /// (`commands::install::common::commit`).
+    pub fn keep(self, _committed: &erden_store::commit::Committed) {
         for pending in self.0 {
             pending.keep();
         }

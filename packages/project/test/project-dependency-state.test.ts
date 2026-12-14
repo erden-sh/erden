@@ -643,6 +643,53 @@ describe('ProjectDependencyState', () => {
         ).toBe(false);
     });
 
+    it('never changes the mode of a file a symlink swapped in for a stage points at', async () => {
+        const project = await fixture();
+        const outside = `${project.root}-outside`;
+        await fs.writeFile(outside, 'private\n', { mode: 0o600 });
+        await fs.chmod(outside, 0o600);
+        // POSIX: 0o600. Windows has only the read-only attribute (0o666 while writable), which a mode change through
+        // the symlink would set: the test holds the mode as it was either way.
+        const outsideMode = (await fs.stat(outside)).mode & 0o7777;
+        try {
+            const basePort = makeNodeProjectDependencyStateFileSystemPort();
+            const inspected = await Effect.runPromise(
+                makeProjectDependencyStateService(basePort).inspect({
+                    explicitPath: project.filePath,
+                    toolchain: TOOLCHAIN,
+                }),
+            );
+            let swapped = false;
+            const service = makeProjectDependencyStateService(
+                makeNodeProjectDependencyStateFileSystemPort({
+                    sync: async (handle) => {
+                        await basePort.operations.sync(handle);
+                        for (const name of await fs.readdir(project.root)) {
+                            if (!swapped && /^\.erden\.dependencies\.[a-z]+\.stage-/u.test(name)) {
+                                swapped = true;
+                                await fs.unlink(join(project.root, name));
+                                await fs.symlink(outside, join(project.root, name));
+                            }
+                        }
+                    },
+                }),
+            );
+            await expect(
+                Effect.runPromise(
+                    service.write({
+                        revision: inspected.revision,
+                        manifest: { kind: 'preserve' },
+                        lock: makeEmptyLockfile(inspected.project.manifest, TOOLCHAIN),
+                    }),
+                ),
+            ).rejects.toThrow();
+            expect(swapped).toBe(true);
+            expect((await fs.stat(outside)).mode & 0o7777).toBe(outsideMode);
+        } finally {
+            await fs.rm(outside, { force: true });
+        }
+    });
+
     it.each(['zero-write', 'mode-noop', 'invalid-token'] as const)(
         'cleans an authenticated pre-marker failure: %s',
         async (failure) => {

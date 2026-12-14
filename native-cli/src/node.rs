@@ -130,8 +130,8 @@ fn command(cli: &NodeCli, arguments: &[OsString]) -> Command {
 }
 
 /// Starts the Node.js CLI's background job (session.ts `spawnNodeBackground`): `<single executable>
-/// --erden-background-job <job>`, or `node <dist>/background.js <job>` beside a `bin.js`, detached in its own session
-/// with no standard streams, in the temporary directory. The front does not wait for it.
+/// --erden-background-job <job>`, or `node background.js <job>` with the `background.js` beside a `bin.js`, detached in
+/// its own session with no standard streams, in the temporary directory. The front does not wait for it.
 pub fn spawn_background(job_argument: &str, encoded: &str) -> Option<()> {
     let mut command = match locate().ok()? {
         NodeCli::Script(script) => {

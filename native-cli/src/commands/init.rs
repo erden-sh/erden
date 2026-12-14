@@ -550,7 +550,7 @@ mod project {
             Err(error) => failure(&error, options.json)?,
             Ok((parent, ops, temp_token, ownership_token)) => {
                 let mut ops = ops;
-                records.keep();
+                crate::commands::install::common::commit(Some(records));
                 let outputs: Vec<transaction::File> = files
                     .iter()
                     .map(|(path, bytes)| transaction::File { path, bytes })
@@ -579,7 +579,7 @@ mod project {
                 }));
             }
         };
-        records.keep();
+        crate::commands::install::common::commit(Some(records));
         Some(Outcome::Answered(answer))
     }
 

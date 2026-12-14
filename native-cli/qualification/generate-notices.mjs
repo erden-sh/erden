@@ -11,7 +11,8 @@
 // - `launcher` (every other target): the front that answers version and help and runs the Node.js CLI otherwise.
 // Each lists the crates linked into the executable, and then the build-time crates (build scripts, procedural macros
 // and what only they use), which are in the SBOM and the notices but not in the executable. Erden's own crates
-// (erden-front, erden-gate, erden-reasoner, erden-shacl) are covered by the archive's LICENSE and NOTICE.
+// (erden-front, erden-gate, erden-package-format, erden-query, erden-reasoner, erden-shacl, erden-store) are covered by
+// the archive's LICENSE and NOTICE.
 //
 // Third-party code ported into Erden's crates (ported/PORTED.json, checked by ported.mjs) is in the notices of every
 // set whose executable links a crate holding it: a "Ported code" section of THIRD-PARTY-NOTICES.md, each upstream's
@@ -40,7 +41,15 @@ const crate = resolve(qualification, '..');
 const repository = resolve(crate, '..');
 const policy = effectivePolicy(JSON.parse(readFileSync(join(qualification, 'license-policy.json'), 'utf8')));
 /** Erden's own crates: the archive's LICENSE and NOTICE cover them. */
-const OWN_CRATES = Object.freeze(['erden-front', 'erden-gate', 'erden-query', 'erden-reasoner', 'erden-shacl']);
+const OWN_CRATES = Object.freeze([
+    'erden-front',
+    'erden-gate',
+    'erden-package-format',
+    'erden-query',
+    'erden-reasoner',
+    'erden-shacl',
+    'erden-store',
+]);
 /** The inventory each target must have. */
 export const NOTICE_SETS = Object.freeze({ 'x86_64-unknown-linux-gnu': 'gate' });
 export const DEFAULT_NOTICE_SET = 'launcher';

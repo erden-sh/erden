@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { BigIntStats } from 'node:fs';
+import { constants, type BigIntStats } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
 
@@ -386,7 +386,7 @@ async function ensureDirectory(operations: StoreNodeOperations, path: string, mo
     const before = await lstatOrNull(operations, path);
     if (before === null) {
         await operations.mkdir(path, { recursive: true, mode });
-        await operations.chmod(path, mode);
+        await chmodOwned(operations, path, mode, identity(await operations.lstat(path, { bigint: true })));
     }
     const stats = await operations.lstat(path, { bigint: true });
     if (!stats.isDirectory() || stats.isSymbolicLink() || !modeMatches(operations, stats, mode)) {
@@ -687,6 +687,59 @@ async function captureOwnedPath(
     tree.entries.set(logicalPath, identity(stats));
 }
 
+/**
+ * How an owned entry is opened to set its mode: never through a final symlink, and without blocking on a FIFO swapped
+ * in. Windows has no `O_NOFOLLOW` and no POSIX directory modes: there a file opens plainly and a directory keeps its
+ * mode.
+ */
+const OWNED_MODE_OPEN_FLAGS =
+    process.platform === 'win32'
+        ? constants.O_RDONLY
+        : constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+
+/**
+ * Sets the mode of an entry this operation created or authenticated, through a handle whose identity matches
+ * `expected`. A path-based chmod would follow a symlink swapped in for the entry and change a file outside the store
+ * or the project. Opening needs read permission, so an entry without it fails here (EACCES) where a path-based chmod
+ * would not: the store never makes an entry unreadable, so only a tampered entry can be one, and that stops the
+ * operation.
+ */
+async function chmodOwned(
+    operations: StoreNodeOperations,
+    path: string,
+    mode: number,
+    expected: FileIdentity,
+): Promise<void> {
+    if (process.platform === 'win32' && expected.kind === 'directory') {
+        return;
+    }
+    const handle = await operations.open(path, OWNED_MODE_OPEN_FLAGS);
+    try {
+        if (!sameIdentity(expected, await operations.stat(handle))) {
+            throw new Error('an owned entry changed before its mode was set');
+        }
+        await operations.chmod(handle, mode, path);
+    } finally {
+        // Directly, not through operations.close: the closes a caller injects faults into stay the operation's own.
+        await handle.close().catch(() => undefined);
+    }
+}
+
+/** `chmodOwned` of a logical path of an owned tree, against the identity captured for it. */
+async function chmodOwnedPath(
+    operations: StoreNodeOperations,
+    tree: OwnedTree,
+    root: string,
+    logicalPath: string,
+    mode: number,
+): Promise<void> {
+    const expected = tree.entries.get(logicalPath);
+    if (expected === undefined) {
+        throw new Error('an owned path has no captured identity');
+    }
+    await chmodOwned(operations, safeJoin(root, logicalPath), mode, expected);
+}
+
 async function captureOwnedSubtree(
     operations: StoreNodeOperations,
     tree: OwnedTree,
@@ -738,13 +791,13 @@ async function removeOwnedTree(
         if (!sameIdentity(owned.root, rootBeforeMode)) {
             return false;
         }
-        await operations.chmod(root, 0o700);
+        await chmodOwned(operations, root, 0o700, owned.root);
         for (const [, entry] of directories) {
             const current = await operations.lstat(entry.path, { bigint: true });
             if (!sameIdentity(entry.identity, current)) {
                 return false;
             }
-            await operations.chmod(entry.path, 0o700);
+            await chmodOwned(operations, entry.path, 0o700, entry.identity);
         }
         const ordered = [...actual.entries()].sort(([leftPath, left], [rightPath, right]) => {
             if (left.identity.kind !== right.identity.kind) {
@@ -1128,7 +1181,7 @@ async function removeStageTree(operations: StoreNodeOperations, root: string): P
         if (stats.isSymbolicLink() || (!stats.isDirectory() && !stats.isFile())) {
             throw new LocalPackageStoreError('STORE_REPAIR_REQUIRED', 'An abandoned object stage is not a plain tree');
         }
-        await operations.chmod(path, stats.isDirectory() ? 0o700 : 0o600);
+        await chmodOwned(operations, path, stats.isDirectory() ? 0o700 : 0o600, identity(stats));
         if (stats.isDirectory()) {
             for (const name of await readDirectoryBounded(operations, path)) {
                 pending.push(join(path, name));
@@ -1998,10 +2051,10 @@ async function writeVerifiedFile(
         created = identity(await operations.stat(handle));
         await writeAll(operations, handle, bytes);
         await operations.sync(handle);
+        await recheckDirectoryRoot(operations, parent, parentSnapshot);
+        await operations.chmod(handle, mode, path);
         await operations.close(handle);
         handle = undefined;
-        await recheckDirectoryRoot(operations, parent, parentSnapshot);
-        await operations.chmod(path, mode);
         await recheckDirectoryRoot(operations, parent, parentSnapshot);
         const read = await readFileVerified(operations, path, bytes.byteLength, bytes.byteLength, created);
         const sha256 = createHash('sha256').update(bytes).digest('hex');
@@ -3050,12 +3103,12 @@ async function removePlannedObject(
     if (rootStats.mode.toString(10) !== entry.identity.mode && !modeMatches(operations, rootStats, 0o700)) {
         throw new LocalPackageStoreError('STORE_PRUNE_INTERRUPTED', 'A prune quarantine root mode changed');
     }
-    await operations.chmod(quarantine, 0o700);
+    await chmodOwned(operations, quarantine, 0o700, identity(rootStats));
     const directories = [...actual]
         .filter(([, item]) => item.identity.kind === 'directory')
         .sort(([left], [right]) => left.split('/').length - right.split('/').length || compareCodePoints(left, right));
     for (const [, item] of directories) {
-        await operations.chmod(item.path, 0o700);
+        await chmodOwned(operations, item.path, 0o700, item.identity);
     }
     const files = [...actual]
         .filter(([path, item]) => item.identity.kind === 'file' && path !== STORE_MARKER)
@@ -3642,22 +3695,33 @@ function teeArchive(
     };
 }
 
+/** Each mode through a handle checked against the identity the stage captured. */
 async function protectExtractedPackage(
     operations: StoreNodeOperations,
-    packageRoot: string,
+    stageRoot: string,
+    owned: OwnedTree,
     marker: StoreObjectMarker,
 ): Promise<void> {
-    for (const file of marker.files) {
-        await operations.chmod(safeJoin(packageRoot, file.path), file.logicalMode === 0o755 ? 0o555 : 0o444);
+    function logical(path: string): string {
+        return `${PACKAGE_DIRECTORY}/${path}`;
     }
-    await operations.chmod(safeJoin(packageRoot, GENERATED_MANIFEST_PATH), 0o444);
+    for (const file of marker.files) {
+        await chmodOwnedPath(
+            operations,
+            owned,
+            stageRoot,
+            logical(file.path),
+            file.logicalMode === 0o755 ? 0o555 : 0o444,
+        );
+    }
+    await chmodOwnedPath(operations, owned, stageRoot, logical(GENERATED_MANIFEST_PATH), 0o444);
     const directories = [...impliedDirectories(marker.files)].sort(
         (left, right) => right.split('/').length - left.split('/').length,
     );
     for (const directory of directories) {
-        await operations.chmod(safeJoin(packageRoot, directory), 0o555);
+        await chmodOwnedPath(operations, owned, stageRoot, logical(directory), 0o555);
     }
-    await operations.chmod(packageRoot, 0o555);
+    await chmodOwnedPath(operations, owned, stageRoot, PACKAGE_DIRECTORY, 0o555);
 }
 
 async function putPackagePromise(
@@ -3786,19 +3850,19 @@ async function putPackagePromise(
         }
         assertManifestIdentity(validated.manifest, expected, toolchain);
         const marker = buildStoreObjectMarker(expected, toolchain, validated);
-        await operations.chmod(archivePath, 0o444);
-        await protectExtractedPackage(operations, join(stageRoot, PACKAGE_DIRECTORY), marker);
+        await chmodOwnedPath(operations, owned, stageRoot, ARCHIVE_FILE, 0o444);
+        await protectExtractedPackage(operations, stageRoot, owned, marker);
         const markerPath = join(stageRoot, STORE_MARKER);
         const markerHandle = await operations.open(markerPath, 'wx', 0o600);
         try {
             owned.entries.set(STORE_MARKER, identity(await operations.stat(markerHandle)));
             await writeAll(operations, markerHandle, encodeStoreObjectMarker(marker));
             await operations.sync(markerHandle);
+            await operations.chmod(markerHandle, 0o444, markerPath);
         } finally {
             await operations.close(markerHandle);
         }
-        await operations.chmod(markerPath, 0o444);
-        await operations.chmod(stageRoot, 0o555);
+        await chmodOwned(operations, stageRoot, 0o555, owned.root);
         await recheckDirectoryRoot(operations, storeRoot, storeRootIdentity);
         await recheckDirectoryRoot(operations, objectsRoot, objectsRootIdentity);
         await assertNoPortableSibling(operations, objectsRoot, finalName, false);
@@ -4032,19 +4096,19 @@ async function repairPackagePromise(
         }
         assertManifestIdentity(validated.manifest, expected, toolchain);
         marker = buildStoreObjectMarker(expected, toolchain, validated);
-        await operations.chmod(archivePath, 0o444);
-        await protectExtractedPackage(operations, join(stageRoot, PACKAGE_DIRECTORY), marker);
+        await chmodOwnedPath(operations, constructionOwned, stageRoot, ARCHIVE_FILE, 0o444);
+        await protectExtractedPackage(operations, stageRoot, constructionOwned, marker);
         const markerPath = join(stageRoot, STORE_MARKER);
         const markerHandle = await operations.open(markerPath, 'wx', 0o600);
         try {
             constructionOwned.entries.set(STORE_MARKER, identity(await operations.stat(markerHandle)));
             await writeAll(operations, markerHandle, encodeStoreObjectMarker(marker));
             await operations.sync(markerHandle);
+            await operations.chmod(markerHandle, 0o444, markerPath);
         } finally {
             await operations.close(markerHandle);
         }
-        await operations.chmod(markerPath, 0o444);
-        await operations.chmod(stageRoot, 0o555);
+        await chmodOwned(operations, stageRoot, 0o555, constructionOwned.root);
         const verifiedStage = await verifyObjectAt(operations, stageRoot, expected.archiveSha256, expected, toolchain);
         replacementOwned = ownedFromObject(verifiedStage);
         await assertNoPortableSibling(operations, objectsRoot, stageName, true, 'STORE_REPAIR_REQUIRED');
@@ -4808,13 +4872,26 @@ async function importPackageTree(
         counts[strategy] += 1;
         if (strategy !== 'hardlink') {
             const logical = marker.files.find((file) => file.path === path)?.logicalMode ?? 0o644;
-            await operations.chmod(destination, logical === 0o755 ? 0o555 : 0o444);
+            await chmodOwnedPath(
+                operations,
+                owned,
+                stageRoot,
+                relative(stageRoot, destination).replaceAll('\\', '/'),
+                logical === 0o755 ? 0o555 : 0o444,
+            );
         }
     }
     for (const directory of [...impliedDirectories(marker.files)].sort((left, right) => right.length - left.length)) {
-        await operations.chmod(safeJoin(destinationRoot, directory), INSTALL_DIRECTORY_MODE);
+        const logical = relative(stageRoot, safeJoin(destinationRoot, directory)).replaceAll('\\', '/');
+        await chmodOwnedPath(operations, owned, stageRoot, logical, INSTALL_DIRECTORY_MODE);
     }
-    await operations.chmod(destinationRoot, INSTALL_DIRECTORY_MODE);
+    await chmodOwnedPath(
+        operations,
+        owned,
+        stageRoot,
+        relative(stageRoot, destinationRoot).replaceAll('\\', '/'),
+        INSTALL_DIRECTORY_MODE,
+    );
     await verifyPackageTree(operations, sourceRoot, marker);
     await verifyPackageTree(operations, destinationRoot, marker, true);
     await verifyPackageTree(operations, sourceRoot, marker);
@@ -4945,17 +5022,18 @@ async function materializePromise(
             totals.copy += counts.copy;
             await verifyObjectAt(operations, objectPath(storeRoot, layer.archiveSha256), layer.archiveSha256);
         }
-        await operations.chmod(join(stageRoot, LAYERS_DIRECTORY), INSTALL_DIRECTORY_MODE);
-        const markerHandle = await operations.open(join(stageRoot, INSTALL_MARKER), 'wx', 0o600);
+        await chmodOwnedPath(operations, owned, stageRoot, LAYERS_DIRECTORY, INSTALL_DIRECTORY_MODE);
+        const markerPath = join(stageRoot, INSTALL_MARKER);
+        const markerHandle = await operations.open(markerPath, 'wx', 0o600);
         try {
             owned.entries.set(INSTALL_MARKER, identity(await operations.stat(markerHandle)));
             await writeAll(operations, markerHandle, encodeInstallMarker(marker));
             await operations.sync(markerHandle);
+            await operations.chmod(markerHandle, 0o444, markerPath);
         } finally {
             await operations.close(markerHandle);
         }
-        await operations.chmod(join(stageRoot, INSTALL_MARKER), 0o444);
-        await operations.chmod(stageRoot, INSTALL_DIRECTORY_MODE);
+        await chmodOwned(operations, stageRoot, INSTALL_DIRECTORY_MODE, owned.root);
         await recheckDirectoryRoot(operations, projectRoot, projectRootIdentity);
         if (storeRootIdentity !== undefined) {
             await recheckDirectoryRoot(operations, storeRoot, storeRootIdentity);
