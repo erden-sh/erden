@@ -154,6 +154,24 @@ Changes to the `erden` CLI that a user or a script can see. Each release's notes
 
 ### Fixed
 
+- **The third-party notices carry every license a dependency compiles in for some of its paths.** regex-syntax compiles
+  its Unicode tables (`src/unicode_tables`) under the Unicode, Inc. license (Unicode-DFS-2016) kept beside them, which
+  its declared `MIT OR Apache-2.0` does not name, and the notices left that text out. The erden-shacl notices of the
+  v0.3.0 and v0.3.1 archives, on all six platforms (linux-x64, linux-arm64, linux-x64-musl, linux-arm64-musl,
+  darwin-arm64 and win32-x64), lack it; it is now included. The native front's notices now carry it too, on every target
+  (the native gate links regex-syntax on Linux x64, and regex links it on the others), and every license and copyright
+  notice in the sources of the musl and FreeBSD math code that libm compiles: Sun Microsystems' notices (SunPro, 1993
+  and 2004), David Schultz's BSD-2-Clause terms (exp2) and Alexei Sibidanov's copyright (cbrt, MIT); no released archive
+  ships that front or libm. For these crates the license policy holds a reviewed list of every file rustc compiles, with
+  its SHA-256 and the notices a person read in it, and the notices ship exactly those; a new version, an edited or a new
+  file fails until reviewed. purrdf-shapes compiles in the W3C SHACL 1.2 vocabularies under the W3C Software and
+  Document License (W3C-20150513): its text and PurRDF's NOTICE.txt were already in the notices of every release, and
+  the notices now also name that license for those files. W3C's copyright notice for the SHACL vocabulary was also
+  missing: the vocabulary files carry none, so that license asks for the W3C Software and Document Short Notice, which
+  no notice included. The erden-shacl notices of v0.3.0 and v0.3.1, on all six platforms, lack it, as does every release
+  that compiles the vocabulary in; it is now included for each of the four vocabularies, in the erden-shacl and the
+  native front's notices.
+
 - **Writing `erden.lock`, the dependency transaction files and the package store no longer follows a swapped-in
   symlink.** `erden install`, `add`, `remove` and `update`, and the store's put, repair and prune, set the mode of each
   file and directory they create or clean up through an open handle: a staged file through the handle that wrote it,

@@ -1,0 +1,17 @@
+The license and copyright notices in the sources of purrdf-shapes@3.0.1 that rustc compiles, each distinct one as a
+person read it in the files (comment markers removed), with the license expression read for the files that
+carry it, and those files. The license policy records them, for files of exact SHA-256 (reviewedSources).
+
+----
+
+SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc. <paudley@blackcatinformatics.ca>
+
+License: MIT OR Apache-2.0 OR MulanPSL-2.0
+Carried by: src/class_membership.rs, src/components.rs, src/components/parameters.rs, src/constraints.rs, src/data.rs, src/engine.rs, src/error.rs, src/expression.rs, src/extension_usage.rs, src/footprint.rs, src/free_expression.rs, src/function_resolution.rs, src/graphql.rs, src/imports.rs, src/instance.rs, src/json_model.rs, src/json_schema.rs, src/json_schema/numeric_order.rs, src/json_schema/temporal_order.rs, src/lib.rs, src/limits.rs, src/linkml.rs, src/linkml/importer.rs, src/linkml/projection.rs, src/lint.rs, src/model.rs, src/parallel.rs, src/path.rs, src/plan.rs, src/prebinding.rs, src/product/ast.rs, src/product/certified.rs, src/product/dataset.rs, src/product/error.rs, src/product/identity.rs, src/product/mod.rs, src/product_fixture.rs, src/provenance.rs, src/pydantic.rs, src/pydantic/config.rs, src/pydantic/linker.rs, src/report.rs, src/result_annotations.rs, src/rules.rs, src/schema_catalog.rs, src/schema_import.rs, src/schema_surface.rs, src/shacl_corpora/mod.rs, src/shacl_corpora/node_expr_grading.rs, src/shacl_corpora/report_grading.rs, src/shacl_corpora/shacl12.rs, src/shape_union.rs, src/shapes.rs, src/shapes/link.rs, src/shapes/parser/annotations.rs, src/shapes/parser/cardinality.rs, src/shapes/parser/closed_by_types.rs, src/shapes/parser/custom_fn.rs, src/shapes/parser/functions.rs, src/shapes/parser/mod.rs, src/shapes/parser/node_expr.rs, src/shapes/parser/rule_parse.rs, src/shapes/parser/shacl_instance.rs, src/shapes/parser/target_types.rs, src/shapes/parser/wellformed.rs, src/shapes/prefixes.rs, src/sparql.rs, src/spec/census.rs, src/spec/link.rs, src/spec/mod.rs, src/spec/table.rs, src/spec/vocab.rs, src/srl/depend.rs, src/srl/document.rs, src/srl/eval.rs, src/srl/ir.rs, src/srl/lower.rs, src/srl/mod.rs, src/srl/reads.rs, src/srl/sparql_rule.rs, src/srl/syntax.rs, src/target_eval.rs, src/term.rs, src/text_ingest.rs, src/typescript.rs, src/unique_values.rs, src/validator_alternatives.rs
+
+----
+
+SPDX-FileCopyrightText: 2026 Blackcat Informatics Inc. <paudley@blackcatinformatics.ca>
+
+License: MIT OR Apache-2.0 OR MulanPSL-2.0
+Carried by: src/data_view.rs

@@ -2932,7 +2932,15 @@
                 },
                 {
                     "name": "erden:selected-licenses",
-                    "value": "MIT"
+                    "value": "MIT AND BSD-2-Clause AND SunPro"
+                },
+                {
+                    "name": "erden:path-license",
+                    "value": "BSD-2-Clause: src/math/"
+                },
+                {
+                    "name": "erden:path-license",
+                    "value": "SunPro: src/math/"
                 }
             ]
         },
@@ -4345,7 +4353,11 @@
                 },
                 {
                     "name": "erden:selected-licenses",
-                    "value": "MIT"
+                    "value": "MIT AND W3C-20150513"
+                },
+                {
+                    "name": "erden:path-license",
+                    "value": "W3C-20150513: spec/"
                 }
             ]
         },
@@ -4873,7 +4885,11 @@
                 },
                 {
                     "name": "erden:selected-licenses",
-                    "value": "MIT"
+                    "value": "MIT AND Unicode-DFS-2016"
+                },
+                {
+                    "name": "erden:path-license",
+                    "value": "Unicode-DFS-2016: src/unicode_tables/"
                 }
             ]
         },
