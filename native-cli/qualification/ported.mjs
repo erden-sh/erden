@@ -11,17 +11,21 @@
 //   an entry ("not ported from" is a denial, not a source);
 // - give a third-party npm package of the lockfile with an exact version (`<name> 1.2.3` or `<name>@1.2.3`) that no
 //   entry names, unless PORTED.json's `mentions` lists the file for that package with why no code came from it;
-// - cite a source file by path (`lib/path.js`, `src/N3Lexer.js`: a directory, a name and a source extension) that is
-//   not Erden's own, as `ownSourcePath` decides, while no entry lists the file in `files` or `references` and
-//   `mentions` does not explain it. A file that says where its code came from is inventoried whatever its wording:
-//   no port wording, upstream name or version is needed for the citation to count.
+// - cite a source file by path (`citedSourcePaths`: any word with a `/` that names a source file, relative, `./`,
+//   absolute or a URL, as `lib/path.js`, `/deps/uv/src/uv-common.c` or `https://github.com/nodejs/node/blob/main/lib/path.js`)
+//   that is not Erden's own, as `ownSourcePath` decides, while no entry lists the file in `files` or `references`
+//   and `mentions` does not explain it. A file that says where its code came from is inventoried whatever its
+//   wording: no port wording, upstream name or version is needed for the citation to count.
+// A port whose comments cite nothing, name no upstream and use no port wording is not found: no deterministic test
+// tells code written from a specification or from behavior from code translated from an upstream's source. Such a
+// port is found only by review, and PORTED.json's `comment` says so.
 // An entry is a problem when a listed file is missing, a license file is missing, unlisted or not of its recorded
 // SHA-256, its license is refused by the native front's license policy (as code: no content-only license), a listed
 // file is outside the native-* crates, or it is not pinned to a full commit.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 
 import { parseLicenseExpression, selectLicenses } from '../../reasoner/qualification/license-policy.mjs';
 
@@ -191,9 +195,39 @@ export function ownSource(source, sourceRoot = repository) {
     return false;
 }
 
-/** A source file a comment cites by path: at least one directory, then a name with a source-code extension. */
-const SOURCE_PATH =
-    /(?<![\w@.+/-])((?:[\w@.+-]+\/)+[\w@.+-]+\.(?:js|mjs|cjs|ts|mts|cts|jsx|tsx|c|h|cc|cpp|hpp|py|go|java|rs))(?![\w/-])/gu;
+/** The extensions of source files a comment may cite. */
+const SOURCE_EXTENSION = /\.(?:js|mjs|cjs|ts|mts|cts|jsx|tsx|c|h|cc|cpp|hpp|py|go|java|rs)$/iu;
+
+/**
+ * The source files `text` cites by path: each whitespace-separated word, without the quotes, brackets and
+ * punctuation around it, a possessive `'s`, a `#fragment`, a `?query` or a `:line[:column]`, that holds a `/` and
+ * ends with a source extension. Relative (`lib/path.js`, `./lib/path.js`, `../lib/path.js`), absolute
+ * (`/lib/path.js`) and URL (`https://host/lib/path.js`) forms all count. A word without a `/` does not: product names
+ * end the same way (`Node.js`, `N3.js`).
+ */
+export function citedSourcePaths(text) {
+    const cited = [];
+    for (const word of text.split(/\s+/u)) {
+        let token = word;
+        for (;;) {
+            const trimmed = token
+                .replace(/^[`'"(\[<{*_]+/u, '')
+                .replace(/['\u2019]s$/u, '')
+                .replace(/[`'")\]>},;!?*_]+$/u, '')
+                .replace(/[.:]+$/u, '')
+                .replace(/[#?].*$/u, '')
+                .replace(/:\d+(?::\d+)?$/u, '');
+            if (trimmed === token) {
+                break;
+            }
+            token = trimmed;
+        }
+        if (token.includes('/') && SOURCE_EXTENSION.test(token)) {
+            cited.push(token);
+        }
+    }
+    return cited;
+}
 
 /**
  * Erden's own files at `sourceRoot`, repository-relative with `/`: git's index when `sourceRoot` is a checkout, else
@@ -230,14 +264,26 @@ export function ownFiles(sourceRoot = repository) {
     );
 }
 
+/** Erden's own repository, as a URL may name it. */
+const OWN_REPOSITORY_URL = /^https?:\/\/(?:github\.com|raw\.githubusercontent\.com)\/erden-sh\/erden\//iu;
+
 /**
- * Whether a cited source path is Erden's own: a file of `files` (`ownFiles`) is that path or ends with it (a path
- * relative to a package's or crate's root, `store/operation.ts`), or the path lies in a directory two levels deep that
- * holds Erden's files (build output such as `apps/cli/dist/bin.js`). Anything else, `lib/path.js` of Node.js among
- * them, is an upstream source.
+ * Whether a cited source path (`citedSourcePaths`) is Erden's own. A URL is when it is of Erden's repository, and is
+ * not otherwise. Any other path is first normalized (`.` and `..` resolved, and the leading `/`, `./` and `../` that a
+ * path relative to some other file starts with dropped); it is Erden's when a file of `files` (`ownFiles`) is that path
+ * or ends with it (a path relative to a package's or crate's root, `store/operation.ts`), or when it lies in a
+ * directory two levels deep that holds Erden's files (build output such as `apps/cli/dist/bin.js`). Anything else,
+ * `lib/path.js` of Node.js among them, is an upstream source.
  */
-export function ownSourcePath(path, files) {
-    if (path.includes('://') || path.split('/').includes('..')) {
+export function ownSourcePath(cited, files) {
+    if (/^[a-z][a-z0-9+.-]*:\/\//iu.test(cited)) {
+        return OWN_REPOSITORY_URL.test(cited);
+    }
+    const path = posix
+        .normalize(cited)
+        .replace(/^\/+/u, '')
+        .replace(/^(?:\.\.?\/)+/u, '');
+    if (path === '' || path === '.' || path === '..') {
         return false;
     }
     const parts = path.split('/');
@@ -524,9 +570,7 @@ export function portedProblems(root = repository, { sourceRoot = root } = {}) {
         const reported = new Set();
         if (!inventoried.has(file)) {
             const cited = comments
-                .flatMap((comment) =>
-                    [...comment.text.matchAll(SOURCE_PATH)].map((match) => ({ comment, path: match[1] })),
-                )
+                .flatMap((comment) => citedSourcePaths(comment.text).map((path) => ({ comment, path })))
                 .find(({ path }) => !ownSourcePath(path, own));
             if (cited !== undefined) {
                 problems.push(

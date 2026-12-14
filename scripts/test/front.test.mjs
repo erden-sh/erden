@@ -19,8 +19,7 @@ import {
     portedDigest,
     portedEntriesFor,
     portedNoticeProblems,
-    ownFiles,
-    ownSourcePath,
+    citedSourcePaths,
     portedProblems,
     readPorted,
     rustComments,
@@ -587,47 +586,68 @@ test('every Rust file with third-party code is in PORTED.json, with its license 
 
     // A file that cites an upstream source file by path is inventoried, whatever its wording: no port wording, entry
     // name or exact version is needed (native-store/src/node_path.rs once cited lib/path.js of Node.js in prose
-    // alone). Erden's own paths pass: a path of the repository, a path relative to a package or crate root, and build
-    // output in a directory of the repository.
-    const citing = [
-        '//! Follows packages/project/src/store/operation.ts and store/operation.ts, as apps/cli/dist/bin.js runs it.',
-        '//! See native-cli/src/engines.rs.',
-        "//! Node.js's `path.posix` (deps/uv/src/uv-common.c of Node 26, MIT).",
-        '//! And https://example.com/upstream/src/x.js.',
-    ].join('\n');
-    fresh();
-    writeFileSync(join(copy, 'native-gate', 'src', 'extra.rs'), citing);
-    assert.deepEqual(portedProblems(copy, { sourceRoot: root }), [
-        "native-gate/src/extra.rs:3 cites deps/uv/src/uv-common.c, which is not Erden's, but no ported/PORTED.json entry lists native-gate/src/extra.rs and mentions does not explain it",
-    ]);
-    for (const [cited, own] of [
-        ['lib/path.js', false],
-        ['src/N3Lexer.js', false],
-        ['https://example.com/upstream/src/x.js', false],
-        ['../packages/project/src/store/operation.ts', false],
-        ['store/operation.ts', true],
-        ['packages/project/src/store/operation.ts', true],
-        ['apps/cli/dist/bin.js', true],
-    ]) {
-        assert.equal(ownSourcePath(cited, ownFiles(root)), own, cited);
+    // alone). Each form is found alone, in a file with no other citation: relative, `./`, `../`, absolute, a URL, and
+    // with a fragment or a line.
+    const extra = join(copy, 'native-gate', 'src', 'extra.rs');
+    function unlisted(cited) {
+        return `native-gate/src/extra.rs:1 cites ${cited}, which is not Erden's, but no ported/PORTED.json entry lists native-gate/src/extra.rs and mentions does not explain it`;
     }
+    for (const [comment, cited] of [
+        ['//! Follows deps/uv/src/uv-common.c.', 'deps/uv/src/uv-common.c'],
+        ['//! Follows ./deps/uv/src/uv-common.c.', './deps/uv/src/uv-common.c'],
+        ['//! Follows ../deps/uv/src/uv-common.c.', '../deps/uv/src/uv-common.c'],
+        ['//! Follows /deps/uv/src/uv-common.c.', '/deps/uv/src/uv-common.c'],
+        ['//! Follows https://example.com/upstream/src/uv-common.c.', 'https://example.com/upstream/src/uv-common.c'],
+        ['//! Follows (`deps/uv/src/uv-common.c#L10`).', 'deps/uv/src/uv-common.c'],
+        ["//! As deps/uv/src/uv-common.c:120's table.", 'deps/uv/src/uv-common.c'],
+    ]) {
+        fresh();
+        writeFileSync(extra, `${comment}\n`);
+        assert.deepEqual(portedProblems(copy, { sourceRoot: root }), [unlisted(cited)], comment);
+    }
+    // Erden's own paths pass, each alone: a path of the repository, also after `./`, `../` or `/`; a path relative to a
+    // package or crate root; build output in a directory of the repository; a URL of Erden's repository. A word
+    // without a `/` is no citation: product names end like files (`Node.js`).
+    for (const comment of [
+        '//! Follows packages/project/src/store/operation.ts.',
+        '//! Follows ./packages/project/src/store/operation.ts.',
+        '//! Follows ../packages/project/src/store/operation.ts.',
+        '//! Follows /packages/project/src/store/operation.ts.',
+        '//! Follows store/operation.ts.',
+        '//! As apps/cli/dist/bin.js runs it.',
+        '//! Follows https://github.com/erden-sh/erden/blob/main/packages/project/src/store/operation.ts.',
+        '//! As Node.js does.',
+    ]) {
+        fresh();
+        writeFileSync(extra, `${comment}\n`);
+        assert.deepEqual(portedProblems(copy, { sourceRoot: root }), [], comment);
+    }
+    assert.deepEqual(citedSourcePaths('See (`./lib/path.js#L3`), https://example.com/a/b.c?raw and Node.js.'), [
+        './lib/path.js',
+        'https://example.com/a/b.c',
+    ]);
     // Listed in an entry, or explained by `mentions`, the file passes; node_path.rs, unlisted and without the aliases
-    // that name its upstream, still fails.
+    // that name its upstream, still fails by its citation; js_string.rs, though listed, fails by its port wording, whose
+    // source only the alias named.
     edit((ported) => {
         ported.entries['nodejs@26.13.1'].references['native-gate/src/extra.rs'] = 'a test';
     });
-    writeFileSync(join(copy, 'native-gate', 'src', 'extra.rs'), citing);
+    writeFileSync(extra, '//! Follows deps/uv/src/uv-common.c.\n');
     assert.deepEqual(portedProblems(copy, { sourceRoot: root }), []);
     edit((ported) => {
         ported.mentions.libuv = { 'native-gate/src/extra.rs': 'a test' };
     });
-    writeFileSync(join(copy, 'native-gate', 'src', 'extra.rs'), citing);
+    writeFileSync(extra, '//! Follows deps/uv/src/uv-common.c.\n');
     assert.deepEqual(portedProblems(copy, { sourceRoot: root }), []);
     edit((ported) => {
         ported.entries['nodejs@26.13.1'].aliases = [];
-        ported.entries['nodejs@26.13.1'].files = ['native-store/src/store/system_errors.rs'];
+        ported.entries['nodejs@26.13.1'].files = [
+            'native-query/src/js_string.rs',
+            'native-store/src/store/system_errors.rs',
+        ];
     });
     assert.deepEqual(portedProblems(copy, { sourceRoot: root }), [
+        'native-query/src/js_string.rs:53 says code came from "lib/path.js of", which no ported/PORTED.json entry names',
         "native-store/src/node_path.rs:1 cites lib/path.js, which is not Erden's, but no ported/PORTED.json entry lists native-store/src/node_path.rs and mentions does not explain it",
     ]);
 

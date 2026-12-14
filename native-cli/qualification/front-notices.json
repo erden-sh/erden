@@ -1,7 +1,7 @@
 {
     "schemaVersion": 1,
     "cargoLockSha256": "sha256:08e73d31ccc3a7accffe4c9fe4f4b85c20606b5ea01f58ebb6dafd5444da549c",
-    "portedSha256": "sha256:73abc6bb54fbfb3e0dd9d35304c414cd06717460b2fcebf6941ff8d0f1b5f841",
+    "portedSha256": "sha256:09f1eb8012c49dc98d84d96481f4f55a3e14ae9eaa08589024eabca2f92ef47d",
     "linkedCrates": {
         "launcher": {
             "erden-front": "0.1.0",
