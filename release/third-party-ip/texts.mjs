@@ -301,6 +301,20 @@ export function templateRegExp(id) {
             tail: units(tail, false),
             head: units(head, true),
             vocabularies,
+            // Its sentences (licenseSentences): the text with each variable part as its example and every optional
+            // part kept, those that end a sentence and have at least SENTENCE_WORDS words, as written and normalized.
+            sentences: parts
+                .map((token) =>
+                    token.literal !== undefined ? token.literal : token.variable !== undefined ? token.original : '',
+                )
+                .join('')
+                .split(/(?<=[.!?;:])\s+/u)
+                .map((sentence) => sentence.replaceAll(/\s+/gu, ' ').trim())
+                .filter(
+                    (sentence) =>
+                        /[.!?;:]$/u.test(sentence) && (sentence.match(/\p{L}+/gu) ?? []).length >= SENTENCE_WORDS,
+                )
+                .map((sentence) => ({ written: sentence, normalized: normalize(sentence) })),
         });
     }
     return compiled.get(id);
@@ -461,6 +475,41 @@ function explainedSpans(words, normalized, ids) {
     return spans;
 }
 
+/** The fewest words a template's sentence needs to mark text as that license's (licenseSentences). */
+const SENTENCE_WORDS = 8;
+
+const sentencesMemo = new Map();
+/**
+ * The licenses whose text a (source) file holds: `complete`, the identifiers whose complete terms it has
+ * (completeLicenses), and `partial`, each `{ sentence, ids }`: a sentence of a template (with its variable parts as
+ * their examples, of at least SENTENCE_WORDS words) the text has, no complete template there has, and the templates
+ * that have it: "Permission to use, copy, modify, and distribute this software is freely granted, provided that this
+ * notice is preserved." without the rest of SunPro's terms.
+ */
+export function licenseSentences(text) {
+    const key = createHash('sha256').update(text).digest('hex');
+    if (!sentencesMemo.has(key)) {
+        const normalized = normalize(text);
+        const complete = completeLicenses(text);
+        const known = new Set(complete.flatMap((id) => templateRegExp(id).sentences.map((each) => each.normalized)));
+        const found = new Map();
+        for (const id of templateIdentifiers()) {
+            for (const sentence of templateRegExp(id).sentences) {
+                if (!known.has(sentence.normalized) && normalized.includes(sentence.normalized)) {
+                    if (!found.has(sentence.normalized)) {
+                        found.set(sentence.normalized, { sentence: sentence.written, ids: [] });
+                    }
+                    if (!found.get(sentence.normalized).ids.includes(id)) {
+                        found.get(sentence.normalized).ids.push(id);
+                    }
+                }
+            }
+        }
+        sentencesMemo.set(key, { complete, partial: [...found.values()] });
+    }
+    return sentencesMemo.get(key);
+}
+
 const unexplainedMemo = new Map();
 /**
  * The lines of `text` holding words the complete terms of `ids` do not explain, each `{ line, text, words }`: the line
@@ -545,11 +594,13 @@ export function isExceptionTemplate(id) {
 }
 
 /** Every identifier with a template. */
+let identifiers;
 export function templateIdentifiers() {
-    return readdirSync(TEMPLATES)
+    identifiers ??= readdirSync(TEMPLATES)
         .filter((name) => name.endsWith('.template.txt'))
         .map((name) => name.slice(0, -'.template.txt'.length))
         .sort();
+    return identifiers;
 }
 
 /** Whether `text` holds the complete terms of `id`, by its SPDX template. */
@@ -560,14 +611,16 @@ export function hasCompleteText(id, text) {
 const completeMemo = new Map();
 /** The identifiers whose complete terms `text` holds. */
 export function completeLicenses(text) {
-    if (!completeMemo.has(text)) {
+    // Keyed by digest: every file of every component is read, and the texts themselves would be kept twice.
+    const key = createHash('sha256').update(text).digest('hex');
+    if (!completeMemo.has(key)) {
         const normalized = normalize(text);
         completeMemo.set(
-            text,
+            key,
             templateIdentifiers().filter((id) => matches(templateRegExp(id), normalized)),
         );
     }
-    return completeMemo.get(text);
+    return completeMemo.get(key);
 }
 
 const titleMemo = new WeakMap();
@@ -715,8 +768,8 @@ export function reviewedTextProblems(entry) {
  * `redistributed`, or `unused` for a file it does not ship), `licenseLike` for a LICENSE, COPYING, NOTICE or COPYRIGHT
  * file (or a kept or standard text). `declared` is the effective expression, `selected` its selection;
  * `judgeFile(expression, file)` judges a file's own SPDX expression for that file's use (judgeLicense), and
- * `copyleftException(license)` is the exact exception entry for a conditional license, and `absentLicenses` the
- * licenses only material the component does not ship has (a notice or the inventory may name them).
+ * `copyleftException(license)` is the exact exception entry for a conditional license, and `declarationRefused`
+ * whether the package's declaration was refused (its files are still read).
  * - Every file: each SPDX-License-Identifier line is that file's license. In a source file it is judged as the
  *   file's own declaration, for the file's use, whatever the package declares (an MPL-2.0-only file is incorporated
  *   MPL-2.0 in an `MIT OR MPL-2.0` package), and what it selects needs its complete terms like the package's own.
@@ -741,7 +794,7 @@ export function licenseFileProblems({
     ported,
     judgeFile,
     copyleftException,
-    absentLicenses = new Set(),
+    declarationRefused = false,
 }) {
     const problems = [];
     const identified = [];
@@ -789,6 +842,14 @@ export function licenseFileProblems({
                     rule: 'license-unknown',
                     reason: `${file.name} has the SPDX-License-Identifier ${expression}, which is not an SPDX expression`,
                 });
+            } else if (
+                !file.licenseLike &&
+                (expression.replaceAll(/\s+/gu, ' ') === String(declared).replaceAll(/\s+/gu, ' ') ||
+                    (declarationRefused &&
+                        leaves(parsed).every((leaf) => declaredLeaves.includes(leaf.license.replace(/\+$/u, '')))))
+            ) {
+                // The package's own expression, or (its declaration refused) licenses only of it: judged with the
+                // package.
             } else if (!file.licenseLike) {
                 // The file's own declaration governs it.
                 const verdict = judgeFile(expression, file);
@@ -827,6 +888,54 @@ export function licenseFileProblems({
             for (const { identifier } of licenseTitles(text, policy)) {
                 judge(identifier, `${file.name} (a ${identifier} title)`, file.use);
             }
+            // A license's text in a source file (a notice in a header comment) governs the file: complete terms are
+            // judged as the file's SPDX line would be and must be covered by the declaration; a sentence of a
+            // template without its complete terms is refused.
+            const { complete: held, partial } = licenseSentences(text);
+            for (const id of held.filter((each) => !isExceptionTemplate(each))) {
+                const verdict = judgeFile(id, file);
+                if (!verdict.ok) {
+                    problems.push({
+                        rule: verdict.rule,
+                        reason: `${file.name} holds the complete ${id} terms: ${verdict.reasons.join('; ')}`,
+                    });
+                } else if (!declaredLeaves.includes(id) && !declaredFamilies.has(family(id))) {
+                    problems.push({
+                        rule: 'license-contradiction',
+                        reason: `${file.name} holds the complete ${id} terms, which ${String(declared)} does not cover`,
+                    });
+                }
+            }
+            // Part of a license's text: covered when the declaration has one of the licenses whose template has that
+            // sentence; otherwise refused by class when every one is in no class or banned, else a contradiction.
+            const parts = new Map();
+            for (const { sentence, ids } of partial) {
+                if (
+                    !ids.some(
+                        (id) =>
+                            isExceptionTemplate(id) || declaredLeaves.includes(id) || declaredFamilies.has(family(id)),
+                    )
+                ) {
+                    parts.set(ids.join(' or '), { sentence, ids });
+                }
+            }
+            for (const [names, { sentence, ids }] of parts) {
+                const quoted = `"${sentence.length > 80 ? `${sentence.slice(0, 80)}...` : sentence}"`;
+                if (ids.every((id) => ['banned', 'unknown'].includes(licenseClass(id, policy)))) {
+                    for (const id of ids) {
+                        judge(
+                            id,
+                            `${file.name} (a sentence of the ${id} text, ${quoted}, without its complete terms)`,
+                            file.use,
+                        );
+                    }
+                } else {
+                    problems.push({
+                        rule: 'license-contradiction',
+                        reason: `${file.name} holds a sentence of the ${names} text (${quoted}) without the complete terms, which ${String(declared)} does not cover`,
+                    });
+                }
+            }
             continue;
         }
         // A license-like file: its templates, then what they leave, which only a reviewed text explains.
@@ -841,10 +950,7 @@ export function licenseFileProblems({
         const names =
             leftText.length > 0 && (text.length <= 2000 || notice || json) ? namedLicenses(leftText, policy) : [];
         const references = [...leftText.matchAll(/LicenseRef-[A-Za-z0-9.-]+/gu)].map((match) => match[0]);
-        // What only absent material has (a crate's licenses/inventory.json), a notice or its JSON may name.
-        const ids = [...new Set([...complete, ...titles, ...names, ...references])]
-            .filter((id) => !((notice || json) && absentLicenses.has(id)))
-            .sort();
+        const ids = [...new Set([...complete, ...titles, ...names, ...references])].sort();
         identified.push({
             name: file.name,
             as: notice ? 'notice' : complete.length > 0 ? 'template' : ids.length > 0 ? 'named' : 'unclassified',
@@ -878,19 +984,33 @@ export function licenseFileProblems({
             });
             continue;
         }
-        if (!notice && !json && file.own && ids.length > 0) {
-            if (
-                !ids.some(
-                    (id) =>
-                        !isExceptionTemplate(id) && (declaredLeaves.includes(id) || declaredFamilies.has(family(id))),
-                )
-            ) {
-                problems.push({
-                    rule: 'license-contradiction',
-                    reason: `${file.name} is ${ids.join(' or ')} text, which ${String(declared)} does not name`,
-                });
-            }
-        } else {
+        // Every license a license-like file holds or names must be one the declaration covers: an own file of
+        // licenses it does not name contradicts it; any other file (a NOTICE, an inventory, the text of included
+        // material, at any depth) holding a license it does not cover shows the declaration incomplete.
+        function covered(id) {
+            return isExceptionTemplate(id) || declaredLeaves.includes(id) || declaredFamilies.has(family(id));
+        }
+        // A refused declaration is the finding for the package's own files: they are not compared with it.
+        const uncovered = declarationRefused && file.own ? [] : ids.filter((id) => !covered(id));
+        if (
+            !declarationRefused &&
+            !notice &&
+            !json &&
+            file.own &&
+            ids.length > 0 &&
+            !ids.some((id) => !isExceptionTemplate(id) && covered(id))
+        ) {
+            problems.push({
+                rule: 'license-contradiction',
+                reason: `${file.name} is ${ids.join(' or ')} text, which ${String(declared)} does not name`,
+            });
+        } else if (uncovered.length > 0) {
+            problems.push({
+                rule: 'license-contradiction',
+                reason: `${where} ${complete.some((id) => uncovered.includes(id)) ? 'holds' : 'names'} ${uncovered.join(', ')}, which ${String(declared)} does not cover`,
+            });
+        }
+        if (!(!notice && !json && file.own)) {
             for (const id of ids.filter((each) => !isExceptionTemplate(each))) {
                 judge(id, where, file.use);
             }

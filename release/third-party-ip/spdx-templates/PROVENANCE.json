@@ -144,6 +144,9 @@
         "MulanPSL-2.0.template.txt": {
             "sha256": "01d9ad1c689acad3bd86d3541b8c88dc87579e6605d52964b607a559f635ca6f"
         },
+        "SunPro.template.txt": {
+            "sha256": "6bbc1240902abfffd4f632ae3d95c246f30466869c38de5af7e522a488e27c6c"
+        },
         "Unicode-3.0.template.txt": {
             "sha256": "023b64221a50fa3ea90d2dbedb7dc5af07c2920ecb2ee465d7dbdb900a63b677"
         },

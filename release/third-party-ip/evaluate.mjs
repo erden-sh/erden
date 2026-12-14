@@ -40,10 +40,8 @@ import {
     entryFor,
     entryProblems,
     judgeLicense,
-    leaves,
     licenseClass,
     duplicateKeys,
-    parseExpression,
     staleEntryFor,
 } from './licenses.mjs';
 import { crateSources, npmCachePath, npmTarballs, pinnedNodeExecutable, sha256 } from './sources.mjs';
@@ -1126,32 +1124,6 @@ export function evaluate(inputs) {
                 return { name: text.name, bytes, topLevel: true, use };
             });
         }
-        // Material a crate's licenses/inventory.json (PurRDF's format) lists with paths the crate does not contain
-        // (its test fixtures stay in the repository) ships nothing: its notices are carried, but not read as the
-        // crate's licenses.
-        const absent = new Set();
-        /** The licenses only absent material has (a notice or the inventory may name them; nothing shipped has them). */
-        const absentLicenses = new Set();
-        const presentLicenses = new Set();
-        const inventory = files.find((file) => /(?:^|\/)licenses\/inventory\.json$/u.test(file.name));
-        if (inventory !== undefined && item.ecosystem === 'cargo') {
-            const directory = inventory.name.slice(0, -'inventory.json'.length);
-            const paths = all.map((entry) => entry.path);
-            for (const material of JSON.parse(inventory.bytes.toString('utf8')).components ?? []) {
-                const present = (material.paths ?? []).some((glob) => {
-                    const prefix = glob.replace(/\*.*$/u, '').replace(/^crates\/[^/]+\//u, '');
-                    return paths.some((path) => path.startsWith(prefix) || path.includes(`/${prefix}`));
-                });
-                if (!present) {
-                    for (const notice of material.notices ?? []) {
-                        absent.add(`${directory}${notice}`);
-                    }
-                }
-                for (const leaf of leaves(parseExpression(material.license ?? '') ?? { license: '' })) {
-                    (present ? presentLicenses : absentLicenses).add(leaf.license);
-                }
-            }
-        }
         const data =
             item.ecosystem === 'npm' &&
             (item.bundledFiles ?? []).every((path) => extname(path) === '.json') &&
@@ -1197,27 +1169,27 @@ export function evaluate(inputs) {
         );
         let identified = [];
         let justifying = new Map();
-        if (verdict.ok) {
+        // Its files are read even when its declaration is refused: what they hold is reported too (with nothing
+        // selected, no license's terms are required of them).
+        if (!item.unverified && (verdict.ok || files.length > 0)) {
             if (files.length === 0) {
                 fail('license-text-missing', subject, 'it has no license file, and no policy names a kept text');
             } else {
                 const read = licenseFileProblems({
                     declared,
-                    selected: verdict.selected,
+                    selected: verdict.ok ? verdict.selected : [],
+                    declarationRefused: !verdict.ok,
                     files: [
-                        ...files
-                            .filter((file) => !absent.has(file.name))
-                            .map((file) => ({
-                                ...file,
-                                own: ownNames.has(file.name),
-                                // A kept README (the package states its license there) is read as any other file.
-                                licenseLike: !/^(?:kept )?readme/iu.test(file.name.split('/').at(-1)),
-                            })),
+                        ...files.map((file) => ({
+                            ...file,
+                            own: ownNames.has(file.name),
+                            // A kept README (the package states its license there) is read as any other file.
+                            licenseLike: !/^(?:kept )?readme/iu.test(file.name.split('/').at(-1)),
+                        })),
                         ...others.map((file) => ({ ...file, licenseLike: false })),
                     ],
                     policy,
                     ported: kinds.includes('ported'),
-                    absentLicenses: new Set([...absentLicenses].filter((license) => !presentLicenses.has(license))),
                     // A file's own SPDX expression, judged for that file's use: an unused file (a package's file the
                     // archive does not ship) by class only.
                     judgeFile: (expression, file) =>
@@ -1299,7 +1271,6 @@ export function evaluate(inputs) {
                 textSource,
                 files: required,
                 identified,
-                ...(absent.size === 0 ? {} : { absentMaterial: [...absent].sort(compareStrings) }),
                 notices: notices.map((notice) => ({
                     set: notice.set,
                     listed: notice.listed,

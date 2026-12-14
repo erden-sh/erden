@@ -412,6 +412,60 @@ test('license files are read by SPDX template, title and name, and every license
         ),
         ['license-unknown'],
     );
+    // Every license a license-like file holds, at any depth, must be one the declaration covers.
+    assert.deepEqual(
+        problems(
+            'MIT',
+            ['MIT'],
+            [
+                ['LICENSE', mit],
+                [
+                    'licenses/third-party/docs/LICENSE',
+                    readFileSync(join(root, 'LICENSES/ISC.txt'), 'utf8'),
+                    { own: false },
+                ],
+            ],
+        ),
+        ['license-contradiction'],
+    );
+    // A license's text in a source file: complete terms the declaration does not cover, or a sentence of a template
+    // without its complete terms (a 2004 Sun notice, not SunPro's), are reported.
+    const sun =
+        '/*\n * Copyright (C) 2004 by Sun Microsystems, Inc. All rights reserved.\n *\n * Permission to use, copy, modify, and distribute this\n * software is freely granted, provided that this notice\n * is preserved.\n */\nfn exp() {}\n';
+    assert.deepEqual(
+        problems(
+            'MIT',
+            ['MIT'],
+            [
+                ['LICENSE', mit],
+                ['src/exp.rs', sun, { licenseLike: false, own: false }],
+            ],
+        ),
+        ['license-unknown'],
+    );
+    assert.deepEqual(
+        problems(
+            'MIT',
+            ['MIT'],
+            [
+                ['LICENSE', mit],
+                ['src/vendored.js', templateText('BSD-3-Clause'), { licenseLike: false, own: false }],
+            ],
+        ),
+        ['license-contradiction'],
+    );
+    // The MIT warranty sentence in an MIT package's source is MIT's.
+    assert.deepEqual(
+        problems(
+            'MIT',
+            ['MIT'],
+            [
+                ['LICENSE', mit],
+                ['src/lib.rs', `// ${mit.split('\n').at(-2)}\n`, { licenseLike: false, own: false }],
+            ],
+        ),
+        [],
+    );
     // The files whose complete terms select a license are reported, wherever they are, for the notices to ship.
     assert.deepEqual(
         licenseFileProblems({

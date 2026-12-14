@@ -170,9 +170,11 @@ Authors`, but not one followed by another sentence, not even "All rights reserve
 - A file's own `SPDX-License-Identifier` line governs that file, whatever the package declares: it is judged for the
   file's use (an `MPL-2.0` file in an `MIT OR MPL-2.0` package is incorporated MPL-2.0, `copyleft-incorporated`
   without an exception), and an unused file's by class.
-- Material a crate's `licenses/inventory.json` lists with paths the published crate doesn't contain (PurRDF's test
-  fixtures) ships nothing: its notices are carried, but not read as the crate's licenses, and the licenses only that
-  material has may be named in its notice and inventory.
+- Every license a license-like file holds or names, at any depth (a NOTICE, an inventory, the text of included
+  material, even material the published package does not contain), must be one the declared expression covers;
+  otherwise it fails as `license-contradiction`. A source file's own license text counts the same way: a file that
+  holds the complete terms of a license is judged as its SPDX line would be, and one that holds a sentence of a
+  license's template without its complete terms fails as `license-unknown`.
 
 Packages that publish no license file use the kept texts their policy names, each checked against the SHA-256 that
 `PROVENANCE.json` records with its source URL.

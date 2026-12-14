@@ -216,7 +216,9 @@ export function mutationSuite({ source, tree, facts, npmCache = npmCachePath(sou
             item.rule.selected.includes('Apache-2.0') &&
             item.contributions.some((contribution) => contribution.kind === 'bundled'),
     );
-    const withNotice = linked.find((item) => item.license.files.some((file) => file.kind === 'notice'));
+    const withNotice = linked.find(
+        (item) => item.rule.result === 'allowed' && item.license.files.some((file) => file.kind === 'notice'),
+    );
     const removedNotice = withNotice === undefined ? undefined : noticeFileOf(withNotice, 'notice');
 
     function relicensed(id, license) {
@@ -725,6 +727,34 @@ export function mutationSuite({ source, tree, facts, npmCache = npmCachePath(sou
                 const text = '{"license":"MIT","terms":"Commercial use is prohibited."}\n';
                 return {
                     crates: withCrateFiles(mitOnly, (files) => files.set('LICENSE.json', Buffer.from(text))),
+                    ...withNotices(noticeSets(mitOnly), [text]),
+                };
+            },
+        },
+        {
+            name: `a source file of ${crateId(mitOnly)} that rustc compiles in with a 2004 Sun notice (a sentence of SunPro, not its terms)`,
+            rule: 'license-unknown',
+            changes: () => ({
+                crates: withCrateFiles(mitOnly, (files) =>
+                    files.set(
+                        'src/sun.rs',
+                        Buffer.from(
+                            '/*\n * Copyright (C) 2004 by Sun Microsystems, Inc. All rights reserved.\n *\n * Permission to use, copy, modify, and distribute this\n * software is freely granted, provided that this notice\n * is preserved.\n */\n',
+                        ),
+                    ),
+                ),
+                depInfo: withCompiled(mitOnly, ['src/sun.rs']),
+            }),
+        },
+        {
+            name: `an ISC text at licenses/third-party/vendored/LICENSE in ${crateId(mitOnly)}, declared MIT, shipped in its notices`,
+            rule: 'license-contradiction',
+            changes: () => {
+                const text = readFileSync(join(source, 'LICENSES/ISC.txt'), 'utf8');
+                return {
+                    crates: withCrateFiles(mitOnly, (files) =>
+                        files.set('licenses/third-party/vendored/LICENSE', Buffer.from(text)),
+                    ),
                     ...withNotices(noticeSets(mitOnly), [text]),
                 };
             },
