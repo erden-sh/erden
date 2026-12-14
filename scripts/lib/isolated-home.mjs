@@ -41,8 +41,12 @@ export const USER_DIRECTORIES = Object.freeze({
     XDG_CACHE_HOME: 'cache',
     XDG_DATA_HOME: 'data',
     XDG_STATE_HOME: 'state',
-    LOCALAPPDATA: 'local',
-    APPDATA: 'roaming',
+    // Where Windows itself keeps them under a home: its known folders (Roaming AppData, which turbo's global
+    // configuration lookup asks for) resolve through %USERPROFILE% and must exist there.
+    LOCALAPPDATA: join('home', 'AppData', 'Local'),
+    APPDATA: join('home', 'AppData', 'Roaming'),
+    // turbo's global configuration, which it would otherwise look up through the known folder above.
+    TURBO_CONFIG_DIR_PATH: join('config', 'turborepo'),
 });
 
 /** Set to the temporary root, so that a script a run starts keeps the run's home instead of making another. */

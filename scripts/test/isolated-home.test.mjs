@@ -67,6 +67,17 @@ test('a script that isolates its home sends every user directory there and remov
     assert.equal(existsSync(root), false);
 });
 
+test("Windows' application data directories sit in the isolated home where Windows' known folders expect them", () => {
+    // Windows resolves Roaming and Local AppData through %USERPROFILE%\AppData and fails when they are missing, and turbo's
+    // global configuration lookup then fails the build; turbo is also pointed at an isolated configuration directory.
+    function directory(name) {
+        return join('isolated', USER_DIRECTORIES[name]);
+    }
+    assert.equal(directory('APPDATA'), join(directory('USERPROFILE'), 'AppData', 'Roaming'));
+    assert.equal(directory('LOCALAPPDATA'), join(directory('USERPROFILE'), 'AppData', 'Local'));
+    assert.equal(directory('TURBO_CONFIG_DIR_PATH'), join(directory('XDG_CONFIG_HOME'), 'turborepo'));
+});
+
 test('a script started by an isolated run keeps that run home, and only when the home variables name it', () => {
     withScratch((root) => {
         const runHome = join(root, 'run');
