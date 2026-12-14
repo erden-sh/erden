@@ -169,7 +169,8 @@ Changes to the `erden` CLI that a user or a script can see. Each release's notes
   ("another erden install is running in this project; run it again when it finishes"), instead of possibly leaving an
   older lock registered or installed over a newer one. The lock is `.erden.install-lock.json` in the project root; one
   left by a command that stopped is taken over once its process is provably gone (on Linux, on the same machine ID,
-  process-ID namespace and boot: no such process, or a reused process ID), through a takeover claim next to it
+  process-ID and time namespaces and boot: no process of its ID; a reused ID needs the lock removed by hand), through
+  a takeover claim next to it
   (`.erden.install-lock.json.*.claim-*`). A live command is never taken over, however long it is suspended; a lock
   whose holder cannot be checked (another machine or boot, macOS, Windows) is never taken over automatically, and the
   refusal names its holder and says which file to remove once that process has stopped. `erden pack` leaves the lock and its claims out of the package. An identical install killed while recovering no longer

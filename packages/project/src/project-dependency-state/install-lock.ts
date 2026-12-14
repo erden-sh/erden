@@ -23,9 +23,9 @@ import type { ProjectDependencyStateNodeOperations } from './filesystem.js';
  *   linked to its name, which fails if the name exists: it never exists without its whole record.
  * - Its record names its holder: host, boot, process ID and the process's start time ({@link currentInstallLockHolder}).
  *   A lock or claim may be taken over only when its holder is provably gone: on this very host (same machine ID, PID
- *   namespace and boot ID, read from this namespace's own /proc), no process of its ID, or one that started at another
- *   time. A live process is never taken over, however long it is suspended or slow. One whose liveness cannot be
- *   proven (another host or boot, a cloned machine, macOS, Windows, a foreign /proc) is never taken over
+ *   and time namespaces, and boot ID), no process of its ID. A live process is never taken over, however long it is
+ *   suspended or slow. One whose liveness cannot be proven (another host or boot, a cloned machine, macOS, Windows, a
+ *   process of its ID with another start time, a foreign /proc) is never taken over
  *   automatically: the refusal names it and says which file to remove once it is known to be gone. Age plays no part.
  * - A lock is removed only by its holder (release) or by the one taker that holds the top takeover claim of that very
  *   lock. Nothing is ever renamed over the lock, so the lock path changes only when the one process allowed to remove
@@ -695,9 +695,12 @@ export function currentInstallLockHolder(system: InstallLockSystem = nodeInstall
 }
 
 /**
- * The liveness rule of the real lock, as seen by `self`. `gone` only when provably so: the holder is on this very host
- * (same machine ID, PID namespace and boot), /proc is still this namespace's own, and no process of its ID exists or
- * the one that does started at another time. Anything else is `alive` or `unknown`, and neither is taken over.
+ * The liveness rule of the real lock, as seen by `self`. `gone` only when the holder is on this very host (same
+ * machine ID, PID and time namespaces, and boot) and no process of its ID exists (`kill(pid, 0)` fails with ESRCH).
+ * /proc is read only to refuse more: a process of that ID with the recorded start time is `alive`, and one with
+ * another start time, or one whose start time cannot be read, is `unknown` (a reused process ID, or a /proc that
+ * shows another namespace's view). Neither is taken over, so a process ID reused after a crash needs the lock removed
+ * by hand.
  */
 export function installLockLiveness(
     self: InstallLockHolder,
@@ -709,7 +712,6 @@ export function installLockLiveness(
         self.boot === null ||
         holder.host !== self.host ||
         holder.boot !== self.boot ||
-        holder.start === null ||
         system.platform !== 'linux' ||
         !procIsOwn(system)
     ) {
@@ -718,12 +720,7 @@ export function installLockLiveness(
     if (!system.processExists(holder.pid)) {
         return 'gone';
     }
-    const stat = procStat(system, String(holder.pid));
-    if (stat === null || stat.pid !== String(holder.pid)) {
-        // It exists but cannot be read here (it may have just exited): not provably gone.
-        return 'alive';
-    }
-    return stat.start === holder.start ? 'alive' : 'gone';
+    return holder.start !== null && procStat(system, String(holder.pid))?.start === holder.start ? 'alive' : 'unknown';
 }
 
 /**

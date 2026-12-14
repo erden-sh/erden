@@ -184,13 +184,17 @@ null. "Provably this host" means, per platform:
   null.
 
 Taking over goes by liveness alone, never by age. A lock is taken over only when its holder is provably gone: provably
-this host, and no process of its ID (`kill(pid, 0)` fails with `ESRCH`) or one of that ID whose `/proc/<pid>/stat`
-names that ID and another start time (the ID was reused). A live process is never taken over, however long it is
-suspended or slow. A lock whose holder is not provably on this host (another machine, another boot of this machine ID,
+this host, and no process of its ID (`kill(pid, 0)` fails with `ESRCH`). `/proc` can only make a command refuse
+more, never take over: a process of that ID whose start time is the recorded one is alive, and one whose start time
+differs or cannot be read is unknown, since a different start time may be a reused ID or a `/proc` that shows another
+namespace's view (with equal process-ID numbers, an ancestor's `/proc` can pass the `/proc/self` checks). So a
+process ID reused after a crash leaves the lock to be removed by hand. A live process is never taken over, however
+long it is suspended or slow. A lock whose holder is not provably on this host (another machine, another boot of this machine ID,
 macOS, Windows, a foreign `/proc`) or whose record cannot be read is never taken over automatically: the command
 refuses with `INSTALL_PROJECT_BUSY`, naming the process, the host and since when it holds the lock, and saying to
-remove `.erden.install-lock.json` once that process is known to have stopped. So on macOS and Windows, and after a
-reboot on Linux, a lock left by a command that crashed is removed by hand. No heartbeat is needed: nothing reads the
+remove `.erden.install-lock.json` once that process is known to have stopped. So on macOS and Windows, after a
+reboot on Linux, and when the crashed command's process ID has been reused, a lock left by a command that crashed is
+removed by hand. No heartbeat is needed: nothing reads the
 lock's age.
 
 Taking over. A lock is removed only by its holder or by the one taker holding the top claim of that very lock, and

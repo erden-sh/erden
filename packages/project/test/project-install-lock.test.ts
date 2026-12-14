@@ -512,14 +512,28 @@ describe('the liveness of an install lock holder', () => {
     const self = currentInstallLockHolder(system);
     const suspended = { ...self, pid: 5151, start: '888000' };
 
-    it('is gone only for a process of this very host and boot that no longer runs or was replaced', () => {
+    it('is gone only for a process of this very host and boot that no longer runs', () => {
         expect(self).toMatchObject({
             host: 'fedcba9876543210fedcba9876543210:pid:[4026531836]:time:[4026531834]',
             boot: 'boot-one',
         });
         expect(installLockLiveness(self, suspended, system)).toBe('alive');
         expect(installLockLiveness(self, { ...suspended, pid: 6161 }, system)).toBe('gone');
-        expect(installLockLiveness(self, { ...suspended, start: '111' }, system)).toBe('gone');
+    });
+
+    it('is unknown, never gone, for a process of that ID with another or unreadable start time', () => {
+        // A reused process ID, or a /proc showing another namespace's view (an ancestor's, with equal process-ID
+        // numbers, passes the /proc/self checks): either way the lock is refused, naming the file to remove.
+        expect(installLockLiveness(self, { ...suspended, start: '111' }, system)).toBe('unknown');
+        const equalNumbers = fakeSystem({
+            files: { '/proc/5151/stat': '5151 (other) S 1 5151 5151 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 999 0 0' },
+        });
+        expect(installLockLiveness(self, suspended, equalNumbers)).toBe('unknown');
+        const unreadable = {
+            ...system,
+            readText: (path: string) => (path === '/proc/5151/stat' ? null : system.readText(path)),
+        };
+        expect(installLockLiveness(self, suspended, unreadable)).toBe('unknown');
     });
 
     it('is unknown for another boot of the same machine ID: a reboot cannot be told from a cloned machine', () => {
@@ -568,18 +582,22 @@ describe('the liveness of an install lock holder', () => {
         expect(installLockLiveness(self, { ...suspended, start: '111' }, relinked)).toBe('unknown');
     });
 
-    it('is not gone for a process whose /proc entry names another process ID', () => {
-        const mismatched = fakeSystem({
-            files: { '/proc/5151/stat': '7 (other) S 1 7 7 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 111 0 0' },
-        });
-        expect(installLockLiveness(self, suspended, mismatched)).toBe('alive');
-    });
-
     it.runIf(linux)('proves this process alive on this host', () => {
         const here = currentInstallLockHolder(nodeInstallLockSystem);
         expect(here.host).not.toBeNull();
         expect(installLockLiveness(here, here)).toBe('alive');
         expect(installLockLiveness(here, { ...here, pid: exitedPid() })).toBe('gone');
+    });
+
+    it.runIf(linux)('refuses a lock whose process ID now runs another process, naming the file to remove', async () => {
+        const project = await fixture('erden-install-lock-reused-');
+        // The crashed holder's ID is now this test's process, which started at another time.
+        await writeLock(project, { ...holderRecord(process.pid, 'reused-holder'), start: '1' });
+        await expect(acquireProjectInstallLock(operations, project.projectRoot)).rejects.toMatchObject({
+            code: 'PROJECT_DEPENDENCY_STATE_BUSY',
+            message: expect.stringContaining(`remove ${PROJECT_INSTALL_LOCK} and run the command again`) as unknown,
+        });
+        expect(await lockResidue(project)).toEqual([PROJECT_INSTALL_LOCK]);
     });
 
     it.runIf(linux)('refuses a lock of a cloned machine, naming the file to remove', async () => {

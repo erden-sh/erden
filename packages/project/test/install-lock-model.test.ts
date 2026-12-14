@@ -125,6 +125,11 @@ interface World {
     preemptions: number;
     /** The clock: NOW, or 11 minutes later once the clock has jumped. */
     now: number;
+    /**
+     * Process IDs whose start time reads differently from the recorded one: reused after their process exited, or
+     * seen through a /proc of another namespace while it runs.
+     */
+    readonly skewed: Set<number>;
 }
 
 interface Trace {
@@ -132,13 +137,17 @@ interface Trace {
     readonly previous: Trace | null;
 }
 
-type Transition = Readonly<{ actor: number; kind: 'step' | 'crash' | 'suspend' | 'fail' | 'tick' }>;
+type Transition = Readonly<{ actor: number; kind: 'step' | 'crash' | 'suspend' | 'fail' | 'tick' | 'skew' }>;
 
 interface Scenario {
     readonly actors: number;
     /** What the project root holds when the actors start. */
     readonly initial: 'empty' | 'dead-holder' | 'dead-claimants' | 'foreign-holder';
     readonly writeFailures: boolean;
+    /** Whether one actor's process ID may, once, read with another start time (alive or after it crashed). */
+    readonly startSkew?: boolean;
+    /** The broken rule, for the counterexample: a start-time mismatch taken as gone. */
+    readonly skewIsGone?: boolean;
     /** The actor, if any, on a cloned machine: liveness between it and the others is unknown. */
     readonly clonedActor?: number;
     /** Whether the clock may jump 11 minutes once, at any point: every actor then resumes after that long. */
@@ -163,6 +172,7 @@ function clone(world: World): World {
         files: new Map(world.files),
         inodes: new Map(world.inodes),
         dead: new Set(world.dead),
+        skewed: new Set(world.skewed),
         actors: world.actors.map((actor) => ({
             ...actor,
             outcomes: [...actor.outcomes],
@@ -285,7 +295,7 @@ function digest(previous: string, entry: string): string {
  * the clock are answered as recorded while the actor is rebuilt, and recorded when asked anew. A fresh command asks
  * at `fixedNow`.
  */
-function contextFor(box: Box, fixedNow?: number): InstallLockContext {
+function contextFor(box: Box, fixedNow?: number, skewIsGone = false): InstallLockContext {
     let tokens = 0;
     let asked = 0;
     const { id, boot } = box.actor;
@@ -310,9 +320,13 @@ function contextFor(box: Box, fixedNow?: number): InstallLockContext {
                 // As the real rule: provably this host only with the same machine, namespace and boot.
                 holder.host !== 'model-host' || holder.boot !== boot
                     ? 'unknown'
-                    : box.world.dead.has(holder.pid)
-                      ? 'gone'
-                      : 'alive',
+                    : box.world.skewed.has(holder.pid)
+                      ? skewIsGone
+                          ? 'gone'
+                          : 'unknown'
+                      : box.world.dead.has(holder.pid)
+                        ? 'gone'
+                        : 'alive',
             ) as InstallLockLiveness,
     };
 }
@@ -328,7 +342,7 @@ function rebuild(world: World, actor: ActorState, scenario: Scenario): void {
     let outcome: Outcome | null;
     if (actor.live === undefined) {
         box = { world, actor };
-        program = holdAndAct(contextFor(box), scenario.algorithm);
+        program = holdAndAct(contextFor(box, undefined, scenario.skewIsGone), scenario.algorithm);
         fed = 0;
         outcome = null;
     } else {
@@ -414,6 +428,12 @@ function apply(world: World, transition: Transition, scenario: Scenario): World 
         (child.actors[index] as ActorState).live = parent.live;
         parent.live = undefined;
     });
+    if (transition.kind === 'skew') {
+        const { id } = child.actors[transition.actor] as ActorState;
+        child.skewed.add(pidOf(id));
+        child.trace = { line: `actor ${String(id)}'s process ID reads with another start time`, previous: world.trace };
+        return child;
+    }
     if (transition.kind === 'tick') {
         // Every actor still running is suspended across the jump; record files written before it are now old.
         child.now = NOW + STALE_PROJECT_INSTALL_LOCK_RECORD_MILLISECONDS + 60_000;
@@ -615,6 +635,7 @@ function initialWorld(scenario: Scenario): World {
         last: -1,
         preemptions: 0,
         now: NOW,
+        skewed: new Set(),
     };
     function place(name: string, ino: bigint, record: Record<string, unknown>): void {
         world.files.set(join(ROOT, name), ino);
@@ -681,7 +702,7 @@ function stateKey(world: World, scenario: Scenario): string {
     if (scenario.maxPreemptions !== undefined) {
         hash.update(`${String(world.last)}|${String(world.preemptions)}`);
     }
-    hash.update(`now ${String(world.now)}`);
+    hash.update(`now ${String(world.now)} skewed ${[...world.skewed].join(',')}`);
     return hash.digest('hex');
 }
 
@@ -707,6 +728,11 @@ function enabled(world: World, scenario: Scenario): Transition[] {
     });
     if (scenario.clockJump === true && world.now === NOW && transitions.length > 0) {
         transitions.push({ actor: -1, kind: 'tick' });
+    }
+    if (scenario.startSkew === true && world.skewed.size === 0 && transitions.length > 0) {
+        world.actors.forEach((_actor, index) => {
+            transitions.push({ actor: index, kind: 'skew' });
+        });
     }
     return transitions;
 }
@@ -796,7 +822,9 @@ function check(world: World, scenario: Scenario): string | null {
     // new command out; crashed actors on this machine never do.
     const suspendedHolds = [...world.files.values()].some((ino) => {
         const { creator } = world.inodes.get(ino) as Inode;
-        return stopped.get(creator) === 'suspended' || creator === scenario.clonedActor;
+        return (
+            stopped.get(creator) === 'suspended' || creator === scenario.clonedActor || world.skewed.has(pidOf(creator))
+        );
     });
     for (const [when, now] of [
         ['at once', world.now],
@@ -815,6 +843,7 @@ function check(world: World, scenario: Scenario): string | null {
         const left = fresh.files.filter(
             (path) =>
                 world.inodes.get(world.files.get(path) ?? 0n)?.creator !== scenario.clonedActor &&
+                !world.skewed.has(pidOf(world.inodes.get(world.files.get(path) ?? 0n)?.creator ?? -1)) &&
                 stopped.get(world.inodes.get(world.files.get(path) ?? 0n)?.creator ?? -1) !== 'suspended',
         );
         if (fresh.status !== 'done' || left.length > 0) {
@@ -899,6 +928,10 @@ describe('the project install lock, model-checked over every interleaving', () =
             { actors: 2, initial: 'empty', writeFailures: false, maxStops: 2, clonedActor: 2, algorithm: 'claims' },
         ],
         [
+            'two commands, either crashing or suspended for good, one process ID reading with another start time',
+            { actors: 2, initial: 'empty', writeFailures: false, maxStops: 1, startSkew: true, algorithm: 'claims' },
+        ],
+        [
             "two commands meeting another host's lock",
             { actors: 2, initial: 'foreign-holder', writeFailures: true, maxStops: 2, algorithm: 'claims' },
         ],
@@ -938,6 +971,23 @@ describe('the project install lock, model-checked over every interleaving', () =
         expect(result.counterexample).not.toBeNull();
         process.stderr.write(
             `install-lock model: tombstone counterexample:\n  ${(result.counterexample ?? []).join('\n  ')}\n`,
+        );
+    }, 600_000);
+
+    it('finds the counterexample of taking a start-time mismatch for a process that is gone', () => {
+        // A live holder seen through another namespace's /proc (or any start-time skew) would be taken over.
+        const result = explore({
+            actors: 2,
+            initial: 'empty',
+            writeFailures: false,
+            maxStops: 0,
+            startSkew: true,
+            skewIsGone: true,
+            algorithm: 'claims',
+        });
+        expect(result.counterexample).not.toBeNull();
+        process.stderr.write(
+            `install-lock model: start-time counterexample:\n  ${(result.counterexample ?? []).join('\n  ')}\n`,
         );
     }, 600_000);
 });
