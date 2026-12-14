@@ -62,20 +62,75 @@ function engine(name, ...args) {
  */
 const QUERY_ENGINE_RUSTFLAGS = '--cfg getrandom_backend="custom"';
 
-/** `cargo test` of an engine, the native gate or the native CLI front. Cargo's own lock serializes concurrent gates; dependency builds are shared by worktrees. */
+/** The builds that link native-query, and so need its getrandom cfg in RUSTFLAGS and RUSTDOCFLAGS. */
+const QUERY_ENGINE_CRATES = new Set(['native-cli', 'native-query']);
+
+/** `cargo test` of an engine, the native gate, the query engine or the native CLI front. Cargo's own lock serializes concurrent gates; dependency builds are shared by worktrees. */
 function cargo(name) {
     return {
         name: `cargo test ${name}`,
         // --release: the engines' process tests have wall-clock limits that an unoptimized build overruns on this host.
         argv: ['cargo', 'test', '--release', '--locked'],
         cwd: name, // rustup reads rust-toolchain.toml from the working directory
-        env: {
-            CARGO_TARGET_DIR: join(cacheRoot(), 'cargo-target', name),
-            ...(name === 'native-cli'
-                ? { RUSTFLAGS: QUERY_ENGINE_RUSTFLAGS, RUSTDOCFLAGS: QUERY_ENGINE_RUSTFLAGS }
-                : {}),
-        },
+        env: cargoEnvironment(name),
     };
+}
+
+function cargoEnvironment(name) {
+    return {
+        CARGO_TARGET_DIR: join(cacheRoot(), 'cargo-target', name),
+        // native-query's own .cargo/config.toml sets the same cfg; RUSTFLAGS from the environment would replace it.
+        ...(QUERY_ENGINE_CRATES.has(name)
+            ? { RUSTFLAGS: QUERY_ENGINE_RUSTFLAGS, RUSTDOCFLAGS: QUERY_ENGINE_RUSTFLAGS }
+            : {}),
+    };
+}
+
+/**
+ * The release executable of `name` for the CLI differential, installed into `<root>/<name>/bin`. `cargo install` holds
+ * the shared target directory's lock over both the build and the copy, so another worktree's gate cannot replace the
+ * executable between them. The build reuses the `cargo test` step's dependencies.
+ */
+function cargoInstall(name, root) {
+    return {
+        name: `cargo install ${name}`,
+        argv: ['cargo', 'install', '--path', '.', '--locked', '--no-track', '--force', '--root', join(root, name)],
+        cwd: name,
+        env: cargoEnvironment(name),
+    };
+}
+
+/** The differential's areas (bench/cli/cases/<area>.mjs) that the gate runs. */
+export const DIFF_AREAS = ['check', 'check-report', 'check-text', 'init', 'lint', 'query'];
+
+/**
+ * bench/cli/diff.mjs over DIFF_AREAS, with --no-hand-off: the front built above against the Node.js CLI of
+ * `build:runtime`. Both executables must sit where a checkout's builds do: the Node.js CLI finds the gate at
+ * native-gate/target/release/erden-gate (no variable can point it elsewhere without also changing what the front
+ * does), and the front finds the engines from its own path (native-cli/src/engines.rs). So the steps install them
+ * there, where diff.mjs looks by default.
+ */
+function installInCheckout(executable, crate, name) {
+    return {
+        name: `install ${name} for the differential`,
+        argv: ['install', '-D', '-m', '0755', executable, join(repository, crate, 'target', 'release', name)],
+    };
+}
+
+function differentialSteps(scratch) {
+    const executables = join(scratch, 'differential-bin');
+    return [
+        cargoInstall('native-gate', executables),
+        cargoInstall('native-cli', executables),
+        installInCheckout(join(executables, 'native-gate', 'bin', 'erden-gate'), 'native-gate', 'erden-gate'),
+        installInCheckout(join(executables, 'native-cli', 'bin', 'erden'), 'native-cli', 'erden'),
+        node(
+            `cli differential (${DIFF_AREAS.join(', ')})`,
+            'bench/cli/diff.mjs',
+            '--no-hand-off',
+            ...DIFF_AREAS.flatMap((area) => ['--area', area]),
+        ),
+    ];
 }
 
 // The workspace install runs with the gate's own environment, not the tests' temporary home, as an install outside the
@@ -146,8 +201,12 @@ export function testSteps({ scratch, target = hostTarget(), musl = hostTarget('m
         cargo('reasoner'),
         cargo('shacl'),
         cargo('native-gate'),
+        // native-query's corpus (goldens captured from the Node.js CLI), formats, questions, entailment and release
+        // query tests. CI's native job runs them too.
+        cargo('native-query'),
         cargo('native-cli'),
         cargo('native-package-format'),
+        ...differentialSteps(scratch),
         // reasoner-build.yml: the determinism request set, answered by each built binary (glibc and musl). The comparison is not run: it requires the answers of all six platforms.
         {
             name: 'reasoner determinism requests',
@@ -334,7 +393,7 @@ function runStep(step, environments) {
     const seconds = Math.round((Date.now() - started) / 1000);
     const ok = result.status === 0;
     process.stdout.write(`gate: ${ok ? 'ok' : 'FAILED'} ${step.name} (${String(seconds)} s)\n`);
-    return ok;
+    return { ok, seconds };
 }
 
 function main() {
@@ -379,13 +438,16 @@ function main() {
     const steps = mode === 'check' ? checkSteps() : testSteps({ scratch });
     Object.assign(environment, gateVariables());
     const failures = [];
+    const times = [];
     const started = Date.now();
     try {
         for (const step of steps) {
             sampleOtherRuns();
             // The store the workspace install used, once it has run in a fresh worktree.
             environment.pnpm_config_store_dir = installedPnpmStore() ?? environment.pnpm_config_store_dir;
-            if (!runStep(step, { shared, isolated: environment })) {
+            const { ok, seconds } = runStep(step, { shared, isolated: environment });
+            times.push(`${step.name} ${String(seconds)} s`);
+            if (!ok) {
                 failures.push(step.name);
                 if (step.fatal) {
                     break;
@@ -410,6 +472,8 @@ function main() {
             }):\n${listed(changed)}`,
         );
     }
+    // Every step's time, so that what a new step adds to the gate stays measured.
+    process.stdout.write(`\ngate: step times: ${times.join('; ')}\n`);
     const seconds = Math.round((Date.now() - started) / 1000);
     if (failures.length > 0) {
         process.stdout.write(`\ngate: ${mode}:cached FAILED after ${String(seconds)} s: ${failures.join(', ')}\n`);

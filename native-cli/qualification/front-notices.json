@@ -1,6 +1,34 @@
 {
     "schemaVersion": 1,
-    "cargoLockSha256": "sha256:ff7479c9ae9f9d73e6d34a0f7f98f66cb3dc71abdb5686e900e3b3d22ae6cf10",
+    "cargoLockSha256": "sha256:a9e7e7865bf843a99cd28765f9e386913566ab03d88927f2b881383cd13adc16",
+    "portedSha256": "sha256:9ea87925da7e1da3b44ff9c7d61c4d216cd65f41f77f644793c128f1c34dfb53",
+    "linkedCrates": {
+        "launcher": {
+            "erden-front": "0.1.0"
+        },
+        "gate": {
+            "erden-front": "0.1.0",
+            "erden-gate": "0.1.0",
+            "erden-query": "0.1.0",
+            "erden-reasoner": "0.1.0",
+            "erden-shacl": "0.1.0"
+        }
+    },
+    "cargoManifests": {
+        "native-cli/Cargo.toml": "sha256:c19ce21a337e50b316de4d0f8656b529d82d9d31a861ca2df213d2d71e6de75f",
+        "native-gate/Cargo.toml": "sha256:5951b7140b857a8f54f2675b7b28e5b2f69ee693d2e9ea9c2d64810e5d23f894",
+        "native-query/Cargo.toml": "sha256:445ae3a5044378e231cd622305d0b40c4f63d42796ea99758936d3aeea4bf8ea",
+        "native-query/patches/spareval/Cargo.toml": "sha256:61f641f66f525407f1b46140b67417a2c0e6392daf93706d532caf4db0f8b8f6",
+        "reasoner/erden-reasoner/Cargo.toml": "sha256:14f2ef55209c6c7719c369e700de75da8f185846c6d945c359deea4bf8669a76",
+        "shacl/erden-shacl/Cargo.toml": "sha256:ce927ae62796d77d38dd0d8bd1f6066523dbafe69de032555911aa17c960a0b3"
+    },
+    "ported": {
+        "launcher": {},
+        "gate": {
+            "n3@2.1.1": "MIT",
+            "rdf-canonize@5.0.0": "BSD-3-Clause"
+        }
+    },
     "targets": {
         "aarch64-apple-darwin": "launcher",
         "aarch64-unknown-linux-gnu": "launcher",

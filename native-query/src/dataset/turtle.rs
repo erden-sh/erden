@@ -1,3 +1,7 @@
+// Ported code. The Turtle and N-Triples reader below is a port of N3.js 2.1.1 (the `n3` package,
+// https://github.com/rdfjs/N3.js, src/N3Lexer.js and src/N3Parser.js), Copyright (c) 2012-present
+// Ruben Verborgh, under the MIT License. The license text is in native-cli/qualification/ported/n3@2.1.1/
+// (PORTED.json) and in the native front's third-party notices.
 //! A Turtle and N-Triples reader that gives the quads n3 2.1.1 gives Erden for the same text.
 //!
 //! Erden parses `.ttl` and `.nt` sources with n3's `Parser` (packages/ontology/src/source-formats/parse.ts): a

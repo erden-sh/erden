@@ -448,6 +448,7 @@
         },
         {
             "name": "datetime-arithmetic",
+            "golden": "spec",
             "project": "pass",
             "milliseconds": 60000,
             "queries": [

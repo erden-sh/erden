@@ -11,7 +11,6 @@ mod expression;
 mod model;
 mod service;
 mod update;
-mod wasm_order;
 
 #[cfg(feature = "sparql-12")]
 pub use crate::dataset::ExpressionTriple;

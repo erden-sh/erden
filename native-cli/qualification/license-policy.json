@@ -81,6 +81,8 @@
     },
     "completeTextMarkers": {
         "Apache-2.0": ["Apache License", "Version 2.0"],
+        "BSD-3-Clause": ["Redistribution and use in source and binary forms", "Neither the name of"],
+        "ISC": ["Permission to use, copy, modify, and/or distribute this software"],
         "BSL-1.0": ["Boost Software License - Version 1.0"],
         "ISC": ["Permission to use, copy, modify, and/or distribute this software for any purpose"],
         "MIT": ["Permission is hereby granted, free of charge"],
@@ -90,17 +92,11 @@
         "Zlib": ["This software is provided 'as-is'", "Altered source versions"]
     },
     "vendored": {
-        "sparopt": {
-            "path": "native-query/vendor/sparopt",
-            "version": "0.3.6",
-            "source": "registry+https://github.com/rust-lang/crates.io-index",
-            "reason": "native-query's copy of sparopt 0.3.6 with the WebAssembly build's expression hash (native-query/DIVERGENCES.md); its license is the published crate's"
-        },
         "spareval": {
-            "path": "native-query/vendor/spareval",
+            "path": "native-query/patches/spareval",
             "version": "0.2.6",
             "source": "registry+https://github.com/rust-lang/crates.io-index",
-            "reason": "native-query's copy of spareval 0.2.6 that answers in the WebAssembly build's hash-table order (native-query/vendor/spareval/src/wasm_order.rs); its license is the published crate's"
+            "reason": "native-query's copy of spareval 0.2.6 with one correctness fix: `duration + dateTime|date|time` is evaluated as the written-order sum (native-query/patches/README.md); its license is the published crate's"
         }
     }
 }

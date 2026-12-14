@@ -12,7 +12,8 @@ const UPDATE = `${PREFIX}INSERT DATA { gate:x a gate:Module }\n`;
 const SERVICE = 'SELECT * WHERE { SERVICE <https://example.invalid/sparql> { ?s ?p ?o } }\n';
 // The registry's query language refuses an unbounded property path; the local engine answers it.
 const PATH = `${PREFIX}SELECT ?caller ?callee WHERE { ?caller gate:calls+ ?callee } ORDER BY ?caller ?callee\n`;
-// No ORDER BY: the groups come in the WebAssembly build's hash-table order (native-query vendor/spareval wasm_order.rs).
+// No ORDER BY: the rows may come in another order on each side (native-query/DIVERGENCES.md 1), so the cases that
+// run these compare them as unordered answers (`unordered` in diff.mjs).
 const GROUPS = 'SELECT ?type (COUNT(?s) AS ?n) WHERE { ?s a ?type } GROUP BY ?type\n';
 const PREDICATES = 'SELECT ?p (COUNT(*) AS ?n) (SAMPLE(?o) AS ?any) WHERE { ?s ?p ?o } GROUP BY ?p\n';
 const CLOSURE = 'SELECT * WHERE { ?s (!<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>)* ?o }\n';
@@ -32,6 +33,17 @@ function tripleResults(value, binding = (t) => ({ t, d: DIRECTED }), vars = ['t'
 }
 const LITERAL_RESULTS = '{"head":{"vars":["x"]},"results":{"bindings":[{"x":{"type":"literal","value":"a"}}]}}';
 const SYNTAX = 'SELEC ?x WHERE { ?x ?p ?o }\n';
+// dateTime + dayTimeDuration in both operand orders: native-query evaluates every sum (a correctness fix,
+// native-query/patches); the Node.js CLI leaves some unbound (bench/cli/divergences.md).
+const DATETIME_SUMS = `PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+SELECT ?zoned ?offset ?local ?cast ?commuted WHERE {
+  BIND("2023-03-10T12:30:00Z"^^xsd:dateTime + "PT1S"^^xsd:dayTimeDuration AS ?zoned)
+  BIND("2024-02-29T12:30:00+05:30"^^xsd:dateTime + "P1DT2H"^^xsd:dayTimeDuration AS ?offset)
+  BIND("2023-03-10T12:30:00"^^xsd:dateTime + "PT1S"^^xsd:dayTimeDuration AS ?local)
+  BIND(xsd:dateTime("2024-02-29T12:30:00Z") + xsd:dayTimeDuration("PT1S") AS ?cast)
+  BIND("PT1S"^^xsd:dayTimeDuration + "2023-03-10T12:30:00Z"^^xsd:dateTime AS ?commuted)
+}
+`;
 // Nine copies of the dataset joined: no answer within a second on either side.
 const SLOW = `SELECT (COUNT(*) AS ?n) WHERE { ${Array.from({ length: 9 }, (_, index) => `?s${String(index)} ?p${String(index)} ?o${String(index)} .`).join(' ')} }\n`;
 
@@ -231,15 +243,40 @@ export const CASES = [
     { name: 'query asserted csv', prepare: query(SELECT), args: [...ASSERTED, '--csv'], expect: 'native' },
     { name: 'query asserted tsv', prepare: query(SELECT), args: [...ASSERTED, '--tsv'], expect: 'native' },
     { name: 'query asserted ask', prepare: query(ASK), args: ASSERTED, expect: 'native' },
-    { name: 'query group by unordered csv', prepare: query(GROUPS), args: [...ASSERTED, '--csv'], expect: 'native' },
+    {
+        name: 'query group by unordered csv',
+        prepare: query(GROUPS),
+        args: [...ASSERTED, '--csv'],
+        expect: 'native',
+        unordered: 'csv',
+    },
     {
         name: 'query group by unordered sparql-json',
         prepare: query(PREDICATES),
         args: [...ASSERTED, '--sparql-json'],
         expect: 'native',
+        unordered: 'sparql-json',
     },
-    { name: 'query group by unordered table', prepare: query(PREDICATES), args: ASSERTED, expect: 'native' },
-    { name: 'query closure unordered tsv', prepare: query(CLOSURE), args: [...ASSERTED, '--tsv'], expect: 'native' },
+    {
+        name: 'query group by unordered table',
+        prepare: query(PREDICATES),
+        args: ASSERTED,
+        expect: 'native',
+        unordered: 'table',
+    },
+    {
+        name: 'query closure unordered tsv',
+        prepare: query(CLOSURE),
+        args: [...ASSERTED, '--tsv'],
+        expect: 'native',
+        unordered: 'tsv',
+    },
+    {
+        name: 'query datetime duration sums csv',
+        prepare: query(DATETIME_SUMS),
+        args: [...ASSERTED, '--csv'],
+        expect: 'native',
+    },
     { name: 'query index names json', prepare: query(INDEX_NAMES), args: [...ASSERTED, '--json'], expect: 'native' },
     {
         name: 'query index names sparql-json',

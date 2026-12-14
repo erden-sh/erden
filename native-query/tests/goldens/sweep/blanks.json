@@ -5,7 +5,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "text": "{\"head\":{\"vars\":[\"p\",\"n\"]},\"results\":{\"bindings\":[{\"p\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#item\"},\"n\":{\"type\":\"literal\",\"value\":\"5000\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}},{\"p\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#index\"},\"n\":{\"type\":\"literal\",\"value\":\"5000\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}},{\"p\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#half\"},\"n\":{\"type\":\"literal\",\"value\":\"5000\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}},{\"p\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#order\"},\"n\":{\"type\":\"literal\",\"value\":\"5\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}},{\"p\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#of\"},\"n\":{\"type\":\"literal\",\"value\":\"5000\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}}]}}"
+                "text": "{\"head\":{\"vars\":[\"p\",\"n\"]},\"results\":{\"bindings\":[{\"p\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#of\"},\"n\":{\"type\":\"literal\",\"value\":\"5000\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}},{\"p\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#index\"},\"n\":{\"type\":\"literal\",\"value\":\"5000\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}},{\"p\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#order\"},\"n\":{\"type\":\"literal\",\"value\":\"5\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}},{\"p\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#item\"},\"n\":{\"type\":\"literal\",\"value\":\"5000\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}},{\"p\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#half\"},\"n\":{\"type\":\"literal\",\"value\":\"5000\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}}]}}"
             }
         },
         {
@@ -13,7 +13,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "text": "p,n\r\nhttps://example.invalid/erden/query-corpus/blanks#item,5000\r\nhttps://example.invalid/erden/query-corpus/blanks#index,5000\r\nhttps://example.invalid/erden/query-corpus/blanks#half,5000\r\nhttps://example.invalid/erden/query-corpus/blanks#order,5\r\nhttps://example.invalid/erden/query-corpus/blanks#of,5000\r\n"
+                "text": "p,n\r\nhttps://example.invalid/erden/query-corpus/blanks#of,5000\r\nhttps://example.invalid/erden/query-corpus/blanks#index,5000\r\nhttps://example.invalid/erden/query-corpus/blanks#order,5\r\nhttps://example.invalid/erden/query-corpus/blanks#item,5000\r\nhttps://example.invalid/erden/query-corpus/blanks#half,5000\r\n"
             }
         },
         {
@@ -37,7 +37,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "textSha256": "482d31d00e936d481c0485aaec3bacebf14d9109bf21aa0ac81790bd61846bc2"
+                "canonicalSha256": "2972e228766f5a79460547075316a0d9efdfc6966e6c8373603cd6a58b1bc4ad"
             }
         },
         {
@@ -45,7 +45,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "textSha256": "f835aabb8c21690c667023abd7396170aae455cab583050b0f5cc09cc397bad4"
+                "canonicalSha256": "fe0c2fd4669b78834d1fbd22758cce0d2c860e6da41df9a2b6ff33cc1ab1e462"
             }
         },
         {
@@ -53,7 +53,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "textSha256": "c6ac3b38aba0c0120a47e25a3214ca4ee1916e7cc03fc0ba5cb561b3130f1a56"
+                "canonicalSha256": "4e8d264877929257ce41a632fc4f6ab5f41e5ce9c61416d1a3768f7099ec1761"
             }
         },
         {
@@ -61,7 +61,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "textSha256": "353fbcd152452149515d4528d5beb52bf5c2dbfcd942d8e86779e8cb43829820"
+                "canonicalSha256": "02e997976c27d17e24652e208ce657ba72bcc648cf5a738a41228c9be84e112a"
             }
         },
         {
@@ -69,7 +69,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "textSha256": "ce0c41f675a593e3ef2cec9061c04688276e02b3a72cd165f2870560591ab706"
+                "canonicalSha256": "9c80768002e002a872802e1005a60e486e9894285c9bad6acf2bcf61b238f632"
             }
         },
         {
@@ -77,7 +77,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "textSha256": "5cf6e4c39cbe1bf001a3da45b3e54859fa97ca8f6685c484802bf0909078d934"
+                "canonicalSha256": "fdc98edd43ba93b6871e6d377a251d40b2d1dd44b224dd6f90697265633a0da2"
             }
         },
         {
@@ -85,7 +85,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "text": "{\"head\":{\"vars\":[\"p\",\"n\",\"least\"]},\"results\":{\"bindings\":[{\"p\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#item\"},\"n\":{\"type\":\"literal\",\"value\":\"1\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}},{\"p\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#index\"},\"n\":{\"type\":\"literal\",\"value\":\"5000\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"},\"least\":{\"type\":\"literal\",\"value\":\"0\"}},{\"p\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#half\"},\"n\":{\"type\":\"literal\",\"value\":\"5000\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}},{\"p\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#order\"},\"n\":{\"type\":\"literal\",\"value\":\"5\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"},\"least\":{\"type\":\"literal\",\"value\":\"astral (U+1F600)\"}},{\"p\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#of\"},\"n\":{\"type\":\"literal\",\"value\":\"5000\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"},\"least\":{\"type\":\"literal\",\"value\":\"0\"}}]}}"
+                "text": "{\"head\":{\"vars\":[\"p\",\"n\",\"least\"]},\"results\":{\"bindings\":[{\"p\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#of\"},\"n\":{\"type\":\"literal\",\"value\":\"5000\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"},\"least\":{\"type\":\"literal\",\"value\":\"0\"}},{\"p\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#index\"},\"n\":{\"type\":\"literal\",\"value\":\"5000\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"},\"least\":{\"type\":\"literal\",\"value\":\"0\"}},{\"p\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#order\"},\"n\":{\"type\":\"literal\",\"value\":\"5\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"},\"least\":{\"type\":\"literal\",\"value\":\"astral (U+1F600)\"}},{\"p\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#item\"},\"n\":{\"type\":\"literal\",\"value\":\"1\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}},{\"p\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#half\"},\"n\":{\"type\":\"literal\",\"value\":\"5000\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}}]}}"
             }
         },
         {
@@ -93,7 +93,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "text": "p,n,least\r\nhttps://example.invalid/erden/query-corpus/blanks#item,1,\r\nhttps://example.invalid/erden/query-corpus/blanks#index,5000,0\r\nhttps://example.invalid/erden/query-corpus/blanks#half,5000,\r\nhttps://example.invalid/erden/query-corpus/blanks#order,5,astral (U+1F600)\r\nhttps://example.invalid/erden/query-corpus/blanks#of,5000,0\r\n"
+                "text": "p,n,least\r\nhttps://example.invalid/erden/query-corpus/blanks#of,5000,0\r\nhttps://example.invalid/erden/query-corpus/blanks#index,5000,0\r\nhttps://example.invalid/erden/query-corpus/blanks#order,5,astral (U+1F600)\r\nhttps://example.invalid/erden/query-corpus/blanks#item,1,\r\nhttps://example.invalid/erden/query-corpus/blanks#half,5000,\r\n"
             }
         },
         {
@@ -133,7 +133,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "text": "{\"head\":{\"vars\":[\"lang\",\"n\"]},\"results\":{\"bindings\":[{\"lang\":{\"type\":\"literal\",\"value\":\"\"},\"n\":{\"type\":\"literal\",\"value\":\"10005\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}},{\"n\":{\"type\":\"literal\",\"value\":\"10000\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}}]}}"
+                "text": "{\"head\":{\"vars\":[\"lang\",\"n\"]},\"results\":{\"bindings\":[{\"n\":{\"type\":\"literal\",\"value\":\"10000\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}},{\"lang\":{\"type\":\"literal\",\"value\":\"\"},\"n\":{\"type\":\"literal\",\"value\":\"10005\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}}]}}"
             }
         },
         {
@@ -141,7 +141,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "text": "lang,n\r\n,10005\r\n,10000\r\n"
+                "text": "lang,n\r\n,10000\r\n,10005\r\n"
             }
         },
         {
@@ -149,7 +149,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "text": "{\"head\":{\"vars\":[\"g\",\"n\"]},\"results\":{\"bindings\":[{\"g\":{\"type\":\"uri\",\"value\":\"urn:erden:release-query:v1:graph:declared\"},\"n\":{\"type\":\"literal\",\"value\":\"20005\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}},{\"g\":{\"type\":\"uri\",\"value\":\"urn:erden:source:root:ontology:0000\"},\"n\":{\"type\":\"literal\",\"value\":\"20005\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}}]}}"
+                "text": "{\"head\":{\"vars\":[\"g\",\"n\"]},\"results\":{\"bindings\":[{\"g\":{\"type\":\"uri\",\"value\":\"urn:erden:source:root:ontology:0000\"},\"n\":{\"type\":\"literal\",\"value\":\"20005\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}},{\"g\":{\"type\":\"uri\",\"value\":\"urn:erden:release-query:v1:graph:declared\"},\"n\":{\"type\":\"literal\",\"value\":\"20005\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}}]}}"
             }
         },
         {
@@ -157,7 +157,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "text": "g,n\r\nurn:erden:release-query:v1:graph:declared,20005\r\nurn:erden:source:root:ontology:0000,20005\r\n"
+                "text": "g,n\r\nurn:erden:source:root:ontology:0000,20005\r\nurn:erden:release-query:v1:graph:declared,20005\r\n"
             }
         },
         {
@@ -165,7 +165,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "textSha256": "578e244402a5be3b20d6d73ce66c113337562c2e0b78f62811d035a628a86f33"
+                "canonicalSha256": "7d7191b2de337d0d9f6beeecc2af55ff2ac1863ebc30c55ca368b66d231ff4a3"
             }
         },
         {
@@ -173,7 +173,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "textSha256": "d4aa0f81bc78d007c670b651000df71b3ba1548420fedbb89b90b93a778fb48a"
+                "canonicalSha256": "1cb50739fb7beeb99fd04962015dd05b28f637b22d2f9593d48e0267e07735b3"
             }
         },
         {
@@ -197,7 +197,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "textSha256": "6fed4730038a0fc8bbaef0d7a875ede9e8062dc10b83fab7c3a6cc7555c4969f"
+                "canonicalSha256": "9df74fd0ec3c3867ea187136bc6a06bf89cfe06d8fe0d124cf47263c8e7ee2ca"
             }
         },
         {
@@ -205,7 +205,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "textSha256": "a5e8e51b1dbbe096805d62fdeb13a3efd13d3f6680be71ba52ec92d65a2f8f39"
+                "canonicalSha256": "bcae3f887bb6814813743609a6098654e96293a0f6d8b94b6455540856c9d1f5"
             }
         },
         {
@@ -245,7 +245,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "textSha256": "0dc525baa346c54d18ef29f5e073d56ebdea66acafc4bf1780b5431ce7ac2996"
+                "canonicalSha256": "13eca576c989aabaf21fb257b4e00118dfe1ca894932cf984b302fde68738431"
             }
         },
         {
@@ -253,7 +253,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "textSha256": "b78d9370cba428662a05e2b899f15e347dcbe3b44bfdf66b0f347df9ad540393"
+                "canonicalSha256": "3c25d107d7dc8943409d04d266819b3f3711e3086875657351390e67c1e4a855"
             }
         },
         {
@@ -261,7 +261,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "textSha256": "b762a7c554c67fa1e87d303bc1600ecfed55b4658a417dc6156c0b3110e32f53"
+                "canonicalSha256": "9957b9197693fd7420f5e7b4d577ca356de6c11022f031ae56fd0ac32e203ef0"
             }
         },
         {
@@ -269,7 +269,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "textSha256": "07fc336a91353a0d1124f425b0e85405a5b8c603412a874e4278762dbfe315a6"
+                "canonicalSha256": "448da5346f21139f48a45ae7420b331ef0fc4d91e5b6a083888530fcd4b4866c"
             }
         },
         {
@@ -325,7 +325,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "textSha256": "eb2eed5d2f53a7fca8d3d500e467a3b7b0f4c465f909affb12d928b1621dfa79"
+                "canonicalSha256": "55ce7183930fad789c34357ed6f3be10ef30bb3b589c56cec1eb1bc7bed8c54a"
             }
         },
         {
@@ -333,7 +333,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "textSha256": "0096b8423f80d34854cae4c848a36b28d1b399194d72dfa74efaeb712ddce8fb"
+                "canonicalSha256": "6c1ca3474617ba1198c8e136c2f049ba5285c3a73ccd309cbe72371bb81c50b3"
             }
         },
         {
@@ -341,7 +341,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "textSha256": "8f44c34ac2435104454cac3532f169b7448a968ecf578ba956427f0aaaaf44d1"
+                "canonicalSha256": "1ebf95a8b1d53339ed7b1fbd044becdd5d0b53bf7cf4627b586dc00766431e58"
             }
         },
         {
@@ -349,7 +349,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "textSha256": "cfda04e8139548f53820e8d1207b8ae40d5773bb5ed2841ad95d12a182aed765"
+                "canonicalSha256": "c186455dee4a4f6479a7338f00bc887cb3fdd4572cb86f6bd55b4e7dbc5f8f63"
             }
         },
         {
@@ -357,7 +357,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "textSha256": "873272dbf5ab96c7e230fd63e0f37df70704e6dc85397942bfe0bf2c06e6f6e5"
+                "canonicalSha256": "ad529f73a44f57a3017fc7819cfd68cc5fad557482014cb94209cd8ec5bb2b7a"
             }
         },
         {
@@ -365,7 +365,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "textSha256": "cd69ce24a40f779efeb104a6f55816e0d04f8ddb2cfbbf5a33cd71a5fff2c82d"
+                "canonicalSha256": "0146a58fa6c7f1f7fa04a4f99fc4de5ce43a41ab5dd99d52d771a62dc09c2e1a"
             }
         },
         {
@@ -389,7 +389,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "textSha256": "4edc47058f20ff78ed46e5557cbe02a7b63fc333873c23a5ce873dd063218c99"
+                "canonicalSha256": "6b8e3d09eb96e4943491d7d1976004c46f938209dd174453e9c42b9a0ec2d4d0"
             }
         },
         {
@@ -397,7 +397,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "textSha256": "a4dd50593fe430a95b0b4a8c8875c1de03f5fd0190b3d0aa77918e39b9e6f5f7"
+                "canonicalSha256": "937957206e2f120a5ee620dd38a73d88bd151f7f8dc81d3932b6b83f3a9f00fc"
             }
         },
         {
@@ -405,7 +405,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "textSha256": "d4c157399313eab11aa8e5ea4fb465a02ce25485d852894a9f115ec0b6f6f15f"
+                "canonicalSha256": "0396c8d915a47de49cd55e9bc4f1dcb2b4d7070673b6740a073ed88154703ee8"
             }
         },
         {
@@ -413,7 +413,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "textSha256": "9d90b95c5a24e636b57085a962ae006eafdc6e2ed9ad9ac74619815619c0ea9c"
+                "canonicalSha256": "90de11080e19ba712514d4b690b9078a6d040e733103ebbb60c9bd3f94ea8889"
             }
         },
         {
@@ -421,7 +421,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "textSha256": "4c851484bffc60cbc5802649f1634ee84dbaef594fdbd0cb909756417de0c659"
+                "canonicalSha256": "6e7a04a4bf6ecce6d5a150e3e9c3c330365fbfa1f34373c0cab2aa3c2e11ddf9"
             }
         },
         {
@@ -429,7 +429,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "textSha256": "59303bd1102c9f29734f1b15a551190d4faf1b27dd24ef80ac1eea5a4468f25b"
+                "canonicalSha256": "78ee6a8c668bc47eefc2196072d07da9fae11848b2a13a1ef9384d2ff047fade"
             }
         },
         {
@@ -437,7 +437,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "textSha256": "435e8285cb06e193b8c0d1a17b761f63e09025d1b6fff1261ac6a1d7522c41e9"
+                "canonicalSha256": "778129c63fa2354227647a048e2eb0aa3fe20e33493d7d8026d4cfc344fce569"
             }
         },
         {
@@ -445,7 +445,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "textSha256": "7d1fc50e32d415b8f004e069ab09d68c2e472b987e83c84382f2d3a0332c5579"
+                "canonicalSha256": "c1559c6afa5f9628ed13183ecbe8ed06a6c30e9396c3501920e499ff2683a786"
             }
         },
         {
@@ -453,7 +453,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "textSha256": "df5c9896c90104b7b8d65cd3207a8ca36e19fa6521cf8f98bed9f7139c06278e"
+                "canonicalSha256": "1f86bad3e3355f37c8485f0b9c17652fe9286476b2a92144ce8b9c0a991604da"
             }
         },
         {
@@ -461,7 +461,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "textSha256": "fbb64e14a6791c3e5211e5af6b0866f7633df1184040e42ab5b4091f42795f6d"
+                "canonicalSha256": "d6c42cf1e5832a54e2532bd20e92b00ecc283314c74eaabb70357b2d1a40fd5c"
             }
         },
         {
@@ -485,7 +485,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "textSha256": "2d066d5b02343f8ed1fdb97c0a9072e6c559f057ebef0de39265b69c2f8e18e2"
+                "canonicalSha256": "39aa12a9305294a57cb746b1f1b8c45bbc160ea08ea0650f4686afd840f6ae90"
             }
         },
         {
@@ -493,7 +493,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "textSha256": "32cb3064bd933ffbf88e13cac09fa444a819c84fea3cc945fb6bc69e336c9053"
+                "canonicalSha256": "265206ff2ee081343f7b8a2c7f2dac01b9b1af2408cfa02efb7204d9ff572635"
             }
         },
         {
@@ -517,7 +517,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "textSha256": "b1c8cfb63fce0cec1d5bf53a30a0e265528679eae6e86e35ea25daf36a9704d4"
+                "canonicalSha256": "a3110db7c4415efb5b4c26e5612edc008fbcd70f1c0f718e617dc825d2a37fc6"
             }
         },
         {
@@ -525,7 +525,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "textSha256": "4d79c01f536ffa2a23d4a340e086039c4ca32ea578d6098cea17aca0ca054144"
+                "canonicalSha256": "7a3b2f83686ba603f885f28ca4e0fd3da68b02fcdb58167180df61a0d9200536"
             }
         },
         {
@@ -533,7 +533,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "textSha256": "56f9c444317b3817ea58dad20b2862b44b2d18bfa88b7b026880027593c3ead7"
+                "canonicalSha256": "3e2d885918de876abbd0cda33aaf6fefa7cc40a4b89d9b2ceb5f2422329b991c"
             }
         },
         {
@@ -541,7 +541,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "textSha256": "76b472d9de335e0f9df78d9248342bd158e5500322580b6bdb3787093ae996bc"
+                "canonicalSha256": "6d83fed8f55ccbb6d1351490c64c588e6789c9f8c3ebe7b50c41c4c4e7f30aef"
             }
         },
         {
@@ -565,7 +565,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "textSha256": "552e78fbe68d1f6f0814e4950420dd2325021c549aa92e2b2417006dc3afcd70"
+                "canonicalSha256": "74bb2e0b177c5371df888f074da1e6f70a884ec9d80f64ba1726757de8b1fe48"
             }
         },
         {
@@ -573,7 +573,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "textSha256": "3809bb7a946253be15674d4a3fb8a76074764700eb7a667f89dc5167856d2028"
+                "canonicalSha256": "39dd728b6d0e76ae0780bdab5261c7762b46ffe011568fead3f6ca555366d0e1"
             }
         },
         {
@@ -581,7 +581,7 @@
             "format": "ntriples",
             "result": {
                 "outcome": "complete",
-                "textSha256": "53e926ab4b0c76ec2f274b2c64f6284b614bdd0b1a94354379ca25d1fb9c55a5"
+                "canonicalSha256": "1d8d7da15812a8147f5c6def18bfe144d25a4819fcc880795d6e0ca55030bae0"
             }
         },
         {
@@ -589,7 +589,7 @@
             "format": "ntriples",
             "result": {
                 "outcome": "complete",
-                "text": "<https://example.invalid/erden/query-corpus/blanks#item> <https://example.invalid/count> \"5000\"^^<http://www.w3.org/2001/XMLSchema#integer> .\n<https://example.invalid/erden/query-corpus/blanks#index> <https://example.invalid/count> \"5000\"^^<http://www.w3.org/2001/XMLSchema#integer> .\n<https://example.invalid/erden/query-corpus/blanks#half> <https://example.invalid/count> \"5000\"^^<http://www.w3.org/2001/XMLSchema#integer> .\n<https://example.invalid/erden/query-corpus/blanks#order> <https://example.invalid/count> \"5\"^^<http://www.w3.org/2001/XMLSchema#integer> .\n<https://example.invalid/erden/query-corpus/blanks#of> <https://example.invalid/count> \"5000\"^^<http://www.w3.org/2001/XMLSchema#integer> .\n"
+                "text": "<https://example.invalid/erden/query-corpus/blanks#of> <https://example.invalid/count> \"5000\"^^<http://www.w3.org/2001/XMLSchema#integer> .\n<https://example.invalid/erden/query-corpus/blanks#index> <https://example.invalid/count> \"5000\"^^<http://www.w3.org/2001/XMLSchema#integer> .\n<https://example.invalid/erden/query-corpus/blanks#order> <https://example.invalid/count> \"5\"^^<http://www.w3.org/2001/XMLSchema#integer> .\n<https://example.invalid/erden/query-corpus/blanks#item> <https://example.invalid/count> \"5000\"^^<http://www.w3.org/2001/XMLSchema#integer> .\n<https://example.invalid/erden/query-corpus/blanks#half> <https://example.invalid/count> \"5000\"^^<http://www.w3.org/2001/XMLSchema#integer> .\n"
             }
         },
         {
@@ -605,7 +605,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "textSha256": "54367de691a0552f354c9627f21b87241f871a5465ed400990f550328a5c77e5"
+                "canonicalSha256": "a85f906667c60563d010f97dfd9057e7bea4114ef97e671425c38be382c16812"
             }
         },
         {
@@ -613,7 +613,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "textSha256": "cccaafc8f909e1bf24f4a819074052ce1f46c6c3ed50fbc15398df8a4f89b026"
+                "canonicalSha256": "e69054f405289be6aaeb156c4f5dfd2058be6b5e0d8a725d5d932309cac76b16"
             }
         },
         {
@@ -621,7 +621,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "textSha256": "f81bbfb83744aebffe4f75303232e4a8fa23115a5be5ca96fc67627341ddb6b3"
+                "canonicalSha256": "01bf6fbface56b19e40821bca8c6445925dc3b88391f1b90aa5c440b648ef2a3"
             }
         },
         {
@@ -629,7 +629,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "textSha256": "904ec8e734bca74e83dda436f944bda1aaddb98bea63789461ffe490f0fe1246"
+                "canonicalSha256": "0e9a72045b76158554bac34d9750c5a8652304a0213c5f1381101d3526ee1b84"
             }
         },
         {
@@ -637,7 +637,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "textSha256": "532f767ee20e5e7781be52d7160bbcae62fc677867d436b7d4d3fccbe8145365"
+                "canonicalSha256": "0f0e2b6c64486b760500473b630fd5418caacb6052220bde03aac5468f6dad3b"
             }
         },
         {
@@ -645,7 +645,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "textSha256": "852e65114b839105731e23544c269487a9614b73f13c5d73d671670888f52330"
+                "canonicalSha256": "86500674c115281515c18ab6d387a33df0f0035ca2027a9917a9ba8015bc57af"
             }
         },
         {
@@ -653,7 +653,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "textSha256": "215b65f213183d1a7fffafd138b59816ea9c807513eb0e7b0f539449a4784811"
+                "canonicalSha256": "0e2776948481a126e9f3c1f71f9532cb01ecbf9f9742bf476fb680127f8f451f"
             }
         },
         {
@@ -661,7 +661,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "textSha256": "e3afc2ffc4e41d407f3cc5b35d85ccec18d48aba57df79af3a06153e5faeb7a1"
+                "canonicalSha256": "82fbf68fe8266b816bb4518919b379fcba0f9638fcd629f609e32e6dbc565bd8"
             }
         },
         {
@@ -669,7 +669,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "textSha256": "1cc2346446333545e16fa56fc08a4ff8f451b45f0fe4eb888fc248a772ffc812"
+                "canonicalSha256": "b1ad1dad8d5ddc95231df5bedb72748e7320f8c10215186147ce4a65523f84ce"
             }
         },
         {
@@ -677,7 +677,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "textSha256": "fb5b9560e21bed0c4ea8df0c1a0f3953b3de7319721f5653daed903a3e004ac6"
+                "canonicalSha256": "c2019d70754c5dca91bbf3b35d576a8c4f4cdaca60b9e6d074d8b6037ca815ae"
             }
         },
         {
@@ -685,7 +685,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "textSha256": "6811ae366764e16609c94232cc2a7b899ac2628a1a7a856e7474b573a1588a56"
+                "canonicalSha256": "0544febd04af1dd18f7b9a510bb2e4914e52142ac1425f2df387a41f17b98e15"
             }
         },
         {
@@ -693,7 +693,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "textSha256": "90f905cfec088fd2f29913fb287b819d44afd4e614f0046b5f05c28d1bde440e"
+                "canonicalSha256": "7bc72ef569628cc34d58680a20903f9ee5ee7da3e8627ab342b817b62feaafef"
             }
         },
         {
@@ -701,7 +701,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "textSha256": "cd7e2ccda28edb0766696b966017f3cc35dc7ea011ea52b546e545e917e6e94c"
+                "canonicalSha256": "3d72544748047f12089f5c8be3410f92f7cc845cd16911d4b04eb905afa03f39"
             }
         },
         {
@@ -709,7 +709,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "textSha256": "6d52205d681a52422ae566a52da32c878eaffeb4134fbe3132522cef9add9caa"
+                "canonicalSha256": "b3190243aab13ef15ede5fbccf18b11e90feb285d66a6d4882ba00f7360d1223"
             }
         },
         {
@@ -717,7 +717,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "textSha256": "a76b57753a1011303afa5716d5bc7c70ba1e1faf81966e8c6089591c9f92595b"
+                "canonicalSha256": "53814e460ede5a247eee0ca9f8d53ef4259d9fcca41a06cde30a921fea320b67"
             }
         },
         {
@@ -725,7 +725,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "textSha256": "2e28326b9fef608a3df77d6723b7eeecb13729bea5bdd4bd13e19cad91621345"
+                "canonicalSha256": "caf5b3658a77e70d474ad62dc60fb178f44fbc8c09cfb2d7e57b07afe12ccec8"
             }
         },
         {
@@ -733,7 +733,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "textSha256": "a628eafe9656edcafbfdcedc25a8549bd1df553512217141029f3c3ade1f5304"
+                "canonicalSha256": "5dbfacc857a6c32736957e0200f7726925b3192569c3830e0c2367d2ff42506f"
             }
         },
         {
@@ -741,7 +741,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "textSha256": "343ffdf96dd201dc18981fdef39c2cbb89d57ebb2420c7a1588c256f64eb92b4"
+                "canonicalSha256": "5a620c36ac1bf236e8d2bf34906d845c3f9fb106871df0c4d74bb9d4df236564"
             }
         },
         {
@@ -749,7 +749,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "textSha256": "beff96f95a97663d8bc5809dbbb4d7bf00de8439905b394411f0f8d6a8ee6b72"
+                "canonicalSha256": "b3331ce94825fbeb6975718658299461590f8da948cfc72ea395d4927753bdbb"
             }
         },
         {
@@ -757,7 +757,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "textSha256": "f69d1a0fcad5db2904739103b9540848ae2bf03eaa8868ba62490789d1f769f5"
+                "canonicalSha256": "41e1eb6b4df655ff382e519d7b3f3c2f5d0dfd98f5a5a0aeac0d0fa20ede4263"
             }
         },
         {
@@ -765,7 +765,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "textSha256": "532f767ee20e5e7781be52d7160bbcae62fc677867d436b7d4d3fccbe8145365"
+                "canonicalSha256": "0f0e2b6c64486b760500473b630fd5418caacb6052220bde03aac5468f6dad3b"
             }
         },
         {
@@ -773,7 +773,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "textSha256": "852e65114b839105731e23544c269487a9614b73f13c5d73d671670888f52330"
+                "canonicalSha256": "86500674c115281515c18ab6d387a33df0f0035ca2027a9917a9ba8015bc57af"
             }
         },
         {
@@ -781,7 +781,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "textSha256": "f86bedf240c17236e271bc3d227933557e4e3b18efccf004d0cc1ccdb8d3d8c0"
+                "canonicalSha256": "bef1ff051ea7538cf2dddc5b66ca3cc4b6c6b691e882c5c6761e0597b47afa4f"
             }
         },
         {
@@ -789,7 +789,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "textSha256": "ec67ecbbfa89d64715c3eb9e42e0d8cda8b4736eda06e09229e81016e4252da2"
+                "canonicalSha256": "d5265f8f3202438cd39267074b51dd0ed39169bc71bea4675bbeeb81630cc7a2"
             }
         },
         {
@@ -797,7 +797,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "textSha256": "1a37164bcb3162ef5dd117247e2274b68501e291dc1b33c773822e7cdc44f88e"
+                "canonicalSha256": "bdf11e12239524ec935cb98bebb1c17509c5b72c0359076bc185ae08d95c1926"
             }
         },
         {
@@ -805,7 +805,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "textSha256": "1823f496c14c11cfd718c958d72859c437011ef46ba3c4a01ca58d53f48cf177"
+                "canonicalSha256": "64622e3a50f49485fc237790bc91149374efb47a4d47c72690d93f0d098029c7"
             }
         },
         {
@@ -813,7 +813,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "textSha256": "bdff61a6abb1e9e4ef085ca9b982851f97cdd9b174212893aa6a606d18e130d6"
+                "canonicalSha256": "92a8a04ad339368e68d2095d42339f8f7f5895f62fbf33b8238bf4ae208ba8ce"
             }
         },
         {
@@ -821,7 +821,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "textSha256": "4006eff60004308426a0ec8ccf0937c9cad426332b7eff32dc5dc1aec43d26a1"
+                "canonicalSha256": "fc2dc5740225ba03b3f9346d1f20c756345c54e2e928448f7f9d62516bc640e6"
             }
         },
         {
@@ -829,7 +829,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "textSha256": "206c1437a398b18cf31d85f0ad8832cb0f2198a6fc3da48946313e12fc644830"
+                "canonicalSha256": "541f9da321fcc2ee41e2b33a4793952b986323c521f62d6c55d2ca2b57f76278"
             }
         },
         {
@@ -837,7 +837,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "textSha256": "cc51373ed01476d8a6f3ceb06b6f534ca11c0939839f8ce05650617f941358f4"
+                "canonicalSha256": "46921d901efcbe6eaf9bbb52ff0de48ecdb9ca73d215e4571e6bb9d29c838016"
             }
         },
         {
@@ -845,7 +845,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "textSha256": "6407a4721aa5c86c67199260281a71fc2d60e48e47182025f68718327476b6a4"
+                "canonicalSha256": "a17a1ede0c720c1baca3aed9e07bfeea8dd13d75c6e17ac0aabe0d6ed9fb0e92"
             }
         },
         {
@@ -853,7 +853,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "textSha256": "b25b567f5e5385c1126c762f8bc50893865fbd730f7abfdab67b7e21cd539cb0"
+                "canonicalSha256": "8e2a761869eb8786fe3dc01f445a155c1e1f4c8c30ed1c7af20e5865a08daac4"
             }
         },
         {
@@ -861,7 +861,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "textSha256": "f52656fd39bd29f385375fff716c701286ba85f4382c6b7c6d756ee78252d00c"
+                "canonicalSha256": "7af461073e3e188a0ed6107e21cefeae4d25ca17e187d80dd1a4bac232f6c8a3"
             }
         },
         {
@@ -869,7 +869,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "textSha256": "4482a8b6471e886bf39387571dce57a1489fa40de9adc1b882bd34b988896e43"
+                "canonicalSha256": "447eaf14157def7a66c3ec6f1b0c677ea1c191b4ac26aeaf08e301f3d2b44877"
             }
         },
         {
@@ -909,7 +909,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "textSha256": "2f7810bbb34b2c83a8dbf95cc42c838496eae79d0ca79ff1b87028c0141c9e1e"
+                "canonicalSha256": "298b19c4627cd0f55c2eb81769e332f1f7da5bc470c93e3c53c8924176284b8c"
             }
         },
         {
@@ -917,7 +917,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "textSha256": "af50945796bfcb6bd09e4416e23a2381624875b1d25d748bb24300ca416bf58d"
+                "canonicalSha256": "6686f1e51a02a5bdd0755b3581452fc6d788b05cefe03e3ab849168f1fc4a5b8"
             }
         },
         {
@@ -925,7 +925,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "textSha256": "e7d66daf880bc0acb5a0096d33bc41d4e9367911567df168adecc27c6142edab"
+                "canonicalSha256": "a5159e3f3e3fe485c8e10644e006732fb38551176d68c2386e20002135048e3b"
             }
         },
         {
@@ -933,7 +933,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "textSha256": "be661ada055b9f7792ce985296d110f10a4c3a756803e325403bcffba5817136"
+                "canonicalSha256": "24f3ee688a410e654d1ca8e549e107b0fd6557a6f42c9402d04df671314a3f97"
             }
         },
         {
@@ -941,7 +941,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "textSha256": "8118038ffeb57903bd27418c572a8cfa272c5da18ec09ac64a83b68215449452"
+                "canonicalSha256": "9589076c5a9d10aac10737f2fa4487dc7941c83e74f8f2cb34f919d19b12448e"
             }
         },
         {
@@ -949,7 +949,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "textSha256": "29d014dac61e2504f7c6b0d255489825b45b45facbd2fee6329f8634087f6175"
+                "canonicalSha256": "87d0a1387d9bacaa4c633ed3a7b145cc821857e51bb091d8f8298dc6b1a147b5"
             }
         },
         {
@@ -957,7 +957,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "textSha256": "5583c84e6424eafb60913553fd6a04ed124294fd2cb7646c32fb9d2e1a3e17b7"
+                "canonicalSha256": "6480e8741dcaeac605d7954ef328cae00c4f74302706d7caa378421cc4df8f2c"
             }
         },
         {
@@ -965,7 +965,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "textSha256": "5e43b66917fd25fc70e47477ff2b9ab5b61958b78bacfcecb27b1aef2e355604"
+                "canonicalSha256": "19211d425bb8d47ad98774f9dfb98c23f6085c3e9b4fec75ef86da873e4fd1e2"
             }
         },
         {
@@ -973,7 +973,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "textSha256": "f818f27f641c2568fa64bda5c382e1d97e0c04d94c20632c752d6c64c810a588"
+                "canonicalSha256": "95085259fd145dd550890035977aacf6cfa00fe364be61541f24fca1a7f6430a"
             }
         },
         {
@@ -981,7 +981,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "textSha256": "b33d0ff2194c22238c42dc1e80540e84ab31552c5c87c45c5183aa10e66cf25e"
+                "canonicalSha256": "9e13800527b364c63f32bc3304c5fd4409e89ba59c3d0a20442ed0a86f2366a7"
             }
         },
         {
@@ -989,7 +989,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "textSha256": "a628eafe9656edcafbfdcedc25a8549bd1df553512217141029f3c3ade1f5304"
+                "canonicalSha256": "5dbfacc857a6c32736957e0200f7726925b3192569c3830e0c2367d2ff42506f"
             }
         },
         {
@@ -997,7 +997,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "textSha256": "343ffdf96dd201dc18981fdef39c2cbb89d57ebb2420c7a1588c256f64eb92b4"
+                "canonicalSha256": "5a620c36ac1bf236e8d2bf34906d845c3f9fb106871df0c4d74bb9d4df236564"
             }
         },
         {
@@ -1005,7 +1005,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "textSha256": "9e4e03b9dd4558c1dd5ef29756cdf4efcd15bbab28aed63f835ee260fb604e9b"
+                "canonicalSha256": "1cdcbd951557faadb2bbc16445fe1a39877f98d638cb11326f814bed9bcd7662"
             }
         },
         {
@@ -1013,7 +1013,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "textSha256": "813a450416197374d564b9e8ef512aaee7f5f35398d520a8e2eb673602b1bd8c"
+                "canonicalSha256": "38dc4d51e5a06da1fd0d5a6b917a7dc759c31978df4f38b59a318a9b05b53ed1"
             }
         },
         {
@@ -1021,7 +1021,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "textSha256": "ab063956faeaf145add0f72ae6d034615f3e194e99f9929f55725e42a0527c51"
+                "canonicalSha256": "23787943592d5d13d405e2b2f9e0b1356825b631fb6ee7e984965222091c535d"
             }
         },
         {
@@ -1029,7 +1029,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "textSha256": "e000ee353a763bab85bb6ccc70fd76b35e9fffbd5c8d91a41e4829bfa4bb9249"
+                "canonicalSha256": "3925741f0f85387c9f96ce1e497874bb2c528b8e6ac6c05396dca0f64a85cbb8"
             }
         },
         {
@@ -1037,7 +1037,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "textSha256": "263ca315ba580d03d25ec884beefb1f51ccb81a6959fef5d3e7281cf372ba4cf"
+                "canonicalSha256": "cc1aa765d3e75cc39d56516f49571ab6ec97898967f26328a7c0640883ff2bba"
             }
         },
         {
@@ -1045,7 +1045,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "textSha256": "516304561ff8b88d4f8bc78b305c44ea1147272a4c6ca5f9914b9ebb0b081fb2"
+                "canonicalSha256": "856e67b8bbada413bf2ff416a21a5e780a50c1676621715e567177115ae55d81"
             }
         },
         {
@@ -1053,7 +1053,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "textSha256": "d10fd32f500940e7194eac323359962e9660dd225c2d5c3e2f7b23b967d92124"
+                "canonicalSha256": "ae5388f56ec258016c0b5e91f33de2f23b88076dec8ecbc347aa759ae6c89bcc"
             }
         },
         {
@@ -1061,7 +1061,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "textSha256": "55c678d05ba15afb380a6446e888b6ac4c2f8e6e41b92f3d30e1661e6fa77b6c"
+                "canonicalSha256": "cc47f95e73bccc3c98a83c748f0c50bc27fa2c9c117b4d43ab4162a744105bfd"
             }
         },
         {
@@ -1069,7 +1069,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "textSha256": "e50fcb9f87cc71191dd083c9f2c60166caafbe91118f09cf5793bb7df0cf6f3f"
+                "canonicalSha256": "bc7704a06b07eadbf549ce007afd25855c62624edcf00fb3eaf56fabbe23f4ba"
             }
         },
         {
@@ -1077,7 +1077,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "textSha256": "6b0ed896dacc37e6f729a11d22de2690b1c90fffe1ddb5dd63b4a5310d8f8a68"
+                "canonicalSha256": "a810f05917fa623e3ca727f98c76707827c735e8cb5a50d78db061ea28f0f8db"
             }
         },
         {
@@ -1085,7 +1085,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "textSha256": "04c9c69c2ea5ac68e36b44737d15d4ad3f709c4a302dd4816481cbd47e5acb5c"
+                "canonicalSha256": "6116e4c92ae2dd8f4e8566fde83a807334845321dcfcbb015a51d96d2ff54723"
             }
         },
         {
@@ -1093,7 +1093,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "textSha256": "9857e3e01e59b6ba1fb96f8e92e093e1bbed52501c1483b43a8ace46fc842fb9"
+                "canonicalSha256": "e48b10c2951db0f208af77be467c728ad06e2bc3a931144a47e2834939824a35"
             }
         },
         {
@@ -1101,7 +1101,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "textSha256": "b70aba5a36f926b8ee37c023817d2e25062b2fd274f53a7f0d6e1813ea8cf827"
+                "canonicalSha256": "2b12eed7178d600b0a3733590aed94feb8f003ff260d195cc77e0dcbde6ac401"
             }
         },
         {
@@ -1109,7 +1109,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "textSha256": "65d6018ace127d9c831a0e76860622c82f131ce80fa8ceec6d8a74d498239b37"
+                "canonicalSha256": "cfe8ee15c281e1d770d3c210866df23e7f9073538010d15b303d5598b45e51b0"
             }
         },
         {
@@ -1117,7 +1117,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "text": "{\"head\":{\"vars\":[\"o\",\"n\"]},\"results\":{\"bindings\":[{\"o\":{\"type\":\"literal\",\"value\":\"hub\"},\"n\":{\"type\":\"literal\",\"value\":\"1\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}},{\"o\":{\"type\":\"literal\",\"value\":\"deseret (U+10400)\"},\"n\":{\"type\":\"literal\",\"value\":\"1\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}},{\"o\":{\"type\":\"literal\",\"value\":\"astral (U+1F600)\"},\"n\":{\"type\":\"literal\",\"value\":\"1\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}},{\"o\":{\"type\":\"literal\",\"value\":\"ligature (U+FB01)\"},\"n\":{\"type\":\"literal\",\"value\":\"1\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}},{\"o\":{\"type\":\"literal\",\"value\":\"fullwidth tilde (U+FF5E)\"},\"n\":{\"type\":\"literal\",\"value\":\"1\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}}]}}"
+                "text": "{\"head\":{\"vars\":[\"o\",\"n\"]},\"results\":{\"bindings\":[{\"o\":{\"type\":\"literal\",\"value\":\"deseret (U+10400)\"},\"n\":{\"type\":\"literal\",\"value\":\"1\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}},{\"o\":{\"type\":\"literal\",\"value\":\"hub\"},\"n\":{\"type\":\"literal\",\"value\":\"1\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}},{\"o\":{\"type\":\"literal\",\"value\":\"fullwidth tilde (U+FF5E)\"},\"n\":{\"type\":\"literal\",\"value\":\"1\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}},{\"o\":{\"type\":\"literal\",\"value\":\"astral (U+1F600)\"},\"n\":{\"type\":\"literal\",\"value\":\"1\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}},{\"o\":{\"type\":\"literal\",\"value\":\"ligature (U+FB01)\"},\"n\":{\"type\":\"literal\",\"value\":\"1\",\"datatype\":\"http://www.w3.org/2001/XMLSchema#integer\"}}]}}"
             }
         },
         {
@@ -1125,7 +1125,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "text": "o,n\r\nhub,1\r\ndeseret (U+10400),1\r\nastral (U+1F600),1\r\nligature (U+FB01),1\r\nfullwidth tilde (U+FF5E),1\r\n"
+                "text": "o,n\r\ndeseret (U+10400),1\r\nhub,1\r\nfullwidth tilde (U+FF5E),1\r\nastral (U+1F600),1\r\nligature (U+FB01),1\r\n"
             }
         },
         {
@@ -1133,7 +1133,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "text": "{\"head\":{\"vars\":[\"s\",\"all\",\"one\"]},\"results\":{\"bindings\":[{\"s\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#😀\"},\"all\":{\"type\":\"literal\",\"value\":\"astral (U+1F600)\"},\"one\":{\"type\":\"literal\",\"value\":\"astral (U+1F600)\"}},{\"s\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#hub\"},\"all\":{\"type\":\"literal\",\"value\":\"hub\"},\"one\":{\"type\":\"literal\",\"value\":\"hub\"}},{\"s\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#ﬁ\"},\"all\":{\"type\":\"literal\",\"value\":\"ligature (U+FB01)\"},\"one\":{\"type\":\"literal\",\"value\":\"ligature (U+FB01)\"}},{\"s\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#𐐀\"},\"all\":{\"type\":\"literal\",\"value\":\"deseret (U+10400)\"},\"one\":{\"type\":\"literal\",\"value\":\"deseret (U+10400)\"}},{\"s\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#～\"},\"all\":{\"type\":\"literal\",\"value\":\"fullwidth tilde (U+FF5E)\"},\"one\":{\"type\":\"literal\",\"value\":\"fullwidth tilde (U+FF5E)\"}}]}}"
+                "text": "{\"head\":{\"vars\":[\"s\",\"all\",\"one\"]},\"results\":{\"bindings\":[{\"s\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#𐐀\"},\"all\":{\"type\":\"literal\",\"value\":\"deseret (U+10400)\"},\"one\":{\"type\":\"literal\",\"value\":\"deseret (U+10400)\"}},{\"s\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#～\"},\"all\":{\"type\":\"literal\",\"value\":\"fullwidth tilde (U+FF5E)\"},\"one\":{\"type\":\"literal\",\"value\":\"fullwidth tilde (U+FF5E)\"}},{\"s\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#ﬁ\"},\"all\":{\"type\":\"literal\",\"value\":\"ligature (U+FB01)\"},\"one\":{\"type\":\"literal\",\"value\":\"ligature (U+FB01)\"}},{\"s\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#hub\"},\"all\":{\"type\":\"literal\",\"value\":\"hub\"},\"one\":{\"type\":\"literal\",\"value\":\"hub\"}},{\"s\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#😀\"},\"all\":{\"type\":\"literal\",\"value\":\"astral (U+1F600)\"},\"one\":{\"type\":\"literal\",\"value\":\"astral (U+1F600)\"}}]}}"
             }
         },
         {
@@ -1141,7 +1141,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "text": "s,all,one\r\nhttps://example.invalid/erden/query-corpus/blanks#😀,astral (U+1F600),astral (U+1F600)\r\nhttps://example.invalid/erden/query-corpus/blanks#hub,hub,hub\r\nhttps://example.invalid/erden/query-corpus/blanks#ﬁ,ligature (U+FB01),ligature (U+FB01)\r\nhttps://example.invalid/erden/query-corpus/blanks#𐐀,deseret (U+10400),deseret (U+10400)\r\nhttps://example.invalid/erden/query-corpus/blanks#～,fullwidth tilde (U+FF5E),fullwidth tilde (U+FF5E)\r\n"
+                "text": "s,all,one\r\nhttps://example.invalid/erden/query-corpus/blanks#𐐀,deseret (U+10400),deseret (U+10400)\r\nhttps://example.invalid/erden/query-corpus/blanks#～,fullwidth tilde (U+FF5E),fullwidth tilde (U+FF5E)\r\nhttps://example.invalid/erden/query-corpus/blanks#ﬁ,ligature (U+FB01),ligature (U+FB01)\r\nhttps://example.invalid/erden/query-corpus/blanks#hub,hub,hub\r\nhttps://example.invalid/erden/query-corpus/blanks#😀,astral (U+1F600),astral (U+1F600)\r\n"
             }
         },
         {
@@ -1181,7 +1181,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "text": "{\"head\":{\"vars\":[\"o\",\"s\"]},\"results\":{\"bindings\":[{\"o\":{\"type\":\"literal\",\"value\":\"astral (U+1F600)\"},\"s\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#😀\"}},{\"o\":{\"type\":\"literal\",\"value\":\"ligature (U+FB01)\"},\"s\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#ﬁ\"}},{\"o\":{\"type\":\"literal\",\"value\":\"hub\"},\"s\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#hub\"}},{\"o\":{\"type\":\"literal\",\"value\":\"deseret (U+10400)\"},\"s\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#𐐀\"}},{\"o\":{\"type\":\"literal\",\"value\":\"fullwidth tilde (U+FF5E)\"},\"s\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#～\"}}]}}"
+                "text": "{\"head\":{\"vars\":[\"o\",\"s\"]},\"results\":{\"bindings\":[{\"o\":{\"type\":\"literal\",\"value\":\"astral (U+1F600)\"},\"s\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#😀\"}},{\"o\":{\"type\":\"literal\",\"value\":\"hub\"},\"s\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#hub\"}},{\"o\":{\"type\":\"literal\",\"value\":\"fullwidth tilde (U+FF5E)\"},\"s\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#～\"}},{\"o\":{\"type\":\"literal\",\"value\":\"ligature (U+FB01)\"},\"s\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#ﬁ\"}},{\"o\":{\"type\":\"literal\",\"value\":\"deseret (U+10400)\"},\"s\":{\"type\":\"uri\",\"value\":\"https://example.invalid/erden/query-corpus/blanks#𐐀\"}}]}}"
             }
         },
         {
@@ -1189,7 +1189,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "text": "o,s\r\nastral (U+1F600),https://example.invalid/erden/query-corpus/blanks#😀\r\nligature (U+FB01),https://example.invalid/erden/query-corpus/blanks#ﬁ\r\nhub,https://example.invalid/erden/query-corpus/blanks#hub\r\ndeseret (U+10400),https://example.invalid/erden/query-corpus/blanks#𐐀\r\nfullwidth tilde (U+FF5E),https://example.invalid/erden/query-corpus/blanks#～\r\n"
+                "text": "o,s\r\nastral (U+1F600),https://example.invalid/erden/query-corpus/blanks#😀\r\nhub,https://example.invalid/erden/query-corpus/blanks#hub\r\nfullwidth tilde (U+FF5E),https://example.invalid/erden/query-corpus/blanks#～\r\nligature (U+FB01),https://example.invalid/erden/query-corpus/blanks#ﬁ\r\ndeseret (U+10400),https://example.invalid/erden/query-corpus/blanks#𐐀\r\n"
             }
         },
         {
@@ -1197,7 +1197,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "textSha256": "5e2d76e8d6d1d58bfb4a149282bb0968285fe980c913939a933719bd11be826f"
+                "canonicalSha256": "5d345b8fa4a27c30304ab5a856ddac56b8d49a32197c573f1dab671247c20fb3"
             }
         },
         {
@@ -1205,7 +1205,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "textSha256": "1a9a022228dd3b9a8d76bb7359f515a7af34e7f0b6710670931a4ff9a377cca7"
+                "canonicalSha256": "82840142c0aafa39765911e0f2180541c9eea033196e26170d6486f362c6dc01"
             }
         },
         {
@@ -1213,7 +1213,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "textSha256": "7fa81c01abe5bf459ff9fdad8b6067c521fa6ac64ea8ee554e64cf47791a8242"
+                "canonicalSha256": "e4aac6a7041b863e23e6b289727526dcae31b4d75165766374de5a16c067dbef"
             }
         },
         {
@@ -1221,7 +1221,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "textSha256": "1b5d6c2bfa50ffc5dcbbba0501f982dc29975804956e515a66e36043fede7884"
+                "canonicalSha256": "9490b127916acf780f426b1f5a60fb8dcc50c17bb11befd45b669bb4882e0805"
             }
         },
         {
@@ -1229,7 +1229,7 @@
             "format": "json",
             "result": {
                 "outcome": "complete",
-                "textSha256": "0aa25441ce0a093bb68352c82b9137e7cacbd0f2a1567df7a0e984dd19f24e3a"
+                "canonicalSha256": "66882b6b3df9013c7014dd51bf2e37cc7594c48d7c5dd6e3da5b79557fcffc17"
             }
         },
         {
@@ -1237,7 +1237,7 @@
             "format": "csv",
             "result": {
                 "outcome": "complete",
-                "textSha256": "da1269e3bde18a0b257623e5a2c17cfe19d9ee9c62e2d3a85fdbb965d9164388"
+                "canonicalSha256": "6d933c122537ac9a5de550c392b94172ca7dd71f712de5ac9f4854f09c929593"
             }
         }
     ]

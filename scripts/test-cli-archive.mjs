@@ -30,6 +30,8 @@ import { pathToFileURL } from 'node:url';
 import { stateDirectory } from '../apps/cli/dist/installation.js';
 import { BACKGROUND_JOB_ARGUMENT } from '../apps/cli/dist/session.js';
 import { TELEMETRY_NOTICE, inCi } from '../apps/cli/dist/telemetry.js';
+import { noticeSetOf } from '../native-cli/qualification/generate-notices.mjs';
+import { portedNoticeProblems } from '../native-cli/qualification/ported.mjs';
 import { frontTargetOf, testFront } from '../release/build-front.mjs';
 import { RELEASE_PLATFORMS, hostPlatform } from '../release/lib/platforms.mjs';
 import { SEA_FUSE } from '../release/lib/sea.mjs';
@@ -218,6 +220,16 @@ try {
     for (const path of [...layout, 'lib/package.json', 'LICENSE', 'NOTICE', 'THIRD-PARTY-NOTICES/npm']) {
         if (!existsSync(join(tree, path))) {
             throw new Error(`The archive tree has no ${path}`);
+        }
+    }
+    // The front's notices hold every ported entry of the crates it links, with its license text
+    // (native-cli/qualification/ported/PORTED.json; front.test.mjs checks which entries each notice set needs).
+    if (frontTarget !== undefined) {
+        const index = JSON.parse(readFileSync(join(root, 'native-cli', 'qualification', 'front-notices.json'), 'utf8'));
+        const keys = Object.keys(index.ported?.[noticeSetOf(frontTarget)] ?? {});
+        const problems = portedNoticeProblems(join(tree, 'THIRD-PARTY-NOTICES', 'erden-front'), keys, root);
+        if (index.ported?.[noticeSetOf(frontTarget)] === undefined || problems.length > 0) {
+            throw new Error(`The archive's front notices lack ported code:\n${problems.join('\n')}`);
         }
     }
     if (!readFileSync(single).includes(`${SEA_FUSE}:1`)) {

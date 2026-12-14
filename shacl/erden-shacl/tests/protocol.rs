@@ -52,12 +52,14 @@ fn run(args: &[&str], input: &[u8]) -> Run {
         .stderr(Stdio::piped())
         .spawn()
         .expect("spawn erden-shacl");
-    child
-        .stdin
-        .take()
-        .expect("stdin")
-        .write_all(input)
-        .expect("write stdin");
+    // An invocation the adapter refuses (an unknown argument, unframed input) can exit 2 before it reads standard
+    // input, so the write may meet a closed pipe. That is not a failure of the test: each caller still checks the exit
+    // status and the output, which say whether the adapter refused as it must.
+    match child.stdin.take().expect("stdin").write_all(input) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => {}
+        Err(error) => panic!("write stdin: {error}"),
+    }
     let output = child.wait_with_output().expect("wait");
     Run {
         status: output.status.code().unwrap_or(-1),

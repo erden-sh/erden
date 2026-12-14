@@ -17,7 +17,7 @@
 //   statements or the error the assembly reports;
 // - sweep/<project>.json: generated GROUP BY, DISTINCT, UNION, OPTIONAL, MINUS, property path and graph queries
 //   over each project the corpus `sweep` names, with no ORDER BY, and the engine's answers (`runLocalQueries`), which
-//   the harness compares byte for byte: the order of unordered answers is the WebAssembly build's;
+//   the harness compares as unordered answers (scripts/canonical.mjs): the native build may answer in another order;
 // - now.json: one `NOW()` answer of the WebAssembly engine, for the clock test.
 //
 // The CLI runs with a scratch HOME and XDG directories, telemetry and update notices off, and no network use: the
@@ -41,6 +41,8 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+
+import { canonical } from './canonical.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CRATE = join(HERE, '..');
@@ -374,6 +376,11 @@ try {
     }
 
     for (const item of corpus.engine) {
+        // A golden derived from the specification (`"golden": "spec"`, native-query/DIVERGENCES.md 3) is kept as it is:
+        // the Node.js CLI's answer is the one that is wrong.
+        if (item.golden === 'spec') {
+            continue;
+        }
         let dataset;
         if (typeof item.project === 'string') {
             const { project } = prepared.get(item.project);
@@ -457,12 +464,13 @@ try {
             })),
             milliseconds: 60_000,
         });
-        // A large answer (the blanks project's) is kept as its SHA-256, which the harness compares just as exactly.
+        // A large answer (the blanks project's) is kept as the SHA-256 of its canonical form, which the harness compares.
         const cases = specs.map((spec, index) => {
             const result = resultJson(results[index]);
             if (typeof result.text === 'string' && Buffer.byteLength(result.text) > SWEEP_TEXT_BYTES) {
                 const { text, ...rest } = result;
-                return { ...spec, result: { ...rest, textSha256: createHash('sha256').update(text).digest('hex') } };
+                const canonicalSha256 = createHash('sha256').update(canonical(text, spec.format)).digest('hex');
+                return { ...spec, result: { ...rest, canonicalSha256 } };
             }
             return { ...spec, result };
         });
