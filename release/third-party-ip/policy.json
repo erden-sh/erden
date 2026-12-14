@@ -846,6 +846,17 @@
                 "reviewed": "2026-12-14"
             },
             {
+                "sha256": "46d50bea8b31f84b0f0b9b831bcd0923697d8f553c1ddae3932085763db8a14f",
+                "locations": ["cargo:polyval@0.7.3 src/field_element/mul64.rs"],
+                "expression": "MIT",
+                "meaning": "polyval's 64-bit software backend is adapted from BearSSL's ghash_ctmul64.c, with BearSSL's copyright line (Copyright (c) 2016 Thomas Pornin); the comment states no terms. BearSSL's LICENSE.txt at the cited commit (https://bearssl.org/gitweb/?p=BearSSL;a=blob_plain;f=LICENSE.txt;hb=4b6046412, sha256 771bf18c8633ea69ec9b07d2e604c4b99b7bef41b0f5ce6385d24df4448f61ca as fetched) is the MIT text under that copyright line, the reviewed evidence. Third-party MIT terms added to the declared \"Apache-2.0 OR MIT\" (the resolution \"(Apache-2.0 OR MIT) AND Apache-2.0 AND MIT\"); the notices carry the file and its copyright line.",
+                "reviewed": "2026-12-14",
+                "evidence": {
+                    "url": "https://bearssl.org/gitweb/?p=BearSSL;a=blob_plain;f=LICENSE.txt;hb=4b6046412",
+                    "sha256": "771bf18c8633ea69ec9b07d2e604c4b99b7bef41b0f5ce6385d24df4448f61ca"
+                }
+            },
+            {
                 "sha256": "47d1c5ba243a34ce99ad171f9c51b09c273ba1d38d4eb48ccb227c0a3c0826a4",
                 "locations": ["npm:readable-stream@4.7.0 LICENSE", "npm:string_decoder@1.3.0 LICENSE"],
                 "meaning": "The preamble of the Node.js MIT text copied into the package: it says the MIT terms below (which the MIT template matches) apply to Node.js and the joyent/node parts, with the two copyright lines, each followed by \"All rights reserved.\". Attribution and scope only; no terms of their own.",
@@ -916,6 +927,13 @@
                 "reviewed": "2026-12-14"
             },
             {
+                "sha256": "5a02605ba5f12abd0d88aabb3981dedffed2e6a3f0296f8fda362601a3979b75",
+                "locations": ["cargo:geo@0.31.0 src/algorithm/line_measures/metric_spaces/rhumb.rs"],
+                "expression": "MIT",
+                "meaning": "geo's rhumb-line documentation: the distance, destination and bearing implementations are adapted in part from Turf.js, which adapts the Movable Type spherical geodesy tools; \"Turf.js is copyright its authors and the geodesy tools are copyright Chris Veness; both are available under an MIT license.\" Third-party MIT terms added to the declared \"MIT OR Apache-2.0\" (the resolution \"(MIT OR Apache-2.0) AND MIT\"); the notices carry the file.",
+                "reviewed": "2026-12-14"
+            },
+            {
                 "sha256": "5c6e1be2b8196dd315f2b6bc1c86c178569f31466abf060796e73b43616ea925",
                 "locations": ["cargo:purrdf-stack@3.0.1 licenses/inventory.json"],
                 "meaning": "PurRDF's machine-readable inventory (licenses/inventory.json) of the same: the first-party and package expression MIT OR Apache-2.0 OR MulanPSL-2.0, the SHA-256 of each license file beside it (CC-BY-4.0.txt, LICENSE-APACHE, LICENSE-MIT, LICENSE-MULAN, NOTICE.txt), and the crate's profile name. It lists no third-party material. It states no terms of its own.",
@@ -949,6 +967,13 @@
                 "sha256": "69b438f35b96005800bf71719665d0e9896c561b62fc800414b4713a4c415f6a",
                 "locations": ["cargo:libm@0.2.16 src/math/cbrt.rs"],
                 "meaning": "libm's origin header for cbrt, whose SPDX identifier line names MIT: ported from core-math, copyright 2021-2022 Alexei Sibidanov, ported to Rust in 2025 by Trevor Gross. MIT, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\".",
+                "reviewed": "2026-12-14"
+            },
+            {
+                "sha256": "6b55ac481b56cef282a212407e9ece26e281cecd886d9e19cfaa08304eff2bef",
+                "locations": ["cargo:polyval@0.7.3 src/backend/intrinsics/x86.rs"],
+                "expression": "Apache-2.0 AND MIT",
+                "meaning": "polyval's VPCLMULQDQ backend is \"Adapted from the implementation in the Apache 2.0 + MIT-licensed HPCrypt library\", Copyright (c) 2024 HPCrypt Contributors. \"Apache 2.0 + MIT\" read strictly, as both: third-party Apache-2.0 and MIT terms added to the declared \"Apache-2.0 OR MIT\" (the resolution \"(Apache-2.0 OR MIT) AND Apache-2.0 AND MIT\"); the notices carry the file.",
                 "reviewed": "2026-12-14"
             },
             {
@@ -1075,12 +1100,6 @@
                 ],
                 "meaning": "Above an MIT text that the template matches in full: the copyright line \"Copyright (c) 2017-2020 Ingy döt Net\" (outside the bare-statement grammar: a word of the holder is not a capitalized name). Headings and attribution only; no terms of their own.",
                 "reviewed": "2026-12-13"
-            },
-            {
-                "sha256": "84153eaf4c0efd116ea309d7c40275e3151b4615b6010545e8ac40694275845c",
-                "locations": ["cargo:purrdf-entail@0.12.0 crates/entail/src/owl_dl/hyper.rs"],
-                "meaning": "A module documentation comment that says nothing of a license: its notice marker is the word \"copyrightable\" (\"Algorithms are not copyrightable; this code is original.\"). No terms.",
-                "reviewed": "2026-12-14"
             },
             {
                 "sha256": "8449c80765ae02fcdeb7befe4555e5b2aa37fad2945d3846cf6aaebe26b00102",
@@ -1269,6 +1288,13 @@
                 "sha256": "b668694e16bc89807524e05acdf1bece82c39e61cb32d06b2a7344efd7a0c8f5",
                 "locations": ["cargo:libm@0.2.16 src/math/logf.rs"],
                 "meaning": "libm's origin header: the FreeBSD msun source it was ported from, Sun Microsystems' 1993 copyright with the float conversion credit to Ian Lance Taylor of Cygnus Support above the SunPro permission the SunPro template explains, then algorithm notes. SunPro, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
+                "reviewed": "2026-12-14"
+            },
+            {
+                "sha256": "b8f6779b335c067fdc6df88532e12fcbb0ec5994bc59ac7e88402c01fb0029a1",
+                "locations": ["cargo:oxttl@0.2.3 src/chunker.rs"],
+                "expression": "MIT",
+                "meaning": "oxttl's chunker is adapted from polars, \"Which has the following license\": Copyright (c) 2020 Ritchie Vink, some portions Copyright (c) 2024 NVIDIA CORPORATION & AFFILIATES, and the complete MIT terms in the same comment, which are its license text. Third-party MIT terms added to the declared \"MIT OR Apache-2.0\" (the resolution \"(MIT OR Apache-2.0) AND MIT\"); the notices carry the file.",
                 "reviewed": "2026-12-14"
             },
             {
@@ -1514,7 +1540,7 @@
             {
                 "sha256": "f53241c3901e9daffefdae5080284fcee8c808f84964cf1099cd174f25c17e37",
                 "locations": ["cargo:purrdf-entail@0.12.0 crates/entail/src/reasoner/module.rs"],
-                "meaning": "A module documentation comment that says nothing of a license: its notice marker is the word \"copyrightable\" (\"Algorithms are not copyrightable; this code is original.\"). No terms.",
+                "meaning": "purrdf-entail's module-extraction documentation: the algorithm is standard (\"algorithms are not copyrightable\"), and \"The RDF-native shape of this implementation is lifted, with the copyright owner's authorization, from Blackcat Informatics' `gmeow-ontology` and relicensed here under `MIT OR Apache-2.0`.\" The declared \"MIT OR Apache-2.0\"; no other terms.",
                 "reviewed": "2026-12-14"
             },
             {
@@ -1533,6 +1559,13 @@
                 "sha256": "fe4484e21b9d7f4d9758847004bd557ece1eb6d5682cb204ab42caf5fc91749c",
                 "locations": ["cargo:libm@0.2.16 src/math/lgamma_r.rs"],
                 "meaning": "libm's origin header: the FreeBSD msun source it was ported from, Sun Microsystems' 1993 copyright above the SunPro permission the SunPro template explains, then algorithm notes. SunPro, a part of libm's resolution \"(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause\"; no other terms.",
+                "reviewed": "2026-12-14"
+            },
+            {
+                "sha256": "fee4a414d45e060d0fba8df9afd1d0b14af03d84dbb0ee7b1b4a8355271fd449",
+                "locations": ["cargo:geo@0.31.0 src/algorithm/rhumb/mod.rs"],
+                "expression": "MIT",
+                "meaning": "The same Turf.js and Chris Veness attribution as a module comment of geo's rhumb module: \"both are available under an MIT license.\" Third-party MIT terms added to the declared \"MIT OR Apache-2.0\" (the resolution \"(MIT OR Apache-2.0) AND MIT\"); the notices carry the file.",
                 "reviewed": "2026-12-14"
             }
         ]
@@ -1559,6 +1592,33 @@
             "problem": "license-contradiction",
             "license": "(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause",
             "evidence": "Owner decision 2026-12-14. Cargo.toml declares MIT; LICENSE.txt says \"rust-lang/libm as a whole is available for use under the MIT license\" and \"As a contributor, you agree that your code can be used under either the MIT license or the Apache-2.0 license\", and src/math/*.rs carry Sun Microsystems' SunPro notices (\"Permission to use, copy, modify, and distribute this software is freely granted, provided that this notice is preserved.\"), and src/math/exp2.rs and exp2f.rs carry the complete BSD-2-Clause terms.",
+            "approved": "2026-12-14"
+        },
+        {
+            "ecosystem": "cargo",
+            "component": "geo@0.31.0",
+            "checksum": "2fc1a1678e54befc9b4bcab6cd43b8e7f834ae8ea121118b0fd8c42747675b4a",
+            "problem": "license-contradiction",
+            "license": "(MIT OR Apache-2.0) AND MIT",
+            "evidence": "Decision 2026-12-14. Cargo.toml declares \"MIT OR Apache-2.0\"; src/algorithm/rhumb/mod.rs and src/algorithm/line_measures/metric_spaces/rhumb.rs say the code is adapted from Turf.js and the Movable Type geodesy tools: \"Turf.js is copyright its authors and the geodesy tools are copyright Chris Veness; both are available under an MIT license.\"",
+            "approved": "2026-12-14"
+        },
+        {
+            "ecosystem": "cargo",
+            "component": "oxttl@0.2.3",
+            "checksum": "f03fd471bd54c23d76631c0a2677aa4bb308d905f6e491ee35dcb0732b7c5c6c",
+            "problem": "license-contradiction",
+            "license": "(MIT OR Apache-2.0) AND MIT",
+            "evidence": "Decision 2026-12-14. Cargo.toml declares \"MIT OR Apache-2.0\"; src/chunker.rs is adapted from polars, \"Which has the following license: Copyright (c) 2020 Ritchie Vink / Some portions Copyright (c) 2024 NVIDIA CORPORATION & AFFILIATES. All rights reserved.\", followed by the complete MIT terms.",
+            "approved": "2026-12-14"
+        },
+        {
+            "ecosystem": "cargo",
+            "component": "polyval@0.7.3",
+            "checksum": "f0fa31d631f2b2cb2a544d0aa321ce847a94764d701ca2becc411138b93d49cd",
+            "problem": "license-contradiction",
+            "license": "(Apache-2.0 OR MIT) AND Apache-2.0 AND MIT",
+            "evidence": "Decision 2026-12-14. Cargo.toml declares \"Apache-2.0 OR MIT\"; src/backend/intrinsics/x86.rs is \"Adapted from the implementation in the Apache 2.0 + MIT-licensed HPCrypt library\" (read as both), and src/field_element/mul64.rs is adapted from BearSSL's ghash_ctmul64.c, Copyright (c) 2016 Thomas Pornin, whose LICENSE.txt is MIT.",
             "approved": "2026-12-14"
         }
     ],
