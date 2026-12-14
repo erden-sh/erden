@@ -865,6 +865,18 @@ test(
                 /OUT .* leads into/u,
             );
             assert.throws(
+                () => workerEnvironment({ ...isolated, OUT: 'relative-build', ERDEN_STEP_VARIABLES: 'OUT' }),
+                /OUT=relative-build is not an absolute path/u,
+            );
+            // A sibling whose name only starts like an Erden directory is not one.
+            const sibling = `${realConfig} backup`;
+            assert.equal(workerEnvironment({ ...isolated, OUT: sibling, ERDEN_STEP_VARIABLES: 'OUT' }).OUT, sibling);
+            // A worker checks the startup options it was started with, as isolateProcessHome does.
+            assert.throws(
+                () => workerEnvironment({ ...isolated, NODE_V8_COVERAGE: join(realConfig, 'coverage') }),
+                /NODE_V8_COVERAGE .* leads into/u,
+            );
+            assert.throws(
                 () =>
                     checkStartupOptions(
                         { NODE_OPTIONS: `--report-on-signal --report-directory=${realConfig}` },

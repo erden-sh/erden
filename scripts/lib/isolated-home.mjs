@@ -610,6 +610,8 @@ export function isolatedEnvironment(environment) {
  * vitest's own variables.
  */
 export function workerEnvironment(environment) {
+    // This process started with them: dropping them from the environment would not undo them.
+    checkStartupOptions(environment);
     if (isolatedEnvironment(environment)) {
         return inheritedEnvironment(environment, { keep: VITEST_VARIABLES });
     }
@@ -646,7 +648,16 @@ export function inheritedEnvironment(environment, { keep = [], platform = proces
     );
     // A declaration comes from the environment being checked, so what it lets through is checked as a location too.
     for (const name of declared) {
-        checkLocationValue(environment[name], name, environment, platform);
+        const value = environment[name];
+        if (value === undefined || value === '') {
+            continue;
+        }
+        // One location, named absolutely as stepEnvironment's are: a relative one resolves against whatever
+        // directory a process runs in.
+        if (!(platform === 'win32' ? win32 : posix).isAbsolute(value)) {
+            throw new Error(`${name}=${value} is not an absolute path; an isolated run names its locations absolutely`);
+        }
+        assertOutsideErdenDirectories(value, name, environment, platform);
     }
     const result = {};
     for (const [name, value] of Object.entries(environment)) {
@@ -657,13 +668,18 @@ export function inheritedEnvironment(environment, { keep = [], platform = proces
     return result;
 }
 
-/** Throws when `value` names an absolute path (alone, or after `=`) in the user's Erden directories. */
-function checkLocationValue(value, name, environment, platform) {
+/**
+ * Throws when the options in `value` name an absolute path (a word, or after `=`) in the user's Erden directories.
+ * Split on whitespace as Node splits them, quotes ignored: a quoted path with a space is checked by its first part,
+ * which can only refuse more.
+ */
+function checkOptionPaths(value, name, environment, platform) {
     if (value === undefined || value === '') {
         return;
     }
     const paths = platform === 'win32' ? win32 : posix;
-    for (const token of value.split(platform === 'win32' ? /[\s;]+/u : /[\s:]+/u)) {
+    for (const word of value.split(/\s+/u)) {
+        const token = word.replace(/^["']|["']$/gu, '');
         const candidate = token.includes('=') ? token.slice(token.indexOf('=') + 1) : token;
         if (candidate !== '' && paths.isAbsolute(candidate)) {
             assertOutsideErdenDirectories(candidate, name, environment, platform);
@@ -677,11 +693,21 @@ function checkLocationValue(value, name, environment, platform) {
  * user's Erden directories; the report settings are then turned off for this process.
  */
 export function checkStartupOptions(environment = process.env, platform = process.platform) {
-    checkLocationValue(environment.NODE_OPTIONS, 'NODE_OPTIONS', environment, platform);
-    checkLocationValue(environment.NODE_V8_COVERAGE, 'NODE_V8_COVERAGE', environment, platform);
-    checkLocationValue(process.execArgv.join(' '), 'the Node command line', environment, platform);
+    const paths = platform === 'win32' ? win32 : posix;
+    checkOptionPaths(environment.NODE_OPTIONS, 'NODE_OPTIONS', environment, platform);
+    for (const argument of process.execArgv) {
+        checkOptionPaths(argument, 'the Node command line', environment, platform);
+    }
+    // Single locations, checked whole.
+    for (const [name, value] of [
+        ['NODE_V8_COVERAGE', environment.NODE_V8_COVERAGE],
+        ['the Node report directory', process.report?.directory],
+    ]) {
+        if (value !== undefined && value !== '') {
+            assertOutsideErdenDirectories(paths.resolve(value), name, environment, platform);
+        }
+    }
     if (process.report !== undefined) {
-        checkLocationValue(process.report.directory, 'the Node report directory', environment, platform);
         process.report.reportOnSignal = false;
         process.report.reportOnFatalError = false;
         process.report.reportOnUncaughtException = false;
