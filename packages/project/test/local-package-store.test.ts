@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { constants, promises as fs } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, sep } from 'node:path';
 
 import { Effect, Fiber } from 'effect';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -502,16 +502,75 @@ describe('LocalPackageStore', () => {
         await fs.chmod(damaged, 0o644);
         const damagedBytes = '<urn:x> <urn:p> <urn:o> .\n';
         await fs.writeFile(damaged, damagedBytes);
+        // Once the stage's marker is written and closed, the stage is renamed to upper case. Every platform reaches that
+        // point (Windows sets no directory mode, so a hook on the stage's own mode change never runs there). The port
+        // then resolves the canonical spelling to the renamed stage, as a case-insensitive filesystem does, while the
+        // directory listing shows the name as it now is: only the exact-spelling check can stop the repair.
         let aliased = false;
+        let stage: { canonical: string; renamed: string } | undefined;
+        let markerStage: string | undefined;
+        function resolved<T>(path: T): T {
+            if (stage === undefined || typeof path !== 'string') {
+                return path;
+            }
+            const { canonical, renamed } = stage;
+            return (
+                path === canonical || path.startsWith(`${canonical}${sep}`)
+                    ? `${renamed}${path.slice(canonical.length)}`
+                    : path
+            ) as T;
+        }
+        const caseInsensitive = Object.fromEntries(
+            (
+                [
+                    'lstat',
+                    'mkdir',
+                    'open',
+                    'readFile',
+                    'writeFile',
+                    'readdir',
+                    'opendir',
+                    'realpath',
+                    'rm',
+                    'rmdir',
+                ] as const
+            ).map((name) => [
+                name,
+                async (path: unknown, ...rest: unknown[]) =>
+                    await (fs[name] as (...args: unknown[]) => Promise<unknown>)(resolved(path), ...rest),
+            ]),
+        );
         const service = makeLocalPackageStore(
             makeNodeStoreFileSystemPort({
+                ...caseInsensitive,
+                rename: async (from, to) => {
+                    await fs.rename(resolved(from), resolved(to));
+                },
+                link: async (from, to) => {
+                    await fs.link(resolved(from), resolved(to));
+                },
+                copyFile: async (from, to, mode) => {
+                    await fs.copyFile(resolved(from), resolved(to), mode);
+                },
                 chmod: async (handle, mode, path) => {
                     await handle.chmod(mode);
-                    if (!aliased && mode === 0o555 && basename(path).includes('.stage-')) {
+                    if (!aliased && mode === 0o444 && basename(path) === 'object.json') {
+                        const directory = dirname(path);
+                        if (basename(directory).includes('.stage-')) {
+                            markerStage = directory;
+                        }
+                    }
+                },
+                close: async (handle) => {
+                    await handle.close();
+                    if (!aliased && markerStage !== undefined) {
                         aliased = true;
-                        const hop = `${path}.case-hop`;
-                        await fs.rename(path, hop);
-                        await fs.rename(hop, join(dirname(path), basename(path).toUpperCase()));
+                        const canonical = markerStage;
+                        const renamed = join(dirname(canonical), basename(canonical).toUpperCase());
+                        const hop = `${canonical}.case-hop`;
+                        await fs.rename(canonical, hop);
+                        await fs.rename(hop, renamed);
+                        stage = { canonical, renamed };
                     }
                 },
             }),
