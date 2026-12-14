@@ -54,7 +54,7 @@ export function checkDeterminism({ source, tree, facts, npmCache = npmCachePath(
                 { encoding: 'utf8', maxBuffer: 1 << 26 },
             );
             if (child.status !== 0) {
-                throw new Error(`The third-party IP evaluation of ${tree} fails:\n${child.stderr}`);
+                throw new Error(failureSummary(tree, child.stderr));
             }
             return readFileSync(out);
         });
@@ -65,6 +65,37 @@ export function checkDeterminism({ source, tree, facts, npmCache = npmCachePath(
     } finally {
         rmSync(work, { recursive: true, force: true });
     }
+}
+
+/**
+ * The message of a failed evaluation: the total of each kind (rule) of failure, and per kind each component's count,
+ * before the list, which a log may cut; the whole output is also written to a file of its own under the temporary
+ * directory, whose path the message gives.
+ */
+function failureSummary(tree, stderr) {
+    const kept = join(mkdtempSync(join(tmpdir(), 'erden-third-party-ip-failures-')), 'failures.txt');
+    writeFileSync(kept, stderr);
+    const failures = stderr
+        .split('\n')
+        .map((line) => /^([a-z]+(?:-[a-z]+)+): ([^:\s]+:[^:\s]+): /u.exec(line))
+        .filter((match) => match !== null);
+    const kinds = new Map();
+    for (const [, rule, subject] of failures) {
+        if (!kinds.has(rule)) {
+            kinds.set(rule, new Map());
+        }
+        kinds.get(rule).set(subject, (kinds.get(rule).get(subject) ?? 0) + 1);
+    }
+    const totals = [...kinds]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(
+            ([rule, subjects]) =>
+                `${rule}: ${[...subjects.values()].reduce((sum, count) => sum + count, 0)} (${[...subjects]
+                    .sort(([a], [b]) => a.localeCompare(b))
+                    .map(([subject, count]) => `${subject} ${count}`)
+                    .join(', ')})`,
+        );
+    return `The third-party IP evaluation of ${tree} fails: ${failures.length} failures, by kind:\n${totals.join('\n')}\nThe whole output: ${kept}\n\n${stderr}`;
 }
 
 /** A license's text as its SPDX template gives it: every variable part as written, every optional part kept. */
