@@ -611,10 +611,46 @@ export function isolatedEnvironment(environment) {
  */
 export function workerEnvironment(environment) {
     if (isolatedEnvironment(environment)) {
-        checkInheritedLocations(environment);
-        return { ...environment };
+        return inheritedEnvironment(environment, { keep: VITEST_VARIABLES });
     }
     return testEnvironment(environment, { keep: VITEST_VARIABLES });
+}
+
+/** Names the variables a gate step sets for itself (scripts/gate.mjs), comma-separated, so they pass inherited runs. */
+export const STEP_VARIABLES_VARIABLE = 'ERDEN_STEP_VARIABLES';
+
+/**
+ * An inherited isolated environment, filtered as testEnvironment builds a fresh one: only the variables it would keep
+ * pass (COPIED_VARIABLES, PATH, SHARED_LOCATIONS, the temporary, user-directory and tool-cache variables, `keep`), plus
+ * the names a gate step declared in STEP_VARIABLES_VARIABLE. Everything else, NODE_OPTIONS and NODE_V8_COVERAGE
+ * included, is dropped. Every location it keeps is checked (checkInheritedLocations).
+ */
+export function inheritedEnvironment(environment, { keep = [], platform = process.platform } = {}) {
+    checkInheritedLocations(environment, { platform });
+    const declared = (environment[STEP_VARIABLES_VARIABLE] ?? '')
+        .split(',')
+        .map((name) => name.trim())
+        .filter((name) => name !== '');
+    const allowed = new Set(
+        [
+            ...COPIED_VARIABLES,
+            'PATH',
+            ...SHARED_LOCATIONS.map((location) => location.name),
+            ...TEMPORARY_VARIABLES,
+            ...ISOLATION_VARIABLES,
+            ...Object.keys(USER_DIRECTORIES),
+            ...keep,
+            ...declared,
+            STEP_VARIABLES_VARIABLE,
+        ].map((name) => (platform === 'win32' ? name.toUpperCase() : name)),
+    );
+    const result = {};
+    for (const [name, value] of Object.entries(environment)) {
+        if (allowed.has(platform === 'win32' ? name.toUpperCase() : name)) {
+            result[name] = value;
+        }
+    }
+    return result;
 }
 
 /**
@@ -722,8 +758,8 @@ export function assertOutsideErdenDirectories(path, name, environment = process.
  */
 export function isolateProcessHome({ prefix = 'erden-isolated-home-', keep = [] } = {}) {
     if (isolatedEnvironment(process.env)) {
-        // Inherited, so not built here: check what it names all the same.
-        checkInheritedLocations(process.env);
+        // Inherited, so not built here: filtered and checked all the same.
+        replaceEnvironment(process.env, inheritedEnvironment(process.env, { keep }));
         return process.env[ISOLATED_HOME_VARIABLE];
     }
     replaceEnvironment(process.env, testEnvironment(process.env, { pnpmStore: true, keep }));

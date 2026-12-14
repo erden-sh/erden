@@ -20,6 +20,7 @@ import {
     installedPnpmStore,
     otherTestRuns,
     snapshotDirectories,
+    STEP_VARIABLES_VARIABLE,
     testEnvironment,
     userDirectoriesUnder,
     userErdenDirectories,
@@ -311,7 +312,14 @@ export function stepEnvironment(step, { shared, isolated }) {
         }
         return { ...shared, ...step.env };
     }
-    return { ...isolated, ...step.env };
+    // The step's own variables are declared, so that a script or vitest worker it starts keeps them when it filters
+    // the inherited environment (inheritedEnvironment).
+    const declared = Object.keys(step.env ?? {});
+    return {
+        ...isolated,
+        ...step.env,
+        ...(declared.length === 0 ? {} : { [STEP_VARIABLES_VARIABLE]: declared.join(',') }),
+    };
 }
 
 function runStep(step, environments) {

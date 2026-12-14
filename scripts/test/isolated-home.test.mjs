@@ -825,3 +825,28 @@ test(
         }
     },
 );
+
+test('an inherited isolated environment keeps only what a fresh one would, and the variables a gate step declares', () => {
+    const base = mkdtempSync(join(tmpdir(), 'erden-isolation-filter-'));
+    try {
+        const isolated = { ...userDirectoriesUnder(base), ERDEN_ISOLATED_HOME: base, PATH: '/usr/bin', LANG: 'C' };
+        const worker = workerEnvironment({
+            ...isolated,
+            NODE_OPTIONS: '--report-on-signal --report-directory=/somewhere',
+            NODE_V8_COVERAGE: '/somewhere',
+            GH_TOKEN: 'secret',
+            CARGO_TARGET_DIR: join(base, 'target'),
+            ERDEN_STEP_VARIABLES: 'CARGO_TARGET_DIR',
+            VITEST_POOL_ID: '1',
+        });
+        assert.equal(worker.NODE_OPTIONS, undefined);
+        assert.equal(worker.NODE_V8_COVERAGE, undefined);
+        assert.equal(worker.GH_TOKEN, undefined);
+        assert.equal(worker.CARGO_TARGET_DIR, join(base, 'target'));
+        assert.equal(worker.VITEST_POOL_ID, '1');
+        assert.equal(worker.LANG, 'C');
+        assert.equal(worker.HOME, isolated.HOME);
+    } finally {
+        rmSync(base, { recursive: true, force: true });
+    }
+});
