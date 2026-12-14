@@ -242,6 +242,24 @@ const ELEVEN_MINUTES = 11 * 60 * 1000;
 /** Liveness is proven only on Linux; elsewhere no lock is taken over automatically. */
 const linux = process.platform === 'linux';
 
+/**
+ * Whether this machine proves a crashed command's process gone, and so takes its lock over: Linux does (same machine
+ * ID, boot and namespaces, and no process of its ID). On macOS and Windows nothing in Node.js proves the holder's host,
+ * boot or process start time, so the lock of a crashed command is refused, naming it, until a person removes it.
+ */
+const TAKES_OVER = ((): boolean => {
+    const here = currentInstallLockHolder();
+    return installLockLiveness(here, { ...here, pid: exitedPid() }) === 'gone';
+})();
+
+/** Whether chmod 000 hides a file from this process (not on Windows, where it only sets read-only; not for root). */
+const CHMOD_HIDES = process.platform !== 'win32' && process.getuid?.() !== 0;
+
+/** The refusal of a lock whose holder cannot be checked: it names the file and how to remove it. */
+function namesForRemoval(name: string): unknown {
+    return expect.stringContaining(`remove ${name} and run the command again`) as unknown;
+}
+
 /** A Linux system as the liveness rule reads it: process 4242, booted once, with an own /proc. */
 function fakeSystem(
     overrides: Partial<InstallLockSystem> & { files?: Record<string, string>; links?: Record<string, string> } = {},
@@ -272,7 +290,8 @@ function fakeSystem(
 }
 
 describe('the project install lock with a suspended live process', () => {
-    it('never lets a taker past the claim of a live taker, however old it is', async () => {
+    // Taking a crashed holder's lock over happens only where its process can be proven gone (Linux).
+    it.runIf(TAKES_OVER)('never lets a taker past the claim of a live taker, however old it is', async () => {
         const project = await fixture('erden-install-lock-suspended-taker-');
         await writeLock(project, holderRecord(exitedPid(), 'dead-holder-token'));
         const lockPath = join(project.projectRoot, PROJECT_INSTALL_LOCK);
@@ -319,7 +338,7 @@ describe('the project install lock with a suspended live process', () => {
         expect(await lockResidue(project)).toEqual([]);
     });
 
-    it.runIf(linux)('takes a lock over past sixteen claims of crashed takers', async () => {
+    it.runIf(TAKES_OVER)('takes a lock over past sixteen claims of crashed takers', async () => {
         const project = await fixture('erden-install-lock-sixteen-claims-');
         await writeLock(project, holderRecord(exitedPid(), 'dead-holder-token'));
         for (let level = 0; level < 16; level += 1) {
@@ -355,7 +374,26 @@ describe('the project install lock', () => {
         expect(await lockResidue(project)).toEqual([]);
     });
 
-    it.runIf(linux)('takes over the lock of a process that is gone, at once', async () => {
+    it.skipIf(TAKES_OVER)(
+        "refuses a crashed command's lock on macOS and Windows, naming it, and installs once a person removes it",
+        async () => {
+            const project = await fixture('erden-install-lock-crashed-elsewhere-');
+            await writeLock(project, holderRecord(exitedPid(), 'crashed-holder'));
+            const { install } = services(project, makeLocalPackageStore());
+            expect(await settle(install.install({ from: project.projectRoot }))).toMatchObject({
+                failure: 'INSTALL_PROJECT_BUSY',
+                message: namesForRemoval(PROJECT_INSTALL_LOCK),
+            });
+            expect(await lockResidue(project)).toEqual([PROJECT_INSTALL_LOCK]);
+            await fs.rm(join(project.projectRoot, PROJECT_INSTALL_LOCK));
+            expect(await settle(install.install({ from: project.projectRoot }))).toMatchObject({
+                value: { outcome: 'installed' },
+            });
+            expect(await lockResidue(project)).toEqual([]);
+        },
+    );
+
+    it.runIf(TAKES_OVER)('takes over the lock of a process that is gone, at once', async () => {
         const project = await fixture('erden-install-lock-crashed-');
         await writeLock(project, holderRecord(exitedPid(), 'crashed-holder'));
         const { install } = services(project, makeLocalPackageStore());
@@ -390,45 +428,53 @@ describe('the project install lock', () => {
         expect(await lockResidue(project)).toEqual([]);
     });
 
-    it.runIf(linux)('gives an abandoned lock to exactly one of two takers, and never takes a newer lock', async () => {
-        const project = await fixture('erden-install-lock-takers-');
-        await writeLock(project, holderRecord(exitedPid(), 'crashed-holder'));
-        // The slow taker judges the lock gone, then stops right before linking its takeover claim.
-        const { promise: atSentinel, resolve: reach } = Promise.withResolvers<undefined>();
-        const { promise: go, resolve: resume } = Promise.withResolvers<undefined>();
-        const slowOperations = {
-            ...operations,
-            link: async (from: Parameters<typeof operations.link>[0], to: Parameters<typeof operations.link>[1]) => {
-                if (String(to).includes(`${PROJECT_INSTALL_LOCK}.tcrashed-holder.claim-`)) {
-                    reach(undefined);
-                    await go;
-                }
-                await operations.link(from, to);
-            },
-        };
-        const slow = acquireProjectInstallLock(slowOperations, project.projectRoot).then(
-            (lease) => ({ lease }),
-            (error: unknown) => ({ error }),
-        );
-        await atSentinel;
-        // The fast taker takes the abandoned lock over and holds a new one; a newcomer is refused.
-        const fast = await acquireProjectInstallLock(operations, project.projectRoot);
-        await expect(acquireProjectInstallLock(operations, project.projectRoot)).rejects.toMatchObject({
-            code: 'PROJECT_DEPENDENCY_STATE_BUSY',
-        });
-        const held = await fs.lstat(join(project.projectRoot, PROJECT_INSTALL_LOCK), { bigint: true });
-        resume(undefined);
-        // The slow taker gets a claim of the lock it judged, finds the path no longer names that file, removes
-        // nothing but its claim, and is refused by the new live lock.
-        expect(await slow).toMatchObject({ error: { code: 'PROJECT_DEPENDENCY_STATE_BUSY' } });
-        const after = await fs.lstat(join(project.projectRoot, PROJECT_INSTALL_LOCK), { bigint: true });
-        expect([after.dev, after.ino]).toEqual([held.dev, held.ino]);
-        expect((await lockResidue(project)).filter((name) => !name.endsWith('.new'))).toEqual([PROJECT_INSTALL_LOCK]);
-        await fast.release();
-        expect(await lockResidue(project)).toEqual([]);
-    });
+    it.runIf(TAKES_OVER)(
+        'gives an abandoned lock to exactly one of two takers, and never takes a newer lock',
+        async () => {
+            const project = await fixture('erden-install-lock-takers-');
+            await writeLock(project, holderRecord(exitedPid(), 'crashed-holder'));
+            // The slow taker judges the lock gone, then stops right before linking its takeover claim.
+            const { promise: atSentinel, resolve: reach } = Promise.withResolvers<undefined>();
+            const { promise: go, resolve: resume } = Promise.withResolvers<undefined>();
+            const slowOperations = {
+                ...operations,
+                link: async (
+                    from: Parameters<typeof operations.link>[0],
+                    to: Parameters<typeof operations.link>[1],
+                ) => {
+                    if (String(to).includes(`${PROJECT_INSTALL_LOCK}.tcrashed-holder.claim-`)) {
+                        reach(undefined);
+                        await go;
+                    }
+                    await operations.link(from, to);
+                },
+            };
+            const slow = acquireProjectInstallLock(slowOperations, project.projectRoot).then(
+                (lease) => ({ lease }),
+                (error: unknown) => ({ error }),
+            );
+            await atSentinel;
+            // The fast taker takes the abandoned lock over and holds a new one; a newcomer is refused.
+            const fast = await acquireProjectInstallLock(operations, project.projectRoot);
+            await expect(acquireProjectInstallLock(operations, project.projectRoot)).rejects.toMatchObject({
+                code: 'PROJECT_DEPENDENCY_STATE_BUSY',
+            });
+            const held = await fs.lstat(join(project.projectRoot, PROJECT_INSTALL_LOCK), { bigint: true });
+            resume(undefined);
+            // The slow taker gets a claim of the lock it judged, finds the path no longer names that file, removes
+            // nothing but its claim, and is refused by the new live lock.
+            expect(await slow).toMatchObject({ error: { code: 'PROJECT_DEPENDENCY_STATE_BUSY' } });
+            const after = await fs.lstat(join(project.projectRoot, PROJECT_INSTALL_LOCK), { bigint: true });
+            expect([after.dev, after.ino]).toEqual([held.dev, held.ino]);
+            expect((await lockResidue(project)).filter((name) => !name.endsWith('.new'))).toEqual([
+                PROJECT_INSTALL_LOCK,
+            ]);
+            await fast.release();
+            expect(await lockResidue(project)).toEqual([]);
+        },
+    );
 
-    it.runIf(linux)('takes over past a claim left by a crashed taker, and waits for a live one', async () => {
+    it.runIf(TAKES_OVER)('takes over past a claim left by a crashed taker, and waits for a live one', async () => {
         const project = await fixture('erden-install-lock-claims-');
         await writeLock(project, holderRecord(exitedPid(), 'crashed-holder'));
         function claim(level: number): string {
@@ -493,7 +539,7 @@ describe('the project install lock', () => {
         });
     });
 
-    it.runIf(linux)('leaves no record file behind a writer that crashed before linking it', async () => {
+    it.runIf(TAKES_OVER)('leaves no record file behind a writer that crashed before linking it', async () => {
         const project = await fixture('erden-install-lock-record-file-');
         const dead = join(project.projectRoot, `${PROJECT_INSTALL_LOCK}.crashed-writer.new`);
         await fs.writeFile(dead, `${JSON.stringify(holderRecord(exitedPid(), 'crashed-writer'))}\n`);
@@ -589,7 +635,7 @@ describe('the liveness of an install lock holder', () => {
         expect(installLockLiveness(here, { ...here, pid: exitedPid() })).toBe('gone');
     });
 
-    it.runIf(linux)('refuses a lock whose process ID now runs another process, naming the file to remove', async () => {
+    it('refuses a lock whose process ID now runs another process, naming the file to remove', async () => {
         const project = await fixture('erden-install-lock-reused-');
         // The crashed holder's ID is now this test's process, which started at another time.
         await writeLock(project, { ...holderRecord(process.pid, 'reused-holder'), start: '1' });
@@ -600,7 +646,7 @@ describe('the liveness of an install lock holder', () => {
         expect(await lockResidue(project)).toEqual([PROJECT_INSTALL_LOCK]);
     });
 
-    it.runIf(linux)('refuses a lock of a cloned machine, naming the file to remove', async () => {
+    it('refuses a lock of a cloned machine, naming the file to remove', async () => {
         const project = await fixture('erden-install-lock-clone-');
         await writeLock(project, { ...holderRecord(exitedPid(), 'clone-holder'), boot: 'another-boot-of-a-clone' });
         await expect(acquireProjectInstallLock(operations, project.projectRoot)).rejects.toMatchObject({
@@ -612,7 +658,7 @@ describe('the liveness of an install lock holder', () => {
 });
 
 describe('the project install lock meeting what it cannot read or list', () => {
-    it.runIf(process.getuid?.() !== 0)(
+    it.runIf(CHMOD_HIDES)(
         "acquires past another user's unreadable record file, removing it once it is old",
         async () => {
             const project = await fixture('erden-install-lock-unreadable-');
@@ -660,7 +706,7 @@ describe('the project install lock meeting what it cannot read or list', () => {
         await lease.release();
     });
 
-    it.runIf(process.getuid?.() !== 0)('refuses an unreadable lock, naming it for removal', async () => {
+    it.runIf(CHMOD_HIDES)('refuses an unreadable lock, naming it for removal', async () => {
         const project = await fixture('erden-install-lock-unreadable-lock-');
         await writeLock(project, holderRecord(exitedPid(), 'other-user'));
         await fs.chmod(join(project.projectRoot, PROJECT_INSTALL_LOCK), 0o000);
@@ -671,7 +717,7 @@ describe('the project install lock meeting what it cannot read or list', () => {
         expect(await lockResidue(project)).toEqual([PROJECT_INSTALL_LOCK]);
     });
 
-    it.runIf(linux && process.getuid?.() !== 0)('refuses past an unreadable claim, naming it for removal', async () => {
+    it.runIf(TAKES_OVER && CHMOD_HIDES)('refuses past an unreadable claim, naming it for removal', async () => {
         const project = await fixture('erden-install-lock-unreadable-claim-');
         await writeLock(project, holderRecord(exitedPid(), 'dead-holder-token'));
         const claim = `${PROJECT_INSTALL_LOCK}.tdead-holder-token.claim-0`;
@@ -722,7 +768,11 @@ describe('a second command while an install of the project is stopped', () => {
             const other = services(project, makeLocalPackageStore());
             expect(await settle(other.install.install({ from: project.projectRoot }))).toMatchObject({
                 failure: 'INSTALL_PROJECT_BUSY',
-                message: 'another erden install is running in this project; run it again when it finishes',
+                // Where liveness is proven, the running install is alive; elsewhere it cannot be checked, so the
+                // refusal also names the lock and how to remove it once that process is known to have stopped.
+                message: TAKES_OVER
+                    ? 'another erden install is running in this project; run it again when it finishes'
+                    : namesForRemoval(PROJECT_INSTALL_LOCK),
             });
             expect(
                 await settle(other.changes.remove({ identifier: '@example/absent', from: project.projectRoot })),

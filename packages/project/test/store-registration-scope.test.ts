@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { basename, dirname, join, sep } from 'node:path';
 
 import { Effect } from 'effect';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -573,7 +573,7 @@ function pausingStore(pauseAt: number, storeRoot: string) {
             const inStore = HANDLE_OPERATIONS.has(name)
                 ? typeof target === 'object' && target !== null && handles.has(target)
                 : String(target) === storeRoot ||
-                  String(target).startsWith(`${storeRoot}/`) ||
+                  String(target).startsWith(`${storeRoot}${sep}`) ||
                   String(target).startsWith(`${storeRoot}.`);
             if (!inStore) {
                 return await call(...arguments_);
@@ -858,6 +858,8 @@ describe('the registration index changes only how long a lookup takes', () => {
             PATH_STYLE,
             join(other.projectRoot, 'erden.config.json'),
         ]);
+        // Written by hand: elsewhere than Linux the store reads an index but never writes one, nor its directory.
+        await fs.mkdir(dirname(indexPath(project)), { recursive: true });
         await fs.writeFile(indexPath(project), `${forged}\n`);
 
         const renamed = await Effect.runPromise(store.refreshProjectReference(refreshInput(project)));
@@ -1182,12 +1184,12 @@ function stopThenCrashStore(storeRoot: string, crashAt: number) {
             const [target] = arguments_;
             const inStore = HANDLE_OPERATIONS.has(name)
                 ? handles.has(target as FileHandle)
-                : String(target) === storeRoot || String(target).startsWith(`${storeRoot}/`);
+                : String(target) === storeRoot || String(target).startsWith(`${storeRoot}${sep}`);
             if (inStore) {
                 if (
                     !stopped &&
                     name === 'open' &&
-                    /\/registrations\/\.[0-9a-f]{64}\..*\.stage-/u.test(String(target))
+                    /[\\/]registrations[\\/]\.[0-9a-f]{64}\..*\.stage-/u.test(String(target))
                 ) {
                     stopped = true;
                     reached(undefined);
@@ -1207,7 +1209,11 @@ function stopThenCrashStore(storeRoot: string, crashAt: number) {
             if (name === 'close') {
                 handles.delete(target as FileHandle);
             }
-            if (stopped && name === 'link' && String(arguments_[1]).endsWith('/.erden.store-admin.transaction.json')) {
+            if (
+                stopped &&
+                name === 'link' &&
+                String(arguments_[1]).endsWith(`${sep}.erden.store-admin.transaction.json`)
+            ) {
                 armed = true;
             }
             return result;

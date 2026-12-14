@@ -181,7 +181,12 @@ null. "Provably this host" means, per platform:
   a clone that still runs. `start` is the process's start time, field 22 of `/proc/<pid>/stat`. Without a machine ID,
   time namespace, boot ID or start time, or with a foreign `/proc`, the host is null.
 - macOS and Windows: nothing here proves the running system's identity (a host name can be shared), so the host is
-  null.
+  null. A check like Linux's would need a boot identity and each process's start time, which Node.js does not expose
+  there (it would mean running `sysctl`, PowerShell or WMI and trusting their output), and `process.kill(pid, 0)`
+  alone cannot tell a reused process ID from the holder, nor a cloned machine (the same `MachineGuid` or host name)
+  from this one. So it stays closed: every lock left by a killed command is refused, naming it, and removed by hand.
+  The tests state this: where Linux takes a killed install's lock over, macOS and Windows expect the refusal naming
+  `.erden.install-lock.json`, then the install after a person removes it.
 
 Taking over goes by liveness alone, never by age. A lock is taken over only when its holder is provably gone: provably
 this host, and no process of its ID (`kill(pid, 0)` fails with `ESRCH`). `/proc` can only make a command refuse

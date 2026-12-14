@@ -9,6 +9,8 @@ import { nodeCurrentToolchainService, normalizeManifestV1, serializeManifestV1 }
 
 import { cleanupTestTempRoot, makeTestTempRoot } from '../../../scripts/lib/test-temp-root.mjs';
 import {
+    currentInstallLockHolder,
+    installLockLiveness,
     InstallProjectTransactionPendingError,
     makeInstallProjectService,
     makeNodeProjectDependencyStateFileSystemPort,
@@ -76,6 +78,31 @@ function installService(root: string, overrides: Operations = {}) {
 }
 
 const base = makeNodeProjectDependencyStateFileSystemPort().operations;
+
+/**
+ * Whether this machine proves a killed install's process gone, and so takes its lock over: Linux does. On macOS and
+ * Windows nothing proves it, so the next install is refused, naming the lock, until a person removes it.
+ */
+const TAKES_OVER = ((): boolean => {
+    const here = currentInstallLockHolder();
+    return installLockLiveness(here, { ...here, pid: spawnSync(process.execPath, ['-e', '']).pid }) === 'gone';
+})();
+
+/**
+ * What a person does on macOS and Windows after an install was killed: the next install is refused, naming the lock
+ * left behind and how to remove it, and they remove it. On Linux the next install takes the lock over by itself.
+ */
+async function removeKilledLockByHand(root: string, projectRoot: string): Promise<void> {
+    if (TAKES_OVER) {
+        return;
+    }
+    const refused = await Effect.runPromise(
+        Effect.flip(installService(root).install({ from: projectRoot, offline: true })),
+    );
+    expect(refused.code).toBe('INSTALL_PROJECT_BUSY');
+    expect(refused.message).toContain(`remove ${PROJECT_INSTALL_LOCK} and run the command again`);
+    await fs.rm(join(projectRoot, PROJECT_INSTALL_LOCK));
+}
 
 let reachedKill: (() => void) | undefined;
 
@@ -191,6 +218,7 @@ describe('recovering an interrupted erden install', () => {
             expect(pack.message).toContain('run erden install to recover them');
             expect(await residue(projectRoot)).toEqual(left);
 
+            await removeKilledLockByHand(root, projectRoot);
             const report = await Effect.runPromise(installService(root).install({ from: projectRoot, offline: true }));
             expect(report.outcome).toBe('installed');
             expect(await residue(projectRoot)).toEqual([]);
@@ -211,6 +239,7 @@ describe('recovering an interrupted erden install', () => {
         });
         const left = await residue(projectRoot);
         expect(left).toHaveLength(2);
+        await removeKilledLockByHand(root, projectRoot);
         let failure: InstallProjectError | undefined;
         try {
             await Effect.runPromise(installService(root).install({ from: projectRoot, offline: true }));
