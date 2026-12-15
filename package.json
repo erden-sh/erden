@@ -43,7 +43,8 @@
         "check": "pnpm run check:workspace",
         "check:cached": "node scripts/gate.mjs check",
         "test:cached": "node scripts/gate.mjs test",
-        "bench:latency": "node bench/latency/run.mjs"
+        "bench:latency": "node bench/latency/run.mjs",
+        "bench:hook-e2e": "node bench/hook-e2e/run.mjs"
     },
     "devDependencies": {
         "@types/node": "26.6.11",
