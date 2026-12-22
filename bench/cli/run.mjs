@@ -5,7 +5,7 @@
 //                          [--gate <erden-gate>] [--only <name,...>] [--telemetry] [--host <label>] [--commit <sha>]
 //                          [--record]
 //
-// Targets: `source` is `node apps/cli/dist/bin.js` (build it first, Node 26.13.1); `sea` is the release single
+// Targets: `source` is `node apps/cli/dist/bin.js` (build it first, Node 26.15.1); `sea` is the release single
 // executable, the archive tree's bin/erden from release/build-cli-archive.mjs (--sea); `rust` is the native CLI front
 // (--rust): native-cli/target/release/erden, which runs `node apps/cli/dist/bin.js` for what it does not answer, or a
 // front placed in a release tree as its bin/erden with the single executable moved to lib/erden-node. --targets keeps

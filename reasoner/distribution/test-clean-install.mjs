@@ -124,7 +124,7 @@ try {
         process.stdout.write(install);
         process.stdout.write(verified);
     } else {
-        const image = 'node:26.13.1-bookworm@sha256:893ea48106e988a5f91e69629d6472600daa9d0494adf7db87eb0b886ce82255';
+        const image = 'node:26.15.1-bookworm@sha256:46b1474ea201f33d5e7e48161021d9951de265d886ec0e638ebfb430ac3e84be';
         const mountFixture = `type=bind,source=${temporary},target=/fixture`;
         const mountRepository = `type=bind,source=${root},target=/repo,readonly`;
         for (const directory of ['.home', '.npm-cache']) {

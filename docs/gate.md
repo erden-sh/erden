@@ -11,7 +11,7 @@ Both are `node scripts/gate.mjs <check|test>`. Each wraps itself once in
 end. A failed bootstrap or engine step stops the run.
 
 The scripts do not depend on the shell: agent shells default to Node 24 and umask 002, while CI has the pinned Node
-(`.node-version`, 26.13.1 at the time of writing, found in `~/.nvm/versions/node`) and umask 022. `gate.mjs` puts the
+(`.node-version`, 26.15.1 at the time of writing, found in `~/.nvm/versions/node`) and umask 022. `gate.mjs` puts the
 pinned Node first on `PATH`, sets `umask 022` and sets every tracked file to the mode a fresh checkout has (0644, or
 0755 for executables), since 0664 files fail the archive manifest check (`CHECK_MANIFEST_UNAVAILABLE`).
 
