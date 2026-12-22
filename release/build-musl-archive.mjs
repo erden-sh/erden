@@ -25,8 +25,8 @@ import { RELEASE_PLATFORMS } from './lib/platforms.mjs';
 
 const repository = resolve(import.meta.dirname, '..');
 
-/** Node.js 26.13.1 on Alpine 3.23 (the version in .node-version), by its multi-platform index digest. */
-export const MUSL_BUILD_IMAGE = 'node@sha256:39d8c143e60e99ae98f014bebea1e72fc96d3c9bdf9504bc3a27af5c05bfa39f';
+/** Node.js 26.15.1 on Alpine 3.24 (the version in .node-version), by its multi-platform index digest. */
+export const MUSL_BUILD_IMAGE = 'node@sha256:dd6f241b9c59c6b93629e3b597f4581a834bce342b9834a68cd6cb264abe113f';
 
 const DOCKER_PLATFORMS = Object.freeze({ x64: 'linux/amd64', arm64: 'linux/arm64' });
 

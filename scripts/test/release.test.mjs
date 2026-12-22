@@ -450,8 +450,8 @@ function record(platform, digest = 'a') {
         sourceCommit: 'c'.repeat(40),
         sourceDateEpoch: 1_700_000_000,
         node: {
-            version: '26.13.1',
-            file: `node-v26.13.1-${platform}`,
+            version: '26.15.1',
+            file: `node-v26.15.1-${platform}`,
             sha256: `sha256:${platform.length.toString(16).repeat(64)}`,
         },
         archive: { file: archiveName('1.0.0', platform), bytes: 10, sha256: `sha256:${digest.repeat(64)}` },
@@ -537,7 +537,7 @@ test('a release accepts only the pinned archives and engines, on every release p
         () => pinsOf({ ...records, 'linux-x64': { ...records['linux-x64'], sourceDateEpoch: 1 } }),
         /disagree on sourceDateEpoch/u,
     );
-    assert.equal(pins.node, '26.13.1');
+    assert.equal(pins.node, '26.15.1');
     assert.throws(
         () =>
             pinsOf({

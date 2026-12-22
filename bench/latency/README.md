@@ -24,7 +24,7 @@ Invoke the artifact directly. `den` is a shell shim, and the npm launcher starts
 | `gate_rss_mb`            | Median peak RSS of the warm pass runs, in mebibytes (bytes / 1048576). Each run takes the greater of `wait4` `ru_maxrss` and, when a cgroup is available, that cgroup's `memory.peak`. On Linux, `ru_maxrss` is the root process high-water mark.                                                        |
 | `gate_cpu_ms`            | Median CPU time of those same runs, user + system, in milliseconds. Each run takes the greater of `wait4` user + system and the cgroup's `user_usec` + `system_usec`. On this kernel `wait4` already includes children the process reaped (the reasoner and erden-shacl), which a short probe confirmed. |
 | `floor_p50_ms`           | Median warm `--version` of the artifact under test. Startup floor, separate from check time.                                                                                                                                                                                                             |
-| `floor_unbundled_p50_ms` | Median warm `--version` of `node apps/cli/dist/bin.js` when that build exists (`na` otherwise). Node 26.13.1.                                                                                                                                                                                            |
+| `floor_unbundled_p50_ms` | Median warm `--version` of `node apps/cli/dist/bin.js` when that build exists (`na` otherwise). Node 26.15.1.                                                                                                                                                                                            |
 | `artifact_mb`            | Size of the artifact file (or the sum of regular files under `ERDEN_BENCH_ARTIFACT` when that path is a directory), in mebibytes.                                                                                                                                                                        |
 | `daemon_start_ms`        | Median setup-hook wall time across cold iterations. **0** means no setup hook was set. It is not added on top of `gate_cold_ms`; when a hook is set, `gate_cold_ms` already includes it.                                                                                                                 |
 | `overhead_p50_ms`        | Median wall time the same timer reports for `/usr/bin/true`. The clock is `CLOCK_MONOTONIC` around the child only (a few dozen bytes of C, `fork` to `wait4`). Spawning the helper from Node is outside the number. This is the resolution floor of a process spawn on this machine.                     |
@@ -53,12 +53,12 @@ Build the baseline single executable (engines must be the pinned binaries; they 
 
 ```bash
 node release/build-cli-archive.mjs --tree <dir> \
-  --node <node-v26.13.1-linux-x64.tar.xz> \
+  --node <node-v26.15.1-linux-x64.tar.xz> \
   --reasoner <erden-reasoner> --shacl <erden-shacl>
 ERDEN_BENCH_COMMAND=<dir>/bin/erden pnpm bench:latency
 ```
 
-`--node-executable` of the same Node 26.13.1 also works when you already have that binary unpacked. Do not point the bench at `den` or at `pnpm exec erden`.
+`--node-executable` of the same Node 26.15.1 also works when you already have that binary unpacked. Do not point the bench at `den` or at `pnpm exec erden`.
 
 ### Daemon client
 
@@ -85,7 +85,7 @@ These rules are part of the program, not advice:
 - **Keep** only when `correct` is `true`, `gate_p50_ms` is strictly lower than the kept row, `gate_cold_ms` is not worse by more than 10%, and neither `gate_rss_mb` nor `gate_cpu_ms` is worse by more than 10%. Otherwise `git reset` the attempt (`discard`, or `crash` when the bench exits non-zero or the numbers are missing).
 - The 50 ms figure is the goal, not the keep test. Simpler is better. At equal speed, prefer deleting code to adding it.
 
-Run the harness on Node 26.13.1 and pnpm 12.21.0 (`packageManager` in the root `package.json`). `AGENTS.md` still says pnpm 10.15.0; that is stale. The harness refuses any other Node.
+Run the harness on Node 26.15.1 and pnpm 12.21.0 (`packageManager` in the root `package.json`). `AGENTS.md` still says pnpm 10.15.0; that is stale. The harness refuses any other Node.
 
 ## Already done, so do not redo it
 
@@ -121,7 +121,7 @@ Measured with:
 ERDEN_BENCH_COMMAND=/tmp/erden-sea/bin/erden pnpm bench:latency
 ```
 
-`/tmp/erden-sea/bin/erden` is the single executable from `node release/build-cli-archive.mjs --tree /tmp/erden-sea --node-executable /usr/local/bin/node --reasoner <pinned> --shacl <pinned>`. That Node is the official 26.13.1 linux-x64 binary (the digest in `release/node-runtime.json`). The reasoner and erden-shacl are the minted linux-x64 glibc binaries and match the pins in `reasoner/distribution/src/artifacts.js` and `shacl/distribution/src/artifacts.js`. `os_cache_drop` was true. `account` was `cgroup+rusage`. No setup hook.
+`/tmp/erden-sea/bin/erden` is the single executable from `node release/build-cli-archive.mjs --tree /tmp/erden-sea --node-executable /usr/local/bin/node --reasoner <pinned> --shacl <pinned>`. That Node is the official 26.15.1 linux-x64 binary (the digest in `release/node-runtime.json`). The reasoner and erden-shacl are the minted linux-x64 glibc binaries and match the pins in `reasoner/distribution/src/artifacts.js` and `shacl/distribution/src/artifacts.js`. `os_cache_drop` was true. `account` was `cgroup+rusage`. No setup hook.
 
 ```
 gate_p50_ms: 296.458

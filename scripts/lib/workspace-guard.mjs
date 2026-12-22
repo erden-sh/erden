@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { QUALIFIED_REASONER_ARTIFACTS, REASONER_RELEASED } from '../../reasoner/distribution/src/index.js';
 
 export const EXPECTED_NODE_ENGINE_RANGE = '^26';
-export const EXPECTED_NODE_TOOLCHAIN_VERSION = '26.13.1';
+export const EXPECTED_NODE_TOOLCHAIN_VERSION = '26.15.1';
 export const EXPECTED_PNPM_VERSION = '12.21.0';
 export const EXPECTED_PACKAGE_MANAGER = `pnpm@${EXPECTED_PNPM_VERSION}`;
 export const REASONER_DISTRIBUTION_VERSION = '0.3.0+purrdf.0.12.0.dfb1df7';

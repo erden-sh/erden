@@ -948,7 +948,7 @@ describe('erden CLI adapter', () => {
             check: nodeCheckProjectService,
             init: nodeInitProjectService,
             doctor: makeDoctorService({
-                nodeVersion: () => '26.13.1',
+                nodeVersion: () => '26.15.1',
                 inspectReasoner: () => inspection,
             }),
             install: makeNodeInstallProjectService(unavailableDependencyRegistry),

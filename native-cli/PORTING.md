@@ -133,7 +133,7 @@ release only for diff.mjs. Before handing a port back, all green:
     check -- pnpm run lint                    # oxlint: function declarations and curly braces in .mjs too
     check -- pnpm run audit                   # open-tree audit: no home-directory paths, no real-looking emails
 
-Setup: `source ~/.nvm/nvm.sh; nvm use 26.13.1`, pnpm from `/mnt/fast/tmp/pnpm-12.21.0/node_modules/.bin`,
+Setup: `source ~/.nvm/nvm.sh; nvm use 26.15.1`, pnpm from `/mnt/fast/tmp/pnpm-12.21.0/node_modules/.bin`,
 `pnpm install` and `pnpm run build:runtime`, `node scripts/engine-cache.mjs ensure reasoner` (and `shacl`), `umask 022`
 (manifests must be 0644, the worktree not group-writable). Tests never touch the real `~/.config/erden` or `~/.cache`:
 set `HOME`/`XDG_*` for child processes, or use a temporary directory. Fixtures use `/var/empty/...` paths and
