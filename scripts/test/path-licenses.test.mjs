@@ -60,8 +60,8 @@ test('every notice set that lists regex-syntax, libm or purrdf-shapes carries th
                     `${directory}: ${crate.name} carries the complete ${license} text`,
                 );
                 assert.ok(
-                    texts.some((text) => hasCopyrightLine(text)),
-                    `${directory}: ${crate.name} carries a copyright line for its ${license} text`,
+                    carriesAttributedText(license, texts),
+                    `${directory}: ${crate.name} carries a copyright line with its ${license} text`,
                 );
             }
         }
@@ -76,6 +76,29 @@ test('every notice set that lists regex-syntax, libm or purrdf-shapes carries th
         'shacl/qualification purrdf-shapes': 'W3C-20150513',
         'shacl/qualification regex-syntax': 'Unicode-DFS-2016',
     });
+});
+
+/**
+ * Whether one of `texts` is the complete `license` text with its own copyright line: a copyright line in another of
+ * the crate's files (its MIT license, say) is not the attribution this license requires.
+ */
+function carriesAttributedText(license, texts) {
+    return texts.some((text) => hasCompleteText(license, text) && hasCopyrightLine(text));
+}
+
+test("a path license's copyright line must be in its own text, not in another of the crate's files", () => {
+    const unicode = readFileSync(
+        join(ROOT, 'shacl/qualification/licenses/74db5baf44a41b1000312c673544b3374e4198af5605c7f9080a402cec42cfa3.txt'),
+        'utf8',
+    );
+    const withoutCopyright = unicode
+        .split('\n')
+        .filter((line) => !/copyright\s+(?:©|\(c\)|\d)/iu.test(line))
+        .join('\n');
+    const mit = 'Copyright (c) 2014 The Rust Project Developers\n\nPermission is hereby granted, free of charge, ...\n';
+    assert.equal(hasCompleteText('Unicode-DFS-2016', withoutCopyright), true);
+    assert.equal(carriesAttributedText('Unicode-DFS-2016', [unicode]), true);
+    assert.equal(carriesAttributedText('Unicode-DFS-2016', [withoutCopyright, mit]), false);
 });
 
 /** The notices of an in-source notices file (`<crate>-notices-in-sources.txt`): `{ text, license, files }` each. */
@@ -162,11 +185,32 @@ test('a dep-info path is read the same with either separator', () => {
     );
 });
 
+/**
+ * The dep-info files (`deps/<crate>-<hash>.d`) of the artifacts one `cargo check --message-format=json` reports, fresh
+ * or rebuilt: only what that invocation compiles, never a `.d` an earlier build with other features left in deps/.
+ */
+function depInfoNames(cargoJson) {
+    const names = new Set();
+    for (const line of cargoJson.split('\n').filter((entry) => entry.startsWith('{'))) {
+        const message = JSON.parse(line);
+        if (message.reason !== 'compiler-artifact') {
+            continue;
+        }
+        for (const filename of message.filenames) {
+            const match = /[\\/]deps[\\/]lib([^\\/]+)\.(?:rmeta|rlib)$/u.exec(filename);
+            if (match !== null) {
+                names.add(`${match[1]}.d`);
+            }
+        }
+    }
+    return names;
+}
+
 /** The files rustc's dep-info lists for each crate in scope, by `name@version`, as package paths. */
-function depInfo(targetDirectory, triple) {
+function depInfo(targetDirectory, triple, names) {
     const deps = join(targetDirectory, triple, 'release', 'deps');
     const found = new Map();
-    for (const name of readdirSync(deps).filter((file) => file.endsWith('.d'))) {
+    for (const name of readdirSync(deps).filter((file) => file.endsWith('.d') && names.has(file))) {
         const crate = Object.keys(PATH_LICENSES).find((candidate) =>
             name.startsWith(`${candidate.replaceAll('-', '_')}-`),
         );
@@ -262,19 +306,20 @@ test('the reviewed lists hold every file rustc compiles into each binary, by its
             skipped.push(`${build.workspace} ${build.triple}`);
             continue;
         }
-        // One target directory per lock: deps/ keeps the dep-info of every earlier build in it, so a directory shared
-        // with another lock would report what that lock compiled.
+        // One target directory per lock, kept so that reruns are incremental. deps/ keeps the dep-info of every earlier
+        // build in it, so only the artifacts this invocation reports are read (depInfoNames).
         const lock = createHash('sha256')
             .update(readFileSync(join(ROOT, build.workspace, 'Cargo.lock')))
             .digest('hex')
             .slice(0, 16);
         const target = join(tmpdir(), 'erden-path-licenses-dep-info', `${build.workspace}-${lock}`);
-        execFileSync(
+        const cargoJson = execFileSync(
             'cargo',
             [
                 'check',
                 '--release',
                 '--locked',
+                '--message-format=json',
                 '--manifest-path',
                 join(ROOT, build.workspace, 'Cargo.toml'),
                 '--target',
@@ -285,11 +330,13 @@ test('the reviewed lists hold every file rustc compiles into each binary, by its
             {
                 // From the workspace, so that its rust-toolchain.toml picks the toolchain.
                 cwd: join(ROOT, build.workspace),
-                stdio: ['ignore', 'ignore', 'pipe'],
+                stdio: ['ignore', 'pipe', 'pipe'],
+                encoding: 'utf8',
+                maxBuffer: 256 * 1024 * 1024,
                 env: { ...process.env, RUSTFLAGS: build.rustflags },
             },
         );
-        const compiled = depInfo(target, build.triple);
+        const compiled = depInfo(target, build.triple, depInfoNames(cargoJson));
         const name = `${build.workspace} ${build.triple}`;
         assert.deepEqual([...compiled.keys()].sort(), build.crates, `${name}: the crates in scope it compiles`);
         // The notice set of the target lists each crate in scope it compiles.
