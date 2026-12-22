@@ -34,7 +34,7 @@ function createWorkspace(context, profile = OPEN_WORKSPACE_PROFILE) {
         resolve(root, 'pnpm-workspace.yaml'),
         'packages:\n  - "apps/*"\n  - "packages/*"\n  - "reasoner/*"\n  - "shacl/*"\n',
     );
-    writeFile(resolve(root, '.node-version'), '26.13.1\n');
+    writeFile(resolve(root, '.node-version'), '26.15.1\n');
     writeJson(resolve(root, 'package.json'), {
         name: 'erden',
         version: '0.0.0',
