@@ -613,3 +613,24 @@ test('a partial text is not the complete terms', () => {
         false,
     );
 });
+
+test("every crate's declared license is classified whole, even a crate with no path licenses", () => {
+    const policy = policyOf('native-cli/qualification/license-policy.json');
+    function crate(license) {
+        return { name: 'some-crate', version: '1.0.0', license };
+    }
+    for (const license of [
+        'MIT OR GPL-3.0-only',
+        'MIT OR GPL-2.0+',
+        'MIT OR (Apache-2.0 AND AGPL-3.0-only)',
+        'MIT OR LicenseRef-Private',
+        'MIT OR Not-A-License',
+        'MIT/GPL-3.0-only',
+    ]) {
+        assert.throws(() => pathLicensesOf(crate(license), policy, '/nonexistent'), /does not allow/u, license);
+    }
+    // Cargo's deprecated `/` is read as OR, so these classify as their SPDX equivalents do.
+    for (const license of ['MIT OR Apache-2.0', 'MIT/Apache-2.0', 'Unlicense/MIT']) {
+        assert.deepEqual(pathLicensesOf(crate(license), policy, '/nonexistent'), { pathLicenses: [], files: [] });
+    }
+});

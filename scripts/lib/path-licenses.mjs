@@ -215,19 +215,44 @@ function allowed(license, path, item, policy) {
 }
 
 /**
+ * Classifies the declared license of a crate without path licenses, as `allowed` does, without selecting (the
+ * generator selects). Cargo still accepts `/` as a deprecated `OR` (`MIT/Apache-2.0`), which is not SPDX syntax, so
+ * it is read as `OR` here; the policy's selection of such an expression stays keyed by its original text.
+ */
+function classifiedDeclared(item, policy) {
+    const component = `${item.name}@${item.version}`;
+    const expression = typeof item.license === 'string' ? item.license.replaceAll('/', ' OR ') : item.license;
+    try {
+        classifiedExpression(expression, component, {
+            permissive: [...PERMISSIVE, ...Object.keys(policy.permissiveAttributionOnly ?? {})],
+            alternativeOnly: [...ALTERNATIVE_ONLY, ...(policy.alternativeOnlyIdentifiers ?? [])],
+            exceptions: policy.allowedIdentifiers.filter((identifier) => identifier.endsWith('-exception')),
+            subject: 'a linked crate',
+        });
+    } catch (error) {
+        throw new Error(
+            `${component} is declared under \`${item.license}\`, which the license policy does not allow: ${error instanceof Error ? error.message : String(error)}`,
+            { cause: error },
+        );
+    }
+}
+
+/**
  * The path licenses of a crate (`item`: name, version, license) under `policy`, and the files that hold their texts
  * and notices: `{ pathLicenses: [{ license, paths }], files: [{ originalName, path, bytes }] }`, `path` null for the
  * notice file written from the reviewed list. Throws when the reviewed list does not match the package, the policy
  * does not allow a license, or a license's complete text would not ship.
  */
 export function pathLicensesOf(item, policy, packageDirectory) {
+    // Every crate's declared license (Cargo metadata) passes the whole-expression classification, whether or not it
+    // has path licenses: an alternative that is not selected may still be banned or unclassified.
     if (!Object.hasOwn(PATH_LICENSES, item.name)) {
+        classifiedDeclared(item, policy);
         return { pathLicenses: [], files: [] };
     }
+    const own = allowed(item.license, 'its sources (its declared license)', item, policy);
     const component = `${item.name}@${item.version}`;
     const reviewed = reviewedSourcesOf(component, policy, packageDirectory);
-    // The declared license (Cargo metadata) passes the same whole-expression classification as the reviewed ones.
-    const own = allowed(item.license, 'its sources (its declared license)', item, policy);
     const compiled = Object.entries(reviewed.files)
         .filter(([, entry]) => entry.compiled !== false)
         .sort(([left], [right]) => (left < right ? -1 : 1));
