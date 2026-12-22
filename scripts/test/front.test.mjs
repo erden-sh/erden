@@ -1009,7 +1009,7 @@ function buildRecord(platform, front) {
         version: '1.0.0',
         sourceCommit: 'a'.repeat(40),
         sourceDateEpoch: 1_700_000_000,
-        node: { version: '26.13.1', file: `node-${platform}`, sha256: `sha256:${'3'.repeat(64)}` },
+        node: { version: '26.15.1', file: `node-${platform}`, sha256: `sha256:${'3'.repeat(64)}` },
         archive: { file: archiveName('1.0.0', platform), bytes: 10, sha256: `sha256:${digest.repeat(64)}` },
         ...(RELEASE_PLATFORMS[platform].xz
             ? {

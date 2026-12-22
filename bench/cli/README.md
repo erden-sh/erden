@@ -17,9 +17,9 @@ scripts/test-cli-archive.mjs runs a local query, which is how this shipped.
 
 ## Method
 
-- **Targets.** `source` is `node apps/cli/dist/bin.js` (Node 26.13.1, the workspace build). `sea` is the release single
+- **Targets.** `source` is `node apps/cli/dist/bin.js` (Node 26.15.1, the workspace build). `sea` is the release single
   executable `bin/erden`, built locally the way release builds it:
-  `node release/build-cli-archive.mjs --tree <dir> --node-executable <nvm's node 26.13.1> --reasoner … --shacl …`
+  `node release/build-cli-archive.mjs --tree <dir> --node-executable <nvm's node 26.15.1> --reasoner … --shacl …`
   (linux-x64 only, one build, so no reproducibility comparison and no tarball). The engines are the pinned binaries
   (digests match `reasoner/linux-x64-gnu/metadata.json` and `shacl/linux-x64-gnu/metadata.json`). The SEA comes from
   commit c4a5052 (PR #79's head), which has the same CLI code as the measuring commit. On this host the build needed

@@ -96,6 +96,9 @@ Changes to the `erden` CLI that a user or a script can see. Each release's notes
 
 ### Changed
 
+- **The bundled Node.js runtime is 26.15.1.** The release archives ship Node.js 26.15.1 LTS instead of 26.13.1, so
+  they carry the fixes of the Node.js 26.15.0 security release (17 CVEs, several in TLS certificate checks), and
+  `erden doctor` requires 26.15.1. The arm64 musl archive's runtime now comes from the Node.js Alpine 3.24 image.
 - **`erden` now starts through a small native launcher.** On Linux and macOS, the archive's `bin/erden` is a native
   executable that answers `erden --version` and `erden help` itself (and on linux-x64, `erden check` by the native
   gate, unless `nativeGate` is turned off) and starts the CLI's Node.js runtime, which moved to `lib/erden-node`, for

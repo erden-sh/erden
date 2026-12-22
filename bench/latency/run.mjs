@@ -27,7 +27,7 @@ import { assertBinaryRefused, assertResponseRefused } from './tamper.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '../..');
-const REQUIRED_NODE = 'v26.13.1';
+const REQUIRED_NODE = 'v26.15.1';
 const WARMUP = 2;
 const WARM_N = 10;
 const COLD_N = 3;

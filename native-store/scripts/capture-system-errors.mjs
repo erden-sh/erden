@@ -11,7 +11,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getSystemErrorMap } from 'node:util';
 
-const NODE_VERSION = 'v26.13.1';
+const NODE_VERSION = 'v26.15.1';
 const here = dirname(fileURLToPath(import.meta.url));
 const TABLE = join(here, '../src/store/system_errors.rs');
 const PROBES = join(here, '../tests/goldens/system-error-probes.json');
