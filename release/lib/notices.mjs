@@ -405,6 +405,50 @@ export function writeNpmNotices(nodeModules, out, policy, ownScope = '@erden/') 
     return seen.size;
 }
 
+/**
+ * What is wrong with the notices under `root` (an archive's THIRD-PARTY-NOTICES/): every `THIRD-PARTY-NOTICES.md` in
+ * it must have each `licenses/<sha256>.txt` it names beside it, with bytes of that digest. Empty when every text is
+ * there. The archive build and the npm packages refuse otherwise, so no release ships a notice without its text.
+ */
+export function noticeTextProblems(root) {
+    if (!existsSync(root)) {
+        return [`${root} is missing`];
+    }
+    const problems = [];
+    const notices = readdirSync(root, { recursive: true, encoding: 'utf8' })
+        .map((path) => path.replaceAll('\\', '/'))
+        .filter((path) => path === 'THIRD-PARTY-NOTICES.md' || path.endsWith('/THIRD-PARTY-NOTICES.md'))
+        .sort();
+    for (const file of notices) {
+        const directory = nodePath.posix.dirname(file);
+        const named = new Set(
+            [...readFileSync(join(root, file), 'utf8').matchAll(/licenses\/([0-9a-f]{64})\.txt/gu)].map(
+                (match) => match[1],
+            ),
+        );
+        for (const digest of [...named].sort()) {
+            const path = join(root, directory, 'licenses', `${digest}.txt`);
+            if (!existsSync(path)) {
+                problems.push(`${file} names licenses/${digest}.txt, which is not beside it`);
+            } else if (sha256(readFileSync(path)) !== digest) {
+                problems.push(`${file} names licenses/${digest}.txt, whose bytes have another digest`);
+            }
+        }
+    }
+    return problems;
+}
+
+/** Throws, naming every problem, unless the notices under `root` carry each license text they name. */
+export function assertNoticeTexts(root, what) {
+    const problems = noticeTextProblems(root);
+    if (problems.length > 0) {
+        throw new Error(
+            `${what} has notices that name license texts it does not carry; regenerate the notices that name them:\n` +
+                problems.map((problem) => `  ${problem}`).join('\n'),
+        );
+    }
+}
+
 /** Copies an engine's committed notices (its THIRD-PARTY-NOTICES.md and the licenses/ it names) to `<out>/<name>/`. */
 export function copyEngineNotices(qualification, out, name) {
     const destination = join(out, name);
