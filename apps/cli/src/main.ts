@@ -501,7 +501,7 @@ function authenticationTime(value: unknown): number {
 }
 
 /** An error a later try may not repeat: the registry or a gateway briefly unavailable, a timeout or a lost connection. */
-function transientAuthenticationError(error: unknown): boolean {
+function transientAuthenticationError(error: unknown): error is RegistryClientError {
     return (
         error instanceof RegistryClientError &&
         ['CLIENT_RETRYABLE', 'CLIENT_RETRY_EXHAUSTED', 'CLIENT_TIMEOUT', 'CLIENT_TRANSPORT'].includes(error.code)
@@ -634,7 +634,7 @@ async function loginCommand(arguments_: ReadonlyArray<string>, runtime: CliRunti
         let warned = false;
         let interval = challenge.intervalSeconds;
         // The error of the last poll when it failed for a moment; reported if the code expires before another answer.
-        let unanswered: unknown;
+        let unanswered: RegistryClientError | undefined;
         for (
             let poll = 0;
             poll < MAXIMUM_LOGIN_POLLS && authenticationTime(authentication.now()) < challengeDeadline;
