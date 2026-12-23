@@ -1051,7 +1051,11 @@
                 },
                 {
                     "name": "erden:selected-licenses",
-                    "value": "MIT"
+                    "value": "MIT AND Unicode-DFS-2016"
+                },
+                {
+                    "name": "erden:path-license",
+                    "value": "Unicode-DFS-2016: src/unicode_tables/"
                 }
             ]
         },

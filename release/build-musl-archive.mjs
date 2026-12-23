@@ -21,6 +21,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
+import { builderCpus, nicedShell } from './lib/builder.mjs';
 import { RELEASE_PLATFORMS } from './lib/platforms.mjs';
 
 const repository = resolve(import.meta.dirname, '..');
@@ -125,6 +126,8 @@ function main() {
                 '8g',
                 '--memory-swap',
                 '8g',
+                '--cpus',
+                builderCpus(),
                 '--user',
                 owner,
                 '--env',
@@ -138,9 +141,7 @@ function main() {
                 '--mount',
                 `type=bind,source=${out},target=/out`,
                 image,
-                'sh',
-                '-c',
-                script,
+                ...nicedShell(script),
             ],
             { stdio: 'inherit' },
         );
