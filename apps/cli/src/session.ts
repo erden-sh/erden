@@ -32,6 +32,7 @@ import {
     type Environment,
     type TelemetryCheckPath,
     type TelemetryEvent,
+    interactiveRun,
 } from './telemetry.js';
 import {
     UPDATE_CHECK_INTERVAL_MS,
@@ -85,6 +86,11 @@ export interface Session {
      * `erden check` and one ran. Never throws.
      */
     readonly finish: (exitCode: number | undefined, durationMs: number, checkPath?: TelemetryCheckPath) => void;
+    /**
+     * Whether this run may be counted anywhere: telemetry is on, a person is watching and this is not the notice's run.
+     * A command that asks a counting service itself (`erden upgrade`'s release endpoint) follows it.
+     */
+    readonly counted: boolean;
 }
 
 /** The telemetry endpoint's origin; ERDEN_TELEMETRY_ORIGIN replaces it for testing against a local Worker. */
@@ -108,6 +114,11 @@ export function beginSession(arguments_: ReadonlyArray<string>, dependencies: Se
     const command = telemetryCommandName(arguments_);
     const directory = dependencies.stateDirectory;
     let start: SessionStart = { installId: undefined, telemetryOn: false, noticeRun: false };
+    if (!interactiveRun(dependencies)) {
+        // Telemetry is for runs a person is watching. A script, an agent or a pipe neither sends anything nor uses up
+        // the first-run notice, which a person would never see there; nothing is read or written either.
+        return finishedSession(command, { installId: undefined, telemetryOn: false, noticeRun: true }, dependencies);
+    }
     try {
         const statePath = directory === undefined ? undefined : telemetryStatePath(directory);
         const state = statePath === undefined ? null : readTelemetryState(statePath);
@@ -136,7 +147,16 @@ export function beginSession(arguments_: ReadonlyArray<string>, dependencies: Se
         // A state that cannot be read or written: nothing is sent this run.
         start = { installId: undefined, telemetryOn: false, noticeRun: true };
     }
+    return finishedSession(command, start, dependencies);
+}
+
+function finishedSession(
+    command: ReturnType<typeof telemetryCommandName>,
+    start: SessionStart,
+    dependencies: SessionDependencies,
+): Session {
     return Object.freeze({
+        counted: start.telemetryOn && !start.noticeRun,
         finish(exitCode: number | undefined, durationMs: number, checkPath?: TelemetryCheckPath): void {
             try {
                 finishSession(command, start, exitCode, durationMs, checkPath, dependencies);
@@ -286,3 +306,5 @@ export function spawnNodeBackground(job: BackgroundJob): void {
     child.on('error', () => undefined);
     child.unref();
 }
+
+export { interactiveRun };
