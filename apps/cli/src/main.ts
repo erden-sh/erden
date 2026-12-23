@@ -500,6 +500,14 @@ function authenticationTime(value: unknown): number {
     return value;
 }
 
+/** An error a later try may not repeat: the registry or a gateway briefly unavailable, a timeout or a lost connection. */
+function transientAuthenticationError(error: unknown): boolean {
+    return (
+        error instanceof RegistryClientError &&
+        ['CLIENT_RETRYABLE', 'CLIENT_RETRY_EXHAUSTED', 'CLIENT_TIMEOUT', 'CLIENT_TRANSPORT'].includes(error.code)
+    );
+}
+
 async function retryCliAuthentication<Value>(
     authentication: CliAuthenticationRuntime,
     operation: () => Promise<Value>,
@@ -625,6 +633,8 @@ async function loginCommand(arguments_: ReadonlyArray<string>, runtime: CliRunti
         );
         let warned = false;
         let interval = challenge.intervalSeconds;
+        // The error of the last poll when it failed for a moment; reported if the code expires before another answer.
+        let unanswered: unknown;
         for (
             let poll = 0;
             poll < MAXIMUM_LOGIN_POLLS && authenticationTime(authentication.now()) < challengeDeadline;
@@ -634,11 +644,28 @@ async function loginCommand(arguments_: ReadonlyArray<string>, runtime: CliRunti
                 runtime.stderr.write(`${HTTP_CREDENTIAL_WARNING}\n`);
                 warned = true;
             }
-            const exchanged = await retryCliAuthentication(
-                authentication,
-                async () => await authentication.exchange(origin, challenge.deviceSecret, cancellation.signal),
-                cancellation.signal,
-            );
+            let exchanged: Awaited<ReturnType<CliAuthenticationRuntime['exchange']>>;
+            try {
+                exchanged = await retryCliAuthentication(
+                    authentication,
+                    async () => await authentication.exchange(origin, challenge.deviceSecret, cancellation.signal),
+                    cancellation.signal,
+                );
+            } catch (error) {
+                // A gateway error or a dropped connection while the code waits for approval ends nothing: ask again
+                // after the interval, until the code expires. One bad moment of a ten-minute wait used to end it.
+                if (!transientAuthenticationError(error) || cancellation.signal.aborted) {
+                    throw error;
+                }
+                unanswered = error;
+                const remaining = challengeDeadline - authenticationTime(authentication.now());
+                if (remaining <= 0) {
+                    break;
+                }
+                await authentication.sleep(Math.min(interval * 1000, remaining), cancellation.signal);
+                continue;
+            }
+            unanswered = undefined;
             if (exchanged.status === 'credential') {
                 const now = authenticationTime(authentication.now());
                 if (!Number.isSafeInteger(exchanged.expiresAt) || exchanged.expiresAt <= now) {
@@ -683,6 +710,10 @@ async function loginCommand(arguments_: ReadonlyArray<string>, runtime: CliRunti
                 break;
             }
             await authentication.sleep(Math.min(interval * 1000, remaining), cancellation.signal);
+        }
+        if (unanswered !== undefined) {
+            // The registry did not answer the last polls: say so, rather than that nobody approved the code.
+            throw unanswered;
         }
         return loginExpired(runtime);
     } catch (cause) {

@@ -394,8 +394,31 @@ describe('erden CLI adapter', () => {
                 authentication: exhausted.authentication,
             }),
         ).toBe(CLI_EXIT.operational);
-        expect(failures).toBe(3);
+        // Every poll fails: the CLI keeps asking (three tries a poll) until its poll limit, then reports the failure.
+        expect(failures).toBe(3 * 121);
         expect(exhausted.writes()).toBe(0);
+        expect(failed.stderr.join('')).not.toContain('expired');
+
+        // One bad moment in the wait, as a gateway's 502 was on 2026-12-23, no longer ends the login.
+        let answers = 0;
+        const recovered = makeAuthentication(() => {
+            answers += 1;
+            if (answers === 1) {
+                return Promise.resolve({ status: 'pending', intervalSeconds: 5 });
+            }
+            if (answers <= 4) {
+                return Promise.reject(new RegistryClientError('CLIENT_RETRY_EXHAUSTED'));
+            }
+            return Promise.resolve({ status: 'credential', credential, expiresAt: 20_000 });
+        }, 10_000);
+        const later = captureRuntime(tempRoot());
+        expect(
+            await runCli(['login', '--registry', 'https://registry.test'], {
+                ...later.runtime,
+                authentication: recovered.authentication,
+            }),
+        ).toBe(CLI_EXIT.success);
+        expect(recovered.writes()).toBe(1);
 
         let polls = 0;
         const bounded = makeAuthentication(() => {
@@ -411,7 +434,14 @@ describe('erden CLI adapter', () => {
         ).toBe(CLI_EXIT.operational);
         expect(polls).toBe(121);
         expect(bounded.writes()).toBe(0);
-        const visible = [...failed.stdout, ...failed.stderr, ...expired.stdout, ...expired.stderr].join('');
+        const visible = [
+            ...failed.stdout,
+            ...failed.stderr,
+            ...later.stdout,
+            ...later.stderr,
+            ...expired.stdout,
+            ...expired.stderr,
+        ].join('');
         expect(visible).not.toContain(deviceSecret);
         expect(visible).not.toContain(credential);
     });

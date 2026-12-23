@@ -165,9 +165,55 @@ describe('device login client', () => {
                 fetch: () => Promise.resolve(response({ code: 'wrong', message: 'wrong' }, 400)),
             }),
         ).rejects.toMatchObject({ code: 'CLIENT_RESPONSE_INVALID' });
+        // A 500 is a defect in the registry, not a moment's unavailability: it is not retried.
+        let defectCalls = 0;
         await expect(
             exchangeCliDeviceLogin(origin, device, {
-                fetch: () => Promise.resolve(response({ code: 'wrong', message: 'wrong' }, 503)),
+                fetch: () => {
+                    defectCalls += 1;
+                    return Promise.resolve(response({ code: 'wrong', message: 'wrong' }, 500));
+                },
+            }),
+        ).rejects.toMatchObject({ code: 'CLIENT_RESPONSE_INVALID' });
+        expect(defectCalls).toBe(1);
+    });
+
+    it('retries a gateway error or rate limit on the way to the registry, with or without its JSON', async () => {
+        const gatewayPage = (status: number) =>
+            new Response('<html><body>Bad gateway</body></html>', {
+                status,
+                headers: { 'content-type': 'text/html; charset=UTF-8' },
+            });
+        for (const failure of [
+            () => gatewayPage(502),
+            () => gatewayPage(504),
+            () => gatewayPage(429),
+            () => response({ code: 'wrong', message: 'wrong' }, 503),
+            () => response({ code: 'RATE_LIMITED', message: 'Too many requests' }, 429),
+        ]) {
+            let calls = 0;
+            const exchanged = await exchangeCliDeviceLogin(origin, device, {
+                fetch: () => {
+                    calls += 1;
+                    return Promise.resolve(calls === 1 ? failure() : response({ interval: 5, status: 'pending' }, 202));
+                },
+                sleep: () => Promise.resolve(),
+            });
+            expect(exchanged, String(failure().status)).toEqual({ status: 'pending', intervalSeconds: 5 });
+            expect(calls).toBe(2);
+        }
+        // Still unavailable after the retries: the caller learns it may try again later.
+        await expect(
+            exchangeCliDeviceLogin(origin, device, {
+                fetch: () => Promise.resolve(gatewayPage(502)),
+                sleep: () => Promise.resolve(),
+            }),
+        ).rejects.toMatchObject({ code: 'CLIENT_RETRY_EXHAUSTED' });
+        // A page that is not the registry's, with a status a gateway does not send for a moment, is not trusted.
+        await expect(
+            exchangeCliDeviceLogin(origin, device, {
+                fetch: () => Promise.resolve(gatewayPage(200)),
+                sleep: () => Promise.resolve(),
             }),
         ).rejects.toMatchObject({ code: 'CLIENT_RESPONSE_INVALID' });
     });

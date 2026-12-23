@@ -589,6 +589,11 @@ export async function putToSignedUrl(
     }
 }
 
+/** A status a gateway or an overloaded registry answers with for a moment: a timeout, a rate limit or a 5xx. */
+export function gatewayStatus(status: number): boolean {
+    return status === 408 || status === 429 || (status >= 500 && status <= 599);
+}
+
 export async function requestRegistryJsonWire(
     raw: RegistryJsonRequest,
     runtime: RegistryHttpRuntime = NODE_REGISTRY_RUNTIME,
@@ -621,7 +626,11 @@ export async function requestRegistryJsonWire(
     try {
         if (opened.response.headers.get('content-type') !== 'application/json; charset=utf-8') {
             await cancelRegistryResponseBody(opened.response);
-            throw new RegistryClientError('CLIENT_RESPONSE_INVALID');
+            // A gateway's own page (a 502 from a proxy, a 429 from a rate limit): the registry did not answer, so a
+            // later try may succeed. Any other answer that is not the registry's JSON is not one to trust.
+            throw new RegistryClientError(
+                gatewayStatus(opened.response.status) ? 'CLIENT_RETRYABLE' : 'CLIENT_RESPONSE_INVALID',
+            );
         }
         const bytes = await readRegistryResponseBody(opened.response, maximum, opened.signal);
         return Object.freeze({

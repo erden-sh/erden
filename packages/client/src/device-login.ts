@@ -143,7 +143,10 @@ function throwIfRetryable(
         body: unknown;
     }>,
 ): void {
-    if (exactError(response, 503, 'DEVICE_LOGIN_RETRYABLE', 'Device login is temporarily unavailable')) {
+    // A timeout, rate limit or bad gateway on the way to the registry, or the registry's own retryable answer (a 503
+    // too): whatever the body says, a later try may succeed. A 500 is a defect in the registry, not a moment's
+    // unavailability, so it stays an error.
+    if ([408, 429, 502, 503, 504].includes(response.status)) {
         throw new RegistryClientError('CLIENT_RETRYABLE');
     }
 }
