@@ -730,6 +730,15 @@ describe('the command of the single executable', () => {
         };
     }
 
+    /** Every file in the directory and its bytes. */
+    function snapshot(directory: string): Record<string, string> {
+        return Object.fromEntries(
+            readdirSync(directory)
+                .sort()
+                .map((name) => [name, readFileSync(join(directory, name), 'utf8')]),
+        );
+    }
+
     function queuedEvents(directory: string): Array<Record<string, unknown>> {
         const path = join(directory, 'telemetry-queue.jsonl');
         return existsSync(path)
@@ -828,6 +837,28 @@ describe('the command of the single executable', () => {
             interactiveRun({ environment: {}, stdoutIsTty: true, stderrIsTty: true }) &&
                 !interactiveRun({ environment: { GITHUB_ACTIONS: 'true' }, stdoutIsTty: true, stderrIsTty: true }),
         ).toBe(true);
+    });
+
+    it('queues nothing, starts no job and changes no setting off a terminal once telemetry is on', async () => {
+        for (const overrides of [
+            { stdoutIsTty: false, stderrIsTty: true },
+            { stdoutIsTty: true, stderrIsTty: false },
+            { stdoutIsTty: false, stderrIsTty: false },
+            { stdoutIsTty: true, stderrIsTty: true, environment: { CI: 'true', ...NO_UPDATES } },
+        ]) {
+            const directory = tempRoot();
+            // A person ran Erden twice: the notice, then a counted run with an event waiting in the queue.
+            for (let run = 0; run < 2; run += 1) {
+                await executable(['check'], { stateDirectory: directory, environment: NO_UPDATES }, printsJson());
+            }
+            expect(queuedEvents(directory).length, JSON.stringify(overrides)).toBeGreaterThan(0);
+            const before = snapshot(directory);
+            for (let run = 0; run < 2; run += 1) {
+                const result = await executable(['check'], { stateDirectory: directory, ...overrides }, printsJson());
+                expect(result, JSON.stringify(overrides)).toMatchObject({ stderr: '', jobs: [] });
+            }
+            expect(snapshot(directory), JSON.stringify(overrides)).toEqual(before);
+        }
     });
 
     it('prints no notice on a --json command and leaves its output as it is', async () => {

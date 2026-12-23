@@ -109,7 +109,7 @@ Changes to the `erden` CLI that a user or a script can see. Each release's notes
   never printed the update notice, and their registry requests did not carry the `erden/<version> (<os>; <arch>)`
   User-Agent. They now do all of it, for runs a person watches: telemetry runs only when standard output and standard
   error are both terminals and no CI service is detected, so a script, an AI agent or a pipe sends nothing and does not
-  use up the notice. The first such run after updating prints the notice on standard error and sends nothing; later
+  use up the notice. The first such run after updating without `--json` prints the notice on standard error and sends nothing; later
   runs each queue one event, which a background process sends. Telemetry stays off with
   `erden telemetry disable`, `ERDEN_TELEMETRY_DISABLED=1` or `DO_NOT_TRACK=1`, and in CI. The once-a-day update check
   and notice run only when standard output and standard error are terminals, and `ERDEN_NO_UPDATE_NOTIFIER=1`,

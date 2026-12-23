@@ -148,6 +148,7 @@ import {
 import {
     TELEMETRY_DOCS_URL,
     describeReason,
+    interactiveRun,
     newTelemetryState,
     readTelemetryState,
     telemetryStatePath,
@@ -334,9 +335,21 @@ function nodeTelemetryRuntime(): CliTelemetryRuntime {
     });
 }
 
-/** Whether telemetry is on for this process, as `erden telemetry status` would say. */
+/**
+ * Whether this run may be counted: telemetry is on, as `erden telemetry status` would say, and a person is watching (both
+ * streams a terminal, outside CI), as for every other command (docs/telemetry.md). Otherwise upgrade asks uncounted.
+ */
 function nodeTelemetryEnabled(): boolean {
     const runtime = nodeTelemetryRuntime();
+    if (
+        !interactiveRun({
+            environment: runtime.environment,
+            stdoutIsTty: process.stdout.isTTY,
+            stderrIsTty: process.stderr.isTTY,
+        })
+    ) {
+        return false;
+    }
     const directory = runtime.stateDirectory;
     const state = directory === undefined ? null : readTelemetryState(telemetryStatePath(directory));
     return telemetryStatus(runtime.environment, state, runtime.installation, directory !== undefined).enabled;

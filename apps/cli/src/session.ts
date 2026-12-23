@@ -21,7 +21,6 @@ import {
     TELEMETRY_EVENT_SCHEMA,
     TELEMETRY_NOTICE,
     TELEMETRY_ORIGIN,
-    inCi,
     newTelemetryState,
     optOutSet,
     readTelemetryState,
@@ -33,6 +32,7 @@ import {
     type Environment,
     type TelemetryCheckPath,
     type TelemetryEvent,
+    interactiveRun,
 } from './telemetry.js';
 import {
     UPDATE_CHECK_INTERVAL_MS,
@@ -143,16 +143,6 @@ export function beginSession(arguments_: ReadonlyArray<string>, dependencies: Se
         start = { installId: undefined, telemetryOn: false, noticeRun: true };
     }
     return finishedSession(command, start, dependencies);
-}
-
-/**
- * Whether a person is watching this run: standard output and standard error are both terminals and it is not CI, the
- * rule the update notice already follows (`updateNoticeAllowed`).
- */
-export function interactiveRun(
-    dependencies: Pick<SessionDependencies, 'environment' | 'stdoutIsTty' | 'stderrIsTty'>,
-): boolean {
-    return dependencies.stdoutIsTty && dependencies.stderrIsTty && !inCi(dependencies.environment);
 }
 
 function finishedSession(
@@ -310,3 +300,5 @@ export function spawnNodeBackground(job: BackgroundJob): void {
     child.on('error', () => undefined);
     child.unref();
 }
+
+export { interactiveRun };
