@@ -296,6 +296,11 @@ export interface CliRuntime {
     readonly nativeGate?: CliNativeGateRuntime;
     /** Told which path answered `erden check`, for its telemetry event (session.ts); only `check` calls it. */
     readonly recordCheckPath?: (path: TelemetryCheckPath) => void;
+    /**
+     * Whether this run may be counted, from its session (session.ts `counted`): false on the notice's run, off a
+     * terminal and with telemetry off. Without a session, upgrade decides from the settings and the terminals itself.
+     */
+    readonly countedRun?: boolean;
 }
 
 /** Where `erden telemetry` keeps its setting, and what decides it besides the setting. */
@@ -1657,10 +1662,15 @@ async function upgradeCommand(arguments_: ReadonlyArray<string>, runtime: CliRun
             );
         }
     }
-    const upgrade = runtime.upgrade;
-    if (upgrade === undefined) {
+    const configured = runtime.upgrade;
+    if (configured === undefined) {
         return unexpectedOperationalFailure(runtime);
     }
+    // The session's decision wins: on the notice's run the setting just written says telemetry is on, yet nothing may
+    // be counted (the notice says so).
+    const counted = runtime.countedRun;
+    const upgrade =
+        counted === undefined ? configured : Object.freeze({ ...configured, telemetryEnabled: () => counted });
     try {
         return await runUpgrade({ check, ...(channel === undefined ? {} : { channel }) }, upgrade, {
             stdout: (text) => {

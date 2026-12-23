@@ -861,6 +861,40 @@ describe('the command of the single executable', () => {
         }
     });
 
+    it('asks the uncounted release endpoint on the notice run of erden upgrade, and the counted one after it', async () => {
+        const asked: string[] = [];
+        const server = createServer((request, response) => {
+            asked.push(request.url ?? '');
+            response.writeHead(200, { 'content-type': 'application/json' });
+            response.end(JSON.stringify({ schema: 'erden.cli-release/v1', version: '0.1.0', tag: 'v0.1.0' }));
+        });
+        await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+        const address = server.address();
+        const origin = `http://127.0.0.1:${String(typeof address === 'object' && address !== null ? address.port : 0)}`;
+        // The upgrade command reads this process's environment, as it does in a release.
+        vi.stubEnv('ERDEN_RELEASES_ORIGIN', origin);
+        try {
+            const directory = tempRoot();
+            const first = await executable(['upgrade', '--check'], {
+                stateDirectory: directory,
+                environment: NO_UPDATES,
+            });
+            expect(first.stderr).toContain(TELEMETRY_NOTICE);
+            expect(asked).toHaveLength(1);
+            expect(asked[0]).toMatch(/^\/updates\/(?:stable|canary)$/u);
+            await executable(['upgrade', '--check'], { stateDirectory: directory, environment: NO_UPDATES });
+            expect(asked).toHaveLength(2);
+            expect(asked[1]).toMatch(/^\/updates\/(?:stable|canary)\/[a-z0-9]+\/[a-z0-9]+\/[0-9]/u);
+        } finally {
+            vi.unstubAllEnvs();
+            await new Promise<void>((resolve) => {
+                server.close(() => {
+                    resolve();
+                });
+            });
+        }
+    });
+
     it('prints no notice on a --json command and leaves its output as it is', async () => {
         const directory = tempRoot();
         const first = await executable(['store', 'path', '--json'], { stateDirectory: directory });

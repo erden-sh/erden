@@ -86,6 +86,11 @@ export interface Session {
      * `erden check` and one ran. Never throws.
      */
     readonly finish: (exitCode: number | undefined, durationMs: number, checkPath?: TelemetryCheckPath) => void;
+    /**
+     * Whether this run may be counted anywhere: telemetry is on, a person is watching and this is not the notice's run.
+     * A command that asks a counting service itself (`erden upgrade`'s release endpoint) follows it.
+     */
+    readonly counted: boolean;
 }
 
 /** The telemetry endpoint's origin; ERDEN_TELEMETRY_ORIGIN replaces it for testing against a local Worker. */
@@ -151,6 +156,7 @@ function finishedSession(
     dependencies: SessionDependencies,
 ): Session {
     return Object.freeze({
+        counted: start.telemetryOn && !start.noticeRun,
         finish(exitCode: number | undefined, durationMs: number, checkPath?: TelemetryCheckPath): void {
             try {
                 finishSession(command, start, exitCode, durationMs, checkPath, dependencies);
