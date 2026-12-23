@@ -13,6 +13,7 @@
     "Unlicense",
     "Zlib"
   ],
+  "alternativeOnlyIdentifiers": ["LGPL-2.1-or-later", "MulanPSL-2.0"],
   "comment": "LGPL-2.1-or-later and MulanPSL-2.0 are allowed only as alternatives inside an expression whose selection below elects MIT or Apache-2.0; a crate offered only under either has no selection and is refused.",
   "completeTextMarkers": {
     "Apache-2.0": ["Apache License", "Version 2.0"],
@@ -33,7 +34,9 @@
   "selections": {
     "(MIT OR Apache-2.0 OR MulanPSL-2.0) AND MIT AND Unicode-3.0": ["MIT", "Unicode-3.0"],
     "(MIT OR Apache-2.0 OR MulanPSL-2.0) AND Unicode-3.0": ["MIT", "Unicode-3.0"],
+    "(MIT OR Apache-2.0 OR MulanPSL-2.0) AND W3C-20150513": ["MIT", "W3C-20150513"],
     "(MIT OR Apache-2.0) AND Unicode-3.0": ["MIT", "Unicode-3.0"],
+    "(MIT OR Apache-2.0) AND Unicode-DFS-2016": ["MIT", "Unicode-DFS-2016"],
     "Apache-2.0": ["Apache-2.0"],
     "Apache-2.0 OR BSL-1.0": ["Apache-2.0"],
     "Apache-2.0 OR MIT": ["MIT"],
@@ -43,5 +46,889 @@
     "MIT OR Apache-2.0 OR LGPL-2.1-or-later": ["MIT"],
     "MIT OR Apache-2.0 OR MulanPSL-2.0": ["MIT"],
     "Unlicense OR MIT": ["MIT"]
+  },
+  "permissiveAttributionOnly": {
+    "Unicode-DFS-2016": {
+      "comment": "Permissive, attribution only, owner decision 2026-12-14. The Unicode, Inc. license of data files and software (Unicode-DFS-2016): a crate may carry it for some of its paths only, as regex-syntax does for the Unicode tables it compiles (src/unicode_tables/LICENSE-UNICODE beside them); the notice must appear with all copies, so its complete text (the SPDX template) ships in the notices."
+    },
+    "W3C-20150513": {
+      "comment": "Permissive, attribution only, owner decision 2026-12-14. The W3C Software and Document License (2015-05-13): purrdf-shapes compiles in the W3C SHACL 1.2 vocabularies (spec/*.ttl, include_str!) under it, as its licenses/inventory.json states; the license asks that its text and any notices go with copies, and both ship in the notices (licenses/third-party/shacl/ and PurRDF's NOTICE.txt)."
+    }
+  },
+  "reviewedSources": {
+    "comment": "The reviewed list of every file of the crates whose paths carry licenses of their own (scripts/lib/path-licenses.mjs), by crate and version: each file's SHA-256, the SPDX expression a person read for it, and the exact notices it carries (ids in notices) or \"none\". The generators ship exactly these notices and fail on any file that is unlisted, changed or a symbolic link the list does not record; scripts/test/path-licenses.test.mjs checks the list against rustc's dep-info.",
+    "regex-syntax@0.8.11": {
+      "comment": "The Unicode tables (src/unicode_tables/*.rs, generated from the Unicode Character Database) are read as (MIT OR Apache-2.0) AND Unicode-DFS-2016, under the license kept beside them; no file carries a notice of its own. compiled: false marks the files dep-info does not list.",
+      "expression": "(MIT OR Apache-2.0) AND Unicode-DFS-2016",
+      "roots": [
+        "src/"
+      ],
+      "notices": {},
+      "files": {
+        "src/ast/mod.rs": {
+          "sha256": "38df06574a3816eae2796c757d9d268b7b42ce3fb1feee86750e7d04de7649c7",
+          "spdx": "MIT OR Apache-2.0",
+          "notices": "none"
+        },
+        "src/ast/parse.rs": {
+          "sha256": "af6d82e62e97379a91840e99c10be1279c0ae1298a0d8e5da429e9e7bc3ec339",
+          "spdx": "MIT OR Apache-2.0",
+          "notices": "none"
+        },
+        "src/ast/print.rs": {
+          "sha256": "6a681ce021a384c47dda04c71e2868b5dd61c633bb5b1a67628b9a8df16f0413",
+          "spdx": "MIT OR Apache-2.0",
+          "notices": "none"
+        },
+        "src/ast/visitor.rs": {
+          "sha256": "2af2efd77727803b8d15a6244af92267e96edbfc1a211bcbea2b32e1b5483918",
+          "spdx": "MIT OR Apache-2.0",
+          "notices": "none"
+        },
+        "src/debug.rs": {
+          "sha256": "91b2492394de05bb11ee75329115b33fb378c19e076370d1a1ae665ce1682777",
+          "spdx": "MIT OR Apache-2.0",
+          "notices": "none"
+        },
+        "src/either.rs": {
+          "sha256": "1758e3edd056884eccadd995708d1e374ba9aa65846bd0e13b1aae852607c560",
+          "spdx": "MIT OR Apache-2.0",
+          "notices": "none"
+        },
+        "src/error.rs": {
+          "sha256": "e308b3ccad0bea927f4e3957170302e9cfa743bfdf9376f3a5f4137b44ca6cfc",
+          "spdx": "MIT OR Apache-2.0",
+          "notices": "none"
+        },
+        "src/hir/interval.rs": {
+          "sha256": "170949e6fd9e9641830415ec3ea813ff2431c8594d49c559cd41d4903f3d29d0",
+          "spdx": "MIT OR Apache-2.0",
+          "notices": "none"
+        },
+        "src/hir/literal.rs": {
+          "sha256": "61e9f54103c671694dd017c23c5c9263e032735921ef77527940e83b29ced540",
+          "spdx": "MIT OR Apache-2.0",
+          "notices": "none"
+        },
+        "src/hir/mod.rs": {
+          "sha256": "13ee5b65fac1f2c9780ce48a500b1e9d198cb0bc07c0d7f4a4391aab87424563",
+          "spdx": "MIT OR Apache-2.0",
+          "notices": "none"
+        },
+        "src/hir/print.rs": {
+          "sha256": "e1e1dfa71983c8fea64f500a0b9dfcbd258b4060e12b95d432468015a247a5cb",
+          "spdx": "MIT OR Apache-2.0",
+          "notices": "none"
+        },
+        "src/hir/translate.rs": {
+          "sha256": "8c01783e74261a8562c2694394d94ccb8cb173274932731fa77118041fab4507",
+          "spdx": "MIT OR Apache-2.0",
+          "notices": "none"
+        },
+        "src/hir/visitor.rs": {
+          "sha256": "71ca9c93aa48a5ed445399659fa6455093a1bbd9ef44b66bc7095c1b08b2ec1f",
+          "spdx": "MIT OR Apache-2.0",
+          "notices": "none"
+        },
+        "src/lib.rs": {
+          "sha256": "c51d1e55a8b6c4608e21a278ed0ef9480f73ab5b814b6ca6127f4a049c4d5007",
+          "spdx": "MIT OR Apache-2.0",
+          "notices": "none"
+        },
+        "src/parser.rs": {
+          "sha256": "6b2f4f27e3331a01a25b87c89368dd2e54396bd425dac57941f9c1ebfd238ac8",
+          "spdx": "MIT OR Apache-2.0",
+          "notices": "none"
+        },
+        "src/rank.rs": {
+          "sha256": "ff3d58b0cc5ffa69e2e8c56fc7d9ef41dd399d59a639a253a51551b858cb5bbd",
+          "spdx": "MIT OR Apache-2.0",
+          "notices": "none"
+        },
+        "src/unicode.rs": {
+          "sha256": "b2084dcbd4331501b9a895fd7e7575d93ff96eb661c6e6adbc8c66bb72685cde",
+          "spdx": "MIT OR Apache-2.0",
+          "notices": "none"
+        },
+        "src/unicode_tables/LICENSE-UNICODE": {
+          "sha256": "74db5baf44a41b1000312c673544b3374e4198af5605c7f9080a402cec42cfa3",
+          "spdx": "Unicode-DFS-2016",
+          "notices": "none",
+          "compiled": false
+        },
+        "src/unicode_tables/age.rs": {
+          "sha256": "71b7cf52acdb4aa98b44145303b8efbfa94913235493521941ef1e0092a0ffe2",
+          "spdx": "(MIT OR Apache-2.0) AND Unicode-DFS-2016",
+          "notices": "none"
+        },
+        "src/unicode_tables/case_folding_simple.rs": {
+          "sha256": "7622c7f7f03ac0dc2f2bcd51c81a217d64de0cc912f62f1add5f676603a02456",
+          "spdx": "(MIT OR Apache-2.0) AND Unicode-DFS-2016",
+          "notices": "none"
+        },
+        "src/unicode_tables/general_category.rs": {
+          "sha256": "9488e3721f7c2ae20e1b77fcff9a59b4ed8f22954b8645ea6d8592eac1856423",
+          "spdx": "(MIT OR Apache-2.0) AND Unicode-DFS-2016",
+          "notices": "none"
+        },
+        "src/unicode_tables/grapheme_cluster_break.rs": {
+          "sha256": "0dd9d66bad598f4ec3451b6699f05c17c52079e37d463baf6385bbe51aa218f1",
+          "spdx": "(MIT OR Apache-2.0) AND Unicode-DFS-2016",
+          "notices": "none"
+        },
+        "src/unicode_tables/mod.rs": {
+          "sha256": "26c837099cd934c8062e24bc9a0aaecf15fe1de03f9c6da3f3e1e5ac3ca24bee",
+          "spdx": "MIT OR Apache-2.0",
+          "notices": "none"
+        },
+        "src/unicode_tables/perl_decimal.rs": {
+          "sha256": "6a59143db81a0bcaf0e8d0af265e711d1a6472e1f091ee9ee4377da5d5d0cd1f",
+          "spdx": "(MIT OR Apache-2.0) AND Unicode-DFS-2016",
+          "notices": "none",
+          "compiled": false
+        },
+        "src/unicode_tables/perl_space.rs": {
+          "sha256": "ec9bb22ed7e99feef292249c7e6f4673ee0af9635d4d158f93923494c14cd5ed",
+          "spdx": "(MIT OR Apache-2.0) AND Unicode-DFS-2016",
+          "notices": "none",
+          "compiled": false
+        },
+        "src/unicode_tables/perl_word.rs": {
+          "sha256": "30f073baae28ea34c373c7778c00f20c1621c3e644404eff031f7d1cc8e9c9e2",
+          "spdx": "(MIT OR Apache-2.0) AND Unicode-DFS-2016",
+          "notices": "none"
+        },
+        "src/unicode_tables/property_bool.rs": {
+          "sha256": "66cf5bd2a1438bf9694152f077a285cf014fbd50b9dd63a97233b2ea61d64962",
+          "spdx": "(MIT OR Apache-2.0) AND Unicode-DFS-2016",
+          "notices": "none"
+        },
+        "src/unicode_tables/property_names.rs": {
+          "sha256": "8c93985d1bcb01735667a3c4cb92f7e260d267326bde9d7f048bc77cd7e07855",
+          "spdx": "(MIT OR Apache-2.0) AND Unicode-DFS-2016",
+          "notices": "none"
+        },
+        "src/unicode_tables/property_values.rs": {
+          "sha256": "ef9131ce0a575c7327ec6d466aafd8b7c25600d80c232b5a4110bbf0a5a59136",
+          "spdx": "(MIT OR Apache-2.0) AND Unicode-DFS-2016",
+          "notices": "none"
+        },
+        "src/unicode_tables/script.rs": {
+          "sha256": "41bd424f1e3a03290cf4995ced678dcf24c94b38c905c62f6819bf67e098a2ec",
+          "spdx": "(MIT OR Apache-2.0) AND Unicode-DFS-2016",
+          "notices": "none"
+        },
+        "src/unicode_tables/script_extension.rs": {
+          "sha256": "a314099ddbf50a07fe350bb0835bf2fe494ed5ad278b30e171e21506eb557906",
+          "spdx": "(MIT OR Apache-2.0) AND Unicode-DFS-2016",
+          "notices": "none"
+        },
+        "src/unicode_tables/sentence_break.rs": {
+          "sha256": "be84fbe8c5c67e761b16fe6c27f16664dbb145357835cd6b92bc2a4a4c52ee79",
+          "spdx": "(MIT OR Apache-2.0) AND Unicode-DFS-2016",
+          "notices": "none"
+        },
+        "src/unicode_tables/word_break.rs": {
+          "sha256": "c551681ad49ec28c7ae32bab1371945821c736ca8f0de410cb89f28066ec2ecf",
+          "spdx": "(MIT OR Apache-2.0) AND Unicode-DFS-2016",
+          "notices": "none"
+        },
+        "src/utf8.rs": {
+          "sha256": "193f280f3b48116ed6ca8b5fe80b9d6401b6e733dfa138caf64ec1b017b6f175",
+          "spdx": "MIT OR Apache-2.0",
+          "notices": "none"
+        }
+      }
+    },
+    "purrdf-shapes@3.0.1": {
+      "comment": "Every Rust source carries Blackcat Informatics' SPDX copyright line; the W3C SHACL 1.2 vocabularies in spec/ (include_str!) are W3C-20150513 and carry no notice (W3C's short notice ships from scripts/lib/path-notices/). compiled: false marks the files dep-info does not list (tests, spec/README.md).",
+      "expression": "(MIT OR Apache-2.0 OR MulanPSL-2.0) AND W3C-20150513",
+      "roots": [
+        "src/",
+        "spec/"
+      ],
+      "notices": {
+        "blackcat-2026": "SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc. <paudley@blackcatinformatics.ca>",
+        "blackcat-2026-without-mark": "SPDX-FileCopyrightText: 2026 Blackcat Informatics Inc. <paudley@blackcatinformatics.ca>"
+      },
+      "files": {
+        "spec/README.md": {
+          "sha256": "503c76f88bd6941f2ca5a3347e2c4f813d920f6fba64800cea7df2f4916d42e7",
+          "spdx": "CC-BY-4.0",
+          "notices": [
+            "blackcat-2026"
+          ],
+          "compiled": false
+        },
+        "spec/shacl-shacl.ttl": {
+          "sha256": "56ea3ce8726a9b7b6f3969c2922153e506e66426dc4d690cc2e24be071faa3a8",
+          "spdx": "W3C-20150513",
+          "notices": "none"
+        },
+        "spec/shacl.ttl": {
+          "sha256": "b0342dd9eb5a1690a9c837a3d0f5e47b14085057f0d394491f2eec6e8bb32fdb",
+          "spdx": "W3C-20150513",
+          "notices": "none"
+        },
+        "spec/shnex-sparql.ttl": {
+          "sha256": "333417a86fe503ad066ebbb25f94c9e4bd23a6131d5b2e0a46aacfc620995d08",
+          "spdx": "W3C-20150513",
+          "notices": "none"
+        },
+        "spec/shnex.ttl": {
+          "sha256": "c4e5d7706e00685d6e9139855627d800215d3bb9aa657f23b529da12ada5bee3",
+          "spdx": "W3C-20150513",
+          "notices": "none"
+        },
+        "src/class_membership.rs": {
+          "sha256": "d1ac6f6bd5d135d5ba985646ba98af65afcaaa3c9f8008054412c883ca86864c",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/components.rs": {
+          "sha256": "83ae94928143d6ffcf164038c9f23ba95b77bfb22fbd964a589918d327582bab",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/components/parameters.rs": {
+          "sha256": "cd7c071c49d6dea74f3f4cd585a0d2a1cb8b86922dbb13ffd816d94c92fd8ba7",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/constraints.rs": {
+          "sha256": "50488473ad9996a8827d57e9b92fdd2354b0894dc7283f2a633014f577745cf8",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/data.rs": {
+          "sha256": "2a72c7027e0fa058c4e4f30f124a3f649a124838a41cd66dd8d13d1d26b21f04",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/data_view.rs": {
+          "sha256": "1c22688b637612173460fef816baa52bcd212c9fa4d1c4d4e9d6997c44e52262",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026-without-mark"
+          ]
+        },
+        "src/engine.rs": {
+          "sha256": "72af1ea28fa5ff4d8c6a074ae7ce179ffd5f81bb1372c0f4286c8b283fdabc6d",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/error.rs": {
+          "sha256": "a048c1bbb3a230ede80cbef9f6295aa6cd14fcbef7201165a233f955e5747c82",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/expression.rs": {
+          "sha256": "a26f5d276981920960d35d48b4b82b946103c18e53b3d0682da31e76a172efe5",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/extension_usage.rs": {
+          "sha256": "73a2cf8fd04af13a0b019156eb63f991d3afac206d4c9636db454c9f61f76374",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/footprint.rs": {
+          "sha256": "1ea42774104ed5760bce80761614a47e088c91e782d7052ce4503fed9facd25a",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/free_expression.rs": {
+          "sha256": "960cd80ae6a385d11ab230c682d91394f133d80ded96f2fa34b1ce08a2fa7d08",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/function_resolution.rs": {
+          "sha256": "50679f085685920fda6079bdd3c7273271c3eddf95ac401dba9fa2aca9e2569c",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/graphql.rs": {
+          "sha256": "9a530b783e54970f91031db8fa8ea1938cb4664c05f86d03980f1e0ca13c6453",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/imports.rs": {
+          "sha256": "8c9affe9f3d20168122bc032329e37512ff7a5ddfc987545205c7ec8d9904ef6",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/instance.rs": {
+          "sha256": "ca74b1b973c4546d47ca41515bf7eac7aab078226c41dcc46c7d343cf3f56123",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/json_model.rs": {
+          "sha256": "abc75a7e298135744f0ccfa7865bb3a053313275757789899ebe78460836df24",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/json_schema.rs": {
+          "sha256": "78b64a906b568e51c4fd91b6509cd0293bb01ee48d32fc3aa9ae40a3bc9848f1",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/json_schema/numeric_order.rs": {
+          "sha256": "48a6f4e5715515fc963f2136f30706aaf3bf074af7a0a986b75313d2149eafb7",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/json_schema/temporal_order.rs": {
+          "sha256": "8dac76fd6f1673e85ec773d4a6104309549b7b54292c4b6f28e70c66a4afc5d2",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/lib.rs": {
+          "sha256": "c4b33d7821a46d38997bc4659377a8d2de6444d3fb859460be993e586fb634db",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/limits.rs": {
+          "sha256": "35169c795435b596b56adde73b949c707248518e029dad4dbb3af71da659dd59",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/linkml.rs": {
+          "sha256": "65573ff4148c2c6cab24fa7ad6a7d517c2d7550c0c1988116de423fdbbd3d29f",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/linkml/importer.rs": {
+          "sha256": "97a8c1ac270c20578ab854b32ad6a4b28a395cf9fd064517fa60b0dd0baff599",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/linkml/projection.rs": {
+          "sha256": "1160143d05d34a6d8a35ea17419660c6c82c1c7e3a94cceb4da27d978f6dae94",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/lint.rs": {
+          "sha256": "867fb2c1be6c322d467d39ba1b7e07aeda38d0f6017007d6802e8dd5efebbe8f",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/model.rs": {
+          "sha256": "440d8a430e4cedb4af2cb785d6a419d7c272ee90fd0df0fd18e445bd00e1e1bf",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/parallel.rs": {
+          "sha256": "8702e51327d6745e6fe34cf0b79aa37fe9d1f42a763f802b1f06ed754bee5d01",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/path.rs": {
+          "sha256": "f1e00b6b35287177c00758902a14dc65d222c7cca1a3334c9fa079c9d99e3243",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/plan.rs": {
+          "sha256": "e8b1e6f028a008e4f2a3e6a7e609a65877ebc5efca36e6e294096d3b2c76bc7e",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/prebinding.rs": {
+          "sha256": "beb9dbd6287106debccee6ae63ea0e49f123e43862f9730466949ec5c3344db9",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/product/ast.rs": {
+          "sha256": "0d97a505e0326eff21a3041741d5c8e15401293831f87884f6edc1d778a55bcd",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/product/ast/tests.rs": {
+          "sha256": "5069c84d7981bec341196082e7db82e29b57d4e56afa1fb0d448ca850e0540ff",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ],
+          "compiled": false
+        },
+        "src/product/certified.rs": {
+          "sha256": "a97530097b00707b5ad7b085346d3befbf8cd7c4156512fb046afe56f611066e",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/product/dataset.rs": {
+          "sha256": "f79c4352d08b47ba0160942208457f81e5f6b0e3821783fbac9a9624d6c20611",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/product/error.rs": {
+          "sha256": "c731569277dc272c88f1128fbe3565d4e7f553385c1a3a9a9878acc3a6f181c9",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/product/identity.rs": {
+          "sha256": "096a829c5cd19a803e97c95c03f799d7b988bc93e011baf47cd9079069cd12a7",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/product/mod.rs": {
+          "sha256": "e28bf917a9d28e451eacec80f5698b78c5341debdfb79111aaabd40f9419b0c8",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/product/tests.rs": {
+          "sha256": "4f367f88cfd46f44fba11c80a9a75de1098ab80677dab7d97687f87b2cbca7e0",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ],
+          "compiled": false
+        },
+        "src/product_fixture.rs": {
+          "sha256": "916a920d656888cd2f49f59d233ef3b391fce51be3f1247f12dbce9dba8a2db5",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/provenance.rs": {
+          "sha256": "1e00be2e76f4d528ea17bb81832fc76f41141dc2ccc65766f1c00961682a41bf",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/pydantic.rs": {
+          "sha256": "187b0bb0bb8cf84a68dc46871e13893e68c00868c2356b3ca6c650f62e2ff55d",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/pydantic/config.rs": {
+          "sha256": "4ac8eb06d504b0ea97c91bc474e1a068c062adc2f958a3797d9fa54f0e932fcd",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/pydantic/linker.rs": {
+          "sha256": "f1eba28babff148e2f620730a70f11ffa494bc45d3ed28b0b1a4d73795473d26",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/report.rs": {
+          "sha256": "feae470be86122cbc61020aaeed22ae8eef34eba4c95bbec5e907a6577d6ca78",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/result_annotations.rs": {
+          "sha256": "7261ba145cd59bd70b4e31c456fcaee961bb9436dc8b2e62e49c34c3386f81f6",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/rules.rs": {
+          "sha256": "305a77f81d3148dade75526a5b21bfedec9ce2cc49949ac7cc0b8caeaa2f531a",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/schema_catalog.rs": {
+          "sha256": "b4b3a7a07e199d4fac36e22e649ba246b5c32edf2f2ccef54375a6058a38fb5c",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/schema_import.rs": {
+          "sha256": "7ed07c4ccf5a8a36942385c9c84a9fd020d76ea3b87b1ee767319369e8b73bf1",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/schema_surface.rs": {
+          "sha256": "7719c6293c1e75afa9fcaa74f468c9c4390fc32c7cb5fa00402ae1ff756f30d2",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/shacl_corpora/mod.rs": {
+          "sha256": "f28f545d73c7a25ac75a95e1861d4dbc4938a0b264fbfbec4db61f0429a495a9",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/shacl_corpora/node_expr_grading.rs": {
+          "sha256": "f5721d1fa83dd62b9712050ee7c7486651d5194766e32f3deb71c50319d59586",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/shacl_corpora/report_grading.rs": {
+          "sha256": "f641d5025c074fb7b4dd9e56a5191147e7756e6d119e5a3bb190bca835c97f1a",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/shacl_corpora/shacl12.rs": {
+          "sha256": "0f69e215028391ab76bbca521f431b3ab50797bfb113a8fc4c7d4af422740d20",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/shape_union.rs": {
+          "sha256": "ffab09f3d44111796f40cfe20773509db19e490eed0a7630d09157db816bbabc",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/shapes.rs": {
+          "sha256": "66bde18f45381025893f2c12c6d9eab64c72882ba91bd8897f4222ad762a32de",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/shapes/link.rs": {
+          "sha256": "f3d9afc2d31c5733e0833da028ec42799144d39c7f248bf2c4170b98309950c7",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/shapes/link/tests.rs": {
+          "sha256": "bbf4a5608ac085afa2e6b39824049a3b1b1318618b5db1800cd74e138bc5b9f9",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ],
+          "compiled": false
+        },
+        "src/shapes/parser/annotations.rs": {
+          "sha256": "263c2798e95bfe3e65a32d315242d9a48fe5dd4688860a53fb46776692033a4a",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/shapes/parser/cardinality.rs": {
+          "sha256": "838f7c63697767c6a734078d4948e42a042300e71ce153e702ae00278621df9e",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/shapes/parser/closed_by_types.rs": {
+          "sha256": "c0c56f230443a3e2de2106152ec91e044ac19ec98a51cf54a5d74b51424b6ad3",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/shapes/parser/custom_fn.rs": {
+          "sha256": "5a328273d93412667570eab960d9ad7857ef17da148f49cc3f78221a36853eea",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/shapes/parser/functions.rs": {
+          "sha256": "503a797d489cdd5d120f7cc1547c8cfe3f2e1db05a5058b2995866366d03e8ff",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/shapes/parser/mod.rs": {
+          "sha256": "9714fea8f5a6cad41553ae5e6d7945cb94102fee41c53a168a0904e1f55ded6a",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/shapes/parser/node_expr.rs": {
+          "sha256": "c569ac22989e6fa3a370fd06a02fdb4ff40687ce6ef42bf85b65b97d73fd59dd",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/shapes/parser/rule_parse.rs": {
+          "sha256": "f2e350a368eb6cee9d9df715d0465fb12541fa7285c144a791e1613e9a977b6f",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/shapes/parser/shacl_instance.rs": {
+          "sha256": "4cd3ae0320cae2f6e1a5a67d9643d21139536bb4139fd7e0791b6ae34a9d3cae",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/shapes/parser/target_types.rs": {
+          "sha256": "9a188bd327464a20ebcb4b2714d1db4722aa267ad705c67eb9a5ddf1b36a5e66",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/shapes/parser/wellformed.rs": {
+          "sha256": "c20f70853fee9611fe419ee2a0135c3aa7d5849292be61f106fcdb2ecddbf73f",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/shapes/prefixes.rs": {
+          "sha256": "807e9b2ece70e085e2ec2bbbd5fc3b8ddf8f1e6031f3db2d25a0b31db5c0a4b7",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/sparql.rs": {
+          "sha256": "4ed198421cba5b447e5ce3fbab7acae42314f1fb5787c1ed840ab1ef12248ef0",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/spec/census.rs": {
+          "sha256": "1e000ea8f12c27895e2a6f8c11b5d174c0dfc2ab71f94692a5b629af8ddaa32b",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/spec/link.rs": {
+          "sha256": "f3e68293bf6ab183e85487eb3a457ce425eeb81e60a5999de2520471c75b9225",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/spec/mod.rs": {
+          "sha256": "69a33d4c8746c2b6e6332c4c043f9bbc97b21234773b942df8ab45f5be3d289c",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/spec/table.rs": {
+          "sha256": "fbce51035d86f937791a23e8fe6a577e6d6cc16d32bd2d7ed1182874a4770f31",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/spec/vocab.rs": {
+          "sha256": "3671d997c3241748966fc3ba6044d91c4438539707289dff5c15d039794afa03",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/srl/depend.rs": {
+          "sha256": "28d7ffefc890f492541479c750da9df8f6536d64d9c9839b2b3b6c4cfd905b16",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/srl/document.rs": {
+          "sha256": "2be1efee2ba24015091f56ea14bff201f23ea0c4709f9abc5d74f65a7e067efe",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/srl/equivalence_tests.rs": {
+          "sha256": "ac5415fedcf682d0c1eb09961152a8ffc4d9e7641a75524a2e31b836b9aa5255",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ],
+          "compiled": false
+        },
+        "src/srl/eval.rs": {
+          "sha256": "fdf9e4f816ad8365536f1a43dffdebec1aff18e45b2db1c873fda690fca10e5e",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/srl/ir.rs": {
+          "sha256": "cde078b477b08196a09aed479b1b77fcc2a7d50c5217a2cea45dae9c31000f9c",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/srl/lower.rs": {
+          "sha256": "e6d311a164c857e4c51eaeffb63c1942d3c70e9e165bb0b33bb7398c6e9fbe0d",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/srl/mod.rs": {
+          "sha256": "f8a5fa8d50586b1f18a5c7be607815d19ee74eaaf198184bb32f54f1af8785d0",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/srl/reads.rs": {
+          "sha256": "ac956a9f7c8ca28c681ccde0501e11b9c6c5befea70328c0a1f7ff179faca39c",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/srl/sparql_rule.rs": {
+          "sha256": "d25f7b5a4f3bda97127775ac19bd0ade14d888d3b316b2eb2fa07f65da5aaf16",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/srl/syntax.rs": {
+          "sha256": "642e36d2ba767bd39ab7337ee1558a6a00cc6c86c31119db27322c3e1a771e2a",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/target_eval.rs": {
+          "sha256": "5aebf471e5bef76dbd0104f9e4b9fa03d0fa3e2719eb754d0647000cc3dacd38",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/term.rs": {
+          "sha256": "198364f8a7dce1e5eaf8c12d601810e898ffcdff201fdf4178577bc64788ede9",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/text_ingest.rs": {
+          "sha256": "c44857f898aac96a3080ac93c97c4a76b1d7460b77aa3355509e3cb280fdce1d",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/typescript.rs": {
+          "sha256": "3363af3cead462c553867172ae09176e3d3a0b5309ad083962d05da86da8bcd3",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/unique_values.rs": {
+          "sha256": "d0d48cf2f013187c0fce0603d617126b8c72118f0a5bda3a83c6c32f112e657f",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        },
+        "src/validator_alternatives.rs": {
+          "sha256": "d5b2cdec1e1763903ce3b48163c299774a5618720c64e86c2db30b52dc66fbac",
+          "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+          "notices": [
+            "blackcat-2026"
+          ]
+        }
+      }
+    }
   }
 }

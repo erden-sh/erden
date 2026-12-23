@@ -27,102 +27,18 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 
-import { parseLicenseExpression, selectLicenses } from '../../reasoner/qualification/license-policy.mjs';
+import { selectLicenses } from '../../reasoner/qualification/license-policy.mjs';
+import { PERMISSIVE, classifiedExpression } from '../../scripts/lib/license-classes.mjs';
 
 const qualification = import.meta.dirname;
 const repository = resolve(qualification, '..', '..');
 
 /**
- * The permissive class of third-party-ip-spec section 3 (the owner-approved framework of 2026-12-13): licenses that
- * ask for attribution only. Ported code is incorporated, so every license selected for it must be one of these.
- * CC-BY-* is permissive too, but not a software license: on code it needs the owner's approval, so it is not here.
- */
-export const PORTED_PERMISSIVE = Object.freeze([
-    '0BSD',
-    'Apache-2.0',
-    'BSD-2-Clause',
-    'BSD-3-Clause',
-    'BSL-1.0',
-    'CC0-1.0',
-    'CDLA-Permissive-2.0',
-    'ISC',
-    'MIT',
-    'MIT-0',
-    'Unicode-3.0',
-    'Unlicense',
-    'Zlib',
-]);
-
-/**
- * Licenses ported code may carry only as an alternative that is not selected, as a closed list of SPDX identifiers (an
- * identifier merely shaped like one, `MPL-999.0`, is unclassified and refused):
- * - weak or file-level copyleft and share-alike content (LGPL, MPL, CDDL, CC-BY-SA): the copyleft exceptions the spec
- *   allows for crates never apply to ported code;
- * - CC-BY, which is permissive but needs the owner's approval for code, so it is never selected for ported code.
- */
-const PORTED_ALTERNATIVE_ONLY = Object.freeze([
-    'CC-BY-1.0',
-    'CC-BY-2.0',
-    'CC-BY-2.5',
-    'CC-BY-3.0',
-    'CC-BY-4.0',
-    'CC-BY-SA-1.0',
-    'CC-BY-SA-2.0',
-    'CC-BY-SA-2.5',
-    'CC-BY-SA-3.0',
-    'CC-BY-SA-4.0',
-    'CDDL-1.0',
-    'CDDL-1.1',
-    'LGPL-2.0-only',
-    'LGPL-2.0-or-later',
-    'LGPL-2.1-only',
-    'LGPL-2.1-or-later',
-    'LGPL-3.0-only',
-    'LGPL-3.0-or-later',
-    'MPL-1.0',
-    'MPL-1.1',
-    'MPL-2.0',
-    'MPL-2.0-no-copyleft-exception',
-]);
-
-/**
- * The banned class: strong, network or infectious copyleft and source-available licenses, refused in any position of
- * an expression, an alternative that is not selected included. Any identifier in neither list above is refused anyway
- * as unclassified; this list only names the reason.
- */
-const PORTED_BANNED = Object.freeze([
-    /^GPL-/u,
-    /^AGPL-/u,
-    /^SSPL-/u,
-    /^EPL-/u,
-    /^EUPL-/u,
-    /^OSL-/u,
-    /^CPAL-/u,
-    /^RPL-/u,
-    /^FSL-/u,
-    /^SUL-/u,
-    /^BUSL-/u,
-    /^Elastic-/u,
-    /^Commons-Clause$/u,
-    /(?:^|-)NC(?:-|$)/u,
-    /(?:^|-)ND(?:-|$)/u,
-    /noncommercial/iu,
-]);
-
-/** The `{ license, exception? }` leaves of a parsed SPDX expression. */
-function expressionLeaves(node) {
-    if (node.and !== undefined || node.or !== undefined) {
-        return (node.and ?? node.or).flatMap((child) => expressionLeaves(child));
-    }
-    return [node];
-}
-
-/**
  * The licenses `entry.license` selects for ported code. Ported code is incorporated, so (third-party-ip-spec
  * section 3):
  * - no identifier of the banned class may appear anywhere in the expression, not even as an unselected alternative;
- * - every other identifier must be classified: permissive (`PORTED_PERMISSIVE`) or weak copyleft, the latter only as
- *   an alternative that is not selected (`PORTED_ALTERNATIVE_ONLY`, CC-BY included); an unknown identifier, a
+ * - every other identifier must be classified: permissive or weak copyleft, the latter only as an alternative that is
+ *   not selected (scripts/lib/license-classes.mjs, CC-BY included); an unknown identifier, a
  *   `LicenseRef-*` and a `WITH` exception are refused;
  * - the selection is the native front's license policy's (license-policy.json, read with
  *   reasoner/qualification/license-policy.mjs, as code, so no content-only license), and every selected license must
@@ -131,29 +47,10 @@ function expressionLeaves(node) {
  */
 export function portedLicenseSelection(key, entry, root = repository) {
     const component = `ported ${key}`;
-    const tree = typeof entry.license === 'string' ? parseLicenseExpression(entry.license) : undefined;
-    if (tree === undefined) {
-        throw new Error(`not an SPDX license expression: ${component}`);
-    }
-    for (const leaf of expressionLeaves(tree)) {
-        const identifiers = leaf.exception === undefined ? [leaf.license] : [leaf.license, leaf.exception];
-        const banned = identifiers.find((identifier) => PORTED_BANNED.some((pattern) => pattern.test(identifier)));
-        if (banned !== undefined) {
-            throw new Error(`${banned} is banned, in any position of an expression: ${component}`);
-        }
-        if (leaf.exception !== undefined) {
-            throw new Error(
-                `ported code takes no license exception, not ${leaf.license} WITH ${leaf.exception}: ${component}`,
-            );
-        }
-        const classified = PORTED_PERMISSIVE.includes(leaf.license) || PORTED_ALTERNATIVE_ONLY.includes(leaf.license);
-        if (!classified) {
-            throw new Error(`${leaf.license} is not a classified license for ported code: ${component}`);
-        }
-    }
+    classifiedExpression(entry.license, component, { subject: 'ported code' });
     const policy = JSON.parse(readFileSync(join(root, 'native-cli', 'qualification', 'license-policy.json'), 'utf8'));
     const selected = selectLicenses(entry.license, policy, component, { codeIn: () => ['it is ported code'] });
-    const refused = selected.filter((license) => !PORTED_PERMISSIVE.includes(license));
+    const refused = selected.filter((license) => !PERMISSIVE.includes(license));
     if (refused.length > 0) {
         throw new Error(`ported code takes only a permissive license, not ${refused.join(' and ')}: ${component}`);
     }

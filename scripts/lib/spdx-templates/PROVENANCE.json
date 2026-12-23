@@ -1,0 +1,21 @@
+{
+    "description": "The SPDX license templates (license-list-data, template/<id>.template.txt) of the licenses a crate carries for some of its paths only (scripts/lib/path-licenses.mjs), which the notice generators and their tests match the shipped texts against (scripts/lib/license-texts.mjs). The same list version as the third-party IP evaluator pins. Each file is checked against its SHA-256 here when read.",
+    "source": "https://github.com/spdx/license-list-data",
+    "tag": "v3.29.0",
+    "commit": "31ba1a50e5397e00a304dbadc76531740e89ee48",
+    "licenseListVersion": "3.29.0",
+    "files": {
+        "BSD-2-Clause.template.txt": {
+            "sha256": "922ac644c79e7c2aa31bacac531a5d4d5b9d183853a3dc44a253fd9267c3c890"
+        },
+        "SunPro.template.txt": {
+            "sha256": "6bbc1240902abfffd4f632ae3d95c246f30466869c38de5af7e522a488e27c6c"
+        },
+        "Unicode-DFS-2016.template.txt": {
+            "sha256": "ef81c914ed6385117eb984d1c6fa89edef4fc05a7946c9c3b483ed49f725d55e"
+        },
+        "W3C-20150513.template.txt": {
+            "sha256": "c434139d9f4bb30bb39d26fe5a90c8855cc116455f1bb5ea2148345d1b662cb0"
+        }
+    }
+}

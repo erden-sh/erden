@@ -97,5 +97,1451 @@
             "source": "registry+https://github.com/rust-lang/crates.io-index",
             "reason": "native-query's copy of spareval 0.2.6 with one correctness fix: `duration + dateTime|date|time` is evaluated as the written-order sum (native-query/patches/README.md); its license is the published crate's"
         }
+    },
+    "permissiveAttributionOnly": {
+        "SunPro": {
+            "comment": "Permissive, attribution only, owner decision 2026-12-14. Sun Microsystems' notice on the FreeBSD and musl math code (SunPro: \"Permission to use, copy, modify, and distribute this software is freely granted, provided that this notice is preserved\"), which libm compiles (libm 0.2.16 is recorded as `(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause`, owner decision 2026-12-14, with BSD-2-Clause, already permissive, added as a record correction): its sources carry the notice, which ships as reviewedSources records it; the complete SunPro text (the SPDX template) must ship."
+        },
+        "Unicode-DFS-2016": {
+            "comment": "Permissive, attribution only, owner decision 2026-12-14. The Unicode, Inc. license of data files and software (Unicode-DFS-2016): a crate may carry it for some of its paths only, as regex-syntax does for the Unicode tables it compiles (src/unicode_tables/LICENSE-UNICODE beside them); the notice must appear with all copies, so its complete text (the SPDX template) ships in the notices."
+        },
+        "W3C-20150513": {
+            "comment": "Permissive, attribution only, owner decision 2026-12-14. The W3C Software and Document License (2015-05-13): purrdf-shapes compiles in the W3C SHACL 1.2 vocabularies (spec/*.ttl, include_str!) under it, as its licenses/inventory.json states; the license asks that its text and any notices go with copies, and both ship in the notices (licenses/third-party/shacl/ and PurRDF's NOTICE.txt)."
+        }
+    },
+    "reviewedSources": {
+        "comment": "The reviewed list of every file of the crates whose paths carry licenses of their own (scripts/lib/path-licenses.mjs), by crate and version: each file's SHA-256, the SPDX expression a person read for it, and the exact notices it carries (ids in notices) or \"none\". The generators ship exactly these notices and fail on any file that is unlisted, changed or a symbolic link the list does not record; scripts/test/path-licenses.test.mjs checks the list against rustc's dep-info.",
+        "libm@0.2.16": {
+            "comment": "Owner decision 2026-12-14: libm 0.2.16 is (MIT OR Apache-2.0) AND MIT AND SunPro, with BSD-2-Clause added as a record correction (David Schultz's terms in src/math/exp2.rs and exp2f.rs; already permissive). Sun's 2004 notices (sun-2004-e-exp, sun-2004-k-tan) lack the 1993 \"Developed at SunPro\" line but grant the SunPro terms word for word, so they count as SunPro (owner decision 2026-12-14). Every file under src/ with its SHA-256; compiled: false marks the files the front's dep-info (x86_64-unknown-linux-gnu) does not list.",
+            "expression": "(MIT OR Apache-2.0) AND MIT AND SunPro AND BSD-2-Clause",
+            "roots": ["src/"],
+            "notices": {
+                "sun-1993-sunsoft": "Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.\n\nDeveloped at SunSoft, a Sun Microsystems, Inc. business.\nPermission to use, copy, modify, and distribute this\nsoftware is freely granted, provided that this notice\nis preserved.",
+                "sun-1993-sunpro": "Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.\n\nDeveloped at SunPro, a Sun Microsystems, Inc. business.\nPermission to use, copy, modify, and distribute this\nsoftware is freely granted, provided that this notice\nis preserved.",
+                "sibidanov-2021-2022": "Copyright (c) 2021-2022 Alexei Sibidanov.\nPorted to Rust in 2025 by Trevor Gross.",
+                "sun-2004-e-exp": "Copyright (C) 2004 by Sun Microsystems, Inc. All rights reserved.\n\nPermission to use, copy, modify, and distribute this\nsoftware is freely granted, provided that this notice\nis preserved.",
+                "schultz-2005-bsd-2-clause": "Copyright (c) 2005 David Schultz <das@FreeBSD.ORG>\nAll rights reserved.\n\nRedistribution and use in source and binary forms, with or without\nmodification, are permitted provided that the following conditions\nare met:\n1. Redistributions of source code must retain the above copyright\n   notice, this list of conditions and the following disclaimer.\n2. Redistributions in binary form must reproduce the above copyright\n   notice, this list of conditions and the following disclaimer in the\n   documentation and/or other materials provided with the distribution.\n\nTHIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND\nANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE\nIMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE\nARE DISCLAIMED.  IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE\nFOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL\nDAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS\nOR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)\nHOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT\nLIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY\nOUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF\nSUCH DAMAGE.",
+                "sun-2004-k-tan": "Copyright 2004 Sun Microsystems, Inc.  All Rights Reserved.\n\nPermission to use, copy, modify, and distribute this\nsoftware is freely granted, provided that this notice\nis preserved.",
+                "sun-1993-sunpro-evans": "Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.\n\nDeveloped at SunPro, a Sun Microsystems, Inc. business.\nPermission to use, copy, modify, and distribute this\nsoftware is freely granted, provided that this notice\nis preserved.\n\nOptimized by Bruce D. Evans."
+            },
+            "files": {
+                "src/lib.rs": {
+                    "sha256": "d565c5f29ae9f502edca78d536436e85bbc4b955595328a6cfd4a97c1dbbac9b",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/libm_helper.rs": {
+                    "sha256": "b59f5c3e0aca4cfa6dc996ec308a8eab9102c833a9b1c5372d874fb57dd0a98e",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/acos.rs": {
+                    "sha256": "efd83a6138061209867f06421c6a756b8ca3aab5c6c0a85c4aba31bedb299da5",
+                    "spdx": "MIT AND SunPro",
+                    "notices": ["sun-1993-sunsoft"]
+                },
+                "src/math/acosf.rs": {
+                    "sha256": "c5c9c74d267725bbe5f9319e6f4a396af6ce46c890b601d3f963a5d74d12e4c3",
+                    "spdx": "MIT AND SunPro",
+                    "notices": ["sun-1993-sunpro"]
+                },
+                "src/math/acosh.rs": {
+                    "sha256": "c3d9de791399f7d6c946bee5642ac1357783eb3d1a9d226e2f514979c764bfdc",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/acoshf.rs": {
+                    "sha256": "190eb2dd2ba6750d7e7a3ff97d6b3e90dc793dff8d760ece66cfcc594f69200a",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/arch/aarch64.rs": {
+                    "sha256": "deb850d77df93beed6dcfcaf67c7665256ae49fc5019fdebc180714ec840cd80",
+                    "spdx": "MIT",
+                    "notices": "none",
+                    "compiled": false
+                },
+                "src/math/arch/i586.rs": {
+                    "sha256": "fe087a006d5efc385c3ab877cb60de7b674681760728d2ef7ca231e7c313b51b",
+                    "spdx": "MIT",
+                    "notices": "none",
+                    "compiled": false
+                },
+                "src/math/arch/mod.rs": {
+                    "sha256": "475d65b49fab27a20690fc5d423e83c1b0e025ae226c252e4da233f3560b5894",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/arch/wasm32.rs": {
+                    "sha256": "93526505f6fbf97a5e96004fe49eb715c152948cb86e52b9f396899d3180f615",
+                    "spdx": "MIT",
+                    "notices": "none",
+                    "compiled": false
+                },
+                "src/math/arch/x86.rs": {
+                    "sha256": "9d305f59b9886689be7920ae1543bb588738a1d7173a9a8e5a74eae0cf3b0b2a",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/arch/x86/detect.rs": {
+                    "sha256": "1595d4416936b717ab10f6010aa944f945287ff774b945e55df9efa93e70ccdf",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/arch/x86/fma.rs": {
+                    "sha256": "c5fb77e560e1012f211532c5668c8b8022d04d55a2489419a32e843c16267ad9",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/asin.rs": {
+                    "sha256": "9693a7cb61674ec6fe22be9db8fe20276729c48b1562fd86d5421e372a0a12e4",
+                    "spdx": "MIT AND SunPro",
+                    "notices": ["sun-1993-sunsoft"]
+                },
+                "src/math/asinf.rs": {
+                    "sha256": "25f6b7bbf46fc5aac4ebdd9e00118239747dcd28a79b90b858ddc4633d773d65",
+                    "spdx": "MIT AND SunPro",
+                    "notices": ["sun-1993-sunpro"]
+                },
+                "src/math/asinh.rs": {
+                    "sha256": "8fd9431978e06904ed810d873f3de5bc097130d4b681a727644aa82d4f0fc627",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/asinhf.rs": {
+                    "sha256": "ce78c74e4c806c68cbf974c1d2be131ce70aee6e27f178bcc9d082cfe4768799",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/atan.rs": {
+                    "sha256": "54181dbddf4f77b90b32b9f6819ac989da570dc02b791f3685d20a23d51324be",
+                    "spdx": "MIT AND SunPro",
+                    "notices": ["sun-1993-sunpro"]
+                },
+                "src/math/atan2.rs": {
+                    "sha256": "7d028d4d397f7484b8feed7b228eda65b84acac94d27729d236d5df95e38d8f0",
+                    "spdx": "MIT AND SunPro",
+                    "notices": ["sun-1993-sunsoft"]
+                },
+                "src/math/atan2f.rs": {
+                    "sha256": "b9497b5adb75e2788c404fd121aa64dcfa0e9357b67af3b3e7e6d4624dae1ca1",
+                    "spdx": "MIT AND SunPro",
+                    "notices": ["sun-1993-sunpro"]
+                },
+                "src/math/atanf.rs": {
+                    "sha256": "197762f16ed5951236e17d0869c529e857acc329cc287df019ff69e5401f3b4d",
+                    "spdx": "MIT AND SunPro",
+                    "notices": ["sun-1993-sunpro"]
+                },
+                "src/math/atanh.rs": {
+                    "sha256": "84d3fe8b2674a9681f553b7afd950bea47f498c38f81af9d58115d52e833178e",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/atanhf.rs": {
+                    "sha256": "3a0643b0a4c7a112c0069f2ed455c7f295df88eef01bc76327173e74b0870d0c",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/cbrt.rs": {
+                    "sha256": "1ed98a0943c46ca48e32af54b6baeb80b6e8da5dda550005711fcb26bfcf12c2",
+                    "spdx": "MIT",
+                    "notices": ["sibidanov-2021-2022"]
+                },
+                "src/math/cbrtf.rs": {
+                    "sha256": "7a2b4f190e8618c52cb23b47c040a4b4eacca739c68393cf14fb3f5d73988127",
+                    "spdx": "MIT AND SunPro",
+                    "notices": ["sun-1993-sunpro"]
+                },
+                "src/math/ceil.rs": {
+                    "sha256": "5a1442f99be963722f222c211f03d2e018832f1ec2e309375cd26ece268d70d2",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/copysign.rs": {
+                    "sha256": "40e2d5e1dcfaad56bcfce1d708ed929c3130411faf4f95477a0eedcd4cbb21a8",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/cos.rs": {
+                    "sha256": "6e81752899c471bd42d04bdf08e0b22bc10a29f92fa2a343281b995fd342f035",
+                    "spdx": "MIT AND SunPro",
+                    "notices": ["sun-1993-sunpro"]
+                },
+                "src/math/cosf.rs": {
+                    "sha256": "f48aa954f199fe4f54fd73b4e7886a75f2c08afba7fc31c6a36db5b5f90ced69",
+                    "spdx": "MIT AND SunPro",
+                    "notices": ["sun-1993-sunpro"]
+                },
+                "src/math/cosh.rs": {
+                    "sha256": "71aed40077a04e659c15c2d2cc6e4faba89a89957e61ecacb7f6f5516bed1753",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/coshf.rs": {
+                    "sha256": "fdf0524d221c62ecaa0b4e2fdaa3eb5194c4d84f0c1e3afaa04dc58cd3692834",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/erf.rs": {
+                    "sha256": "5a69f440d5ca88a5c4a45119837c45b14238836a036675230e10fec41d293a3b",
+                    "spdx": "MIT AND SunPro",
+                    "notices": ["sun-1993-sunpro"]
+                },
+                "src/math/erff.rs": {
+                    "sha256": "62c30876390e532d7dc9ac1f1f1c1f654065fba2b2e534e531964d79e1766196",
+                    "spdx": "MIT AND SunPro",
+                    "notices": ["sun-1993-sunpro"]
+                },
+                "src/math/exp.rs": {
+                    "sha256": "1d486e847e1752fb9ce74a714096a11adcac935dacd4f17625ff63819103a80d",
+                    "spdx": "MIT AND SunPro",
+                    "notices": ["sun-2004-e-exp"]
+                },
+                "src/math/exp10.rs": {
+                    "sha256": "44a819a0b1c1f61abfb365e0e034756bca2d5a613718c6379693230ac03c8b74",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/exp10f.rs": {
+                    "sha256": "812119a900ccc1119c67597867d44d391b71ff3facdfb15776aa7016210ffa82",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/exp2.rs": {
+                    "sha256": "e7270f15a682b69a49e042c80503c206d37c6c895f2c63da59a5e2431fa5fedc",
+                    "spdx": "MIT AND BSD-2-Clause",
+                    "notices": ["schultz-2005-bsd-2-clause"]
+                },
+                "src/math/exp2f.rs": {
+                    "sha256": "3b4b5cb2e5674e1ce66a6051710738c1a6edc1d1638686fe9c78f0af4792a634",
+                    "spdx": "MIT AND BSD-2-Clause",
+                    "notices": ["schultz-2005-bsd-2-clause"]
+                },
+                "src/math/expf.rs": {
+                    "sha256": "33b01180ebd01bb2911379476c5411fd05b066f2e17ef66e48c4dde83a7f01c0",
+                    "spdx": "MIT AND SunPro",
+                    "notices": ["sun-1993-sunpro"]
+                },
+                "src/math/expm1.rs": {
+                    "sha256": "6cc612ca7cf1384dc15f541b301a1f176efbc79536aff1293408b3121cc30ad3",
+                    "spdx": "MIT AND SunPro",
+                    "notices": ["sun-1993-sunpro"]
+                },
+                "src/math/expm1f.rs": {
+                    "sha256": "2b517f1bcb6279c906aad737f08c83ac30d7871e3beff266ea50a01fa18ccc81",
+                    "spdx": "MIT AND SunPro",
+                    "notices": ["sun-1993-sunpro"]
+                },
+                "src/math/expo2.rs": {
+                    "sha256": "abd80ec291bebe24d3e0401f5600469f6248052be97f06885c32451fae57d3a8",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/fabs.rs": {
+                    "sha256": "17bcbb25ac98e6b2ebc10c5eb39bda7590825b66d484c36f2ef74dce2a8a69dd",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/fdim.rs": {
+                    "sha256": "2531e8f3537ecd75c773fa6b036a2f1988c62946acfa597678e65c4679998300",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/floor.rs": {
+                    "sha256": "a9824d7c14b0850f088192305364a36f7ae59e06075ae4232e5fbb871bcff3bc",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/fma.rs": {
+                    "sha256": "16e72470f5c4407c44183cf06f5868f216c92e0532f3fb387b57dbccf815e2a7",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/fmin_fmax.rs": {
+                    "sha256": "ff112ea9cbb537a47721c51f318a874acbfe1e62e3037f709f209d69b5e8e624",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/fminimum_fmaximum.rs": {
+                    "sha256": "cb7fa3b3826b95e257e6fd570dd240ee3270dc92e1d0aa04dcb5b44f21e4a23e",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/fminimum_fmaximum_num.rs": {
+                    "sha256": "6a25d758b76c5e1b5946945f9b175dbf687d1065186f5deb72d5a9395b0ba65c",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/fmod.rs": {
+                    "sha256": "8f4ca9162b8520e9b4b3e7fca6284b4c43573136b36e2edeb06faa45d606bf81",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/frexp.rs": {
+                    "sha256": "8cb5eab9fc57ce798b5c4cea5532fccd31b7e875cf188c97623eb143aecf0116",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/frexpf.rs": {
+                    "sha256": "1a6160faf0b8537c5fe3f7f63d15c29c6b4818803ef9a656a66e955e6188d262",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/generic/ceil.rs": {
+                    "sha256": "66b3def2b00ed9dd6a4f59c73765a050853dfe06c828fdf731987ac99e7c2a88",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/generic/copysign.rs": {
+                    "sha256": "c3fac45e8d84876204e5b11363ec77d6fc30010e0c32ab7558f2da538747e9d3",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/generic/fabs.rs": {
+                    "sha256": "1381a8807d2c27b76996248bfcce6a2dc8982bdceee26febb15218e571b87908",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/generic/fdim.rs": {
+                    "sha256": "5fbb1f6a4022aeb8989967e7957b82ef589875ec09860027c241c4083e2b3525",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/generic/floor.rs": {
+                    "sha256": "7d4f15369abefa27645d6deda51d30febbe60ee9dca76e72a9364d574d0711c0",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/generic/fma.rs": {
+                    "sha256": "ba44930a56d7c1953ab0c96c7c767911c9dc6967083700c8ef02f43672c8482f",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/generic/fma_wide.rs": {
+                    "sha256": "2cf995ff5646c019b46661061c13b42ed3409ff3ce406782c94e2183245bd7d3",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/generic/fmax.rs": {
+                    "sha256": "68d923950c3f1eab68baeab24679ab50918b663904839bc349ef666d9467518f",
+                    "spdx": "MIT OR Apache-2.0",
+                    "notices": "none"
+                },
+                "src/math/generic/fmaximum.rs": {
+                    "sha256": "c4b8b7080821a2dc65d0a50baf717ccd9ee20b813ce6d6d3f9f01b5700b674fa",
+                    "spdx": "MIT OR Apache-2.0",
+                    "notices": "none"
+                },
+                "src/math/generic/fmaximum_num.rs": {
+                    "sha256": "2f2d41e1f0160eb73469fa63db27d881b5b8eabc6d62fae7ca1b4b03eb35c5d5",
+                    "spdx": "MIT OR Apache-2.0",
+                    "notices": "none"
+                },
+                "src/math/generic/fmin.rs": {
+                    "sha256": "9bbdece9606e5eac57f3a91a5db7aab814c8e2b28b6df1813723c6b5715efc55",
+                    "spdx": "MIT OR Apache-2.0",
+                    "notices": "none"
+                },
+                "src/math/generic/fminimum.rs": {
+                    "sha256": "a6a33085356610eced23957ca86456b7dbe95e0f9d916298d59ce8bd90076b02",
+                    "spdx": "MIT OR Apache-2.0",
+                    "notices": "none"
+                },
+                "src/math/generic/fminimum_num.rs": {
+                    "sha256": "f5db65654e690adea16da83839d62a707cc814c998fd4a77e63caaaea1472256",
+                    "spdx": "MIT OR Apache-2.0",
+                    "notices": "none"
+                },
+                "src/math/generic/fmod.rs": {
+                    "sha256": "11aae62d08d656d815184eafd78a3b2d5764b6ce308b89e3819cd049bc491fe7",
+                    "spdx": "MIT OR Apache-2.0",
+                    "notices": "none"
+                },
+                "src/math/generic/mod.rs": {
+                    "sha256": "4220c6f8114bfc0a34df44f597d9f7f5c3cc5b64644aebb89689a25c496551e1",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/generic/rint.rs": {
+                    "sha256": "deec183fd0da6c0a47ab272a256990cea4f9231db7faff314697886457d6841a",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/generic/round.rs": {
+                    "sha256": "eee638a88d4ff90bbcb779f37761a4335a3ef5878ae67391bb653990c9792c5f",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/generic/scalbn.rs": {
+                    "sha256": "986e37f19c6cdf76867a365e1bc936050c238accda3fb327abccc488551ebf28",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/generic/sqrt.rs": {
+                    "sha256": "c58e48ec07404d618109ad45332efe46c5246f42a2ddefdf5b25ba19e4ca9a0f",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/generic/trunc.rs": {
+                    "sha256": "46dd2cc35f6da25099ea2202264d8da3330b5ff1a962a8afb671b54b6ef6002d",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/hypot.rs": {
+                    "sha256": "411edd6d95d4d5efc4b0ebfcd97820e337f4c8108dfea53957258cd411c7cd58",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/hypotf.rs": {
+                    "sha256": "285a8b7e7d2869d5068857637b934dd237684b6c493a0535064d6537559a87a1",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/ilogb.rs": {
+                    "sha256": "1cd9a43b70af7b6a55bccd5e3fc5021569fbc22fe5b8a4ae7fbd5ea62bffab89",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/ilogbf.rs": {
+                    "sha256": "1d52c89413383899abb9500d22d6437b15b4764d7ea89ab66fa51063552f1ed7",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/j0.rs": {
+                    "sha256": "1cb991f0151a626744ad1832d4aedfaca681bcfcecc797de5ac5e9baf2342006",
+                    "spdx": "MIT AND SunPro",
+                    "notices": ["sun-1993-sunsoft"]
+                },
+                "src/math/j0f.rs": {
+                    "sha256": "de97374b6a0019fd8b3d1f553be1708018546491d3b4a5fc650ee2dcdfc9620e",
+                    "spdx": "MIT AND SunPro",
+                    "notices": ["sun-1993-sunpro"]
+                },
+                "src/math/j1.rs": {
+                    "sha256": "e0a10746fd11a458d55ee61e758d9f016ff0f2203a07eb9907b5aca709a40469",
+                    "spdx": "MIT AND SunPro",
+                    "notices": ["sun-1993-sunsoft"]
+                },
+                "src/math/j1f.rs": {
+                    "sha256": "27b586c94d510aa653923b6b83cfec174e1f5da326d9120b0a0135b1190e32dc",
+                    "spdx": "MIT AND SunPro",
+                    "notices": ["sun-1993-sunpro"]
+                },
+                "src/math/jn.rs": {
+                    "sha256": "ba36d25d4bbada83aadb3b2986879b7d88b91adb7b502061d21bf96ff3942194",
+                    "spdx": "MIT AND SunPro",
+                    "notices": ["sun-1993-sunsoft"]
+                },
+                "src/math/jnf.rs": {
+                    "sha256": "b3861e19644ae669fe17db81d91aeaee9c9f9051b59957ab674017684c98fe32",
+                    "spdx": "MIT AND SunPro",
+                    "notices": ["sun-1993-sunpro"]
+                },
+                "src/math/k_cos.rs": {
+                    "sha256": "d4867527877c846aa8e2a0b43cf06f03e2d94c321a548acaf8d5171c09ff4057",
+                    "spdx": "MIT AND SunPro",
+                    "notices": ["sun-1993-sunsoft"]
+                },
+                "src/math/k_cosf.rs": {
+                    "sha256": "8f76089d014e217b96c9eca520271e64d467dc0d6542bf313dd70eb96c040f7f",
+                    "spdx": "MIT AND SunPro",
+                    "notices": ["sun-1993-sunpro"]
+                },
+                "src/math/k_expo2.rs": {
+                    "sha256": "0e08b00b774731da6f16fd3ac8282a727a493e47b7a7292172b6136c04bd5dd4",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/k_expo2f.rs": {
+                    "sha256": "bdbde40f3a4bd0bee11f7d8bcbba2f5df2dbf6378f0eec7a54de4e03c3d00828",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/k_sin.rs": {
+                    "sha256": "dfe6524cb2d530ec51eb1a2ab233aeb65b3f12177c1fb2f50f044ea41170f5d8",
+                    "spdx": "MIT AND SunPro",
+                    "notices": ["sun-1993-sunsoft"]
+                },
+                "src/math/k_sinf.rs": {
+                    "sha256": "cf0e8bbe8d73a6704b7f1f710f5b9d31f190f1c633e894d4f69c4e3bc359eba3",
+                    "spdx": "MIT AND SunPro",
+                    "notices": ["sun-1993-sunpro"]
+                },
+                "src/math/k_tan.rs": {
+                    "sha256": "dc3f8ece9187bbd65792a7d1068e676092e9c2a0886f28c80579f9bd94d744b7",
+                    "spdx": "MIT AND SunPro",
+                    "notices": ["sun-2004-k-tan"]
+                },
+                "src/math/k_tanf.rs": {
+                    "sha256": "3381d2d4865bfc98e87aadb96bd8986f7691a389569a58fb1cb8db74fb5d9c20",
+                    "spdx": "MIT AND SunPro",
+                    "notices": ["sun-2004-k-tan"]
+                },
+                "src/math/ldexp.rs": {
+                    "sha256": "8d1a7e01d36fd1ce08810d90d011c357cf2a71eeba8a57b1ac762322828323a3",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/lgamma.rs": {
+                    "sha256": "669b3da03c58ffbe702f18c0fd99dc9e7226049ec84b92c8f1cb92a28c3991b7",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/lgamma_r.rs": {
+                    "sha256": "5d56169c077b5b9f88902e2d243a7a4b4d06b89295aa84283d6fa15d9c244032",
+                    "spdx": "MIT AND SunPro",
+                    "notices": ["sun-1993-sunsoft"]
+                },
+                "src/math/lgammaf.rs": {
+                    "sha256": "9f0dcde424de7f678208b0c8a1f63b6574d2abbf9e335c926cd6b027ec9ac3db",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/lgammaf_r.rs": {
+                    "sha256": "0bc2b5e0eec7666973adaca536f4d5fe978c8793bb340484fff9e5e7abb425f0",
+                    "spdx": "MIT AND SunPro",
+                    "notices": ["sun-1993-sunpro"]
+                },
+                "src/math/log.rs": {
+                    "sha256": "df5f4d1325e89621bfcd9cf7788d0d7e20a6ef7f429110fe35b370b3c9362615",
+                    "spdx": "MIT AND SunPro",
+                    "notices": ["sun-1993-sunsoft"]
+                },
+                "src/math/log10.rs": {
+                    "sha256": "4a96dd2b6a2a505497f2bb7ea956a50491d068dab1b6055a573aec1724a52e40",
+                    "spdx": "MIT AND SunPro",
+                    "notices": ["sun-1993-sunsoft"]
+                },
+                "src/math/log10f.rs": {
+                    "sha256": "784a576dd4a4071f4f67c670eb9b221cb03014818c4b2d71afbcbd2211431caf",
+                    "spdx": "MIT AND SunPro",
+                    "notices": ["sun-1993-sunpro"]
+                },
+                "src/math/log1p.rs": {
+                    "sha256": "bb8ce741e54d8f001d9c12450a14a663bd413014da2ade9ba1f5fbc9ff0c9a88",
+                    "spdx": "MIT AND SunPro",
+                    "notices": ["sun-1993-sunpro"]
+                },
+                "src/math/log1pf.rs": {
+                    "sha256": "8736222a9b9004b061f1339bb819c63c6b54414d4a01ef79d5f5a5f0a70677b5",
+                    "spdx": "MIT AND SunPro",
+                    "notices": ["sun-1993-sunpro"]
+                },
+                "src/math/log2.rs": {
+                    "sha256": "1ec0cdd94bf4435ff0402d209089b1bdbcb1ba9a4cd5f77807f9c84cf534f980",
+                    "spdx": "MIT AND SunPro",
+                    "notices": ["sun-1993-sunsoft"]
+                },
+                "src/math/log2f.rs": {
+                    "sha256": "7b3b17ba08df6b5a57dacf6f945bfe1a3c088bee0eb11e201ac5affc7f65925a",
+                    "spdx": "MIT AND SunPro",
+                    "notices": ["sun-1993-sunpro"]
+                },
+                "src/math/logf.rs": {
+                    "sha256": "c7dfa5e89fcca0411624fdc594f64c62d5dfa3b91f061fcb7ac3aea18414f238",
+                    "spdx": "MIT AND SunPro",
+                    "notices": ["sun-1993-sunpro"]
+                },
+                "src/math/mod.rs": {
+                    "sha256": "c4ae2e62996ac9d7d6fdc0f7cb57ac0a815e639374b24068516ae3f092b0c59e",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/modf.rs": {
+                    "sha256": "4bbf583606b7a2da0ddab13092c23e561daae87c4940cb059beae4e9a365edbd",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/modff.rs": {
+                    "sha256": "b5dc061b852f8dc84a45ec4269f596a07606a3eaba86ad254897199c7aebc860",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/nextafter.rs": {
+                    "sha256": "7fed9cbc58b41ef391a016ee361d3c3f315cc7e12c2d35d46bbeed832f2519e4",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/nextafterf.rs": {
+                    "sha256": "d3b2b7bd9bc2f762408d1231ae3e7a2a059668918cd4bcc519b04b5d36c81e6a",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/pow.rs": {
+                    "sha256": "c5566d0f48682d107e8803b0ed204ff3521503348f18a4f26cbe3f47fef15192",
+                    "spdx": "MIT AND SunPro",
+                    "notices": ["sun-2004-e-exp"]
+                },
+                "src/math/powf.rs": {
+                    "sha256": "819971cb8e927d80113aded3cfe90dcd501c031e0eb1c562b58842fddd1751be",
+                    "spdx": "MIT AND SunPro",
+                    "notices": ["sun-1993-sunpro"]
+                },
+                "src/math/rem_pio2.rs": {
+                    "sha256": "5a040ab09dc356bca6d57712327151ed43003e2bac156553e3eb87d1cdefd2d1",
+                    "spdx": "MIT AND SunPro",
+                    "notices": ["sun-1993-sunpro-evans"]
+                },
+                "src/math/rem_pio2_large.rs": {
+                    "sha256": "986b5b9ad2c8fba828aee47bf198eab97fab243359ab03eb09783d98ca5847b5",
+                    "spdx": "MIT AND SunPro",
+                    "notices": ["sun-1993-sunsoft"]
+                },
+                "src/math/rem_pio2f.rs": {
+                    "sha256": "fb34bab63f8d143dfefa4ef2e31e8166bf21f3c67f1519bfc3ca4fb8eb28cafe",
+                    "spdx": "MIT AND SunPro",
+                    "notices": ["sun-1993-sunpro"]
+                },
+                "src/math/remainder.rs": {
+                    "sha256": "23584372f9438cf02d163d48ce24d64b2d2151f2a2c5e5ef949cd8ad4b8832c2",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/remainderf.rs": {
+                    "sha256": "0e3cc8ae3f8143eaab628e1c647267dc8d20c1e70d2a1534a3f109e974cae4e8",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/remquo.rs": {
+                    "sha256": "e1739d4247337aab9924e5e5c3488ffff11f39a22699531b20237f22f08c8cfb",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/remquof.rs": {
+                    "sha256": "e957bd96aa7c4e8a26b6959743fb22d24f2822715d7bbaf974b67b7a8ae3a197",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/rint.rs": {
+                    "sha256": "78e325106c309d416ae2ef0705f778fea3efefead7b0b51a731ed9207b0d35a1",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/round.rs": {
+                    "sha256": "dfb932a15ec18de57126740cb3c4f04cd7244078b80491e992385898e8a2c75b",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/roundeven.rs": {
+                    "sha256": "918301bc7297371c1d01b5d4e05146cf997ad902fd50f39cae89ac5142d6e9af",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/scalbn.rs": {
+                    "sha256": "9b0297d108a8dcc38abf8c10d391d990bca7a503e3cfcb7afd66378541125c05",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/sin.rs": {
+                    "sha256": "b48cebd120fc2ac93a6563059cabda28a72c8680304eb8335b92b412235cc232",
+                    "spdx": "MIT AND SunPro",
+                    "notices": ["sun-1993-sunpro"]
+                },
+                "src/math/sincos.rs": {
+                    "sha256": "a9c414e828c2e78b6bce4d5e4237b1baa93e81d78421aed5cedeab43df64067f",
+                    "spdx": "MIT AND SunPro",
+                    "notices": ["sun-1993-sunpro"]
+                },
+                "src/math/sincosf.rs": {
+                    "sha256": "c39b6e3b52be83ccf4015ff105dab55e693577ebfc43745881750e73eebc6fa6",
+                    "spdx": "MIT AND SunPro",
+                    "notices": ["sun-1993-sunpro"]
+                },
+                "src/math/sinf.rs": {
+                    "sha256": "b17db34d5da39a0f336d831abcb700fab69402c915321823870f1845e66c03d2",
+                    "spdx": "MIT AND SunPro",
+                    "notices": ["sun-1993-sunpro"]
+                },
+                "src/math/sinh.rs": {
+                    "sha256": "95cb1019a76c82312a5a65b3dd5f8a6a8b9b77aed1934c7254eafb94604b94a0",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/sinhf.rs": {
+                    "sha256": "bc447f1b913c90de2b7d3ca58c0734992e8d932a4a0f1525288bbe24888fabdd",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/sqrt.rs": {
+                    "sha256": "a9a82063eba9cd3467a9b37a1caf13b14106570f03a28e12419a4957f9b705eb",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/support/big.rs": {
+                    "sha256": "b10d80297257afc1fe2554d52197d017e4f9c32cad32c40323ed6d1a1c649530",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/support/big/tests.rs": {
+                    "sha256": "5875b857ddcc2e32be02c0326789cc8221e4127a77b96c2d42342f8650b4d509",
+                    "spdx": "MIT",
+                    "notices": "none",
+                    "compiled": false
+                },
+                "src/math/support/env.rs": {
+                    "sha256": "e8bd76e77f562926bf4570352bb7ab91038be7703984619a2472683feafb268e",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/support/feature_detect.rs": {
+                    "sha256": "a1d08bbc2db9fcfe7e9ad94f11ccebf79841826f9315b0ecb43d851c658cbf98",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/support/float_traits.rs": {
+                    "sha256": "510b4eb2f3c226eb78e332fe25060fc1d535da4c9f58ca0e047eff51c41da29b",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/support/hex_float.rs": {
+                    "sha256": "d9c9503a61d72123ea41c418672fa906103d24d93f278f6076fb99ea000a22b1",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/support/int_traits.rs": {
+                    "sha256": "a48183da0f12c68a44ad664fb52fb0ddaa0e1b2437cb171d05eafd9e700355eb",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/support/int_traits/narrowing_div.rs": {
+                    "sha256": "5f5378e33f1da56090d0dce2514926ab465dce65b89ad4ee2f7da07a92f8d5de",
+                    "spdx": "MIT OR Apache-2.0",
+                    "notices": "none"
+                },
+                "src/math/support/macros.rs": {
+                    "sha256": "cf162c2cb6c2db5b0959e800116290f5c8b60c6bbccfc64651444713fa2d16c1",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/support/mod.rs": {
+                    "sha256": "cb55f78a408dc5b736435354a8de620e0a2d02820e931b9845a28fce043a5f9e",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/support/modular.rs": {
+                    "sha256": "cf6a562d6bdf16336f31d41c59e828ad47f85388849d20d6d3b59fc1c3e388a2",
+                    "spdx": "MIT OR Apache-2.0",
+                    "notices": "none"
+                },
+                "src/math/tan.rs": {
+                    "sha256": "2ea87ca18526753db6d149635ed6c895c8fbafd1e0fa7a9c04f7dc44b4eae986",
+                    "spdx": "MIT AND SunPro",
+                    "notices": ["sun-1993-sunpro"]
+                },
+                "src/math/tanf.rs": {
+                    "sha256": "f7140c4193a57709acde5d290c8f83435562da42924c54cab0aa3a4f26095190",
+                    "spdx": "MIT AND SunPro",
+                    "notices": ["sun-1993-sunpro"]
+                },
+                "src/math/tanh.rs": {
+                    "sha256": "c81ff9f4aa902d8fc63922f17d7d9e395983a6582c4587cbbeb194b613dd90c6",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/tanhf.rs": {
+                    "sha256": "41f6703a0ad8f032b0468fbd70c9ebc470fc6a6b3fd190522cca4cb34eeb4d9a",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/tgamma.rs": {
+                    "sha256": "c6c1ab4951d58dc4999f4302274ef155e34b419b09b9d406fda0c299fd0f07fb",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/tgammaf.rs": {
+                    "sha256": "9bca4ea70be9fa1d8088e7dee325c15ca611c48f33fe0942b01b64a26aee5763",
+                    "spdx": "MIT",
+                    "notices": "none"
+                },
+                "src/math/trunc.rs": {
+                    "sha256": "d86a5bc12daa2dee89ee9c8b7457016b34b30ab300fd97187045095a858b5226",
+                    "spdx": "MIT",
+                    "notices": "none"
+                }
+            }
+        },
+        "regex-syntax@0.8.12": {
+            "comment": "As regex-syntax@0.8.11: the Unicode tables are read as (MIT OR Apache-2.0) AND Unicode-DFS-2016; no file carries a notice of its own. compiled: false marks the files dep-info does not list.",
+            "expression": "(MIT OR Apache-2.0) AND Unicode-DFS-2016",
+            "roots": ["src/"],
+            "notices": {},
+            "files": {
+                "src/ast/mod.rs": {
+                    "sha256": "e3390ade7e503213659cf5ae238a5d496d6e170290328852bc49f60fa2e3fc8f",
+                    "spdx": "MIT OR Apache-2.0",
+                    "notices": "none"
+                },
+                "src/ast/parse.rs": {
+                    "sha256": "91e9fbcdd3e3049884e1eb3fe60fe81a6514e11d55cfedff3bdffcab6ac07171",
+                    "spdx": "MIT OR Apache-2.0",
+                    "notices": "none"
+                },
+                "src/ast/print.rs": {
+                    "sha256": "6a681ce021a384c47dda04c71e2868b5dd61c633bb5b1a67628b9a8df16f0413",
+                    "spdx": "MIT OR Apache-2.0",
+                    "notices": "none"
+                },
+                "src/ast/visitor.rs": {
+                    "sha256": "2af2efd77727803b8d15a6244af92267e96edbfc1a211bcbea2b32e1b5483918",
+                    "spdx": "MIT OR Apache-2.0",
+                    "notices": "none"
+                },
+                "src/debug.rs": {
+                    "sha256": "91b2492394de05bb11ee75329115b33fb378c19e076370d1a1ae665ce1682777",
+                    "spdx": "MIT OR Apache-2.0",
+                    "notices": "none"
+                },
+                "src/either.rs": {
+                    "sha256": "1758e3edd056884eccadd995708d1e374ba9aa65846bd0e13b1aae852607c560",
+                    "spdx": "MIT OR Apache-2.0",
+                    "notices": "none"
+                },
+                "src/error.rs": {
+                    "sha256": "e308b3ccad0bea927f4e3957170302e9cfa743bfdf9376f3a5f4137b44ca6cfc",
+                    "spdx": "MIT OR Apache-2.0",
+                    "notices": "none"
+                },
+                "src/hir/interval.rs": {
+                    "sha256": "63cd8403a96ea2be1260b77a869a05c136ed14e9fd631c53e51d89663b360897",
+                    "spdx": "MIT OR Apache-2.0",
+                    "notices": "none"
+                },
+                "src/hir/literal.rs": {
+                    "sha256": "0b546415351b4ed7b84025c6996eba339e4aef26e14789b74351ca5a4033c418",
+                    "spdx": "MIT OR Apache-2.0",
+                    "notices": "none"
+                },
+                "src/hir/mod.rs": {
+                    "sha256": "988182d8c577481d4a5a76139a86be84001db6c596ca1b55197097aaa19c6d11",
+                    "spdx": "MIT OR Apache-2.0",
+                    "notices": "none"
+                },
+                "src/hir/print.rs": {
+                    "sha256": "e1e1dfa71983c8fea64f500a0b9dfcbd258b4060e12b95d432468015a247a5cb",
+                    "spdx": "MIT OR Apache-2.0",
+                    "notices": "none"
+                },
+                "src/hir/translate.rs": {
+                    "sha256": "d0abd23332bef4f1f24a84b9dfebf5397a2bd07ef0cd42f22b4f98b1d7b99e4a",
+                    "spdx": "MIT OR Apache-2.0",
+                    "notices": "none"
+                },
+                "src/hir/visitor.rs": {
+                    "sha256": "71ca9c93aa48a5ed445399659fa6455093a1bbd9ef44b66bc7095c1b08b2ec1f",
+                    "spdx": "MIT OR Apache-2.0",
+                    "notices": "none"
+                },
+                "src/lib.rs": {
+                    "sha256": "c51d1e55a8b6c4608e21a278ed0ef9480f73ab5b814b6ca6127f4a049c4d5007",
+                    "spdx": "MIT OR Apache-2.0",
+                    "notices": "none"
+                },
+                "src/parser.rs": {
+                    "sha256": "6b2f4f27e3331a01a25b87c89368dd2e54396bd425dac57941f9c1ebfd238ac8",
+                    "spdx": "MIT OR Apache-2.0",
+                    "notices": "none"
+                },
+                "src/rank.rs": {
+                    "sha256": "ff3d58b0cc5ffa69e2e8c56fc7d9ef41dd399d59a639a253a51551b858cb5bbd",
+                    "spdx": "MIT OR Apache-2.0",
+                    "notices": "none"
+                },
+                "src/unicode.rs": {
+                    "sha256": "b2084dcbd4331501b9a895fd7e7575d93ff96eb661c6e6adbc8c66bb72685cde",
+                    "spdx": "MIT OR Apache-2.0",
+                    "notices": "none"
+                },
+                "src/unicode_tables/LICENSE-UNICODE": {
+                    "sha256": "74db5baf44a41b1000312c673544b3374e4198af5605c7f9080a402cec42cfa3",
+                    "spdx": "Unicode-DFS-2016",
+                    "notices": "none",
+                    "compiled": false
+                },
+                "src/unicode_tables/age.rs": {
+                    "sha256": "71b7cf52acdb4aa98b44145303b8efbfa94913235493521941ef1e0092a0ffe2",
+                    "spdx": "(MIT OR Apache-2.0) AND Unicode-DFS-2016",
+                    "notices": "none"
+                },
+                "src/unicode_tables/case_folding_simple.rs": {
+                    "sha256": "7622c7f7f03ac0dc2f2bcd51c81a217d64de0cc912f62f1add5f676603a02456",
+                    "spdx": "(MIT OR Apache-2.0) AND Unicode-DFS-2016",
+                    "notices": "none"
+                },
+                "src/unicode_tables/general_category.rs": {
+                    "sha256": "9488e3721f7c2ae20e1b77fcff9a59b4ed8f22954b8645ea6d8592eac1856423",
+                    "spdx": "(MIT OR Apache-2.0) AND Unicode-DFS-2016",
+                    "notices": "none"
+                },
+                "src/unicode_tables/grapheme_cluster_break.rs": {
+                    "sha256": "0dd9d66bad598f4ec3451b6699f05c17c52079e37d463baf6385bbe51aa218f1",
+                    "spdx": "(MIT OR Apache-2.0) AND Unicode-DFS-2016",
+                    "notices": "none"
+                },
+                "src/unicode_tables/mod.rs": {
+                    "sha256": "26c837099cd934c8062e24bc9a0aaecf15fe1de03f9c6da3f3e1e5ac3ca24bee",
+                    "spdx": "MIT OR Apache-2.0",
+                    "notices": "none"
+                },
+                "src/unicode_tables/perl_decimal.rs": {
+                    "sha256": "6a59143db81a0bcaf0e8d0af265e711d1a6472e1f091ee9ee4377da5d5d0cd1f",
+                    "spdx": "(MIT OR Apache-2.0) AND Unicode-DFS-2016",
+                    "notices": "none",
+                    "compiled": false
+                },
+                "src/unicode_tables/perl_space.rs": {
+                    "sha256": "ec9bb22ed7e99feef292249c7e6f4673ee0af9635d4d158f93923494c14cd5ed",
+                    "spdx": "(MIT OR Apache-2.0) AND Unicode-DFS-2016",
+                    "notices": "none",
+                    "compiled": false
+                },
+                "src/unicode_tables/perl_word.rs": {
+                    "sha256": "30f073baae28ea34c373c7778c00f20c1621c3e644404eff031f7d1cc8e9c9e2",
+                    "spdx": "(MIT OR Apache-2.0) AND Unicode-DFS-2016",
+                    "notices": "none"
+                },
+                "src/unicode_tables/property_bool.rs": {
+                    "sha256": "66cf5bd2a1438bf9694152f077a285cf014fbd50b9dd63a97233b2ea61d64962",
+                    "spdx": "(MIT OR Apache-2.0) AND Unicode-DFS-2016",
+                    "notices": "none"
+                },
+                "src/unicode_tables/property_names.rs": {
+                    "sha256": "8c93985d1bcb01735667a3c4cb92f7e260d267326bde9d7f048bc77cd7e07855",
+                    "spdx": "(MIT OR Apache-2.0) AND Unicode-DFS-2016",
+                    "notices": "none"
+                },
+                "src/unicode_tables/property_values.rs": {
+                    "sha256": "ef9131ce0a575c7327ec6d466aafd8b7c25600d80c232b5a4110bbf0a5a59136",
+                    "spdx": "(MIT OR Apache-2.0) AND Unicode-DFS-2016",
+                    "notices": "none"
+                },
+                "src/unicode_tables/script.rs": {
+                    "sha256": "41bd424f1e3a03290cf4995ced678dcf24c94b38c905c62f6819bf67e098a2ec",
+                    "spdx": "(MIT OR Apache-2.0) AND Unicode-DFS-2016",
+                    "notices": "none"
+                },
+                "src/unicode_tables/script_extension.rs": {
+                    "sha256": "a314099ddbf50a07fe350bb0835bf2fe494ed5ad278b30e171e21506eb557906",
+                    "spdx": "(MIT OR Apache-2.0) AND Unicode-DFS-2016",
+                    "notices": "none"
+                },
+                "src/unicode_tables/sentence_break.rs": {
+                    "sha256": "be84fbe8c5c67e761b16fe6c27f16664dbb145357835cd6b92bc2a4a4c52ee79",
+                    "spdx": "(MIT OR Apache-2.0) AND Unicode-DFS-2016",
+                    "notices": "none"
+                },
+                "src/unicode_tables/word_break.rs": {
+                    "sha256": "c551681ad49ec28c7ae32bab1371945821c736ca8f0de410cb89f28066ec2ecf",
+                    "spdx": "(MIT OR Apache-2.0) AND Unicode-DFS-2016",
+                    "notices": "none"
+                },
+                "src/utf8.rs": {
+                    "sha256": "193f280f3b48116ed6ca8b5fe80b9d6401b6e733dfa138caf64ec1b017b6f175",
+                    "spdx": "MIT OR Apache-2.0",
+                    "notices": "none"
+                }
+            }
+        },
+        "purrdf-shapes@3.0.1": {
+            "comment": "Every Rust source carries Blackcat Informatics' SPDX copyright line; the W3C SHACL 1.2 vocabularies in spec/ (include_str!) are W3C-20150513 and carry no notice (W3C's short notice ships from scripts/lib/path-notices/). compiled: false marks the files dep-info does not list (tests, spec/README.md).",
+            "expression": "(MIT OR Apache-2.0 OR MulanPSL-2.0) AND W3C-20150513",
+            "roots": ["src/", "spec/"],
+            "notices": {
+                "blackcat-2026": "SPDX-FileCopyrightText: 2026 Blackcat Informatics® Inc. <paudley@blackcatinformatics.ca>",
+                "blackcat-2026-without-mark": "SPDX-FileCopyrightText: 2026 Blackcat Informatics Inc. <paudley@blackcatinformatics.ca>"
+            },
+            "files": {
+                "spec/README.md": {
+                    "sha256": "503c76f88bd6941f2ca5a3347e2c4f813d920f6fba64800cea7df2f4916d42e7",
+                    "spdx": "CC-BY-4.0",
+                    "notices": ["blackcat-2026"],
+                    "compiled": false
+                },
+                "spec/shacl-shacl.ttl": {
+                    "sha256": "56ea3ce8726a9b7b6f3969c2922153e506e66426dc4d690cc2e24be071faa3a8",
+                    "spdx": "W3C-20150513",
+                    "notices": "none"
+                },
+                "spec/shacl.ttl": {
+                    "sha256": "b0342dd9eb5a1690a9c837a3d0f5e47b14085057f0d394491f2eec6e8bb32fdb",
+                    "spdx": "W3C-20150513",
+                    "notices": "none"
+                },
+                "spec/shnex-sparql.ttl": {
+                    "sha256": "333417a86fe503ad066ebbb25f94c9e4bd23a6131d5b2e0a46aacfc620995d08",
+                    "spdx": "W3C-20150513",
+                    "notices": "none"
+                },
+                "spec/shnex.ttl": {
+                    "sha256": "c4e5d7706e00685d6e9139855627d800215d3bb9aa657f23b529da12ada5bee3",
+                    "spdx": "W3C-20150513",
+                    "notices": "none"
+                },
+                "src/class_membership.rs": {
+                    "sha256": "d1ac6f6bd5d135d5ba985646ba98af65afcaaa3c9f8008054412c883ca86864c",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/components.rs": {
+                    "sha256": "83ae94928143d6ffcf164038c9f23ba95b77bfb22fbd964a589918d327582bab",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/components/parameters.rs": {
+                    "sha256": "cd7c071c49d6dea74f3f4cd585a0d2a1cb8b86922dbb13ffd816d94c92fd8ba7",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/constraints.rs": {
+                    "sha256": "50488473ad9996a8827d57e9b92fdd2354b0894dc7283f2a633014f577745cf8",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/data.rs": {
+                    "sha256": "2a72c7027e0fa058c4e4f30f124a3f649a124838a41cd66dd8d13d1d26b21f04",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/data_view.rs": {
+                    "sha256": "1c22688b637612173460fef816baa52bcd212c9fa4d1c4d4e9d6997c44e52262",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026-without-mark"]
+                },
+                "src/engine.rs": {
+                    "sha256": "72af1ea28fa5ff4d8c6a074ae7ce179ffd5f81bb1372c0f4286c8b283fdabc6d",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/error.rs": {
+                    "sha256": "a048c1bbb3a230ede80cbef9f6295aa6cd14fcbef7201165a233f955e5747c82",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/expression.rs": {
+                    "sha256": "a26f5d276981920960d35d48b4b82b946103c18e53b3d0682da31e76a172efe5",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/extension_usage.rs": {
+                    "sha256": "73a2cf8fd04af13a0b019156eb63f991d3afac206d4c9636db454c9f61f76374",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/footprint.rs": {
+                    "sha256": "1ea42774104ed5760bce80761614a47e088c91e782d7052ce4503fed9facd25a",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/free_expression.rs": {
+                    "sha256": "960cd80ae6a385d11ab230c682d91394f133d80ded96f2fa34b1ce08a2fa7d08",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/function_resolution.rs": {
+                    "sha256": "50679f085685920fda6079bdd3c7273271c3eddf95ac401dba9fa2aca9e2569c",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/graphql.rs": {
+                    "sha256": "9a530b783e54970f91031db8fa8ea1938cb4664c05f86d03980f1e0ca13c6453",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/imports.rs": {
+                    "sha256": "8c9affe9f3d20168122bc032329e37512ff7a5ddfc987545205c7ec8d9904ef6",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/instance.rs": {
+                    "sha256": "ca74b1b973c4546d47ca41515bf7eac7aab078226c41dcc46c7d343cf3f56123",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/json_model.rs": {
+                    "sha256": "abc75a7e298135744f0ccfa7865bb3a053313275757789899ebe78460836df24",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/json_schema.rs": {
+                    "sha256": "78b64a906b568e51c4fd91b6509cd0293bb01ee48d32fc3aa9ae40a3bc9848f1",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/json_schema/numeric_order.rs": {
+                    "sha256": "48a6f4e5715515fc963f2136f30706aaf3bf074af7a0a986b75313d2149eafb7",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/json_schema/temporal_order.rs": {
+                    "sha256": "8dac76fd6f1673e85ec773d4a6104309549b7b54292c4b6f28e70c66a4afc5d2",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/lib.rs": {
+                    "sha256": "c4b33d7821a46d38997bc4659377a8d2de6444d3fb859460be993e586fb634db",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/limits.rs": {
+                    "sha256": "35169c795435b596b56adde73b949c707248518e029dad4dbb3af71da659dd59",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/linkml.rs": {
+                    "sha256": "65573ff4148c2c6cab24fa7ad6a7d517c2d7550c0c1988116de423fdbbd3d29f",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/linkml/importer.rs": {
+                    "sha256": "97a8c1ac270c20578ab854b32ad6a4b28a395cf9fd064517fa60b0dd0baff599",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/linkml/projection.rs": {
+                    "sha256": "1160143d05d34a6d8a35ea17419660c6c82c1c7e3a94cceb4da27d978f6dae94",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/lint.rs": {
+                    "sha256": "867fb2c1be6c322d467d39ba1b7e07aeda38d0f6017007d6802e8dd5efebbe8f",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/model.rs": {
+                    "sha256": "440d8a430e4cedb4af2cb785d6a419d7c272ee90fd0df0fd18e445bd00e1e1bf",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/parallel.rs": {
+                    "sha256": "8702e51327d6745e6fe34cf0b79aa37fe9d1f42a763f802b1f06ed754bee5d01",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/path.rs": {
+                    "sha256": "f1e00b6b35287177c00758902a14dc65d222c7cca1a3334c9fa079c9d99e3243",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/plan.rs": {
+                    "sha256": "e8b1e6f028a008e4f2a3e6a7e609a65877ebc5efca36e6e294096d3b2c76bc7e",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/prebinding.rs": {
+                    "sha256": "beb9dbd6287106debccee6ae63ea0e49f123e43862f9730466949ec5c3344db9",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/product/ast.rs": {
+                    "sha256": "0d97a505e0326eff21a3041741d5c8e15401293831f87884f6edc1d778a55bcd",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/product/ast/tests.rs": {
+                    "sha256": "5069c84d7981bec341196082e7db82e29b57d4e56afa1fb0d448ca850e0540ff",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"],
+                    "compiled": false
+                },
+                "src/product/certified.rs": {
+                    "sha256": "a97530097b00707b5ad7b085346d3befbf8cd7c4156512fb046afe56f611066e",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/product/dataset.rs": {
+                    "sha256": "f79c4352d08b47ba0160942208457f81e5f6b0e3821783fbac9a9624d6c20611",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/product/error.rs": {
+                    "sha256": "c731569277dc272c88f1128fbe3565d4e7f553385c1a3a9a9878acc3a6f181c9",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/product/identity.rs": {
+                    "sha256": "096a829c5cd19a803e97c95c03f799d7b988bc93e011baf47cd9079069cd12a7",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/product/mod.rs": {
+                    "sha256": "e28bf917a9d28e451eacec80f5698b78c5341debdfb79111aaabd40f9419b0c8",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/product/tests.rs": {
+                    "sha256": "4f367f88cfd46f44fba11c80a9a75de1098ab80677dab7d97687f87b2cbca7e0",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"],
+                    "compiled": false
+                },
+                "src/product_fixture.rs": {
+                    "sha256": "916a920d656888cd2f49f59d233ef3b391fce51be3f1247f12dbce9dba8a2db5",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/provenance.rs": {
+                    "sha256": "1e00be2e76f4d528ea17bb81832fc76f41141dc2ccc65766f1c00961682a41bf",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/pydantic.rs": {
+                    "sha256": "187b0bb0bb8cf84a68dc46871e13893e68c00868c2356b3ca6c650f62e2ff55d",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/pydantic/config.rs": {
+                    "sha256": "4ac8eb06d504b0ea97c91bc474e1a068c062adc2f958a3797d9fa54f0e932fcd",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/pydantic/linker.rs": {
+                    "sha256": "f1eba28babff148e2f620730a70f11ffa494bc45d3ed28b0b1a4d73795473d26",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/report.rs": {
+                    "sha256": "feae470be86122cbc61020aaeed22ae8eef34eba4c95bbec5e907a6577d6ca78",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/result_annotations.rs": {
+                    "sha256": "7261ba145cd59bd70b4e31c456fcaee961bb9436dc8b2e62e49c34c3386f81f6",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/rules.rs": {
+                    "sha256": "305a77f81d3148dade75526a5b21bfedec9ce2cc49949ac7cc0b8caeaa2f531a",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/schema_catalog.rs": {
+                    "sha256": "b4b3a7a07e199d4fac36e22e649ba246b5c32edf2f2ccef54375a6058a38fb5c",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/schema_import.rs": {
+                    "sha256": "7ed07c4ccf5a8a36942385c9c84a9fd020d76ea3b87b1ee767319369e8b73bf1",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/schema_surface.rs": {
+                    "sha256": "7719c6293c1e75afa9fcaa74f468c9c4390fc32c7cb5fa00402ae1ff756f30d2",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/shacl_corpora/mod.rs": {
+                    "sha256": "f28f545d73c7a25ac75a95e1861d4dbc4938a0b264fbfbec4db61f0429a495a9",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/shacl_corpora/node_expr_grading.rs": {
+                    "sha256": "f5721d1fa83dd62b9712050ee7c7486651d5194766e32f3deb71c50319d59586",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/shacl_corpora/report_grading.rs": {
+                    "sha256": "f641d5025c074fb7b4dd9e56a5191147e7756e6d119e5a3bb190bca835c97f1a",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/shacl_corpora/shacl12.rs": {
+                    "sha256": "0f69e215028391ab76bbca521f431b3ab50797bfb113a8fc4c7d4af422740d20",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/shape_union.rs": {
+                    "sha256": "ffab09f3d44111796f40cfe20773509db19e490eed0a7630d09157db816bbabc",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/shapes.rs": {
+                    "sha256": "66bde18f45381025893f2c12c6d9eab64c72882ba91bd8897f4222ad762a32de",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/shapes/link.rs": {
+                    "sha256": "f3d9afc2d31c5733e0833da028ec42799144d39c7f248bf2c4170b98309950c7",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/shapes/link/tests.rs": {
+                    "sha256": "bbf4a5608ac085afa2e6b39824049a3b1b1318618b5db1800cd74e138bc5b9f9",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"],
+                    "compiled": false
+                },
+                "src/shapes/parser/annotations.rs": {
+                    "sha256": "263c2798e95bfe3e65a32d315242d9a48fe5dd4688860a53fb46776692033a4a",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/shapes/parser/cardinality.rs": {
+                    "sha256": "838f7c63697767c6a734078d4948e42a042300e71ce153e702ae00278621df9e",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/shapes/parser/closed_by_types.rs": {
+                    "sha256": "c0c56f230443a3e2de2106152ec91e044ac19ec98a51cf54a5d74b51424b6ad3",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/shapes/parser/custom_fn.rs": {
+                    "sha256": "5a328273d93412667570eab960d9ad7857ef17da148f49cc3f78221a36853eea",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/shapes/parser/functions.rs": {
+                    "sha256": "503a797d489cdd5d120f7cc1547c8cfe3f2e1db05a5058b2995866366d03e8ff",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/shapes/parser/mod.rs": {
+                    "sha256": "9714fea8f5a6cad41553ae5e6d7945cb94102fee41c53a168a0904e1f55ded6a",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/shapes/parser/node_expr.rs": {
+                    "sha256": "c569ac22989e6fa3a370fd06a02fdb4ff40687ce6ef42bf85b65b97d73fd59dd",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/shapes/parser/rule_parse.rs": {
+                    "sha256": "f2e350a368eb6cee9d9df715d0465fb12541fa7285c144a791e1613e9a977b6f",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/shapes/parser/shacl_instance.rs": {
+                    "sha256": "4cd3ae0320cae2f6e1a5a67d9643d21139536bb4139fd7e0791b6ae34a9d3cae",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/shapes/parser/target_types.rs": {
+                    "sha256": "9a188bd327464a20ebcb4b2714d1db4722aa267ad705c67eb9a5ddf1b36a5e66",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/shapes/parser/wellformed.rs": {
+                    "sha256": "c20f70853fee9611fe419ee2a0135c3aa7d5849292be61f106fcdb2ecddbf73f",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/shapes/prefixes.rs": {
+                    "sha256": "807e9b2ece70e085e2ec2bbbd5fc3b8ddf8f1e6031f3db2d25a0b31db5c0a4b7",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/sparql.rs": {
+                    "sha256": "4ed198421cba5b447e5ce3fbab7acae42314f1fb5787c1ed840ab1ef12248ef0",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/spec/census.rs": {
+                    "sha256": "1e000ea8f12c27895e2a6f8c11b5d174c0dfc2ab71f94692a5b629af8ddaa32b",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/spec/link.rs": {
+                    "sha256": "f3e68293bf6ab183e85487eb3a457ce425eeb81e60a5999de2520471c75b9225",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/spec/mod.rs": {
+                    "sha256": "69a33d4c8746c2b6e6332c4c043f9bbc97b21234773b942df8ab45f5be3d289c",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/spec/table.rs": {
+                    "sha256": "fbce51035d86f937791a23e8fe6a577e6d6cc16d32bd2d7ed1182874a4770f31",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/spec/vocab.rs": {
+                    "sha256": "3671d997c3241748966fc3ba6044d91c4438539707289dff5c15d039794afa03",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/srl/depend.rs": {
+                    "sha256": "28d7ffefc890f492541479c750da9df8f6536d64d9c9839b2b3b6c4cfd905b16",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/srl/document.rs": {
+                    "sha256": "2be1efee2ba24015091f56ea14bff201f23ea0c4709f9abc5d74f65a7e067efe",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/srl/equivalence_tests.rs": {
+                    "sha256": "ac5415fedcf682d0c1eb09961152a8ffc4d9e7641a75524a2e31b836b9aa5255",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"],
+                    "compiled": false
+                },
+                "src/srl/eval.rs": {
+                    "sha256": "fdf9e4f816ad8365536f1a43dffdebec1aff18e45b2db1c873fda690fca10e5e",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/srl/ir.rs": {
+                    "sha256": "cde078b477b08196a09aed479b1b77fcc2a7d50c5217a2cea45dae9c31000f9c",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/srl/lower.rs": {
+                    "sha256": "e6d311a164c857e4c51eaeffb63c1942d3c70e9e165bb0b33bb7398c6e9fbe0d",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/srl/mod.rs": {
+                    "sha256": "f8a5fa8d50586b1f18a5c7be607815d19ee74eaaf198184bb32f54f1af8785d0",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/srl/reads.rs": {
+                    "sha256": "ac956a9f7c8ca28c681ccde0501e11b9c6c5befea70328c0a1f7ff179faca39c",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/srl/sparql_rule.rs": {
+                    "sha256": "d25f7b5a4f3bda97127775ac19bd0ade14d888d3b316b2eb2fa07f65da5aaf16",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/srl/syntax.rs": {
+                    "sha256": "642e36d2ba767bd39ab7337ee1558a6a00cc6c86c31119db27322c3e1a771e2a",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/target_eval.rs": {
+                    "sha256": "5aebf471e5bef76dbd0104f9e4b9fa03d0fa3e2719eb754d0647000cc3dacd38",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/term.rs": {
+                    "sha256": "198364f8a7dce1e5eaf8c12d601810e898ffcdff201fdf4178577bc64788ede9",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/text_ingest.rs": {
+                    "sha256": "c44857f898aac96a3080ac93c97c4a76b1d7460b77aa3355509e3cb280fdce1d",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/typescript.rs": {
+                    "sha256": "3363af3cead462c553867172ae09176e3d3a0b5309ad083962d05da86da8bcd3",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/unique_values.rs": {
+                    "sha256": "d0d48cf2f013187c0fce0603d617126b8c72118f0a5bda3a83c6c32f112e657f",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                },
+                "src/validator_alternatives.rs": {
+                    "sha256": "d5b2cdec1e1763903ce3b48163c299774a5618720c64e86c2db30b52dc66fbac",
+                    "spdx": "MIT OR Apache-2.0 OR MulanPSL-2.0",
+                    "notices": ["blackcat-2026"]
+                }
+            }
+        }
     }
 }

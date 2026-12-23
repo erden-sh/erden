@@ -121,7 +121,7 @@ Measured with:
 ERDEN_BENCH_COMMAND=/tmp/erden-sea/bin/erden pnpm bench:latency
 ```
 
-`/tmp/erden-sea/bin/erden` is the single executable from `node release/build-cli-archive.mjs --tree /tmp/erden-sea --node-executable /usr/local/bin/node --reasoner <pinned> --shacl <pinned>`. That Node is the official 26.15.1 linux-x64 binary (the digest in `release/node-runtime.json`). The reasoner and erden-shacl are the minted linux-x64 glibc binaries and match the pins in `reasoner/distribution/src/artifacts.js` and `shacl/distribution/src/artifacts.js`. `os_cache_drop` was true. `account` was `cgroup+rusage`. No setup hook.
+`/tmp/erden-sea/bin/erden` is the single executable from `node release/build-cli-archive.mjs --tree /tmp/erden-sea --node-executable /usr/local/bin/node --reasoner <pinned> --shacl <pinned>`. That Node was the official 26.13.1 linux-x64 binary (the digest `release/node-runtime.json` pinned then); these results predate the move to 26.15.1. The reasoner and erden-shacl are the minted linux-x64 glibc binaries and match the pins in `reasoner/distribution/src/artifacts.js` and `shacl/distribution/src/artifacts.js`. `os_cache_drop` was true. `account` was `cgroup+rusage`. No setup hook.
 
 ```
 gate_p50_ms: 296.458

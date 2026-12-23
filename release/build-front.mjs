@@ -48,6 +48,7 @@ import {
     RUST_TOOLCHAIN,
 } from '../shacl/qualification/verify-binary-reproducible.mjs';
 
+import { builderCpus, nicedShell } from './lib/builder.mjs';
 import { RELEASE_PLATFORMS, shipsFront } from './lib/platforms.mjs';
 
 const repository = resolve(import.meta.dirname, '..');
@@ -321,6 +322,8 @@ function buildOnce(target, exportRoot, targetDirectory, sourceDateEpoch) {
             BUILDER_MEMORY,
             '--memory-swap',
             BUILDER_MEMORY,
+            '--cpus',
+            builderCpus(),
             '--mount',
             `type=bind,source=${exportRoot},target=/work,readonly`,
             '--mount',
@@ -328,9 +331,7 @@ function buildOnce(target, exportRoot, targetDirectory, sourceDateEpoch) {
             '--workdir',
             '/work/native-cli',
             plan.image,
-            'sh',
-            '-c',
-            `rustc -vV && ${plan.command}${handBack}`,
+            ...nicedShell(`rustc -vV && ${plan.command}${handBack}`),
         ]);
         assertToolchain(output);
         return { plan, binary: join(targetDirectory, plan.binaryRelativePath) };

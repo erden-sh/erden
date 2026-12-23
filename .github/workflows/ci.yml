@@ -55,6 +55,10 @@ jobs:
                   path: ${{ runner.temp }}/erden-fronts
                   key: erden-front-x86_64-unknown-linux-gnu-${{ hashFiles('native-cli/**', 'native-gate/**', 'native-query/**', 'reasoner/erden-reasoner/**', 'reasoner/Cargo.toml', 'shacl/erden-shacl/**', 'shacl/Cargo.toml', 'apps/cli/package.json', 'release/build-front.mjs', 'reasoner/qualification/verify-binary-reproducible.mjs', 'shacl/qualification/verify-binary-reproducible.mjs') }}
             - run: pnpm run check:distribution:closure
+            # The native crates' channel (their rust-toolchain.toml), installed before the workspace tests: otherwise the
+            # first test to run cargo there installs it through rustup's proxy while another asks rustup about the same
+            # toolchain, which then fails with "Missing manifest" (a race seen on 2026-12-23).
+            - run: rustup toolchain install 1.98.0 --profile minimal
             - run: pnpm run check:workspace
               env:
                   ERDEN_FRONT_CACHE: ${{ runner.temp }}/erden-fronts

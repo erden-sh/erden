@@ -27,6 +27,7 @@ import {
     writeArchives,
     zipBytes,
 } from '../../release/lib/archive.mjs';
+import { builderCpus, nicedShell } from '../../release/lib/builder.mjs';
 import { SIDECAR_URL_MODULES, sidecarPackages } from '../../release/lib/bundle.mjs';
 import { normalizeDeployedWorkspace, prepareLockedDeployment } from '../../release/lib/deploy.mjs';
 import {
@@ -1360,3 +1361,14 @@ test(
         assert.match(ran.stderr, /the front handed the command off/u);
     },
 );
+
+test("a release build's container gets a CPU cap and runs at the lowest priority", () => {
+    assert.equal(builderCpus({}, 32), '4');
+    assert.equal(builderCpus({}, 2), '2');
+    assert.equal(builderCpus({ ERDEN_BUILDER_CPUS: '' }, 8), '4');
+    assert.equal(builderCpus({ ERDEN_BUILDER_CPUS: '1.5' }, 8), '1.5');
+    for (const value of ['0', '-1', 'four', '1e3']) {
+        assert.throws(() => builderCpus({ ERDEN_BUILDER_CPUS: value }, 8), /positive number of CPUs/u);
+    }
+    assert.deepEqual(nicedShell('cargo build'), ['nice', '-n', '19', 'sh', '-c', 'cargo build']);
+});

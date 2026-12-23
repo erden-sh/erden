@@ -116,7 +116,10 @@ SPDX-License-Identifier = "MIT"
 
 # Third-party license texts and notices, copied byte for byte from the engines' and the native front's locked
 # dependencies and named by their SHA-256. Each is the license or notice of the component that ships it (each
-# THIRD-PARTY-NOTICES.md and sbom.json beside it names the component) and stays under the terms it states.
+# THIRD-PARTY-NOTICES.md and sbom.json beside it names the component) and stays under the terms it states. With them, the
+# SPDX license templates (license-list-data, scripts/lib/spdx-templates/PROVENANCE.json) the notice generators match
+# per-path license texts against, and the copyright notices kept for compiled paths that carry none
+# (scripts/lib/path-notices/PROVENANCE.json).
 [[annotations]]
 path = [
     "native-cli/qualification/gate/licenses/**",
@@ -125,6 +128,8 @@ path = [
     "native-query/patches/LICENSE-MIT",
     "reasoner/qualification/licenses/**",
     "release/licenses/kept/*@*/**",
+    "scripts/lib/path-notices/*.txt",
+    "scripts/lib/spdx-templates/*.template.txt",
     "shacl/qualification/licenses/**",
 ]
 precedence = "override"

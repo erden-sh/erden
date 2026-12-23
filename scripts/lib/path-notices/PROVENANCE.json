@@ -1,0 +1,35 @@
+{
+    "description": "Copyright notices that a crate's compiled paths need and that its package does not carry, written here from their sources (scripts/lib/path-licenses.mjs ships each with the path license it belongs to). Each notice is checked against its SHA-256 here, and the package files it covers against theirs, so that a new crate version fails until its notice is derived again.",
+    "notices": {
+        "purrdf-shapes-spec-W3C.txt": {
+            "sha256": "66800f547d25f4705154afc5153304313e95b887c9e55a8b4bfd6bc63f0d6df4",
+            "component": "purrdf-shapes@3.0.1",
+            "license": "W3C-20150513",
+            "form": "https://www.w3.org/Consortium/Legal/2023/copyright-software-short-notice",
+            "why": "W3C-20150513 asks for any pre-existing notice and, if none exists, the W3C Software and Document Short Notice (/Consortium/Legal/copyright-software-short-notice, now the 2023 form). The vocabularies carry none: they state only dcterms:publisher \"World Wide Web Consortium\" and dcterms:license https://www.w3.org/copyright/software-license/, in the package and at their w3c/data-shapes revisions.",
+            "years": "From the first to the last commit year of each file's history in w3c/data-shapes up to the revision the package holds; shacl.ttl and shacl-shacl.ttl were copied (dc926980f1, 2025-02-13) from shacl/shacl.ttl (first commit 2016-04-18) and shacl/shacl-shacl.ttl (first commit 2017-04-01).",
+            "covers": {
+                "spec/shacl.ttl": {
+                    "sha256": "b0342dd9eb5a1690a9c837a3d0f5e47b14085057f0d394491f2eec6e8bb32fdb",
+                    "upstream": "https://github.com/w3c/data-shapes/blob/323182230793fdc396973cd260f36805781d411e/shacl12-vocabularies/shacl.ttl",
+                    "years": "2016-2026"
+                },
+                "spec/shacl-shacl.ttl": {
+                    "sha256": "56ea3ce8726a9b7b6f3969c2922153e506e66426dc4d690cc2e24be071faa3a8",
+                    "upstream": "https://github.com/w3c/data-shapes/blob/c96652b7311eaba2c7f18f81affd73af31b53fc1/shacl12-vocabularies/shacl-shacl.ttl",
+                    "years": "2017-2026"
+                },
+                "spec/shnex.ttl": {
+                    "sha256": "c4e5d7706e00685d6e9139855627d800215d3bb9aa657f23b529da12ada5bee3",
+                    "upstream": "https://github.com/w3c/data-shapes/blob/408466c25beaabdf805b07423fef2a00d0dc2c2a/shacl12-vocabularies/shnex.ttl",
+                    "years": "2025-2026"
+                },
+                "spec/shnex-sparql.ttl": {
+                    "sha256": "333417a86fe503ad066ebbb25f94c9e4bd23a6131d5b2e0a46aacfc620995d08",
+                    "upstream": "https://github.com/w3c/data-shapes/blob/15cba55543ee62eff8811408b8bc6e32d450f7c7/shacl12-vocabularies/shnex-sparql.ttl",
+                    "years": "2025-2026"
+                }
+            }
+        }
+    }
+}
