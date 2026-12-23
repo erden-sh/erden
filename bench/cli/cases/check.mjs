@@ -18,7 +18,8 @@ export const CASES = [
         name: 'check manifest requires this release',
         prepare: (project) =>
             editManifest(project, (manifest) => {
-                manifest.requires = { cli: CLI_VERSION };
+                // A canary's own version is a prerelease, which the front hands on; it reads its release's manifests.
+                manifest.requires = { cli: CLI_VERSION.replace(/-rc\.\d+$/u, '') };
             }),
         args: ['check', '--json'],
         expect: 'native',
