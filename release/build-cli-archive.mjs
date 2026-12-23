@@ -45,7 +45,7 @@ import { warnInJobSummary } from '../scripts/lib/ci-warning.mjs';
 import { FRONT_RECORD_SCHEMA, builtAsDefined, frontSourceKey, frontTargetOf } from './build-front.mjs';
 import { writeArchives, xzVersion } from './lib/archive.mjs';
 import { normalizeDeployedWorkspace, prepareLockedDeployment } from './lib/deploy.mjs';
-import { copyEngineNotices, writeNpmNotices } from './lib/notices.mjs';
+import { assertNoticeTexts, copyEngineNotices, writeNpmNotices } from './lib/notices.mjs';
 import { RELEASE_PLATFORMS, archiveName, assertPinned, hostPlatform } from './lib/platforms.mjs';
 import { writeSeaTree } from './lib/sea.mjs';
 import { smokeTest } from './lib/smoke.mjs';
@@ -212,6 +212,7 @@ async function buildStage(source, stage, inputs) {
     if (inputs.front !== undefined) {
         writeFront(source, stage, notices, inputs.front);
     }
+    assertNoticeTexts(notices, 'The archive');
     return { packages, dependencyLockDigest: deployment.digest, sea };
 }
 

@@ -33,6 +33,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 
+import { assertNoticeTexts } from './lib/notices.mjs';
 import { RELEASE_PLATFORMS, assertPinned } from './lib/platforms.mjs';
 import { readPins } from './pins.mjs';
 
@@ -325,6 +326,7 @@ export function buildNpmPackages({ assets, version, out, packInto, pinsRoot = ro
                     throw new Error(`${pin.file} has no ${file}`);
                 }
             }
+            assertNoticeTexts(join(tree, 'THIRD-PARTY-NOTICES'), pin.file);
             copyTree(tree, directory);
             writeFileSync(
                 join(directory, 'package.json'),

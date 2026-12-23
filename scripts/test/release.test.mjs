@@ -31,10 +31,13 @@ import { builderCpus, nicedShell } from '../../release/lib/builder.mjs';
 import { SIDECAR_URL_MODULES, sidecarPackages } from '../../release/lib/bundle.mjs';
 import { normalizeDeployedWorkspace, prepareLockedDeployment } from '../../release/lib/deploy.mjs';
 import {
+    assertNoticeTexts,
+    copyEngineNotices,
     dataOnlyProblems,
     declaredLicense,
     installedPackages,
     keptLicenseFiles,
+    noticeTextProblems,
     packagePath,
     writeNpmNotices,
 } from '../../release/lib/notices.mjs';
@@ -547,6 +550,60 @@ test('a release accepts only the pinned archives and engines, on every release p
             }),
         /disagree on node/u,
     );
+});
+
+test("an archive's notices must carry every license text they name, with its digest", () => {
+    const directory = temporary('notice-texts');
+    try {
+        const text = 'Permission is hereby granted.\n';
+        const digest = sha256(Buffer.from(text)).slice('sha256:'.length);
+        assert.match(digest, /^[0-9a-f]{64}$/u);
+        const missing = 'a'.repeat(64);
+        const wrong = 'b'.repeat(64);
+        mkdirSync(join(directory, 'npm', 'licenses'), { recursive: true });
+        writeFileSync(join(directory, 'npm', 'licenses', `${digest}.txt`), text);
+        writeFileSync(
+            join(directory, 'npm', 'THIRD-PARTY-NOTICES.md'),
+            `- a 1.0.0: declared \`MIT\`; selected \`MIT\`; licenses/${digest}.txt (LICENSE, sha256:${digest})\n`,
+        );
+        assert.deepEqual(noticeTextProblems(directory), []);
+        const valid = join(directory, 'npm', 'licenses', `${digest}.txt`);
+        writeFileSync(valid, 'Permission is not granted.\n');
+        assert.deepEqual(noticeTextProblems(directory), [
+            `npm/THIRD-PARTY-NOTICES.md names licenses/${digest}.txt, whose bytes have another digest`,
+        ]);
+        rmSync(valid);
+        assert.deepEqual(noticeTextProblems(directory), [
+            `npm/THIRD-PARTY-NOTICES.md names licenses/${digest}.txt, which is not beside it`,
+        ]);
+        writeFileSync(valid, text);
+        assert.deepEqual(noticeTextProblems(directory), []);
+        mkdirSync(join(directory, 'erden-shacl', 'licenses'), { recursive: true });
+        writeFileSync(join(directory, 'erden-shacl', 'licenses', `${wrong}.txt`), text);
+        writeFileSync(
+            join(directory, 'erden-shacl', 'THIRD-PARTY-NOTICES.md'),
+            `- b 1.0.0: licenses/${missing}.txt (LICENSE-MIT, sha256:${missing}), licenses/${wrong}.txt (COPYING)\n`,
+        );
+        assert.deepEqual(noticeTextProblems(directory), [
+            `erden-shacl/THIRD-PARTY-NOTICES.md names licenses/${missing}.txt, which is not beside it`,
+            `erden-shacl/THIRD-PARTY-NOTICES.md names licenses/${wrong}.txt, whose bytes have another digest`,
+        ]);
+        assert.throws(() => assertNoticeTexts(directory, 'The archive'), /do(?:es)? not carry[\s\S]*not beside it/u);
+        assert.deepEqual(noticeTextProblems(join(directory, 'absent')), [`${join(directory, 'absent')} is missing`]);
+    } finally {
+        rmSync(directory, { recursive: true, force: true });
+    }
+});
+
+test("the engines' committed notices carry every license text they name, as the archive copies them", () => {
+    const directory = temporary('engine-notice-texts');
+    try {
+        copyEngineNotices(join(root, 'reasoner/qualification'), directory, 'erden-reasoner');
+        copyEngineNotices(join(root, 'shacl/qualification'), directory, 'erden-shacl');
+        assert.deepEqual(noticeTextProblems(directory), []);
+    } finally {
+        rmSync(directory, { recursive: true, force: true });
+    }
 });
 
 test('third-party notices list every package with its license files and refuse unknown licenses', () => {
