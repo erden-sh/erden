@@ -555,7 +555,8 @@ test("an archive's notices must carry every license text they name, with its dig
     const directory = temporary('notice-texts');
     try {
         const text = 'Permission is hereby granted.\n';
-        const digest = sha256(Buffer.from(text));
+        const digest = sha256(Buffer.from(text)).slice('sha256:'.length);
+        assert.match(digest, /^[0-9a-f]{64}$/u);
         const missing = 'a'.repeat(64);
         const wrong = 'b'.repeat(64);
         mkdirSync(join(directory, 'npm', 'licenses'), { recursive: true });
@@ -564,6 +565,17 @@ test("an archive's notices must carry every license text they name, with its dig
             join(directory, 'npm', 'THIRD-PARTY-NOTICES.md'),
             `- a 1.0.0: declared \`MIT\`; selected \`MIT\`; licenses/${digest}.txt (LICENSE, sha256:${digest})\n`,
         );
+        assert.deepEqual(noticeTextProblems(directory), []);
+        const valid = join(directory, 'npm', 'licenses', `${digest}.txt`);
+        writeFileSync(valid, 'Permission is not granted.\n');
+        assert.deepEqual(noticeTextProblems(directory), [
+            `npm/THIRD-PARTY-NOTICES.md names licenses/${digest}.txt, whose bytes have another digest`,
+        ]);
+        rmSync(valid);
+        assert.deepEqual(noticeTextProblems(directory), [
+            `npm/THIRD-PARTY-NOTICES.md names licenses/${digest}.txt, which is not beside it`,
+        ]);
+        writeFileSync(valid, text);
         assert.deepEqual(noticeTextProblems(directory), []);
         mkdirSync(join(directory, 'erden-shacl', 'licenses'), { recursive: true });
         writeFileSync(join(directory, 'erden-shacl', 'licenses', `${wrong}.txt`), text);
