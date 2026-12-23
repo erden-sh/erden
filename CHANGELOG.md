@@ -157,6 +157,10 @@ Changes to the `erden` CLI that a user or a script can see. Each release's notes
 
 ### Fixed
 
+- **A canary CLI reads the manifests of the release it leads to.** A CLI versioned `0.4.0-rc.1` refused a manifest
+  that declares `"requires": { "cli": "0.4.0" }` as needing a newer CLI, since semver orders a prerelease before its
+  release. A canary now counts as its release for `requires.cli` and the fields that need it, and still compares by
+  semver against another prerelease: `0.4.0-rc.1` refuses `"requires": { "cli": "0.4.0-rc.2" }`.
 - **The third-party notices carry every license a dependency compiles in for some of its paths.** regex-syntax compiles
   its Unicode tables (`src/unicode_tables`) under the Unicode, Inc. license (Unicode-DFS-2016) kept beside them, which
   its declared `MIT OR Apache-2.0` does not name, and the notices left that text out. The erden-shacl notices of the

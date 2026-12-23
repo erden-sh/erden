@@ -18,6 +18,7 @@ import { join, posix, resolve, win32 } from 'node:path';
 import { test } from 'node:test';
 
 import { selectLicenses } from '../../reasoner/qualification/license-policy.mjs';
+import { releaseNotes, versionNotes } from '../../release/assemble-assets.mjs';
 import { MUSL_BUILD_IMAGE } from '../../release/build-musl-archive.mjs';
 import {
     collectEntries,
@@ -1314,4 +1315,33 @@ test("a release build's container gets a CPU cap and runs at the lowest priority
         assert.throws(() => builderCpus({ ERDEN_BUILDER_CPUS: value }, 8), /positive number of CPUs/u);
     }
     assert.deepEqual(nicedShell('cargo build'), ['nice', '-n', '19', 'sh', '-c', 'cargo build']);
+});
+
+test("a release's notes carry its version notes, and a canary's leave out the channels it is not published on", () => {
+    const directory = temporary('version-notes');
+    try {
+        writeFileSync(join(directory, '0.9.0.md'), '## Next\n\n- More.\n\n');
+        assert.equal(versionNotes('0.9.0', directory), '## Next\n\n- More.\n\n');
+        assert.equal(versionNotes('0.9.0-rc.2', directory), '## Next\n\n- More.\n\n');
+        assert.equal(versionNotes('0.9.1', directory), undefined);
+        assert.throws(() => versionNotes('0.9.0-beta', directory), /Not a release or canary version/u);
+        const pins = { node: '26.15.1', sourceCommit: 'c'.repeat(40) };
+        const stable = releaseNotes({ ...pins, version: '0.9.0' }, versionNotes('0.9.0', directory));
+        assert.match(
+            stable,
+            /own machine is what you can do with this release today\.\n\n## Next\n\n- More\.\n\n## Install\n/u,
+        );
+        assert.match(stable, /pnpm add -D @erden-sh\/cli@0\.9\.0\n/u);
+        const canary = releaseNotes({ ...pins, version: '0.9.0-rc.2' }, versionNotes('0.9.0-rc.2', directory));
+        assert.match(canary, /## Next\n\n- More\.\n\n## Install\n/u);
+        assert.match(canary, /releases\/download\/v0\.9\.0-rc\.2\/install\.sh/u);
+        assert.doesNotMatch(canary, /npm/u);
+        assert.doesNotMatch(releaseNotes({ ...pins, version: '0.9.1' }, undefined), /## Next/u);
+    } finally {
+        rmSync(directory, { recursive: true, force: true });
+    }
+});
+
+test('the 0.4.0 notes exist for its canaries and its release', () => {
+    assert.match(versionNotes('0.4.0-rc.1') ?? '', /^## What's new in 0\.4\.0\n[\s\S]*\n## Next\n/u);
 });
