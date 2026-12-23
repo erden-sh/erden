@@ -10,10 +10,13 @@ import { test } from 'node:test';
 import {
     NOTICE_SETS,
     cargoLockDigest,
+    generateNotices,
     manifestDigests,
     keptLicenseProblems,
     lockedComponents,
     noticeSetOf,
+    staleNotices,
+    staleNoticesMessage,
 } from '../../native-cli/qualification/generate-notices.mjs';
 import {
     portedDigest,
@@ -127,6 +130,36 @@ test('the committed front notices are of native-cli/Cargo.lock and name every ta
         assert.ok(sbom.components.length > 0, set);
     }
     assert.equal(NOTICE_SETS['x86_64-unknown-linux-gnu'], 'gate');
+});
+
+test('the committed front notices are what the generator writes today, and a changed copy is not', (context) => {
+    const qualification = join(root, 'native-cli', 'qualification');
+    const { files } = generateNotices();
+    const stale = staleNotices(files);
+    assert.deepEqual(stale, [], staleNoticesMessage(stale));
+
+    // A copy with a changed index, a changed notice, a missing SBOM and a license text nothing generates.
+    const copy = mkdtempSync(join(tmpdir(), 'erden-front-notices-'));
+    context.after(() => rmSync(copy, { recursive: true, force: true }));
+    for (const name of ['front-notices.json', 'gate', 'launcher']) {
+        cpSync(join(qualification, name), join(copy, name), { recursive: true });
+    }
+    assert.deepEqual(staleNotices(files, copy), []);
+    for (const path of ['front-notices.json', 'gate/THIRD-PARTY-NOTICES.md']) {
+        writeFileSync(join(copy, path), `${readFileSync(join(copy, path), 'utf8')}\n`);
+    }
+    rmSync(join(copy, 'launcher', 'sbom.json'));
+    writeFileSync(join(copy, 'launcher', 'licenses', 'extra.txt'), 'extra\n');
+    const changed = staleNotices(files, copy);
+    assert.deepEqual(changed, [
+        'front-notices.json',
+        'gate/THIRD-PARTY-NOTICES.md',
+        'launcher/licenses/extra.txt',
+        'launcher/sbom.json',
+    ]);
+    const message = staleNoticesMessage(changed);
+    assert.match(message, /^ {2}native-cli\/qualification\/launcher\/sbom\.json$/mu);
+    assert.match(message, /Run `node native-cli\/qualification\/generate-notices\.mjs`/u);
 });
 
 /**

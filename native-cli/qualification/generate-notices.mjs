@@ -21,13 +21,16 @@
 // front-notices.json records the native-cli/Cargo.lock and ported/PORTED.json digests the outputs are of, the
 // Cargo.toml digest of each of Erden's own crates in the graph (a target `cfg` can change what links without changing
 // the lock), and Erden's own crates each set links; scripts/test/front.test.mjs fails when any of them changes without
-// a regeneration, and when a set's notices lack a PORTED.json entry of a crate it links.
+// a regeneration, and when a set's notices lack a PORTED.json entry of a crate it links. That test file also generates
+// the outputs in memory, as `--check` does, and fails when a committed file differs from them.
 //
-// Usage: node native-cli/qualification/generate-notices.mjs [--offline]
+// Usage: node native-cli/qualification/generate-notices.mjs [--check] [--offline]
+//
+// `--check` writes nothing: it fails, naming each file, when a committed output differs from what would be written.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { basename, dirname, join, relative, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { selectLicenses } from '../../reasoner/qualification/license-policy.mjs';
@@ -349,14 +352,12 @@ function noticeLine(entry) {
     return `- ${entry.name} ${entry.version}: declared \`${entry.license}\`; selected ${entry.selected.map((license) => `\`${license}\``).join(' and ')}${paths}; ${files}${vendored}`;
 }
 
-/** Writes one notice set: THIRD-PARTY-NOTICES.md, licenses/ and sbom.json under `<qualification>/<set>/`. */
-function writeSet(set, entries, ported, targets, lock) {
-    const directory = join(qualification, set);
-    rmSync(directory, { recursive: true, force: true });
-    mkdirSync(join(directory, 'licenses'), { recursive: true });
+/** The files of one notice set: THIRD-PARTY-NOTICES.md, licenses/ and sbom.json under `<set>/`. */
+function setFiles(set, entries, ported, targets, lock) {
+    const files = new Map();
     for (const entry of [...entries, ...ported]) {
         for (const file of entry.files) {
-            writeFileSync(join(directory, 'licenses', `${file.sha256}.txt`), file.bytes);
+            files.set(`${set}/licenses/${file.sha256}.txt`, file.bytes);
         }
     }
     const linked = entries.filter((entry) => entry.linked);
@@ -384,7 +385,7 @@ function writeSet(set, entries, ported, targets, lock) {
                   ...ported.flatMap((entry) => [portedNoticeLine(entry), '']),
               ]),
     ];
-    writeFileSync(join(directory, 'THIRD-PARTY-NOTICES.md'), `${lines.join('\n').trimEnd()}\n`);
+    files.set(`${set}/THIRD-PARTY-NOTICES.md`, Buffer.from(`${lines.join('\n').trimEnd()}\n`, 'utf8'));
     const sbom = {
         $schema: 'https://cyclonedx.org/schema/bom-1.6.schema.json',
         bomFormat: 'CycloneDX',
@@ -441,11 +442,15 @@ function writeSet(set, entries, ported, targets, lock) {
             ],
         });
     }
-    writeFileSync(join(directory, 'sbom.json'), `${JSON.stringify(sbom, null, 4)}\n`);
+    files.set(`${set}/sbom.json`, Buffer.from(`${JSON.stringify(sbom, null, 4)}\n`, 'utf8'));
+    return files;
 }
 
-function main() {
-    const { values } = parseArgs({ options: { offline: { type: 'boolean', default: false } } });
+/**
+ * Every file the generator writes, from the locked dependency graph, without writing any: `files` maps each path
+ * (relative to native-cli/qualification/, with `/`) to its bytes, and `sets` holds each notice set's inventory.
+ */
+export function generateNotices({ offline = false } = {}) {
     const problems = keptLicenseProblems(join(qualification, 'licenses'), lockedComponents());
     if (problems.length > 0) {
         throw new Error(`The kept license texts do not match licenses/PROVENANCE.json:\n${problems.join('\n')}`);
@@ -457,7 +462,7 @@ function main() {
     const sets = new Map();
     const ownManifests = new Set();
     for (const target of FRONT_TARGETS) {
-        const { crates, own, manifests } = inventory(target, values.offline);
+        const { crates, own, manifests } = inventory(target, offline);
         for (const manifest of manifests) {
             ownManifests.add(manifest);
         }
@@ -474,8 +479,11 @@ function main() {
         sets.set(set, { entries, ported, own, comparable, targets: [...(existing?.targets ?? []), target] });
     }
     const lock = cargoLockDigest();
+    const files = new Map();
     for (const [set, { entries, ported, targets }] of sets) {
-        writeSet(set, entries, ported, targets, lock);
+        for (const [path, bytes] of setFiles(set, entries, ported, targets, lock)) {
+            files.set(path, bytes);
+        }
     }
     const index = {
         schemaVersion: 1,
@@ -494,7 +502,75 @@ function main() {
         ),
         targets: Object.fromEntries(FRONT_TARGETS.map((target) => [target, noticeSetOf(target)])),
     };
-    writeFileSync(join(qualification, 'front-notices.json'), `${JSON.stringify(index, null, 4)}\n`);
+    files.set('front-notices.json', Buffer.from(`${JSON.stringify(index, null, 4)}\n`, 'utf8'));
+    return { files, sets };
+}
+
+/** The notice set directories among the generated `files`. */
+function setDirectories(files) {
+    return [...new Set([...files.keys()].filter((path) => path.includes('/')).map((path) => path.split('/')[0]))];
+}
+
+/**
+ * The paths under `directory` that differ from the generated `files`: changed, missing, or in a notice set's directory
+ * but no longer generated.
+ */
+export function staleNotices(files, directory = qualification) {
+    const stale = [...files]
+        .filter(([path, bytes]) => {
+            const committed = join(directory, path);
+            return !existsSync(committed) || !readFileSync(committed).equals(bytes);
+        })
+        .map(([path]) => path);
+    for (const set of setDirectories(files)) {
+        if (!existsSync(join(directory, set))) {
+            continue;
+        }
+        for (const entry of readdirSync(join(directory, set), { recursive: true, withFileTypes: true })) {
+            const path = relative(directory, join(entry.parentPath, entry.name)).split(sep).join('/');
+            if (!entry.isDirectory() && !files.has(path)) {
+                stale.push(path);
+            }
+        }
+    }
+    return stale.sort();
+}
+
+/** What `--check` and the test say of `stale` paths: each file, and how to regenerate them. */
+export function staleNoticesMessage(stale) {
+    return [
+        'The committed front notices differ from what generate-notices.mjs gives:',
+        ...stale.map((path) => `  native-cli/qualification/${path}`),
+        'Run `node native-cli/qualification/generate-notices.mjs` and commit the result.',
+    ].join('\n');
+}
+
+function writeNotices(files) {
+    for (const set of setDirectories(files)) {
+        rmSync(join(qualification, set), { recursive: true, force: true });
+    }
+    for (const [path, bytes] of files) {
+        mkdirSync(dirname(join(qualification, path)), { recursive: true });
+        writeFileSync(join(qualification, path), bytes);
+    }
+}
+
+function main() {
+    const { values } = parseArgs({
+        options: { check: { type: 'boolean', default: false }, offline: { type: 'boolean', default: false } },
+    });
+    const { files, sets } = generateNotices({ offline: values.offline });
+    if (values.check) {
+        const stale = staleNotices(files);
+        if (stale.length > 0) {
+            process.stderr.write(`${staleNoticesMessage(stale)}\n`);
+            process.exitCode = 1;
+            return;
+        }
+        process.stdout.write('the committed front notices are current\n');
+        return;
+    }
+    writeNotices(files);
     for (const [set, { entries, ported }] of sets) {
         const linked = entries.filter((entry) => entry.linked).length;
         process.stdout.write(
