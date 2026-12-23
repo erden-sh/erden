@@ -45,9 +45,9 @@ export const QUALIFIED_ARTIFACTS = Object.freeze({
         target: 'x86_64-pc-windows-msvc',
         binaryPath: 'bin/erden-shacl.exe',
         bytes: 13997056,
-        sha256: 'sha256:87dd61d2a68697ee4d04c94edfb12b65fbec77c1b61d0d717a4161b90599eb7a',
+        sha256: 'sha256:1c5bf35ad1235b3e15f02d7f2e404ffb655a3d50b9609e3a7c92d47a66a824b5',
         responseBytes: 2202,
-        responseSha256: 'sha256:bc0633bad99ea16b58e7f1eabeea4d179030e4fb551818d0fc012621ec292567',
+        responseSha256: 'sha256:54daa17d563ffe744272fbe19a4f3969fd5211f976e8e24d273512527fdba629',
     }),
     'linux:x64:musl': Object.freeze({
         packageName: '@erden/shacl-linux-x64-musl',

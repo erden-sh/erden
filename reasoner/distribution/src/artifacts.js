@@ -41,9 +41,9 @@ export const QUALIFIED_REASONER_ARTIFACTS = Object.freeze({
         target: 'x86_64-pc-windows-msvc',
         binaryPath: 'bin/erden-reasoner.exe',
         bytes: 1931264,
-        sha256: 'sha256:770d23ec6439a3c21b5bae481a1b431f8c5f40b04f928fd9ad1936010155599a',
+        sha256: 'sha256:e27c3be91416579eb0596d791e686ed620010dc055c7a22d3b6c6638d083dbe5',
         responseBytes: 2299,
-        responseSha256: 'sha256:80f4a6abe68f8fa059c8869e4fb8653593343cf31457582b2f6488558ec4fef7',
+        responseSha256: 'sha256:4af10ab56f2ecbc0f69f403675aa7fa5217f4c998a3e63fd9d482a6955a4ff84',
     }),
     'linux:x64:musl': Object.freeze({
         packageName: '@erden/reasoner-linux-x64-musl',
