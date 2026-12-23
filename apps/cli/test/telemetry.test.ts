@@ -854,7 +854,7 @@ describe('the command of the single executable', () => {
         );
         expect(run.stderr).toBe('');
         expect(run.jobs.map((job) => [job.events, job.updateCheck?.url])).toEqual([
-            [undefined, 'https://erden.sh/updates/stable'],
+            [undefined, `https://erden.sh/updates/${releaseChannel(cliVersion())}`],
         ]);
         expect(queuedEvents(switchedOff)).toEqual([]);
     });

@@ -112,8 +112,9 @@ pub fn accepted(bytes: &[u8], cli_version: &str) -> Option<Identity> {
     {
         return None;
     }
-    // `requires` is exactly `{ "cli": "<x.y.z>" }`, a release no newer than this CLI. A prerelease or build suffix,
-    // or any other shape, is the Node.js CLI's to judge.
+    // `requires` is exactly `{ "cli": "<x.y.z>" }`, a release no newer than this CLI (a canary, x.y.z-rc.n, reads the
+    // manifests of the release x.y.z it leads to, as the Node.js CLI does). A prerelease or build suffix, or any other
+    // shape, is the Node.js CLI's to judge.
     let required = match object.get("requires") {
         None => None,
         Some(requires) => {
@@ -122,7 +123,7 @@ pub fn accepted(bytes: &[u8], cli_version: &str) -> Option<Identity> {
                 return None;
             }
             let required = plain_version(requires.get("cli")?.as_str()?)?;
-            if required > plain_version(cli_version)? {
+            if required > release_version(cli_version)? {
                 return None;
             }
             Some(required)
@@ -153,6 +154,19 @@ pub fn accepted(bytes: &[u8], cli_version: &str) -> Option<Identity> {
         alias: alias.to_owned(),
         native_gate,
     })
+}
+
+/// The release a CLI version is or leads to: `x.y.z` for a release, and for a canary `x.y.z-rc.n`; None otherwise.
+fn release_version(text: &str) -> Option<(u64, u64, u64)> {
+    match text.split_once("-rc.") {
+        Some((release, candidate))
+            if !candidate.is_empty() && candidate.bytes().all(|byte| byte.is_ascii_digit()) =>
+        {
+            plain_version(release)
+        }
+        Some(_) => None,
+        None => plain_version(text),
+    }
 }
 
 /// `x.y.z` with no leading zeros and nothing after it, as (major, minor, patch); None for any other text, including
@@ -339,7 +353,9 @@ impl<'de> Visitor<'de> for StrictVisitor {
 
 #[cfg(test)]
 mod tests {
-    use super::{Identity, accepted, canonical_iri_shape, plain_version, scoped_alias};
+    use super::{
+        Identity, accepted, canonical_iri_shape, plain_version, release_version, scoped_alias,
+    };
     use crate::contracts::lock::empty_lock;
 
     /// The release on main before the one that reads `futureFlags`, and that release.
@@ -461,11 +477,24 @@ mod tests {
             let manifest = with(&format!("\"requires\": {requires},"));
             assert_eq!(flag(&manifest, SINCE), None, "{requires}");
         }
+        // A canary reads the manifests of the release it leads to, and no later one.
+        for (required, taken) in [("0.3.0", true), ("0.4.0", true), ("0.4.1", false)] {
+            let manifest = with(&format!("\"requires\": {{\"cli\": \"{required}\"}},"));
+            assert_eq!(
+                flag(&manifest, "0.4.0-rc.1").is_some(),
+                taken,
+                "{required} on 0.4.0-rc.1"
+            );
+        }
         // A CLI version the front cannot compare sends every manifest with `requires` on.
-        assert_eq!(
-            flag(&with("\"requires\": {\"cli\": \"0.3.0\"},"), "0.4.0-rc.1"),
-            None
-        );
+        for version in ["0.4.0-rc.", "0.4.0-rc.x", "0.4.0-beta.1", "0.4.0+b"] {
+            assert_eq!(
+                flag(&with("\"requires\": {\"cli\": \"0.3.0\"},"), version),
+                None,
+                "{version}"
+            );
+        }
+        assert_eq!(release_version("0.4.0-rc.12"), Some((0, 4, 0)));
         assert_eq!(plain_version("10.20.30"), Some((10, 20, 30)));
         assert!(plain_version("0.10.0").unwrap() > plain_version("0.9.0").unwrap());
     }
