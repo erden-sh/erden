@@ -155,8 +155,12 @@ export const CASES = [
     },
 ];
 
+/** This CLI's release channel, as installation.ts names it, and the other one. */
+const CHANNEL = /-rc\.\d+$/u.test(CLI_VERSION) ? 'canary' : 'stable';
+const OTHER_CHANNEL = CHANNEL === 'canary' ? 'stable' : 'canary';
+
 /** update-check.json as updates.ts writes it. */
-function updateCheck(checkedAt, latest, channel = 'stable') {
+function updateCheck(checkedAt, latest, channel = CHANNEL) {
     return `{\n    "schema": "erden.update-check/v1",\n    "checkedAt": ${String(checkedAt)},\n    "channel": "${channel}",\n    "latest": ${latest === null ? 'null' : `"${latest}"`}\n}\n`;
 }
 
@@ -216,7 +220,7 @@ export const SESSION_CASES = [
         name: 'session text check, update check of another channel',
         runs: [['--version'], ['check']],
         tty: true,
-        update: updateCheck(1, '0.9.0', 'canary'),
+        update: updateCheck(1, '0.9.0', OTHER_CHANNEL),
         notices: [false, false],
     },
     {

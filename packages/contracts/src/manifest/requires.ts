@@ -1,4 +1,4 @@
-import { gt, valid } from 'semver';
+import { gt, parse, valid } from 'semver';
 
 /**
  * The first Erden CLI release that reads the manifest's `requires` field. A released CLI older than this refuses a
@@ -44,9 +44,20 @@ export function isExactToolsVersion(value: string): boolean {
     return valid(value, { loose: false }) === value;
 }
 
-/** Whether a manifest that requires `required` is too new for the CLI release `tools`. */
+/**
+ * Whether a manifest that requires `required` is too new for the CLI release `tools`. A prerelease such as
+ * `0.4.0-rc.1` is a candidate of its release and reads what that release reads, so it meets `0.4.0`; it still compares
+ * by semver against another prerelease, such as `0.4.0-rc.2`.
+ */
 export function requiresNewerTools(required: string, tools: string): boolean {
-    return gt(required, tools, { loose: false });
+    const candidate = parse(tools, { loose: false });
+    const release =
+        candidate !== null &&
+        candidate.prerelease.length > 0 &&
+        parse(required, { loose: false })?.prerelease.length === 0
+            ? `${String(candidate.major)}.${String(candidate.minor)}.${String(candidate.patch)}`
+            : tools;
+    return gt(required, release, { loose: false });
 }
 
 /**

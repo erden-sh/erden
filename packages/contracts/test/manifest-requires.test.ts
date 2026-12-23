@@ -102,6 +102,21 @@ describe('manifest requires.cli', () => {
         expect(normalizeManifestV1({ ...BASE, requires: { cli: '0.4.0' } }).requires?.cli).toBe('0.4.0');
     });
 
+    it('reads a release manifest as a candidate of that release, and compares candidates with each other', () => {
+        declareErdenToolsVersion('0.4.0-rc.1');
+        expect(normalizeManifestV1({ ...BASE, requires: { cli: '0.4.0' }, license: 'CC-BY-4.0' }).requires?.cli).toBe(
+            '0.4.0',
+        );
+        expect(normalizeManifestV1({ ...BASE, requires: { cli: '0.4.0-rc.1' } }).requires?.cli).toBe('0.4.0-rc.1');
+        for (const [cli, minimum] of [
+            ['0.4.0-rc.2', '0.4.0-rc.2'],
+            ['0.4.1', '0.4.1'],
+        ] as const) {
+            const diagnostics = diagnosticsOf(() => parseJson({ ...BASE, requires: { cli } }));
+            expect(diagnostics.map((item) => [item.code, item.minimumCliVersion])).toEqual([['cli-too-old', minimum]]);
+        }
+    });
+
     it('keeps the unknown-field text of released CLIs when no newer release is declared', () => {
         declareErdenToolsVersion('0.3.0');
         for (const manifest of [
