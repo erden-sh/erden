@@ -130,6 +130,16 @@ export function inCi(environment: Environment): boolean {
     return CI_VARIABLES.some((name) => optOutSet(environment[name]));
 }
 
+/**
+ * Whether a person is watching this run: standard output and standard error are both terminals and it is not CI, the
+ * rule the update notice already follows (`updateNoticeAllowed`).
+ */
+export function interactiveRun(
+    dependencies: Readonly<{ environment: Environment; stdoutIsTty: boolean; stderrIsTty: boolean }>,
+): boolean {
+    return dependencies.stdoutIsTty && dependencies.stderrIsTty && !inCi(dependencies.environment);
+}
+
 /** Whether telemetry is on for this run, and why; `state` is the stored setting (null before the first run). */
 export function telemetryStatus(
     environment: Environment,

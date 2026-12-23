@@ -11,8 +11,12 @@ There is no advertising and no sharing or selling of the data. Ingenio Ventures 
 
 ## Usage telemetry
 
-Telemetry is **on by default** in release builds and easy to turn off. The first time you run `erden` without
-`--json`, it prints a notice on standard error that says what it collects and how to turn it off, and **that run sends
+Telemetry is **on by default** in release builds and easy to turn off. It runs only when a person is watching: when
+standard output and standard error are both terminals and no CI service is detected. A run from a script, an AI agent
+or a pipe sends nothing, writes nothing and does not count as the first run below. Release builds before 0.4.0 sent no
+telemetry at all, whatever the setting, because of a bug; 0.4.0 is the first release that sends any.
+
+The first time you run `erden` on a terminal without `--json`, it prints a notice on standard error that says what it collects and how to turn it off, and **that run sends
 nothing at all**: no event and no update check. A run with `--json` never prints the notice, so it never reaches a
 script that reads standard error. Until a run without `--json` has shown the notice, runs with `--json` send nothing
 and write nothing either. Later runs each queue one event when the command finishes, and a background process sends
@@ -115,9 +119,9 @@ off.
 
 No event is sent after you turn telemetry off with `erden telemetry disable` either. With telemetry off, the daily
 update check below can still run, unless `DO_NOT_TRACK` or one of its own switches is set, and it then asks an address
-the release Worker does not count. Telemetry is on in terminals and off them alike, because scripts and AI agents that
-run `erden` are real use. It never runs in CI, where the runs are machines checking code rather than people using the
-tool.
+the release Worker does not count. Telemetry runs only on a terminal, outside CI, so that every event comes from a
+run a person watched, and so that the first-run notice is always seen by a person, never used up by a script or an
+agent that would not show it to anyone.
 
 ### Turning it off and on
 

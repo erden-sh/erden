@@ -5,8 +5,9 @@
 // - `--version` prints the CLI's version, and Node.js's own options are the CLI's arguments, not Node's;
 // - the background job mode (sea.ts) runs and exits quietly, so telemetry and update checks work from the archive;
 // - each command runs in its session (docs/telemetry.md): a --json run before the telemetry notice prints no notice and
-//   keeps nothing, the first run without --json prints it on standard error and keeps the setting, sending nothing (the
-//   notice's run never does), and with DO_NOT_TRACK a run leaves no trace. On Unix this holds both for a command the
+//   keeps nothing, and so does a first run off a terminal; on a terminal (Unix, through script(1)) the first run
+//   without --json prints it and keeps the setting, sending nothing (the notice's run never does), and with
+//   DO_NOT_TRACK a run leaves no trace. On Unix this holds both for a command the
 //   front answers and for one the single executable answers, which proves that each counts the tree as a release;
 // - the bundled CLI reads nothing from outside the tree: the workspace is not on any path it reports, and the front
 //   runs its own single executable even from inside this checkout;
@@ -21,8 +22,17 @@
 // First, before anything else loads: an environment built from scratch and a temporary home, so that neither this
 // script nor what it runs touches this user's Erden store, caches or settings (scripts/lib/isolate-first.mjs).
 import './lib/isolate-first.mjs';
-import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import {
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readdirSync,
+    readFileSync,
+    realpathSync,
+    rmSync,
+    writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -82,6 +92,66 @@ function run(command, args, options = {}) {
         );
     }
     return child;
+}
+
+/**
+ * A run on a pseudo-terminal through script(1), for both streams, as a person running the command sees it; its output.
+ * Windows has no script(1) and no way to give a child a console from here, so there it is undefined.
+ */
+function onTerminal(command, args, env) {
+    if (process.platform === 'win32') {
+        return undefined;
+    }
+    const line = [command, ...args].map((part) => `'${part.replaceAll("'", "'\\''")}'`).join(' ');
+    // util-linux takes the command with -c; BSD and macOS take the transcript file and then the command.
+    const scriptArgs =
+        process.platform === 'linux' ? ['-qec', line, '/dev/null'] : ['-q', '/dev/null', '/bin/sh', '-c', line];
+    return run('script', scriptArgs, { env, stdio: ['ignore', 'pipe', 'pipe'] }).stdout;
+}
+
+/** Every file in the directory, by name, with its bytes. */
+function snapshot(directory) {
+    return Object.fromEntries(
+        readdirSync(directory)
+            .sort()
+            .map((name) => [name, readFileSync(join(directory, name), 'base64')]),
+    );
+}
+
+/**
+ * The paths `erden upgrade --check`, run off a terminal, asks of a local release endpoint that answers this version.
+ * The endpoint is a child process, since this script waits on each run synchronously.
+ */
+async function askedPaths(erden, env, version) {
+    const log = join(mkdtempSync(join(tmpdir(), 'erden-releases-')), 'asked.txt');
+    const server = `
+        const { appendFileSync } = require('node:fs');
+        const server = require('node:http').createServer((request, response) => {
+            appendFileSync(${JSON.stringify(log)}, request.url + '\\n');
+            response.setHeader('content-type', 'application/json');
+            response.end(JSON.stringify({ schema: 'erden.cli-release/v1', version: ${JSON.stringify(version)}, tag: 'v' + ${JSON.stringify(version)} }));
+        });
+        server.listen(0, '127.0.0.1', () => process.stdout.write(String(server.address().port) + '\\n'));
+    `;
+    const child = spawn(process.execPath, ['--eval', server], { stdio: ['ignore', 'pipe', 'inherit'] });
+    try {
+        const port = await new Promise((resolve, reject) => {
+            child.stdout.once('data', (chunk) => resolve(String(chunk).trim()));
+            child.once('exit', (code) => reject(new Error(`The local release endpoint exited (${String(code)})`)));
+        });
+        run(erden, ['upgrade', '--check'], { env: { ...env, ERDEN_RELEASES_ORIGIN: `http://127.0.0.1:${port}` } });
+        return existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter(Boolean) : [];
+    } finally {
+        child.kill();
+    }
+}
+
+function sortedLines(text) {
+    return text
+        .split('\n')
+        .filter((line) => line !== '')
+        .sort()
+        .join('\n');
 }
 
 const frontTarget = frontTargetOf(platformName);
@@ -177,17 +247,66 @@ try {
         if (json.stderr !== '' || existsSync(join(settings, 'telemetry.json'))) {
             throw new Error(`A --json run before the notice printed ${json.stderr} or kept the setting in ${settings}`);
         }
-        const noticed = run(erden, command, { env: fresh });
-        if (noticed.stderr !== TELEMETRY_NOTICE) {
+        // On a terminal too, where telemetry could run: --json still prints no notice and keeps nothing, and neither
+        // does any run under DO_NOT_TRACK. (Off a terminal the checks above pass for that reason alone.)
+        for (const [label, args, extra] of [
+            ['--json', ['store', 'path', '--json'], {}],
+            ['DO_NOT_TRACK', command, { DO_NOT_TRACK: '1' }],
+        ]) {
+            const quiet = onTerminal(erden, args, { ...fresh, ...extra });
+            if (
+                quiet !== undefined &&
+                (quiet.includes(TELEMETRY_NOTICE.trim().split('\n')[0]) || existsSync(settings))
+            ) {
+                throw new Error(
+                    `A ${label} run of erden ${args.join(' ')} on a terminal printed the notice or wrote ${settings}`,
+                );
+            }
+        }
+        // Telemetry runs only when a person is watching (docs/telemetry.md): off a terminal, as here, a first run
+        // prints no notice and keeps nothing, so the notice still waits for the first run someone sees.
+        const unwatched = run(erden, command, { env: fresh });
+        if (unwatched.stderr !== '' || existsSync(settings)) {
             throw new Error(
-                `A first run of erden ${command.join(' ')} did not print the telemetry notice on standard error alone: ${noticed.stderr}`,
+                `A first run of erden ${command.join(' ')} off a terminal printed ${unwatched.stderr} or wrote ${settings}`,
             );
         }
-        if (command[0] === '--version' && noticed.stdout.trim() !== version) {
-            throw new Error(`erden --version printed ${noticed.stdout}`);
+        if (command[0] === '--version' && unwatched.stdout.trim() !== version) {
+            throw new Error(`erden --version printed ${unwatched.stdout}`);
+        }
+        const terminal = onTerminal(erden, command, fresh);
+        if (terminal === undefined) {
+            continue;
+        }
+        // On a pseudo-terminal both streams arrive as one, with CRLF line ends: the notice and the command's own output.
+        const lines = terminal.replaceAll('\r\n', '\n');
+        const expected = TELEMETRY_NOTICE + (command[0] === '--version' ? `${version}\n` : '');
+        if (
+            command[0] === '--version'
+                ? sortedLines(lines) !== sortedLines(expected)
+                : !lines.startsWith(TELEMETRY_NOTICE)
+        ) {
+            throw new Error(
+                `A first run of erden ${command.join(' ')} on a terminal did not print the notice: ${lines}`,
+            );
         }
         if (!existsSync(join(settings, 'telemetry.json')) || existsSync(join(settings, 'telemetry-queue.jsonl'))) {
             throw new Error(`A first run did not keep the telemetry setting, or queued an event, in ${settings}`);
+        }
+        // Telemetry is on now. Off a terminal a run still queues nothing, starts nothing and changes no setting, and
+        // `upgrade --check` asks the release endpoint that is never counted.
+        const before = snapshot(settings);
+        run(erden, command, { env: fresh });
+        const asked = await askedPaths(erden, fresh, version);
+        if (JSON.stringify(snapshot(settings)) !== JSON.stringify(before)) {
+            throw new Error(
+                `With telemetry on, a run of erden ${command.join(' ')} off a terminal changed ${settings}`,
+            );
+        }
+        if (asked.length !== 1 || !/^\/updates\/(?:stable|canary)$/u.test(asked[0])) {
+            throw new Error(
+                `erden upgrade --check off a terminal asked ${asked.join(', ')}, not the uncounted endpoint`,
+            );
         }
     }
     rmSync(settings, { recursive: true, force: true });

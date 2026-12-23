@@ -34,6 +34,8 @@ export interface CommandEntry {
 /** What a command reports for its telemetry event besides its exit code. */
 export interface CommandTelemetry {
     readonly recordCheckPath: (path: TelemetryCheckPath) => void;
+    /** The session's `counted`: false when there is no session. */
+    readonly counted: boolean;
 }
 
 /**
@@ -69,7 +71,7 @@ export function nodeCommandEntry(overrides: Partial<SessionDependencies> = {}): 
                 [...arguments_],
                 telemetry === undefined
                     ? nodeCliRuntime
-                    : { ...nodeCliRuntime, recordCheckPath: telemetry.recordCheckPath },
+                    : { ...nodeCliRuntime, recordCheckPath: telemetry.recordCheckPath, countedRun: telemetry.counted },
             ),
         stderr: (text: string) => {
             process.stderr.write(text);
@@ -99,6 +101,7 @@ export async function runCommand(arguments_: ReadonlyArray<string>, entry: Comma
             recordCheckPath: (path) => {
                 checkPath = path;
             },
+            counted: session?.counted ?? false,
         });
         processExitCode = exitCode;
     } catch {

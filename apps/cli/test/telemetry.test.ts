@@ -21,6 +21,7 @@ import {
     BACKGROUND_JOB_ARGUMENT,
     backgroundArguments,
     beginSession,
+    interactiveRun,
     type BackgroundJob,
     type SessionDependencies,
 } from '../src/session.js';
@@ -254,7 +255,8 @@ describe('the session around a command', () => {
 
     it('starts at most one sender a second for events, queueing the rest', () => {
         const directory = tempRoot();
-        const quiet = { stdoutIsTty: false };
+        // On a terminal, where telemetry runs, with the update check turned off.
+        const quiet = { environment: { ERDEN_NO_UPDATE_NOTIFIER: '1' } };
         session(directory, quiet);
         function at(time: string) {
             return { ...quiet, now: () => Date.parse(time) };
@@ -298,8 +300,9 @@ describe('the session around a command', () => {
     it('sends no event for erden telemetry itself, and prints instead of sending under ERDEN_TELEMETRY_DEBUG', () => {
         const directory = tempRoot();
         session(directory);
-        expect(session(directory, { stdoutIsTty: false }, ['telemetry', 'status']).jobs).toEqual([]);
-        const debug = session(directory, { environment: { ERDEN_TELEMETRY_DEBUG: '1' }, stdoutIsTty: false });
+        const quiet = { ERDEN_NO_UPDATE_NOTIFIER: '1' };
+        expect(session(directory, { environment: quiet }, ['telemetry', 'status']).jobs).toEqual([]);
+        const debug = session(directory, { environment: { ...quiet, ERDEN_TELEMETRY_DEBUG: '1' } });
         expect(debug.stderr).toContain('Erden telemetry (debug, not sent): {"schema":"erden.telemetry-event/v1"');
         expect(debug.jobs).toEqual([]);
         expect(queued(directory)).toEqual([]);
@@ -656,6 +659,9 @@ describe('the background process', () => {
     });
 });
 
+/** On a terminal the update check runs too; the cases about events turn it off. */
+const NO_UPDATES = { ERDEN_NO_UPDATE_NOTIFIER: '1' };
+
 describe('the command of the single executable', () => {
     const ARCHIVE: Installation = { method: 'archive', root: '/opt/erden' };
     const EVENT_FREE_ENVIRONMENTS: ReadonlyArray<Record<string, string>> = [
@@ -690,8 +696,9 @@ describe('the command of the single executable', () => {
             environment: {},
             stateDirectory: tempRoot(),
             installation: ARCHIVE,
-            stdoutIsTty: false,
-            stderrIsTty: false,
+            // On a terminal, where telemetry runs; the cases that test the update notice turn it on.
+            stdoutIsTty: true,
+            stderrIsTty: true,
             spawnBackground: (job) => jobs.push(job),
             ...overrides,
         });
@@ -723,6 +730,15 @@ describe('the command of the single executable', () => {
         };
     }
 
+    /** Every file in the directory and its bytes. */
+    function snapshot(directory: string): Record<string, string> {
+        return Object.fromEntries(
+            readdirSync(directory)
+                .sort()
+                .map((name) => [name, readFileSync(join(directory, name), 'utf8')]),
+        );
+    }
+
     function queuedEvents(directory: string): Array<Record<string, unknown>> {
         const path = join(directory, 'telemetry-queue.jsonl');
         return existsSync(path)
@@ -749,7 +765,11 @@ describe('the command of the single executable', () => {
         const directory = tempRoot();
         const version = cliVersion();
         // A --json run before the notice: no notice, no file, nothing sent.
-        const quiet = await executable(['check', '--json'], { stateDirectory: directory }, printsJson());
+        const quiet = await executable(
+            ['check', '--json'],
+            { stateDirectory: directory, environment: NO_UPDATES },
+            printsJson(),
+        );
         expect(quiet).toEqual({
             stdout: '{"schema":"example/v1"}\n',
             stderr: '',
@@ -757,7 +777,7 @@ describe('the command of the single executable', () => {
             exitCode: CLI_EXIT.success,
         });
         expect(readdirSync(directory)).toEqual([]);
-        const first = await executable(['check'], { stateDirectory: directory }, printsJson());
+        const first = await executable(['check'], { stateDirectory: directory, environment: NO_UPDATES }, printsJson());
         expect(first).toEqual({
             stdout: '{"schema":"example/v1"}\n',
             stderr: TELEMETRY_NOTICE,
@@ -768,13 +788,17 @@ describe('the command of the single executable', () => {
         expect(state).toMatchObject({ enabled: true, noticeShown: true });
         expect(queuedEvents(directory)).toEqual([]);
 
-        const second = await executable(['check', '--json'], { stateDirectory: directory }, printsJson());
+        const second = await executable(
+            ['check', '--json'],
+            { stateDirectory: directory, environment: NO_UPDATES },
+            printsJson(),
+        );
         expect(second.stdout).toBe('{"schema":"example/v1"}\n');
         expect(second.stderr).toBe('');
         expect(queuedEvents(directory)).toMatchObject([
             { installId: state?.installId, version, command: 'check', outcome: 'success' },
         ]);
-        // Not a terminal, so no update check: the job sends the event only, as this CLI.
+        // The update check is off, so the job sends the event only, as this CLI.
         expect(second.jobs).toEqual([
             {
                 schema: 'erden.background-job/v2',
@@ -785,6 +809,90 @@ describe('the command of the single executable', () => {
                 },
             },
         ]);
+    });
+
+    it('sends nothing and keeps the notice for a person when the run is not interactive', async () => {
+        const unwatched = [
+            { stdoutIsTty: false, stderrIsTty: true },
+            { stdoutIsTty: true, stderrIsTty: false },
+            { stdoutIsTty: false, stderrIsTty: false },
+            { stdoutIsTty: true, stderrIsTty: true, environment: { CI: 'true' } },
+        ];
+        for (const overrides of unwatched) {
+            const directory = tempRoot();
+            for (let run = 0; run < 2; run += 1) {
+                const result = await executable(['check'], { stateDirectory: directory, ...overrides }, printsJson());
+                expect(result, JSON.stringify(overrides)).toMatchObject({ stderr: '', jobs: [] });
+            }
+            // Nothing read or written: the first run a person watches still shows the notice.
+            expect(readdirSync(directory), JSON.stringify(overrides)).toEqual([]);
+            const watched = await executable(
+                ['check'],
+                { stateDirectory: directory, environment: NO_UPDATES },
+                printsJson(),
+            );
+            expect(watched.stderr, JSON.stringify(overrides)).toBe(TELEMETRY_NOTICE);
+        }
+        expect(
+            interactiveRun({ environment: {}, stdoutIsTty: true, stderrIsTty: true }) &&
+                !interactiveRun({ environment: { GITHUB_ACTIONS: 'true' }, stdoutIsTty: true, stderrIsTty: true }),
+        ).toBe(true);
+    });
+
+    it('queues nothing, starts no job and changes no setting off a terminal once telemetry is on', async () => {
+        for (const overrides of [
+            { stdoutIsTty: false, stderrIsTty: true },
+            { stdoutIsTty: true, stderrIsTty: false },
+            { stdoutIsTty: false, stderrIsTty: false },
+            { stdoutIsTty: true, stderrIsTty: true, environment: { CI: 'true', ...NO_UPDATES } },
+        ]) {
+            const directory = tempRoot();
+            // A person ran Erden twice: the notice, then a counted run with an event waiting in the queue.
+            for (let run = 0; run < 2; run += 1) {
+                await executable(['check'], { stateDirectory: directory, environment: NO_UPDATES }, printsJson());
+            }
+            expect(queuedEvents(directory).length, JSON.stringify(overrides)).toBeGreaterThan(0);
+            const before = snapshot(directory);
+            for (let run = 0; run < 2; run += 1) {
+                const result = await executable(['check'], { stateDirectory: directory, ...overrides }, printsJson());
+                expect(result, JSON.stringify(overrides)).toMatchObject({ stderr: '', jobs: [] });
+            }
+            expect(snapshot(directory), JSON.stringify(overrides)).toEqual(before);
+        }
+    });
+
+    it('asks the uncounted release endpoint on the notice run of erden upgrade, and the counted one after it', async () => {
+        const asked: string[] = [];
+        const server = createServer((request, response) => {
+            asked.push(request.url ?? '');
+            response.writeHead(200, { 'content-type': 'application/json' });
+            response.end(JSON.stringify({ schema: 'erden.cli-release/v1', version: '0.1.0', tag: 'v0.1.0' }));
+        });
+        await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+        const address = server.address();
+        const origin = `http://127.0.0.1:${String(typeof address === 'object' && address !== null ? address.port : 0)}`;
+        // The upgrade command reads this process's environment, as it does in a release.
+        vi.stubEnv('ERDEN_RELEASES_ORIGIN', origin);
+        try {
+            const directory = tempRoot();
+            const first = await executable(['upgrade', '--check'], {
+                stateDirectory: directory,
+                environment: NO_UPDATES,
+            });
+            expect(first.stderr).toContain(TELEMETRY_NOTICE);
+            expect(asked).toHaveLength(1);
+            expect(asked[0]).toMatch(/^\/updates\/(?:stable|canary)$/u);
+            await executable(['upgrade', '--check'], { stateDirectory: directory, environment: NO_UPDATES });
+            expect(asked).toHaveLength(2);
+            expect(asked[1]).toMatch(/^\/updates\/(?:stable|canary)\/[a-z0-9]+\/[a-z0-9]+\/[0-9]/u);
+        } finally {
+            vi.unstubAllEnvs();
+            await new Promise<void>((resolve) => {
+                server.close(() => {
+                    resolve();
+                });
+            });
+        }
     });
 
     it('prints no notice on a --json command and leaves its output as it is', async () => {
@@ -805,7 +913,11 @@ describe('the command of the single executable', () => {
         for (const environment of EVENT_FREE_ENVIRONMENTS) {
             const directory = tempRoot();
             for (let run = 0; run < 2; run += 1) {
-                const result = await executable(['check'], { stateDirectory: directory, environment }, printsJson());
+                const result = await executable(
+                    ['check'],
+                    { stateDirectory: directory, environment: { ...environment, ...NO_UPDATES } },
+                    printsJson(),
+                );
                 expect(result, JSON.stringify(environment)).toMatchObject({ stderr: '', jobs: [] });
             }
             expect(readdirSync(directory), JSON.stringify(environment)).toEqual([]);
@@ -824,7 +936,9 @@ describe('the command of the single executable', () => {
         });
         expect(readTelemetryState(join(disabled, 'telemetry.json'))).toMatchObject({ enabled: false });
         for (let run = 0; run < 2; run += 1) {
-            expect(await executable(['check'], { stateDirectory: disabled }, printsJson())).toMatchObject({
+            expect(
+                await executable(['check'], { stateDirectory: disabled, environment: NO_UPDATES }, printsJson()),
+            ).toMatchObject({
                 stderr: '',
                 jobs: [],
             });
