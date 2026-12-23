@@ -156,6 +156,11 @@ export interface RegistryJsonRequest {
     readonly signal?: AbortSignal;
     readonly timeoutMilliseconds?: number;
     readonly maximumResponseBytes?: number;
+    /**
+     * Statuses that mean "try again later" whatever the body is: answered `CLIENT_RETRYABLE` before the content type or
+     * the body is read, since a gateway's page or a rate limiter's body need not be the registry's JSON.
+     */
+    readonly retryableStatuses?: ReadonlySet<number>;
 }
 
 export interface RegistryJsonResponse {
@@ -589,11 +594,6 @@ export async function putToSignedUrl(
     }
 }
 
-/** A status a gateway or an overloaded registry answers with for a moment: a timeout, a rate limit or a 5xx. */
-export function gatewayStatus(status: number): boolean {
-    return status === 408 || status === 429 || (status >= 500 && status <= 599);
-}
-
 export async function requestRegistryJsonWire(
     raw: RegistryJsonRequest,
     runtime: RegistryHttpRuntime = NODE_REGISTRY_RUNTIME,
@@ -624,13 +624,13 @@ export async function requestRegistryJsonWire(
         runtime,
     );
     try {
+        if (raw.retryableStatuses?.has(opened.response.status) === true) {
+            await cancelRegistryResponseBody(opened.response);
+            throw new RegistryClientError('CLIENT_RETRYABLE');
+        }
         if (opened.response.headers.get('content-type') !== 'application/json; charset=utf-8') {
             await cancelRegistryResponseBody(opened.response);
-            // A gateway's own page (a 502 from a proxy, a 429 from a rate limit): the registry did not answer, so a
-            // later try may succeed. Any other answer that is not the registry's JSON is not one to trust.
-            throw new RegistryClientError(
-                gatewayStatus(opened.response.status) ? 'CLIENT_RETRYABLE' : 'CLIENT_RESPONSE_INVALID',
-            );
+            throw new RegistryClientError('CLIENT_RESPONSE_INVALID');
         }
         const bytes = await readRegistryResponseBody(opened.response, maximum, opened.signal);
         return Object.freeze({

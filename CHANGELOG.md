@@ -162,8 +162,6 @@ Changes to the `erden` CLI that a user or a script can see. Each release's notes
   once with `CLIENT_RESPONSE_INVALID`, so one bad second of a ten-minute wait was enough. A timeout, a rate limit or a
   gateway error is now retried, and the login keeps asking at its interval until the code expires. If the registry
   still has not answered then, the error says the registry is unavailable rather than that nobody approved the code.
-  Elsewhere, a gateway's error page now reads as the registry being temporarily unavailable, not as an answer that is
-  not a registry's.
 - **A canary CLI reads the manifests of the release it leads to.** A CLI versioned `0.4.0-rc.1` refused a manifest
   that declares `"requires": { "cli": "0.4.0" }` as needing a newer CLI, since semver orders a prerelease before its
   release. A canary now counts as its release for `requires.cli` and the fields that need it, and still compares by

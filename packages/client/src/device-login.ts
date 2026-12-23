@@ -43,6 +43,9 @@ function boundedExpiry(input: unknown, lifetimeMilliseconds: number): number {
 
 const CLIENT_RETRY_ATTEMPTS = 3;
 const CLIENT_RETRY_DELAY_MILLISECONDS = 100;
+// A timeout, a rate limit or a bad gateway on the way to the registry, or the registry's own retryable 503: a later try
+// may succeed, whatever the body says. A 500 is a defect in the registry, not a moment's unavailability.
+const DEVICE_LOGIN_RETRYABLE_STATUSES: ReadonlySet<number> = new Set([408, 429, 502, 503, 504]);
 
 function retryable(error: unknown): boolean {
     return (
@@ -137,20 +140,6 @@ function exactError(
     return true;
 }
 
-function throwIfRetryable(
-    response: Readonly<{
-        status: number;
-        body: unknown;
-    }>,
-): void {
-    // A timeout, rate limit or bad gateway on the way to the registry, or the registry's own retryable answer (a 503
-    // too): whatever the body says, a later try may succeed. A 500 is a defect in the registry, not a moment's
-    // unavailability, so it stays an error.
-    if ([408, 429, 502, 503, 504].includes(response.status)) {
-        throw new RegistryClientError('CLIENT_RETRYABLE');
-    }
-}
-
 export async function beginCliDeviceLogin(
     registryOrigin: string,
     requestId: string,
@@ -177,10 +166,10 @@ export async function beginCliDeviceLogin(
                     method: 'POST',
                     body: { request_id: canonicalRequestId },
                     ...(signal === undefined ? {} : { signal }),
+                    retryableStatuses: DEVICE_LOGIN_RETRYABLE_STATUSES,
                 },
                 runtime,
             );
-            throwIfRetryable(result);
             return result;
         },
         runtime,
@@ -253,10 +242,10 @@ export async function exchangeCliDeviceLogin(
                     method: 'POST',
                     body: { device_code: deviceSecret },
                     ...(signal === undefined ? {} : { signal }),
+                    retryableStatuses: DEVICE_LOGIN_RETRYABLE_STATUSES,
                 },
                 runtime,
             );
-            throwIfRetryable(result);
             return result;
         },
         runtime,
@@ -314,10 +303,10 @@ export async function revokeCliDeviceCredential(
                     method: 'POST',
                     bearer: credential,
                     ...(signal === undefined ? {} : { signal }),
+                    retryableStatuses: DEVICE_LOGIN_RETRYABLE_STATUSES,
                 },
                 runtime,
             );
-            throwIfRetryable(result);
             return result;
         },
         runtime,

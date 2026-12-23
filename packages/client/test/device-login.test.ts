@@ -185,12 +185,21 @@ describe('device login client', () => {
                 headers: { 'content-type': 'text/html; charset=UTF-8' },
             });
         }
+        function registryTyped(text: string, status: number): Response {
+            return new Response(text, { status, headers: { 'content-type': 'application/json; charset=utf-8' } });
+        }
         for (const failure of [
             () => gatewayPage(502),
             () => gatewayPage(504),
             () => gatewayPage(429),
+            () => gatewayPage(408),
             () => response({ code: 'wrong', message: 'wrong' }, 503),
             () => response({ code: 'RATE_LIMITED', message: 'Too many requests' }, 429),
+            // The registry's content type, but a body that is not its canonical JSON: ordinary JSON, broken JSON, and
+            // one far over the response limit.
+            () => registryTyped('{"code": "RATE_LIMITED", "message": "Too many requests"}', 429),
+            () => registryTyped('{"code":', 502),
+            () => registryTyped(`"${'x'.repeat(256 * 1024)}"\n`, 503),
         ]) {
             let calls = 0;
             const exchanged = await exchangeCliDeviceLogin(origin, device, {
@@ -210,6 +219,33 @@ describe('device login client', () => {
                 sleep: () => Promise.resolve(),
             }),
         ).rejects.toMatchObject({ code: 'CLIENT_RETRY_EXHAUSTED' });
+        // A 500 is a defect in the registry, with or without its JSON: not retried, on any device login request.
+        for (const call of [
+            (fetch: () => Promise<Response>) =>
+                beginCliDeviceLogin(origin, requestId, { fetch, sleep: () => Promise.resolve() }),
+            (fetch: () => Promise<Response>) =>
+                exchangeCliDeviceLogin(origin, device, { fetch, sleep: () => Promise.resolve() }),
+            (fetch: () => Promise<Response>) =>
+                revokeCliDeviceCredential(origin, credential, { fetch, sleep: () => Promise.resolve() }),
+        ]) {
+            let defects = 0;
+            await expect(
+                call(() => {
+                    defects += 1;
+                    return Promise.resolve(gatewayPage(500));
+                }),
+            ).rejects.toMatchObject({ code: 'CLIENT_RESPONSE_INVALID' });
+            expect(defects).toBe(1);
+            // A gateway error on challenge creation and revocation is retried too.
+            let calls = 0;
+            await expect(
+                call(() => {
+                    calls += 1;
+                    return Promise.resolve(gatewayPage(502));
+                }),
+            ).rejects.toMatchObject({ code: 'CLIENT_RETRY_EXHAUSTED' });
+            expect(calls).toBe(3);
+        }
         // A page that is not the registry's, with a status a gateway does not send for a moment, is not trusted.
         await expect(
             exchangeCliDeviceLogin(origin, device, {

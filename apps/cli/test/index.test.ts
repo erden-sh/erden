@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { Effect } from 'effect';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { RegistryClientError } from '@erden/client';
 import {
@@ -348,7 +348,11 @@ describe('erden CLI adapter', () => {
     it('bounds retry exhaustion and hostile expiry polling without writing or leaking secrets', async () => {
         const deviceSecret = 'erden_dvc_v1_d1_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
         const credential = 'erden_cli_v1_d1_BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB';
-        function makeAuthentication(exchange: CliAuthenticationRuntime['exchange'], expiresAt: number) {
+        function makeAuthentication(
+            exchange: CliAuthenticationRuntime['exchange'],
+            expiresAt: number,
+            overrides: Partial<CliAuthenticationRuntime> = {},
+        ) {
             let writes = 0;
             const authentication: CliAuthenticationRuntime = {
                 begin: (registryOrigin, requestId) =>
@@ -378,6 +382,7 @@ describe('erden CLI adapter', () => {
                 requestId: () => 'ERERERERERERERERERERERERERERERERERERERERERE',
                 sleep: () => Promise.resolve(),
                 now: () => 0,
+                ...overrides,
             };
             return { authentication, writes: () => writes };
         }
@@ -399,18 +404,30 @@ describe('erden CLI adapter', () => {
         expect(exhausted.writes()).toBe(0);
         expect(failed.stderr.join('')).not.toContain('expired');
 
-        // One bad moment in the wait, as a gateway's 502 was on 2026-12-23, no longer ends the login.
+        // One bad moment in the wait, as a gateway's 502 was on 2026-12-23, no longer ends the login. The clock moves
+        // with each sleep: the outage takes 15 of the code's 60 seconds.
         let answers = 0;
-        const recovered = makeAuthentication(() => {
-            answers += 1;
-            if (answers === 1) {
-                return Promise.resolve({ status: 'pending', intervalSeconds: 5 });
-            }
-            if (answers <= 4) {
-                return Promise.reject(new RegistryClientError('CLIENT_RETRY_EXHAUSTED'));
-            }
-            return Promise.resolve({ status: 'credential', credential, expiresAt: 20_000 });
-        }, 10_000);
+        let clock = 0;
+        const recovered = makeAuthentication(
+            () => {
+                answers += 1;
+                if (answers === 1) {
+                    return Promise.resolve({ status: 'pending', intervalSeconds: 5 });
+                }
+                if (answers <= 4) {
+                    return Promise.reject(new RegistryClientError('CLIENT_RETRY_EXHAUSTED'));
+                }
+                return Promise.resolve({ status: 'credential', credential, expiresAt: 10_000_000 });
+            },
+            60_000,
+            {
+                sleep: (milliseconds) => {
+                    clock += milliseconds;
+                    return Promise.resolve();
+                },
+                now: () => clock,
+            },
+        );
         const later = captureRuntime(tempRoot());
         expect(
             await runCli(['login', '--registry', 'https://registry.test'], {
@@ -419,6 +436,44 @@ describe('erden CLI adapter', () => {
             }),
         ).toBe(CLI_EXIT.success);
         expect(recovered.writes()).toBe(1);
+        expect(answers).toBe(5);
+        expect(clock).toBeGreaterThanOrEqual(20_000);
+
+        // An outage that lasts until the CLI's own deadline cancels the wait: the failure is reported, not an expiry.
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        const outage = makeAuthentication(
+            () => Promise.reject(new RegistryClientError('CLIENT_RETRY_EXHAUSTED')),
+            Number.MAX_SAFE_INTEGER,
+            {
+                sleep: (_milliseconds, signal) =>
+                    new Promise<void>((_resolve, reject) => {
+                        signal?.addEventListener(
+                            'abort',
+                            () => {
+                                reject(new Error('Device login was cancelled'));
+                            },
+                            {
+                                once: true,
+                            },
+                        );
+                        vi.advanceTimersByTime(10 * 60 * 1000 + 1);
+                    }),
+            },
+        );
+        const cutOff = captureRuntime(tempRoot());
+        try {
+            expect(
+                await runCli(['login', '--registry', 'https://registry.test'], {
+                    ...cutOff.runtime,
+                    authentication: outage.authentication,
+                }),
+            ).toBe(CLI_EXIT.operational);
+        } finally {
+            vi.useRealTimers();
+        }
+        expect(cutOff.stderr.join('')).toContain('DEVICE_LOGIN_FAILED');
+        expect(cutOff.stderr.join('')).not.toContain('DEVICE_LOGIN_EXPIRED');
+        expect(outage.writes()).toBe(0);
 
         let polls = 0;
         const bounded = makeAuthentication(() => {
@@ -439,6 +494,8 @@ describe('erden CLI adapter', () => {
             ...failed.stderr,
             ...later.stdout,
             ...later.stderr,
+            ...cutOff.stdout,
+            ...cutOff.stderr,
             ...expired.stdout,
             ...expired.stderr,
         ].join('');

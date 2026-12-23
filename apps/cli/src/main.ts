@@ -610,6 +610,9 @@ async function loginCommand(arguments_: ReadonlyArray<string>, runtime: CliRunti
     }, DEVICE_LOGIN_LIMITS.deviceLifetimeMilliseconds);
     deadlineTimer.unref();
     let begun = false;
+    // The error of the last poll when it failed for a moment; reported if the code expires before another answer, also
+    // when the deadline cancels a sleep or a request.
+    let unanswered: RegistryClientError | undefined;
     try {
         const requestId = authentication.requestId();
         const challenge = await retryCliAuthentication(
@@ -633,8 +636,6 @@ async function loginCommand(arguments_: ReadonlyArray<string>, runtime: CliRunti
         );
         let warned = false;
         let interval = challenge.intervalSeconds;
-        // The error of the last poll when it failed for a moment; reported if the code expires before another answer.
-        let unanswered: RegistryClientError | undefined;
         for (
             let poll = 0;
             poll < MAXIMUM_LOGIN_POLLS && authenticationTime(authentication.now()) < challengeDeadline;
@@ -716,10 +717,11 @@ async function loginCommand(arguments_: ReadonlyArray<string>, runtime: CliRunti
             throw unanswered;
         }
         return loginExpired(runtime);
-    } catch (cause) {
-        if (cancellation.signal.aborted) {
+    } catch (thrown) {
+        if (cancellation.signal.aborted && unanswered === undefined) {
             return loginExpired(runtime);
         }
+        const cause = cancellation.signal.aborted ? unanswered : thrown;
         return fail(runtime, {
             command: 'login',
             code: 'DEVICE_LOGIN_FAILED',
