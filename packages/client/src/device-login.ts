@@ -109,13 +109,22 @@ async function retryOperation<Value>(
             if (!retryable(error)) {
                 throw error;
             }
+            // Cancelled while the registry was failing: the failure is the cancellation's cause, so a caller whose
+            // deadline ended the wait can still say the registry did not answer.
             if (signal?.aborted === true) {
-                throw new RegistryClientError('CLIENT_ABORTED');
+                throw new RegistryClientError('CLIENT_ABORTED', { cause: error });
             }
             if (attempt + 1 === CLIENT_RETRY_ATTEMPTS) {
                 throw new RegistryClientError('CLIENT_RETRY_EXHAUSTED');
             }
-            await retryDelay(CLIENT_RETRY_DELAY_MILLISECONDS * 2 ** attempt, runtime, signal);
+            try {
+                await retryDelay(CLIENT_RETRY_DELAY_MILLISECONDS * 2 ** attempt, runtime, signal);
+            } catch (delayed) {
+                if (delayed instanceof RegistryClientError && delayed.code === 'CLIENT_ABORTED') {
+                    throw new RegistryClientError('CLIENT_ABORTED', { cause: error });
+                }
+                throw delayed;
+            }
         }
     }
     throw new RegistryClientError('CLIENT_RETRY_EXHAUSTED');

@@ -500,12 +500,30 @@ function authenticationTime(value: unknown): number {
     return value;
 }
 
-/** An error a later try may not repeat: the registry or a gateway briefly unavailable, a timeout or a lost connection. */
-function transientAuthenticationError(error: unknown): error is RegistryClientError {
-    return (
-        error instanceof RegistryClientError &&
-        ['CLIENT_RETRYABLE', 'CLIENT_RETRY_EXHAUSTED', 'CLIENT_TIMEOUT', 'CLIENT_TRANSPORT'].includes(error.code)
-    );
+const TRANSIENT_AUTHENTICATION_CODES: ReadonlyArray<RegistryClientError['code']> = [
+    'CLIENT_RETRYABLE',
+    'CLIENT_RETRY_EXHAUSTED',
+    'CLIENT_TIMEOUT',
+    'CLIENT_TRANSPORT',
+];
+
+/**
+ * The failure a later try may not repeat (the registry or a gateway briefly unavailable, a timeout or a lost
+ * connection), also when a cancellation cut its retries short and carries it as its cause; otherwise undefined.
+ */
+function transientAuthenticationFailure(error: unknown): RegistryClientError | undefined {
+    if (!(error instanceof RegistryClientError)) {
+        return undefined;
+    }
+    if (TRANSIENT_AUTHENTICATION_CODES.includes(error.code)) {
+        return error;
+    }
+    return error.code === 'CLIENT_ABORTED' ? transientAuthenticationFailure(error.cause) : undefined;
+}
+
+/** Whether the signal has been aborted, read now (a sleep may have aborted it since the last look). */
+function aborted(signal: AbortSignal | undefined): boolean {
+    return signal?.aborted === true;
 }
 
 async function retryCliAuthentication<Value>(
@@ -525,7 +543,15 @@ async function retryCliAuthentication<Value>(
             if (!retry || attempt + 1 === CLI_AUTHENTICATION_ATTEMPTS || signal?.aborted === true) {
                 throw error;
             }
-            await authentication.sleep(CLI_AUTHENTICATION_RETRY_MILLISECONDS * 2 ** attempt, signal);
+            try {
+                await authentication.sleep(CLI_AUTHENTICATION_RETRY_MILLISECONDS * 2 ** attempt, signal);
+            } catch (cancelled) {
+                // Cancelled while the registry was failing: that failure, not the cancellation, is what happened.
+                if (aborted(signal)) {
+                    throw error;
+                }
+                throw cancelled;
+            }
         }
     }
     throw new RegistryClientError('CLIENT_TRANSPORT');
@@ -655,10 +681,13 @@ async function loginCommand(arguments_: ReadonlyArray<string>, runtime: CliRunti
             } catch (error) {
                 // A gateway error or a dropped connection while the code waits for approval ends nothing: ask again
                 // after the interval, until the code expires. One bad moment of a ten-minute wait used to end it.
-                if (!transientAuthenticationError(error) || cancellation.signal.aborted) {
+                const failure = transientAuthenticationFailure(error);
+                if (failure !== undefined) {
+                    unanswered = failure;
+                }
+                if (failure === undefined || cancellation.signal.aborted) {
                     throw error;
                 }
-                unanswered = error;
                 const remaining = challengeDeadline - authenticationTime(authentication.now());
                 if (remaining <= 0) {
                     break;

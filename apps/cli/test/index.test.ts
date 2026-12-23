@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { Effect } from 'effect';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { RegistryClientError } from '@erden/client';
+import { exchangeCliDeviceLogin, RegistryClientError } from '@erden/client';
 import {
     CurrentToolchainError,
     makeCurrentToolchainService,
@@ -475,6 +475,85 @@ describe('erden CLI adapter', () => {
         expect(cutOff.stderr.join('')).not.toContain('DEVICE_LOGIN_EXPIRED');
         expect(outage.writes()).toBe(0);
 
+        // The same through the real client: pending answers, then a gateway's 502 at 599.95 seconds. The deadline
+        // cancels the client's own retry delay, and the 502, not "expired", is what the login reports.
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], now: 0 });
+        function sleepUntil(milliseconds: number, signal?: AbortSignal): Promise<void> {
+            return new Promise<void>((resolve, reject) => {
+                const timer = setTimeout(resolve, milliseconds);
+                signal?.addEventListener(
+                    'abort',
+                    () => {
+                        clearTimeout(timer);
+                        reject(new Error('Device login was cancelled'));
+                    },
+                    { once: true },
+                );
+            });
+        }
+        let gatewayErrors = 0;
+        const late = makeAuthentication(
+            async (registryOrigin, secret, signal) =>
+                await exchangeCliDeviceLogin(
+                    registryOrigin,
+                    secret,
+                    {
+                        fetch: () => {
+                            if (Date.now() < 599_000) {
+                                return Promise.resolve(
+                                    new Response('{"interval":5,"status":"pending"}\n', {
+                                        status: 202,
+                                        headers: { 'content-type': 'application/json; charset=utf-8' },
+                                    }),
+                                );
+                            }
+                            gatewayErrors += 1;
+                            return Promise.resolve(
+                                new Response('<html>502</html>', {
+                                    status: 502,
+                                    headers: { 'content-type': 'text/html' },
+                                }),
+                            );
+                        },
+                    },
+                    signal,
+                ),
+            10 * 60 * 1000 + 60_000,
+            {
+                // The challenge arrives 4.95 seconds in, so the last poll before the deadline falls at 599.95 seconds.
+                begin: async (registryOrigin, requestId, signal) => {
+                    await sleepUntil(4_950, signal);
+                    return {
+                        registryOrigin,
+                        requestId,
+                        deviceSecret,
+                        userCode: 'ABCD-EFGH',
+                        expiresAt: 10 * 60 * 1000 + 60_000,
+                        intervalSeconds: 5,
+                        verificationUrl: `${registryOrigin}/api/v1/auth/device?user_code=ABCD-EFGH`,
+                    };
+                },
+                sleep: sleepUntil,
+                now: () => Date.now(),
+            },
+        );
+        const lateRun = captureRuntime(tempRoot());
+        let lateExit: number;
+        try {
+            const running = runCli(['login', '--registry', 'https://registry.test'], {
+                ...lateRun.runtime,
+                authentication: late.authentication,
+            });
+            await vi.advanceTimersByTimeAsync(10 * 60 * 1000 + 1_000);
+            lateExit = await running;
+        } finally {
+            vi.useRealTimers();
+        }
+        expect(lateExit).toBe(CLI_EXIT.operational);
+        expect(gatewayErrors).toBeGreaterThan(0);
+        expect(lateRun.stderr.join('')).toContain('DEVICE_LOGIN_FAILED');
+        expect(lateRun.stderr.join('')).not.toContain('DEVICE_LOGIN_EXPIRED');
+
         let polls = 0;
         const bounded = makeAuthentication(() => {
             polls += 1;
@@ -496,6 +575,8 @@ describe('erden CLI adapter', () => {
             ...later.stderr,
             ...cutOff.stdout,
             ...cutOff.stderr,
+            ...lateRun.stdout,
+            ...lateRun.stderr,
             ...expired.stdout,
             ...expired.stderr,
         ].join('');
