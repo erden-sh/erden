@@ -52,7 +52,9 @@ export function isExactToolsVersion(value: string): boolean {
 export function requiresNewerTools(required: string, tools: string): boolean {
     const candidate = parse(tools, { loose: false });
     const release =
-        candidate !== null && candidate.prerelease.length > 0 && parse(required, { loose: false })?.prerelease.length === 0
+        candidate !== null &&
+        candidate.prerelease.length > 0 &&
+        parse(required, { loose: false })?.prerelease.length === 0
             ? `${String(candidate.major)}.${String(candidate.minor)}.${String(candidate.patch)}`
             : tools;
     return gt(required, release, { loose: false });

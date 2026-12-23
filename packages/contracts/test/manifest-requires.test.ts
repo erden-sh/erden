@@ -104,9 +104,9 @@ describe('manifest requires.cli', () => {
 
     it('reads a release manifest as a candidate of that release, and compares candidates with each other', () => {
         declareErdenToolsVersion('0.4.0-rc.1');
-        expect(
-            normalizeManifestV1({ ...BASE, requires: { cli: '0.4.0' }, license: 'CC-BY-4.0' }).requires?.cli,
-        ).toBe('0.4.0');
+        expect(normalizeManifestV1({ ...BASE, requires: { cli: '0.4.0' }, license: 'CC-BY-4.0' }).requires?.cli).toBe(
+            '0.4.0',
+        );
         expect(normalizeManifestV1({ ...BASE, requires: { cli: '0.4.0-rc.1' } }).requires?.cli).toBe('0.4.0-rc.1');
         for (const [cli, minimum] of [
             ['0.4.0-rc.2', '0.4.0-rc.2'],
