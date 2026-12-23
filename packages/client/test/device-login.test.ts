@@ -179,11 +179,12 @@ describe('device login client', () => {
     });
 
     it('retries a gateway error or rate limit on the way to the registry, with or without its JSON', async () => {
-        const gatewayPage = (status: number) =>
-            new Response('<html><body>Bad gateway</body></html>', {
+        function gatewayPage(status: number): Response {
+            return new Response('<html><body>Bad gateway</body></html>', {
                 status,
                 headers: { 'content-type': 'text/html; charset=UTF-8' },
             });
+        }
         for (const failure of [
             () => gatewayPage(502),
             () => gatewayPage(504),
