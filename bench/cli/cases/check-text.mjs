@@ -165,15 +165,22 @@ function updateCheck(checkedAt, latest, channel = CHANNEL) {
 }
 
 /**
- * Session cases with a text check: the first run without --json shows the telemetry notice before the report. On a
- * terminal, a release install also shows the stored update notice after the output, with --json too, but not in the
+ * Session cases with a text check: on a terminal, the first run without --json shows the telemetry notice before the
+ * report (off a terminal nothing is shown or kept). On a terminal, a release install also shows the stored update notice after the output, with --json too, but not in the
  * run that shows the telemetry notice (`notices`: in which runs the Node.js CLI shows it, checked by diff.mjs), for each
  * state of the stored update check.
  */
 export const SESSION_CASES = [
-    { name: 'session text check first run (notice)', runs: [['check-native']] },
-    { name: 'session text check after a --json run', runs: [['check-native', '--json'], ['check-native']] },
-    { name: 'session text check counted', runs: [['--version'], ['check']] },
+    // Telemetry and its notice are for runs a person watches, on a terminal: off one, neither side shows or keeps
+    // anything, and the notice waits for the first run on a terminal.
+    { name: 'session text check off the terminal (no notice)', runs: [['check-native'], ['check']] },
+    { name: 'session text check first run (notice)', runs: [['check-native']], tty: true },
+    {
+        name: 'session text check after a --json run',
+        runs: [['check-native', '--json'], ['check-native']],
+        tty: true,
+    },
+    { name: 'session text check counted', runs: [['--version'], ['check']], tty: true },
     {
         name: 'session text check, update notice on a terminal',
         runs: [['--version'], ['check-native']],

@@ -21,6 +21,7 @@ import {
     TELEMETRY_EVENT_SCHEMA,
     TELEMETRY_NOTICE,
     TELEMETRY_ORIGIN,
+    inCi,
     newTelemetryState,
     optOutSet,
     readTelemetryState,
@@ -108,6 +109,11 @@ export function beginSession(arguments_: ReadonlyArray<string>, dependencies: Se
     const command = telemetryCommandName(arguments_);
     const directory = dependencies.stateDirectory;
     let start: SessionStart = { installId: undefined, telemetryOn: false, noticeRun: false };
+    if (!interactiveRun(dependencies)) {
+        // Telemetry is for runs a person is watching. A script, an agent or a pipe neither sends anything nor uses up
+        // the first-run notice, which a person would never see there; nothing is read or written either.
+        return finishedSession(command, { installId: undefined, telemetryOn: false, noticeRun: true }, dependencies);
+    }
     try {
         const statePath = directory === undefined ? undefined : telemetryStatePath(directory);
         const state = statePath === undefined ? null : readTelemetryState(statePath);
@@ -136,6 +142,24 @@ export function beginSession(arguments_: ReadonlyArray<string>, dependencies: Se
         // A state that cannot be read or written: nothing is sent this run.
         start = { installId: undefined, telemetryOn: false, noticeRun: true };
     }
+    return finishedSession(command, start, dependencies);
+}
+
+/**
+ * Whether a person is watching this run: standard output and standard error are both terminals and it is not CI, the
+ * rule the update notice already follows (`updateNoticeAllowed`).
+ */
+export function interactiveRun(
+    dependencies: Pick<SessionDependencies, 'environment' | 'stdoutIsTty' | 'stderrIsTty'>,
+): boolean {
+    return dependencies.stdoutIsTty && dependencies.stderrIsTty && !inCi(dependencies.environment);
+}
+
+function finishedSession(
+    command: ReturnType<typeof telemetryCommandName>,
+    start: SessionStart,
+    dependencies: SessionDependencies,
+): Session {
     return Object.freeze({
         finish(exitCode: number | undefined, durationMs: number, checkPath?: TelemetryCheckPath): void {
             try {

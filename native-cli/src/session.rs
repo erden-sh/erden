@@ -422,6 +422,12 @@ fn begin(arguments: &[String], version: &'static str) -> Session {
         notice_run: false,
         version,
     };
+    // `interactiveRun`: telemetry is for runs a person is watching. A script, an agent or a pipe neither sends
+    // anything nor uses up the first-run notice, and nothing is read or written.
+    if !(std::io::stdout().is_terminal() && std::io::stderr().is_terminal() && !in_ci()) {
+        session.notice_run = true;
+        return session;
+    }
     let state_path = directory
         .as_ref()
         .map(|directory| directory.join(TELEMETRY_STATE_FILE));
