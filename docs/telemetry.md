@@ -12,8 +12,9 @@ There is no advertising and no sharing or selling of the data. Ingenio Ventures 
 ## Usage telemetry
 
 Telemetry is **on by default** in release builds and easy to turn off. It runs only when a person is watching: when
-standard output and standard error are both terminals and no CI service is detected. A run from a script, an AI agent
-or a pipe sends nothing, writes nothing and does not count as the first run below. Release builds before 0.4.0 sent no
+standard output and standard error are both terminals and no CI service is detected. A run whose output goes to a
+pipe or a file, as when a program, an AI agent, a cron job or a CI job captures it, sends nothing, writes nothing and
+does not count as the first run below. A script started from a terminal shares that terminal, so its runs count. Release builds before 0.4.0 sent no
 telemetry at all, whatever the setting, because of a bug; 0.4.0 is the first release that sends any.
 
 The first time you run `erden` on a terminal without `--json`, it prints a notice on standard error that says what it collects and how to turn it off, and **that run sends
