@@ -96,6 +96,9 @@ Changes to the `erden` CLI that a user or a script can see. Each release's notes
 
 ### Changed
 
+- **`erden telemetry status` says when a run sends nothing because it is off a terminal.** With telemetry on, a
+  status run whose standard output or standard error is not a terminal adds a line saying that such a run sends
+  nothing, so a script or an agent reading "enabled" is not misled about its own runs.
 - **The bundled Node.js runtime is 26.15.1.** The release archives ship Node.js 26.15.1 LTS instead of 26.13.1, so
   they carry the fixes of the Node.js 26.15.0 security release (17 CVEs, several in TLS certificate checks), and
   `erden doctor` requires 26.15.1. The arm64 musl archive's runtime now comes from the Node.js Alpine 3.24 image.

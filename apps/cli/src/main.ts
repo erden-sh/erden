@@ -309,6 +309,11 @@ export interface CliTelemetryRuntime {
     readonly installation: Installation;
     /** The per-user state directory; undefined when the environment names no home. */
     readonly stateDirectory: string | undefined;
+    /**
+     * Whether standard output and standard error are both terminals. When false, `erden telemetry status` says that this
+     * run sends nothing (session.ts `interactiveRun`); undefined says nothing about it.
+     */
+    readonly terminal?: boolean;
 }
 
 export interface CliAuthenticationRuntime {
@@ -332,11 +337,19 @@ const nodeCliStderr: CliTextSink = Object.freeze({ write: (text: string) => proc
 const nodeCliDependencyRegistry = makeNodeCliDependencyRegistryComposition(nodeCliStderr);
 
 /** The telemetry runtime of this process, made on first use, so reading package.json never fails at import. */
-function nodeTelemetryRuntime(): CliTelemetryRuntime {
+/** A standard stream as far as telemetry asks: Node leaves `isTTY` undefined, not false, on a redirected stream. */
+interface TelemetryStream {
+    readonly isTTY?: boolean;
+}
+
+export function nodeTelemetryRuntime(
+    streams: Readonly<{ stdout: TelemetryStream; stderr: TelemetryStream }> = process,
+): CliTelemetryRuntime {
     return Object.freeze({
         environment: process.env,
         installation: nodeInstallation(cliVersion()),
         stateDirectory: stateDirectory(process.env, process.platform),
+        terminal: streams.stdout.isTTY === true && streams.stderr.isTTY === true,
     });
 }
 
@@ -1697,6 +1710,11 @@ function telemetryCommand(arguments_: ReadonlyArray<string>, runtime: CliRuntime
     const lines = [`Erden telemetry is ${describeReason(status.reason)}`];
     if (action === 'enable' && !status.enabled) {
         lines.push('Your setting is saved as enabled, but nothing is sent while the reason above applies.');
+    }
+    if (status.enabled && telemetry.terminal === false) {
+        lines.push(
+            'This run is not on a terminal, so it sends nothing: only runs whose standard output and standard error are both terminals send telemetry.',
+        );
     }
     if (action === 'disable') {
         lines.push('Nothing is sent from now on.');

@@ -15,7 +15,7 @@ import {
     stateDirectory,
     type Installation,
 } from '../src/installation.js';
-import { CLI_EXIT, runCli, type CliRuntime } from '../src/main.js';
+import { CLI_EXIT, nodeTelemetryRuntime, runCli, type CliRuntime } from '../src/main.js';
 import { nodeCommandEntry, runSingleExecutable, type CommandEntry, type CommandTelemetry } from '../src/sea.js';
 import {
     BACKGROUND_JOB_ARGUMENT,
@@ -553,7 +553,7 @@ describe('the background job of the single executable', () => {
 });
 
 describe('erden telemetry', () => {
-    function runtime(directory: string | undefined, environment: Record<string, string> = {}) {
+    function runtime(directory: string | undefined, environment: Record<string, string> = {}, terminal?: boolean) {
         let stdout = '';
         let stderr = '';
         const value = {
@@ -561,7 +561,7 @@ describe('erden telemetry', () => {
             stdout: { write: (text: string) => (stdout += text) },
             stderr: { write: (text: string) => (stderr += text) },
             services: {} as CliRuntime['services'],
-            telemetry: { environment, installation: SCRIPT_INSTALL, stateDirectory: directory },
+            telemetry: { environment, installation: SCRIPT_INSTALL, stateDirectory: directory, terminal },
         } as CliRuntime;
         return { value, output: () => ({ stdout, stderr }) };
     }
@@ -585,6 +585,43 @@ describe('erden telemetry', () => {
         expect(await runCli(['telemetry', 'off'], usage.value)).toBe(CLI_EXIT.usage);
         const homeless = runtime(undefined);
         expect(await runCli(['telemetry', 'disable'], homeless.value)).toBe(CLI_EXIT.operational);
+    });
+
+    it('takes a redirected stream, whose isTTY Node leaves undefined, as off a terminal', async () => {
+        const terminal = { isTTY: true };
+        const redirected = {};
+        for (const [streams, expected] of [
+            [{ stdout: redirected, stderr: terminal }, false],
+            [{ stdout: terminal, stderr: redirected }, false],
+            [{ stdout: redirected, stderr: redirected }, false],
+            [{ stdout: { isTTY: false }, stderr: terminal }, false],
+            [{ stdout: terminal, stderr: terminal }, true],
+        ] as const) {
+            expect(nodeTelemetryRuntime(streams).terminal).toBe(expected);
+        }
+        for (const command of ['status', 'enable'] as const) {
+            const directory = tempRoot();
+            const { terminal: computed } = nodeTelemetryRuntime({ stdout: redirected, stderr: redirected });
+            const run = runtime(directory, {}, computed);
+            expect(await runCli(['telemetry', command], run.value)).toBe(CLI_EXIT.success);
+            expect(run.output().stdout).toContain('Erden telemetry is enabled\n');
+            expect(run.output().stdout).toContain('This run is not on a terminal, so it sends nothing');
+        }
+    });
+
+    it('says that a run off a terminal sends nothing, and only when telemetry is otherwise on', async () => {
+        const directory = tempRoot();
+        const piped = runtime(directory, {}, false);
+        expect(await runCli(['telemetry', 'status'], piped.value)).toBe(CLI_EXIT.success);
+        expect(piped.output().stdout).toContain('Erden telemetry is enabled\n');
+        expect(piped.output().stdout).toContain('This run is not on a terminal, so it sends nothing');
+        const watched = runtime(directory, {}, true);
+        expect(await runCli(['telemetry', 'status'], watched.value)).toBe(CLI_EXIT.success);
+        expect(watched.output().stdout).not.toContain('not on a terminal');
+        const optedOut = runtime(directory, { DO_NOT_TRACK: '1' }, false);
+        expect(await runCli(['telemetry', 'status'], optedOut.value)).toBe(CLI_EXIT.success);
+        expect(optedOut.output().stdout).toContain('disabled (DO_NOT_TRACK is set)');
+        expect(optedOut.output().stdout).not.toContain('not on a terminal');
     });
 });
 

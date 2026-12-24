@@ -134,6 +134,9 @@ erden telemetry enable
 
 Or set `ERDEN_TELEMETRY_DISABLED=1` or `DO_NOT_TRACK=1` in your environment.
 
+`erden telemetry status` reports the setting. Run where its output is not a terminal (piped, captured by a program or
+an agent), it also says that such a run sends nothing.
+
 The setting is kept in `telemetry.json` in the CLI's settings directory: `$XDG_CONFIG_HOME/erden/` or
 `~/.config/erden/` on Linux and macOS, `%LOCALAPPDATA%\Erden\` on Windows. Events wait in `telemetry-queue.jsonl` in
 the same directory until the background process sends them (at most 50 at a time; a queue over 64 KiB is not added
