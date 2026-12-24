@@ -7,7 +7,7 @@
 #
 # The same settings as environment variables, for the `irm | iex` form: ERDEN_VERSION, ERDEN_NO_MODIFY_PATH=1.
 #
-# Written by release/write-install-scripts.mjs from release/pins/0.4.0-rc.2.json. Do not edit by hand. Everything runs
+# Written by release/write-install-scripts.mjs from release/pins/0.4.0.json. Do not edit by hand. Everything runs
 # from the call on the last line, so a download cut short installs nothing; nothing changes the caller's session
 # settings, and a failure never closes the PowerShell window it runs in.
 param(
@@ -28,10 +28,10 @@ function Install-Erden {
     Set-StrictMode -Version 3
     $ProgressPreference = 'SilentlyContinue'
 
-    $pinnedVersion = '0.4.0-rc.2'
-    $win32X64File = 'erden-0.4.0-rc.2-win32-x64.zip'
-    $win32X64Sha256 = '8429af2319ca102e768b0a1ab2c33fab76367eec0ce25db00995988d8027c49f'
-    $win32X64Bytes = 49736500
+    $pinnedVersion = '0.4.0'
+    $win32X64File = 'erden-0.4.0-win32-x64.zip'
+    $win32X64Sha256 = '17f489e13d282f9573744f1fd24074d9f6b32c9447e54544c41dd551c90e0e32'
+    $win32X64Bytes = 49732295
 
     function Fail([string]$message) {
         throw "erden install: $message"
