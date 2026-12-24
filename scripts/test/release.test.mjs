@@ -1384,10 +1384,7 @@ test("a release's notes carry its version notes, and a canary's leave out the ch
         assert.throws(() => versionNotes('0.9.0-beta', directory), /Not a release or canary version/u);
         const pins = { node: '26.15.1', sourceCommit: 'c'.repeat(40) };
         const stable = releaseNotes({ ...pins, version: '0.9.0' }, versionNotes('0.9.0', directory));
-        assert.match(
-            stable,
-            /own machine is what you can do with this release today\.\n\n## Next\n\n- More\.\n\n## Install\n/u,
-        );
+        assert.match(stable, /can be read\npublicly\.\n\n## Next\n\n- More\.\n\n## Install\n/u);
         assert.match(stable, /pnpm add -D @erden-sh\/cli@0\.9\.0\n/u);
         const canary = releaseNotes({ ...pins, version: '0.9.0-rc.2' }, versionNotes('0.9.0-rc.2', directory));
         assert.match(canary, /## Next\n\n- More\.\n\n## Install\n/u);
