@@ -15,7 +15,7 @@ export class RegistryClientError extends Error {
         | 'CLIENT_TRANSPORT'
         | 'CLIENT_UNAUTHORIZED';
 
-    constructor(code: RegistryClientError['code']) {
+    constructor(code: RegistryClientError['code'], options?: Readonly<{ cause?: unknown }>) {
         const messages = {
             CLIENT_ABORTED: 'The registry request was cancelled',
             CLIENT_CONFLICT: 'The registry request conflicts with current state',
@@ -29,7 +29,7 @@ export class RegistryClientError extends Error {
             CLIENT_TRANSPORT: 'The registry request could not complete',
             CLIENT_UNAUTHORIZED: 'The registry request is not authorized',
         } as const;
-        super(messages[code]);
+        super(messages[code], options);
         this.name = 'RegistryClientError';
         this.code = code;
         Object.freeze(this);

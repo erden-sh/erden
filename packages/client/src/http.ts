@@ -156,6 +156,11 @@ export interface RegistryJsonRequest {
     readonly signal?: AbortSignal;
     readonly timeoutMilliseconds?: number;
     readonly maximumResponseBytes?: number;
+    /**
+     * Statuses that mean "try again later" whatever the body is: answered `CLIENT_RETRYABLE` before the content type or
+     * the body is read, since a gateway's page or a rate limiter's body need not be the registry's JSON.
+     */
+    readonly retryableStatuses?: ReadonlySet<number>;
 }
 
 export interface RegistryJsonResponse {
@@ -619,6 +624,10 @@ export async function requestRegistryJsonWire(
         runtime,
     );
     try {
+        if (raw.retryableStatuses?.has(opened.response.status) === true) {
+            await cancelRegistryResponseBody(opened.response);
+            throw new RegistryClientError('CLIENT_RETRYABLE');
+        }
         if (opened.response.headers.get('content-type') !== 'application/json; charset=utf-8') {
             await cancelRegistryResponseBody(opened.response);
             throw new RegistryClientError('CLIENT_RESPONSE_INVALID');

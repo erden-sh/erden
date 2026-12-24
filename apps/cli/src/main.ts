@@ -518,11 +518,38 @@ function authenticationTime(value: unknown): number {
     return value;
 }
 
+const TRANSIENT_AUTHENTICATION_CODES: ReadonlyArray<RegistryClientError['code']> = [
+    'CLIENT_RETRYABLE',
+    'CLIENT_RETRY_EXHAUSTED',
+    'CLIENT_TIMEOUT',
+    'CLIENT_TRANSPORT',
+];
+
+/**
+ * The failure a later try may not repeat (the registry or a gateway briefly unavailable, a timeout or a lost
+ * connection), also when a cancellation cut its retries short and carries it as its cause; otherwise undefined.
+ */
+function transientAuthenticationFailure(error: unknown): RegistryClientError | undefined {
+    if (!(error instanceof RegistryClientError)) {
+        return undefined;
+    }
+    if (TRANSIENT_AUTHENTICATION_CODES.includes(error.code)) {
+        return error;
+    }
+    return error.code === 'CLIENT_ABORTED' ? transientAuthenticationFailure(error.cause) : undefined;
+}
+
+/** Whether the signal has been aborted, read now (a sleep may have aborted it since the last look). */
+function aborted(signal: AbortSignal | undefined): boolean {
+    return signal?.aborted === true;
+}
+
 async function retryCliAuthentication<Value>(
     authentication: CliAuthenticationRuntime,
     operation: () => Promise<Value>,
     signal?: AbortSignal,
 ): Promise<Value> {
+    let failure: RegistryClientError | undefined;
     for (let attempt = 0; attempt < CLI_AUTHENTICATION_ATTEMPTS; attempt += 1) {
         try {
             return await operation();
@@ -532,10 +559,30 @@ async function retryCliAuthentication<Value>(
                 (error.code === 'CLIENT_RETRYABLE' ||
                     error.code === 'CLIENT_TIMEOUT' ||
                     error.code === 'CLIENT_TRANSPORT');
+            // A retry cancelled while it was waiting on the registry: the earlier failure is what happened.
+            if (
+                !retry &&
+                failure !== undefined &&
+                aborted(signal) &&
+                transientAuthenticationFailure(error) === undefined
+            ) {
+                throw failure;
+            }
             if (!retry || attempt + 1 === CLI_AUTHENTICATION_ATTEMPTS || signal?.aborted === true) {
                 throw error;
             }
-            await authentication.sleep(CLI_AUTHENTICATION_RETRY_MILLISECONDS * 2 ** attempt, signal);
+            if (error instanceof RegistryClientError) {
+                failure = error;
+            }
+            try {
+                await authentication.sleep(CLI_AUTHENTICATION_RETRY_MILLISECONDS * 2 ** attempt, signal);
+            } catch (cancelled) {
+                // Cancelled while the registry was failing: that failure, not the cancellation, is what happened.
+                if (aborted(signal)) {
+                    throw error;
+                }
+                throw cancelled;
+            }
         }
     }
     throw new RegistryClientError('CLIENT_TRANSPORT');
@@ -620,6 +667,9 @@ async function loginCommand(arguments_: ReadonlyArray<string>, runtime: CliRunti
     }, DEVICE_LOGIN_LIMITS.deviceLifetimeMilliseconds);
     deadlineTimer.unref();
     let begun = false;
+    // The error of the last poll when it failed for a moment; reported if the code expires before another answer, also
+    // when the deadline cancels a sleep or a request.
+    let unanswered: RegistryClientError | undefined;
     try {
         const requestId = authentication.requestId();
         const challenge = await retryCliAuthentication(
@@ -652,11 +702,31 @@ async function loginCommand(arguments_: ReadonlyArray<string>, runtime: CliRunti
                 runtime.stderr.write(`${HTTP_CREDENTIAL_WARNING}\n`);
                 warned = true;
             }
-            const exchanged = await retryCliAuthentication(
-                authentication,
-                async () => await authentication.exchange(origin, challenge.deviceSecret, cancellation.signal),
-                cancellation.signal,
-            );
+            let exchanged: Awaited<ReturnType<CliAuthenticationRuntime['exchange']>>;
+            try {
+                exchanged = await retryCliAuthentication(
+                    authentication,
+                    async () => await authentication.exchange(origin, challenge.deviceSecret, cancellation.signal),
+                    cancellation.signal,
+                );
+            } catch (error) {
+                // A gateway error or a dropped connection while the code waits for approval ends nothing: ask again
+                // after the interval, until the code expires. One bad moment of a ten-minute wait used to end it.
+                const failure = transientAuthenticationFailure(error);
+                if (failure !== undefined) {
+                    unanswered = failure;
+                }
+                if (failure === undefined || cancellation.signal.aborted) {
+                    throw error;
+                }
+                const remaining = challengeDeadline - authenticationTime(authentication.now());
+                if (remaining <= 0) {
+                    break;
+                }
+                await authentication.sleep(Math.min(interval * 1000, remaining), cancellation.signal);
+                continue;
+            }
+            unanswered = undefined;
             if (exchanged.status === 'credential') {
                 const now = authenticationTime(authentication.now());
                 if (!Number.isSafeInteger(exchanged.expiresAt) || exchanged.expiresAt <= now) {
@@ -702,11 +772,16 @@ async function loginCommand(arguments_: ReadonlyArray<string>, runtime: CliRunti
             }
             await authentication.sleep(Math.min(interval * 1000, remaining), cancellation.signal);
         }
+        if (unanswered !== undefined) {
+            // The registry did not answer the last polls: say so, rather than that nobody approved the code.
+            throw unanswered;
+        }
         return loginExpired(runtime);
-    } catch (cause) {
-        if (cancellation.signal.aborted) {
+    } catch (thrown) {
+        if (cancellation.signal.aborted && unanswered === undefined) {
             return loginExpired(runtime);
         }
+        const cause = cancellation.signal.aborted ? unanswered : thrown;
         return fail(runtime, {
             command: 'login',
             code: 'DEVICE_LOGIN_FAILED',
