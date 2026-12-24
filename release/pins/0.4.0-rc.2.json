@@ -1,0 +1,114 @@
+{
+    "schema": "erden.release-pins/v1",
+    "version": "0.4.0-rc.2",
+    "sourceCommit": "5cf9da27f3c4f97fa3bf2c8727342d73b31385a9",
+    "sourceDateEpoch": 1798078041,
+    "node": "26.15.1",
+    "complete": true,
+    "layout": "single-executable",
+    "mintRunId": 51488551449,
+    "archives": {
+        "darwin-arm64": {
+            "file": "erden-0.4.0-rc.2-darwin-arm64.tar.gz",
+            "bytes": 50613509,
+            "sha256": "sha256:80b10247c2266a633b0c4af5c5526e5a5833a4d9624952cc71d5dd048dfd9fd7"
+        },
+        "linux-arm64": {
+            "file": "erden-0.4.0-rc.2-linux-arm64.tar.gz",
+            "bytes": 53377500,
+            "sha256": "sha256:1ba3f222a65e9a2e7cf51af355c239d0ee8c1371f0feaee13779749745dd25cd"
+        },
+        "linux-arm64-musl": {
+            "file": "erden-0.4.0-rc.2-linux-arm64-musl.tar.gz",
+            "bytes": 59840854,
+            "sha256": "sha256:36071e7689057b19215ebb4f03fea96ef4af214125fd1fecc1126649bd11a477"
+        },
+        "linux-x64": {
+            "file": "erden-0.4.0-rc.2-linux-x64.tar.gz",
+            "bytes": 62405515,
+            "sha256": "sha256:ab256c9523e4938b8b0ae20881923d938032d7300e374e1a05c9936628a473bc"
+        },
+        "linux-x64-musl": {
+            "file": "erden-0.4.0-rc.2-linux-x64-musl.tar.gz",
+            "bytes": 60071289,
+            "sha256": "sha256:63341ce88c9e9905ba1b37233a449406bd828224799b196d5788461a62f454cb"
+        },
+        "win32-x64": {
+            "file": "erden-0.4.0-rc.2-win32-x64.zip",
+            "bytes": 49736500,
+            "sha256": "sha256:8429af2319ca102e768b0a1ab2c33fab76367eec0ce25db00995988d8027c49f"
+        }
+    },
+    "xzArchives": {
+        "darwin-arm64": {
+            "file": "erden-0.4.0-rc.2-darwin-arm64.tar.xz",
+            "bytes": 31246260,
+            "sha256": "sha256:deb8b2a06d682fd47154b1f6e76d604e3b0f1324e849c793d91e735643c9c6cf"
+        },
+        "linux-arm64": {
+            "file": "erden-0.4.0-rc.2-linux-arm64.tar.xz",
+            "bytes": 32552076,
+            "sha256": "sha256:f250f02ca2dfc1660635ed1036d7147666e88ac824778b916f7d9397aa1d4c51"
+        },
+        "linux-arm64-musl": {
+            "file": "erden-0.4.0-rc.2-linux-arm64-musl.tar.xz",
+            "bytes": 36451780,
+            "sha256": "sha256:e8cf4ff5b90d7580690e01969a42b1fa72b2087e6ca4e6bf081f332875f512fd"
+        },
+        "linux-x64": {
+            "file": "erden-0.4.0-rc.2-linux-x64.tar.xz",
+            "bytes": 39963676,
+            "sha256": "sha256:98d3773086303ca235ac49f1426c5f85bf12b6c565a63feb59618e99deb03a55"
+        },
+        "linux-x64-musl": {
+            "file": "erden-0.4.0-rc.2-linux-x64-musl.tar.xz",
+            "bytes": 38819424,
+            "sha256": "sha256:c079e7f03399d3762a4c3fc16cbc5653cdae7f390e43b125f1e61e3024b831fe"
+        }
+    },
+    "engines": {
+        "reasoner": {
+            "darwin-arm64": "sha256:0297fc40671940387c8dcc0239605407f77b974bd3c5ed67fba6da252d830392",
+            "linux-arm64": "sha256:c9a45de59a401f07413322eea36e0711e86dc3c29af6e19a54a3f4d788cbe2ab",
+            "linux-arm64-musl": "sha256:c7bb6c8f369fdf3f277f688a1ec4396d77aff34ea3877ff971eafa31a509e7a9",
+            "linux-x64": "sha256:56f645ac0ae61e286bcd5f204c28ed75728b90e54ce25ad9bcc75318605677cb",
+            "linux-x64-musl": "sha256:6f54babd996d43c3ca650952ae95ed43ba99f102e92106b48a7a44bcb2ca64d7",
+            "win32-x64": "sha256:e27c3be91416579eb0596d791e686ed620010dc055c7a22d3b6c6638d083dbe5"
+        },
+        "shacl": {
+            "darwin-arm64": "sha256:9fee0ac3954afe1732a515a1d047024c62924fc7951efb66c9b7c7239c5bfd27",
+            "linux-arm64": "sha256:2e39dedbf173f4cf45235fd0d93313a70c48421211d0e1284fd709ba98554ad0",
+            "linux-arm64-musl": "sha256:592dc6a3d8c5b08000159d773a1fccfe7e4756b96250115f1d5e3c05df792d6e",
+            "linux-x64": "sha256:844b8a8035c4ee280e41dd430a3a20c27f9cced6963a59831bef1ecbbe4db33b",
+            "linux-x64-musl": "sha256:36ea6981e84ce2f83dd356723884988278ebf45e1cb9ec53dbd935663453a300",
+            "win32-x64": "sha256:1c5bf35ad1235b3e15f02d7f2e404ffb655a3d50b9609e3a7c92d47a66a824b5"
+        }
+    },
+    "fronts": {
+        "darwin-arm64": {
+            "target": "aarch64-apple-darwin",
+            "sha256": "sha256:198274517c24a08c44422ca3ad871b4cd78849e85a59c5daee1268628e4fe6b6",
+            "bytes": 1861520
+        },
+        "linux-arm64": {
+            "target": "aarch64-unknown-linux-gnu",
+            "sha256": "sha256:5012c3306cd386e539a5226f65304be182c3652c8739b5cfe9020c952136c426",
+            "bytes": 2102448
+        },
+        "linux-arm64-musl": {
+            "target": "aarch64-unknown-linux-musl",
+            "sha256": "sha256:5cb394bf9e7145916fc4ac8c7311db2c7450a96b0d68be1afccbd65a352bf19c",
+            "bytes": 2036336
+        },
+        "linux-x64": {
+            "target": "x86_64-unknown-linux-gnu",
+            "sha256": "sha256:a244d274642eceb21a1f6e2343049351a3392d36db8430bc8d32e146eee91f29",
+            "bytes": 21247072
+        },
+        "linux-x64-musl": {
+            "target": "x86_64-unknown-linux-musl",
+            "sha256": "sha256:e5cd696f3e8cb4ddcd508cfa3345416c09ecbba89c795555bbc1d41e69062dc8",
+            "bytes": 2749600
+        }
+    }
+}
