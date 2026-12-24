@@ -554,6 +554,145 @@ describe('erden CLI adapter', () => {
         expect(lateRun.stderr.join('')).toContain('DEVICE_LOGIN_FAILED');
         expect(lateRun.stderr.join('')).not.toContain('DEVICE_LOGIN_EXPIRED');
 
+        // The deadline can also land on the retried request itself: a 502 at 599.8 seconds, the 100 ms retry delay
+        // ends, and the retry is still waiting at the deadline. The 502 is still what the login reports.
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], now: 0 });
+        let lateGatewayErrors = 0;
+        let hanging = 0;
+        const hung = makeAuthentication(
+            async (registryOrigin, secret, signal) =>
+                await exchangeCliDeviceLogin(
+                    registryOrigin,
+                    secret,
+                    {
+                        fetch: (_input, init) => {
+                            if (Date.now() < 599_500) {
+                                return Promise.resolve(
+                                    new Response('{"interval":5,"status":"pending"}\n', {
+                                        status: 202,
+                                        headers: { 'content-type': 'application/json; charset=utf-8' },
+                                    }),
+                                );
+                            }
+                            if (lateGatewayErrors === 0) {
+                                lateGatewayErrors += 1;
+                                return Promise.resolve(
+                                    new Response('<html>502</html>', {
+                                        status: 502,
+                                        headers: { 'content-type': 'text/html' },
+                                    }),
+                                );
+                            }
+                            hanging += 1;
+                            return new Promise<Response>((_resolve, reject) => {
+                                const requestSignal = init?.signal ?? undefined;
+                                requestSignal?.addEventListener(
+                                    'abort',
+                                    () => {
+                                        reject(requestSignal.reason as Error);
+                                    },
+                                    { once: true },
+                                );
+                            });
+                        },
+                    },
+                    signal,
+                ),
+            10 * 60 * 1000 + 60_000,
+            {
+                // The challenge arrives 4.8 seconds in, so the last poll before the deadline falls at 599.8 seconds.
+                begin: async (registryOrigin, requestId, signal) => {
+                    await sleepUntil(4_800, signal);
+                    return {
+                        registryOrigin,
+                        requestId,
+                        deviceSecret,
+                        userCode: 'ABCD-EFGH',
+                        expiresAt: 10 * 60 * 1000 + 60_000,
+                        intervalSeconds: 5,
+                        verificationUrl: `${registryOrigin}/api/v1/auth/device?user_code=ABCD-EFGH`,
+                    };
+                },
+                sleep: sleepUntil,
+                now: () => Date.now(),
+            },
+        );
+        const hungRun = captureRuntime(tempRoot());
+        let hungExit: number;
+        try {
+            const running = runCli(['login', '--registry', 'https://registry.test'], {
+                ...hungRun.runtime,
+                authentication: hung.authentication,
+            });
+            await vi.advanceTimersByTimeAsync(10 * 60 * 1000 + 1_000);
+            hungExit = await running;
+        } finally {
+            vi.useRealTimers();
+        }
+        expect(hungExit).toBe(CLI_EXIT.operational);
+        expect(lateGatewayErrors).toBe(1);
+        expect(hanging).toBeGreaterThan(0);
+        expect(hungRun.stderr.join('')).toContain('DEVICE_LOGIN_FAILED');
+        expect(hungRun.stderr.join('')).not.toContain('DEVICE_LOGIN_EXPIRED');
+
+        // The same in the CLI's own retry: a transient failure at 599.8 seconds, its 100 ms sleep ends, and the
+        // retried exchange is cancelled by the deadline without a cause of its own.
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], now: 0 });
+        let cliFailures = 0;
+        const cliHung = makeAuthentication(
+            (_registryOrigin, _secret, signal) => {
+                if (Date.now() < 599_500) {
+                    return Promise.resolve({ status: 'pending', intervalSeconds: 5 });
+                }
+                if (cliFailures === 0) {
+                    cliFailures += 1;
+                    return Promise.reject(new RegistryClientError('CLIENT_RETRYABLE'));
+                }
+                return new Promise((_resolve, reject) => {
+                    signal?.addEventListener(
+                        'abort',
+                        () => {
+                            reject(new RegistryClientError('CLIENT_ABORTED'));
+                        },
+                        { once: true },
+                    );
+                });
+            },
+            10 * 60 * 1000 + 60_000,
+            {
+                begin: async (registryOrigin, requestId, signal) => {
+                    await sleepUntil(4_800, signal);
+                    return {
+                        registryOrigin,
+                        requestId,
+                        deviceSecret,
+                        userCode: 'ABCD-EFGH',
+                        expiresAt: 10 * 60 * 1000 + 60_000,
+                        intervalSeconds: 5,
+                        verificationUrl: `${registryOrigin}/api/v1/auth/device?user_code=ABCD-EFGH`,
+                    };
+                },
+                sleep: sleepUntil,
+                now: () => Date.now(),
+            },
+        );
+        const cliHungRun = captureRuntime(tempRoot());
+        let cliHungExit: number;
+        try {
+            const running = runCli(['login', '--registry', 'https://registry.test'], {
+                ...cliHungRun.runtime,
+                authentication: cliHung.authentication,
+            });
+            await vi.advanceTimersByTimeAsync(10 * 60 * 1000 + 1_000);
+            cliHungExit = await running;
+        } finally {
+            vi.useRealTimers();
+        }
+        expect(cliHungExit).toBe(CLI_EXIT.operational);
+        expect(cliFailures).toBe(1);
+        expect(cliHungRun.stderr.join('')).toContain('DEVICE_LOGIN_FAILED');
+        expect(cliHungRun.stderr.join('')).not.toContain('DEVICE_LOGIN_EXPIRED');
+
         let polls = 0;
         const bounded = makeAuthentication(() => {
             polls += 1;

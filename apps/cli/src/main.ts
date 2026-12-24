@@ -549,6 +549,7 @@ async function retryCliAuthentication<Value>(
     operation: () => Promise<Value>,
     signal?: AbortSignal,
 ): Promise<Value> {
+    let failure: RegistryClientError | undefined;
     for (let attempt = 0; attempt < CLI_AUTHENTICATION_ATTEMPTS; attempt += 1) {
         try {
             return await operation();
@@ -558,8 +559,20 @@ async function retryCliAuthentication<Value>(
                 (error.code === 'CLIENT_RETRYABLE' ||
                     error.code === 'CLIENT_TIMEOUT' ||
                     error.code === 'CLIENT_TRANSPORT');
+            // A retry cancelled while it was waiting on the registry: the earlier failure is what happened.
+            if (
+                !retry &&
+                failure !== undefined &&
+                aborted(signal) &&
+                transientAuthenticationFailure(error) === undefined
+            ) {
+                throw failure;
+            }
             if (!retry || attempt + 1 === CLI_AUTHENTICATION_ATTEMPTS || signal?.aborted === true) {
                 throw error;
+            }
+            if (error instanceof RegistryClientError) {
+                failure = error;
             }
             try {
                 await authentication.sleep(CLI_AUTHENTICATION_RETRY_MILLISECONDS * 2 ** attempt, signal);

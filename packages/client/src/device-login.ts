@@ -102,13 +102,25 @@ async function retryOperation<Value>(
     runtime: RegistryHttpRuntime | undefined,
     signal: AbortSignal | undefined,
 ): Promise<Value> {
+    let failure: unknown;
     for (let attempt = 0; attempt < CLIENT_RETRY_ATTEMPTS; attempt += 1) {
         try {
             return await operation();
         } catch (error) {
             if (!retryable(error)) {
+                // A retry cancelled while it was waiting on the registry: the earlier failure is the cancellation's
+                // cause, as it is when the cancellation lands in the retry delay.
+                if (
+                    failure !== undefined &&
+                    error instanceof RegistryClientError &&
+                    error.code === 'CLIENT_ABORTED' &&
+                    error.cause === undefined
+                ) {
+                    throw new RegistryClientError('CLIENT_ABORTED', { cause: failure });
+                }
                 throw error;
             }
+            failure = error;
             // Cancelled while the registry was failing: the failure is the cancellation's cause, so a caller whose
             // deadline ended the wait can still say the registry did not answer.
             if (signal?.aborted === true) {
