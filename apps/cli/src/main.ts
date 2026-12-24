@@ -337,12 +337,19 @@ const nodeCliStderr: CliTextSink = Object.freeze({ write: (text: string) => proc
 const nodeCliDependencyRegistry = makeNodeCliDependencyRegistryComposition(nodeCliStderr);
 
 /** The telemetry runtime of this process, made on first use, so reading package.json never fails at import. */
-function nodeTelemetryRuntime(): CliTelemetryRuntime {
+/** A standard stream as far as telemetry asks: Node leaves `isTTY` undefined, not false, on a redirected stream. */
+interface TelemetryStream {
+    readonly isTTY?: boolean;
+}
+
+export function nodeTelemetryRuntime(
+    streams: Readonly<{ stdout: TelemetryStream; stderr: TelemetryStream }> = process,
+): CliTelemetryRuntime {
     return Object.freeze({
         environment: process.env,
         installation: nodeInstallation(cliVersion()),
         stateDirectory: stateDirectory(process.env, process.platform),
-        terminal: process.stdout.isTTY && process.stderr.isTTY,
+        terminal: streams.stdout.isTTY === true && streams.stderr.isTTY === true,
     });
 }
 

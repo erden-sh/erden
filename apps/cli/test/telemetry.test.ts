@@ -15,7 +15,7 @@ import {
     stateDirectory,
     type Installation,
 } from '../src/installation.js';
-import { CLI_EXIT, runCli, type CliRuntime } from '../src/main.js';
+import { CLI_EXIT, nodeTelemetryRuntime, runCli, type CliRuntime } from '../src/main.js';
 import { nodeCommandEntry, runSingleExecutable, type CommandEntry, type CommandTelemetry } from '../src/sea.js';
 import {
     BACKGROUND_JOB_ARGUMENT,
@@ -585,6 +585,28 @@ describe('erden telemetry', () => {
         expect(await runCli(['telemetry', 'off'], usage.value)).toBe(CLI_EXIT.usage);
         const homeless = runtime(undefined);
         expect(await runCli(['telemetry', 'disable'], homeless.value)).toBe(CLI_EXIT.operational);
+    });
+
+    it('takes a redirected stream, whose isTTY Node leaves undefined, as off a terminal', async () => {
+        const terminal = { isTTY: true };
+        const redirected = {};
+        for (const [streams, expected] of [
+            [{ stdout: redirected, stderr: terminal }, false],
+            [{ stdout: terminal, stderr: redirected }, false],
+            [{ stdout: redirected, stderr: redirected }, false],
+            [{ stdout: { isTTY: false }, stderr: terminal }, false],
+            [{ stdout: terminal, stderr: terminal }, true],
+        ] as const) {
+            expect(nodeTelemetryRuntime(streams).terminal).toBe(expected);
+        }
+        for (const command of ['status', 'enable'] as const) {
+            const directory = tempRoot();
+            const { terminal: computed } = nodeTelemetryRuntime({ stdout: redirected, stderr: redirected });
+            const run = runtime(directory, {}, computed);
+            expect(await runCli(['telemetry', command], run.value)).toBe(CLI_EXIT.success);
+            expect(run.output().stdout).toContain('Erden telemetry is enabled\n');
+            expect(run.output().stdout).toContain('This run is not on a terminal, so it sends nothing');
+        }
     });
 
     it('says that a run off a terminal sends nothing, and only when telemetry is otherwise on', async () => {
