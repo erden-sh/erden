@@ -239,20 +239,23 @@ describe('locateNativeGate', () => {
 
 describe('bundledNativeGate', () => {
     it("is the front beside a release's single executable", () => {
-        const fronts = new Set(['/opt/erden/0.5.0/bin/erden']);
+        // Built with this platform's join, as bundledNativeGate builds the front's path.
+        const release = join('/opt', 'erden', '0.5.0');
+        const older = join('/opt', 'erden', '0.4.0');
+        const fronts = new Set([join(release, 'bin', 'erden')]);
         function exists(path: string): boolean {
             return fronts.has(path);
         }
-        expect(bundledNativeGate('/opt/erden/0.5.0/lib/erden-node', exists)).toEqual({
-            path: '/opt/erden/0.5.0/bin/erden',
+        expect(bundledNativeGate(join(release, 'lib', 'erden-node'), exists)).toEqual({
+            path: join(release, 'bin', 'erden'),
             launch: FRONT_GATE_LAUNCH,
         });
         // No front beside it (a Windows or older archive), or not a release's single executable: no gate.
-        expect(bundledNativeGate('/opt/erden/0.4.0/lib/erden-node', exists)).toBeUndefined();
-        expect(bundledNativeGate('/opt/erden/0.5.0/bin/erden-node', exists)).toBeUndefined();
-        expect(bundledNativeGate('/opt/erden/0.5.0/lib/node', exists)).toBeUndefined();
-        expect(bundledNativeGate('lib/erden-node', () => true)).toBeUndefined();
-        expect(bundledNativeGate('/usr/bin/node', () => true)).toBeUndefined();
+        expect(bundledNativeGate(join(older, 'lib', 'erden-node'), exists)).toBeUndefined();
+        expect(bundledNativeGate(join(release, 'bin', 'erden-node'), exists)).toBeUndefined();
+        expect(bundledNativeGate(join(release, 'lib', 'node'), exists)).toBeUndefined();
+        expect(bundledNativeGate(join('lib', 'erden-node'), () => true)).toBeUndefined();
+        expect(bundledNativeGate(join('/usr', 'bin', 'node'), () => true)).toBeUndefined();
     });
 
     it('starts the front as the gate with its argument and variable', async () => {
