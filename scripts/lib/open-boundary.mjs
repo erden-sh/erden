@@ -20,6 +20,7 @@ export const SHARED_OPEN_HELPERS = Object.freeze([
     'scripts/lib/exact-pack.mjs',
     'scripts/lib/isolate-first.mjs',
     'scripts/lib/isolated-home.mjs',
+    'scripts/lib/native-check-targets.mjs',
     'scripts/lib/reasoner-release.mjs',
     'scripts/lib/test-temp-root.mjs',
 ]);
