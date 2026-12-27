@@ -116,6 +116,7 @@ import {
     projectFutureFlags,
     readFutureFlagSetting,
     runNativeGate,
+    type NativeGateLaunch,
     type NativeGateLookup,
     type NativeGateOutcome,
 } from '@erden/project';
@@ -246,7 +247,8 @@ Native gate:
   Turn this off (the nativeGate future flag) in the manifest with "futureFlags": { "nativeGate": false } (CLI 0.4.0
   and newer), or for one run with ERDEN_FUTURE_FLAGS=nativeGate=false, which wins over the manifest. When the flag
   is set on explicitly (true in either place), a fallback writes one note on standard error. Use erden check-native
-  to check with the native gate only; ERDEN_NATIVE_GATE names it, else a source checkout's release build is used.
+  to check with the native gate only; ERDEN_NATIVE_GATE names it, else a source checkout's release build is used,
+  else the one a linux x64 (glibc) release ships in its native front.
 
 Reasoner limits (check):
   ERDEN_REASONER_MAX_WALL_TIME_MS, ERDEN_REASONER_MAX_INPUT_AXIOMS, ERDEN_REASONER_MAX_INFERENCES, and
@@ -1069,6 +1071,7 @@ export interface CliNativeGateRuntime {
     readonly locate: (environment: Readonly<Record<string, string | undefined>>) => NativeGateLookup;
     readonly run: (input: {
         readonly gate: string;
+        readonly launch?: NativeGateLaunch;
         readonly root: string;
         readonly environment: Readonly<Record<string, string | undefined>>;
     }) => Promise<NativeGateOutcome>;
@@ -1102,7 +1105,12 @@ async function nativeCheckReport(
         return { kind: 'unsupported', reason: project.reason };
     }
     try {
-        return await gate.run({ gate: located.path, root: project.root, environment });
+        return await gate.run({
+            gate: located.path,
+            ...(located.launch === undefined ? {} : { launch: located.launch }),
+            root: project.root,
+            environment,
+        });
     } catch (cause) {
         // The engines this CLI checks with are missing or altered. That is an integrity failure, so it surfaces.
         const code =

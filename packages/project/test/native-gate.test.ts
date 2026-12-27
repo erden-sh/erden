@@ -7,6 +7,8 @@ import { DEFAULT_REASONER_LIMITS } from '@erden/ontology';
 
 import { cleanupTestTempRoot, makeTestTempRoot } from '../../../scripts/lib/test-temp-root.mjs';
 import {
+    bundledNativeGate,
+    FRONT_GATE_LAUNCH,
     FutureFlagSettingError,
     locateNativeGate,
     NATIVE_GATE_RUNTIME,
@@ -16,6 +18,8 @@ import {
     projectFutureFlags,
     readFutureFlag,
     readFutureFlagSetting,
+    runNativeGate,
+    type NativeGateRun,
 } from '../src/index.js';
 
 const roots: string[] = [];
@@ -204,8 +208,22 @@ describe('locateNativeGate', () => {
         const root = scratch();
         const bundled = executable(root);
         expect(
-            locateNativeGate({ environment: {}, from: root, runtimeKey: NATIVE_GATE_RUNTIME, bundled: () => bundled }),
-        ).toEqual({ kind: 'found', path: bundled, source: 'package' });
+            locateNativeGate({
+                environment: {},
+                from: root,
+                runtimeKey: NATIVE_GATE_RUNTIME,
+                bundled: () => ({ path: bundled, launch: FRONT_GATE_LAUNCH }),
+            }),
+        ).toEqual({ kind: 'found', path: bundled, launch: FRONT_GATE_LAUNCH, source: 'package' });
+        // A bundled gate that names no file is no gate.
+        expect(
+            locateNativeGate({
+                environment: {},
+                from: root,
+                runtimeKey: NATIVE_GATE_RUNTIME,
+                bundled: () => ({ path: join(root, 'absent'), launch: FRONT_GATE_LAUNCH }),
+            }),
+        ).toMatchObject({ kind: 'absent' });
         expect(locateNativeGate({ environment: {}, from: root, runtimeKey: NATIVE_GATE_RUNTIME })).toMatchObject({
             kind: 'absent',
         });
@@ -216,6 +234,78 @@ describe('locateNativeGate', () => {
         });
         expect(other.kind).toBe('absent');
         expect(other.kind === 'absent' ? other.reason : '').toContain('darwin-arm64');
+    });
+});
+
+describe('bundledNativeGate', () => {
+    it("is the front beside a release's single executable", () => {
+        // Built with this platform's join, as bundledNativeGate builds the front's path.
+        const release = join('/opt', 'erden', '0.5.0');
+        const older = join('/opt', 'erden', '0.4.0');
+        const fronts = new Set([join(release, 'bin', 'erden')]);
+        function exists(path: string): boolean {
+            return fronts.has(path);
+        }
+        expect(bundledNativeGate(join(release, 'lib', 'erden-node'), exists)).toEqual({
+            path: join(release, 'bin', 'erden'),
+            launch: FRONT_GATE_LAUNCH,
+        });
+        // No front beside it (a Windows or older archive), or not a release's single executable: no gate.
+        expect(bundledNativeGate(join(older, 'lib', 'erden-node'), exists)).toBeUndefined();
+        expect(bundledNativeGate(join(release, 'bin', 'erden-node'), exists)).toBeUndefined();
+        expect(bundledNativeGate(join(release, 'lib', 'node'), exists)).toBeUndefined();
+        expect(bundledNativeGate(join('lib', 'erden-node'), () => true)).toBeUndefined();
+        expect(bundledNativeGate(join('/usr', 'bin', 'node'), () => true)).toBeUndefined();
+    });
+
+    it('starts the front as the gate with its argument and variable', async () => {
+        const calls: Array<{ command: string; arguments_: string[]; environment: Record<string, string | undefined> }> =
+            [];
+        function spawn(
+            command: string,
+            arguments_: ReadonlyArray<string>,
+            environment: Readonly<Record<string, string | undefined>>,
+        ): Promise<NativeGateRun> {
+            calls.push({ command, arguments_: [...arguments_], environment: { ...environment } });
+            return Promise.resolve({
+                status: 3,
+                signal: null,
+                stdout: Buffer.alloc(0),
+                stderr: Buffer.from('outside [NATIVE_GATE_UNSUPPORTED]\n'),
+            });
+        }
+        function engines(): { reasoner: string; shacl: string } {
+            return { reasoner: '/e/reasoner', shacl: '/e/shacl' };
+        }
+        const gateArguments = [
+            'check',
+            '/p',
+            '--offline',
+            '--json',
+            '--reasoner',
+            '/e/reasoner',
+            '--shacl',
+            '/e/shacl',
+        ];
+        await expect(
+            runNativeGate({
+                gate: '/r/bin/erden',
+                launch: FRONT_GATE_LAUNCH,
+                root: '/p',
+                environment: { HOME: '/h' },
+                spawn,
+                engines,
+            }),
+        ).resolves.toEqual({ kind: 'unsupported', reason: 'outside' });
+        await runNativeGate({ gate: '/g/erden-gate', root: '/p', environment: { HOME: '/h' }, spawn, engines });
+        expect(calls).toEqual([
+            {
+                command: '/r/bin/erden',
+                arguments_: ['--erden-internal-gate', ...gateArguments],
+                environment: { HOME: '/h', ERDEN_INTERNAL_GATE: '1' },
+            },
+            { command: '/g/erden-gate', arguments_: gateArguments, environment: { HOME: '/h' } },
+        ]);
     });
 });
 
