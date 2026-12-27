@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 // native-cli/src/generated/check_text.rs: what the text report of `erden check` (src/commands/check/text.rs) takes
 // from the TypeScript CLI: the code a refused SHACL stage carries, and render cases, reports with the text
 // `renderCheckProjectReport` prints for them and what `writeCliFailure` writes for a check that did not pass, which the
@@ -189,7 +192,18 @@ const RENDER_CASES = [
             ];
         },
     ],
-    ['warnings', (report) => report.warnings.push({ stage: 'sources', code: 'w', message: 'm' }), 'handoff'],
+    [
+        'warnings',
+        (report) =>
+            report.warnings.push(
+                {
+                    stage: 'citations',
+                    code: 'no-commit-cited',
+                    message: 'o could not be fully checked: no-commit-cited',
+                },
+                { stage: 'sources', code: AWKWARD, message: AWKWARD },
+            ),
+    ],
     [
         'reasoning failed',
         (report) => {
@@ -208,9 +222,23 @@ const RENDER_CASES = [
     ['advisory questions', (report) => (report.advisoryCompetencyQuestions = null), 'handoff'],
     ['SHACL unsupported', (report) => (report.stages.shacl.details.unsupported = []), 'handoff'],
     [
-        'blocking citation',
-        (report) => report.stages.citations.details.citations.push({ observation: 'o', blocking: true, status: 'x' }),
-        'handoff',
+        'blocking citations',
+        (report) => {
+            report.outcome = 'failed';
+            report.stages.citations.status = 'failed';
+            report.stages.citations.failureCodes = ['citation-conformance'];
+            report.stages.citations.details.citations.push(
+                { observation: 'o', blocking: true, status: 'missing-file', metadataDiagnostics: [] },
+                { observation: 'p', blocking: false, status: 'not-in-git', metadataDiagnostics: [] },
+                {
+                    observation: AWKWARD,
+                    blocking: true,
+                    status: 'ambiguous-metadata',
+                    metadataDiagnostics: [{ predicate: AWKWARD, values: ['a', AWKWARD] }],
+                },
+            );
+            report.warnings.push({ stage: 'citations', code: 'not-in-git', message: 'p could not be fully checked' });
+        },
     ],
     ['outcome not text', (report) => (report.outcome = 1), 'handoff'],
     ['count not an integer', (report) => shaclFailed(report, 1.5), 'handoff'],
@@ -229,45 +257,62 @@ function asciiJson(value) {
     );
 }
 
-export async function render({ load, rustRaw, HEADER, CLI_VERSION_PLACEHOLDER }) {
+export async function render({ repository, load, rustRaw, HEADER, CLI_VERSION_PLACEHOLDER }) {
     const contracts = await load('packages/contracts/dist/index.js');
     const project = await load('packages/project/dist/index.js');
     const recovery = await load('apps/cli/dist/recovery.js');
     function option(value) {
         return value === null ? 'None' : `Some(${rustRaw(value)})`;
     }
-    const cases = RENDER_CASES.map(([name, edit, handoff]) => {
-        const report = baseReport();
-        edit(report, contracts);
-        let stdout = null;
-        let stderr = null;
-        if (handoff === undefined) {
-            stdout = project.renderCheckProjectReport(report);
-            if (report.outcome !== 'passed') {
-                // What `fail` in apps/cli/src/main.ts passes for a check that did not pass.
-                stderr = '';
-                recovery.writeCliFailure(
-                    { write: (chunk) => (stderr += chunk) },
-                    {
-                        command: 'check',
-                        json: false,
-                        code: 'CHECK_FAILED',
-                        message: 'The check ran and the project did not pass it',
-                        exitCode: 1,
-                        cliVersion: CLI_VERSION_PLACEHOLDER,
-                        rendered: '',
-                        relatedCodes: recovery.checkReportFailureCodes(report),
-                    },
-                );
+    // The whole report the native gate writes for examples/erden-demo (check_report/erden-demo.json), as it is.
+    const demo = JSON.parse(
+        readFileSync(join(repository, 'scripts/native-cli-generated/check_report/erden-demo.json'), 'utf8'),
+    );
+    const all = [
+        ...RENDER_CASES.map(([name, edit, handoff]) => [
+            name,
+            () => {
+                const report = baseReport();
+                edit(report, contracts);
+                return report;
+            },
+            handoff,
+        ]),
+        ['erden-demo, the whole report', () => structuredClone(demo)],
+    ];
+    const cases = all
+        .map(([name, make, handoff]) => {
+            const report = make();
+            let stdout = null;
+            let stderr = null;
+            if (handoff === undefined) {
+                stdout = project.renderCheckProjectReport(report);
+                if (report.outcome !== 'passed') {
+                    // What `fail` in apps/cli/src/main.ts passes for a check that did not pass.
+                    stderr = '';
+                    recovery.writeCliFailure(
+                        { write: (chunk) => (stderr += chunk) },
+                        {
+                            command: 'check',
+                            json: false,
+                            code: 'CHECK_FAILED',
+                            message: 'The check ran and the project did not pass it',
+                            exitCode: 1,
+                            cliVersion: CLI_VERSION_PLACEHOLDER,
+                            rendered: '',
+                            relatedCodes: recovery.checkReportFailureCodes(report),
+                        },
+                    );
+                }
             }
-        }
-        return `    RenderCase {
+            return `    RenderCase {
         name: ${rustRaw(name)},
         report: ${rustRaw(asciiJson(report))},
         stdout: ${option(stdout)},
         stderr: ${option(stderr)},
     },`;
-    }).join('\n');
+        })
+        .join('\n');
     return {
         'native-cli/src/generated/check_text.rs': `${HEADER}
 //! What the text report of \`erden check\` takes from the TypeScript CLI (src/commands/check/text.rs).

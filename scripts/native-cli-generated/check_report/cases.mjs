@@ -486,6 +486,9 @@ export const BASES = [
             return report;
         },
     ],
+    // What the native gate writes for examples/erden-demo in this repository (a citation root, and a citation of a
+    // file in git with no commit cited, so one warning): erden-demo.json beside this file.
+    ['erden-demo', ({ demo }) => demo()],
 ];
 
 /** Sets `value` at the dotted `path` of `report` (numbers index arrays). */
@@ -550,6 +553,9 @@ const IDENTIFIER_KEEPS = ['a', '0', 'a._:/#-b', 'A9'];
 export const VERDICT_CASES = [
     // Every base, unchanged but for a harmless edit, stays accepted.
     set('pass: a title', 'pass', 'manifest.title', 'A title'),
+    ['erden-demo: its citation warning dropped', 'erden-demo', (report) => report.warnings.splice(0, 1)],
+    set('erden-demo: the citation counted as a warning', 'erden-demo', 'stages.citations.details.warnings', 1),
+    set('erden-demo: the citation blocking', 'erden-demo', 'stages.citations.details.citations.0.blocking', true),
     set('fail: a title', 'fail', 'manifest.title', 'A title'),
     set('refused: a title', 'refused', 'manifest.title', 'A title'),
     set('advisory: a title', 'advisory', 'manifest.title', 'A title'),

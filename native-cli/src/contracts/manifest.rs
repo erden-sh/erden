@@ -25,8 +25,8 @@ pub struct Identity {
 
 /// The identity of a manifest the front takes, or None for any other manifest. The manifest is JSON (no byte order
 /// mark, no duplicate key) with these fields only: `$schema` (the v1 URL), `schemaVersion` 1, `canonicalIri`,
-/// `alias`, `ownedIriPrefixes`, `title`, `description`, `sources`, an empty `dependencies`, `requires` and
-/// `futureFlags`. `cli_version` is the CLI's own version, which `requires.cli` may not exceed (the CLI refuses that
+/// `alias`, `ownedIriPrefixes`, `title`, `description`, `sources`, `citationRoots`, an empty `dependencies`,
+/// `requires` and `futureFlags`. `cli_version` is the CLI's own version, which `requires.cli` may not exceed (the CLI refuses that
 /// manifest as `cli-too-old`).
 pub fn accepted(bytes: &[u8], cli_version: &str) -> Option<Identity> {
     let text = std::str::from_utf8(bytes).ok()?;
@@ -46,6 +46,7 @@ pub fn accepted(bytes: &[u8], cli_version: &str) -> Option<Identity> {
                 | "title"
                 | "description"
                 | "sources"
+                | "citationRoots"
                 | "dependencies"
                 | "requires"
                 | "futureFlags"
@@ -106,6 +107,17 @@ pub fn accepted(bytes: &[u8], cli_version: &str) -> Option<Identity> {
     }
     if sources.get("ontology")?.as_array()?.is_empty() {
         return None;
+    }
+    // `citationRoots` is the native gate's plain roots (`load` in native-gate/src/gate.rs): an object of names to paths,
+    // each a trimmed, non-empty text, the path with no backslash or NUL. A name is the contract's `CitationRootName`
+    // (trimmed, non-empty; Rust's whitespace is a superset of JavaScript's `\s` but for U+FEFF, which is added).
+    if let Some(roots) = object.get("citationRoots") {
+        for (name, path) in roots.as_object()? {
+            let path = path.as_str()?;
+            if !trimmed_text(name) || !trimmed_text(path) || path.contains(['\\', '\0']) {
+                return None;
+            }
+        }
     }
     if let Some(dependencies) = object.get("dependencies")
         && !dependencies.as_object()?.is_empty()
@@ -442,6 +454,50 @@ mod tests {
         accepted(manifest.as_bytes(), version).map(|identity| identity.native_gate)
     }
 
+    /// The plain citation roots the native gate reads; any other shape is the Node.js CLI's to judge.
+    #[test]
+    fn takes_plain_citation_roots() {
+        for roots in [
+            r#"{}"#,
+            r#"{"default": "."}"#,
+            r#"{"default": ".", "docs": "docs/notes", "Ünïcode name": "a b"}"#,
+        ] {
+            assert!(
+                accepted(
+                    with(&format!("\"citationRoots\": {roots},")).as_bytes(),
+                    BEFORE
+                )
+                .is_some(),
+                "{roots}"
+            );
+        }
+        for roots in [
+            r#"[]"#,
+            r#""default""#,
+            r#"{"default": 1}"#,
+            r#"{"default": ""}"#,
+            r#"{"default": " ."}"#,
+            r#"{"default": ". "}"#,
+            r#"{"default": "a\\b"}"#,
+            r#"{"default": "a\u0000b"}"#,
+            r#"{"": "."}"#,
+            r#"{" default": "."}"#,
+            r#"{"default\ufeff": "."}"#,
+            r#"{"default\n": "."}"#,
+            r#"{"default": ".", "default": "docs"}"#,
+            r#"{"default": "\ud800"}"#,
+        ] {
+            assert_eq!(
+                accepted(
+                    with(&format!("\"citationRoots\": {roots},")).as_bytes(),
+                    BEFORE
+                ),
+                None,
+                "{roots}"
+            );
+        }
+    }
+
     #[test]
     fn requires_a_release_no_newer_than_this_cli() {
         for (required, version, taken) in [
@@ -596,11 +652,16 @@ mod tests {
         assert!(!scoped_alias("@a/"));
     }
 
+    /// The bench projects and examples/erden-demo, whose citation root the front takes (erden-20).
     #[test]
     fn renders_the_committed_bench_lock() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-        for name in ["pass", "fail"] {
-            let directory = root.join("bench/latency/fixtures").join(name);
+        for name in [
+            "bench/latency/fixtures/pass",
+            "bench/latency/fixtures/fail",
+            "examples/erden-demo",
+        ] {
+            let directory = root.join(name);
             let manifest = std::fs::read(directory.join("erden.config.json")).unwrap();
             let lock = std::fs::read(directory.join("erden.lock")).unwrap();
             let identity = accepted(&manifest, crate::CLI_VERSION).expect(name);
