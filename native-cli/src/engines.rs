@@ -380,18 +380,19 @@ mod tests {
         path
     }
 
-    /// Waits until a new file's ctime is past `path`'s, so a record of `path` can be written (see `verify_package`).
-    fn past_ctime(path: &Path, scratch: &Path) {
-        let ctime = |meta: &fs::Metadata| (meta.ctime(), meta.ctime_nsec());
-        let target = ctime(&fs::metadata(path).unwrap());
-        let probe = scratch.join("probe");
+    /// Waits until the clock a record's stamp comes from (`file_clock`) is past `path`'s ctime, so a record of `path`
+    /// can be written (see `verify_package`). A new file's ctime is not that clock: with multigrain timestamps
+    /// (Linux 6.13 and later) a ctime can be finer, and later, than the coarse clock. Off Linux there is no such clock
+    /// and nothing to wait for.
+    fn past_ctime(path: &Path) {
+        let meta = fs::metadata(path).unwrap();
+        let target = (meta.ctime(), meta.ctime_nsec());
         for _ in 0..1000 {
-            let _ = fs::remove_file(&probe);
-            if ctime(&File::create(&probe).unwrap().metadata().unwrap()) > target {
-                fs::remove_file(&probe).unwrap();
-                return;
+            match super::file_clock() {
+                None => return,
+                Some(now) if now > target => return,
+                Some(_) => std::thread::sleep(Duration::from_millis(1)),
             }
-            std::thread::sleep(Duration::from_millis(1));
         }
         panic!("the file clock did not advance");
     }
@@ -413,7 +414,7 @@ mod tests {
         let records = root.join("state/engines");
         let engine = package(&root.join("package"), b"engine bytes, version one");
         let binary = root.join("package/bin/engine");
-        past_ctime(&binary, &root);
+        past_ctime(&binary);
 
         assert_eq!(
             verify_package(&root.join("package"), &engine, Some(&records)),
@@ -444,7 +445,7 @@ mod tests {
             .unwrap()
             .set_modified(original - Duration::from_secs(60))
             .unwrap();
-        past_ctime(&binary, &root);
+        past_ctime(&binary);
         assert_eq!(
             verify_package(&root.join("package"), &engine, Some(&records)),
             Some(Verification::Hashed)
@@ -486,7 +487,7 @@ mod tests {
 
         // A record of another pin is not this pin's: an altered binary recorded under its own digest stays refused.
         let altered = package(&root.join("package"), b"engine bytes, version two");
-        past_ctime(&binary, &root);
+        past_ctime(&binary);
         assert_eq!(
             verify_package(&root.join("package"), &altered, Some(&records)),
             Some(Verification::Hashed)
@@ -510,7 +511,7 @@ mod tests {
         let root = scratch("corrupt");
         let records = root.join("state/engines");
         let engine = package(&root.join("package"), b"engine bytes");
-        past_ctime(&root.join("package/bin/engine"), &root);
+        past_ctime(&root.join("package/bin/engine"));
         assert_eq!(
             verify_package(&root.join("package"), &engine, Some(&records)),
             Some(Verification::Hashed)
@@ -560,7 +561,7 @@ mod tests {
     fn without_a_record_store_every_run_hashes() {
         let root = scratch("stateless");
         let engine = package(&root.join("package"), b"engine bytes");
-        past_ctime(&root.join("package/bin/engine"), &root);
+        past_ctime(&root.join("package/bin/engine"));
         for _ in 0..2 {
             assert_eq!(
                 verify_package(&root.join("package"), &engine, None),
