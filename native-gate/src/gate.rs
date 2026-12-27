@@ -16,16 +16,8 @@ use crate::canonical::{
 use crate::prov::{self, Prov};
 use crate::turtle::{Object, RDF_TYPE, Triple, graph_hash, ntriples, parse};
 
-/// The pinned linux-x64-gnu engine binaries (`sha256:<hex>`), as `reasoner/distribution/src/artifacts.js` and
-/// `shacl/distribution/src/artifacts.js` pin them.
-pub const REASONER_PIN: &str =
-    "sha256:56f645ac0ae61e286bcd5f204c28ed75728b90e54ce25ad9bcc75318605677cb";
-pub const SHACL_PIN: &str =
-    "sha256:844b8a8035c4ee280e41dd430a3a20c27f9cced6963a59831bef1ecbbe4db33b";
-/// Byte sizes of the pinned linux-x64-gnu binaries. These pins and sizes must equal the CLI's own
-/// (`reasoner/distribution/src/artifacts.js`, `shacl/distribution/src/artifacts.js`); a CLI test reads both.
-pub const REASONER_BYTES: u64 = 2_070_624;
-pub const SHACL_BYTES: u64 = 11_754_488;
+/// The pinned engine binaries of the target this gate is built for, and their sizes (src/pins.rs).
+pub use crate::pins::{ENGINE_DIRECTORY, REASONER_BYTES, REASONER_PIN, SHACL_BYTES, SHACL_PIN};
 const VALIDATOR_SHA: &str = "6b7bf9de052e8bef68025cc0c6102bb5b4bc04dad929d4278aa1d96ee2584519";
 const CALCULUS_SHA: &str = "fc444990f8c8c180df359a6beca8811fa3f4f2382f590fcb2f2a56957c19529c";
 const PROFILE_ID: &str = "erden-required-constructs-v2";
@@ -4835,13 +4827,21 @@ fn many_files(sources: &Value, key: &str, extension: &str) -> Result<Vec<String>
     Ok(items)
 }
 
+/// `reasoner/<target>/bin/erden-reasoner` and `shacl/<target>/bin/erden-shacl` of a checkout at `root`, for the target
+/// this gate is built for.
+fn checkout_engines(root: &Path) -> Engines {
+    Engines {
+        reasoner: root.join(format!("reasoner/{ENGINE_DIRECTORY}/bin/erden-reasoner")),
+        shacl: root.join(format!("shacl/{ENGINE_DIRECTORY}/bin/erden-shacl")),
+    }
+}
+
 pub fn repo_root() -> Result<PathBuf, Refusal> {
     let exe = std::env::current_exe().map_err(|error| Refusal::closed(error.to_string()))?;
     let mut current = exe.parent().map(Path::to_path_buf);
     while let Some(dir) = current {
-        let reasoner = dir.join("reasoner/linux-x64-gnu/bin/erden-reasoner");
-        let shacl = dir.join("shacl/linux-x64-gnu/bin/erden-shacl");
-        if reasoner.is_file() && shacl.is_file() {
+        let engines = checkout_engines(&dir);
+        if engines.reasoner.is_file() && engines.shacl.is_file() {
             return Ok(dir);
         }
         current = dir.parent().map(Path::to_path_buf);
@@ -4850,9 +4850,8 @@ pub fn repo_root() -> Result<PathBuf, Refusal> {
     // checkout it was built from.
     #[cfg(test)]
     if let Some(dir) = Path::new(env!("CARGO_MANIFEST_DIR")).parent() {
-        if dir.join("reasoner/linux-x64-gnu/bin/erden-reasoner").is_file()
-            && dir.join("shacl/linux-x64-gnu/bin/erden-shacl").is_file()
-        {
+        let engines = checkout_engines(dir);
+        if engines.reasoner.is_file() && engines.shacl.is_file() {
             return Ok(dir.to_path_buf());
         }
     }
@@ -4863,11 +4862,7 @@ pub fn repo_root() -> Result<PathBuf, Refusal> {
 
 /// The engines of a source checkout: found by walking up from this binary (the bench layout).
 pub fn engines_beside_exe() -> Result<Engines, Refusal> {
-    let root = repo_root()?;
-    Ok(Engines {
-        reasoner: root.join("reasoner/linux-x64-gnu/bin/erden-reasoner"),
-        shacl: root.join("shacl/linux-x64-gnu/bin/erden-shacl"),
-    })
+    Ok(checkout_engines(&repo_root()?))
 }
 
 pub fn parse_args(args: &[String]) -> Result<Args, Refusal> {

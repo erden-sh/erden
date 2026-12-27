@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
     locateNativeGate,
     makeNodeInstallProjectService,
-    NATIVE_GATE_RUNTIME,
+    nativeGateRunsOn,
     nativeGateRuntimeKey,
     nodeCheckProjectService,
     nodeDoctorService,
@@ -148,7 +148,7 @@ function blankLabels(text: string): string {
 
 const BUILT_GATE = fileURLToPath(new URL('../../../native-gate/target/release/erden-gate', import.meta.url));
 
-describe.skipIf(nativeGateRuntimeKey() !== NATIVE_GATE_RUNTIME || !existsSync(BUILT_GATE))(
+describe.skipIf(!nativeGateRunsOn(nativeGateRuntimeKey()) || !existsSync(BUILT_GATE))(
     'a manifest with futureFlags and the built native gate',
     () => {
         it('gets the legacy report from the gate, byte for byte, when the manifest sets the flag either way', async () => {

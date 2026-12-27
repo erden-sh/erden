@@ -9,6 +9,7 @@ mod closure;
 pub mod cli;
 pub mod gate;
 pub mod heap;
+mod pins;
 mod prov;
 mod rdfxml;
 mod shacl_support;

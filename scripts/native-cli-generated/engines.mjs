@@ -1,21 +1,26 @@
-// native-cli/src/generated/engines.rs: the linux-x64-gnu engine packages the front holds the installed engines to
-// (src/engines.rs), as reasoner/ and shacl/ commit them.
+// native-cli/src/generated/engines.rs: the engine packages the front holds the installed engines to (src/engines.rs),
+// as reasoner/ and shacl/ commit them, one pair for each target with the native check (scripts/lib/native-check-targets.mjs).
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { NATIVE_CHECK_TARGETS } from '../lib/native-check-targets.mjs';
+
 /** The engine packages the native gate's pins cover, and the files the front holds them to. */
-const ENGINE_PACKAGES = Object.freeze([
-    { constant: 'REASONER_PACKAGE', directory: 'reasoner/linux-x64-gnu' },
-    { constant: 'SHACL_PACKAGE', directory: 'shacl/linux-x64-gnu' },
-]);
+const ENGINE_PACKAGES = Object.freeze(
+    NATIVE_CHECK_TARGETS.flatMap(({ directory, cfg }) => [
+        { constant: 'REASONER_PACKAGE', directory: `reasoner/${directory}`, cfg },
+        { constant: 'SHACL_PACKAGE', directory: `shacl/${directory}`, cfg },
+    ]),
+);
 
 export function render({ repository, rustRaw, sha256, HEADER }) {
-    const packages = ENGINE_PACKAGES.map(({ constant, directory }) => {
+    const packages = ENGINE_PACKAGES.map(({ constant, directory, cfg }) => {
         const manifestBytes = readFileSync(join(repository, directory, 'package.json'));
         const metadataBytes = readFileSync(join(repository, directory, 'metadata.json'));
         const manifest = JSON.parse(manifestBytes.toString('utf8'));
         const metadata = JSON.parse(metadataBytes.toString('utf8'));
         return `/// ${directory}: the npm package the CLI resolves this engine from.
+#[cfg(${cfg})]
 pub const ${constant}: EnginePackage = EnginePackage {
     name: ${rustRaw(manifest.name)},
     binary: ${rustRaw(metadata.binary.path)},
@@ -29,7 +34,7 @@ pub const ${constant}: EnginePackage = EnginePackage {
         'native-cli/src/generated/engines.rs': `${HEADER}
 //! The engine packages the CLI resolves.
 
-/// A linux-x64-gnu engine package as reasoner/ and shacl/ commit it.
+/// An engine package as reasoner/ and shacl/ commit it, for the target the front is built for.
 pub struct EnginePackage {
     pub name: &'static str,
     /// The binary's path inside the package.

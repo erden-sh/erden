@@ -1,7 +1,7 @@
 // The install test: installs a built CLI archive with the install script, offline (`--archive`), and runs it on
 // examples/erden-demo as a user would: `erden doctor` (both engines verified), `erden init`, `erden check`,
 // `erden query` (the local SPARQL engine) and `erden pack`. Then it changes one byte of the installed reasoner and requires `erden check` to refuse with the
-// integrity error. Where the archive's native front runs the native check (linux-x64), it also checks a project the
+// integrity error. Where the archive's native front runs the native check (every front), it also checks a project the
 // native check takes, twice with the nativeGate flag and once without it (the default), with the Node.js CLI out of
 // reach (so the front must answer itself, the second time from its recorded engine verification), and after the change requires that check to be refused too: the front hashes the
 // changed reasoner again, finds it is not the pinned one and hands the check to the single executable, which refuses.
@@ -22,6 +22,8 @@ import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, 
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+
+import { NATIVE_CHECK_TARGETS } from '../scripts/lib/native-check-targets.mjs';
 
 import { RELEASE_PLATFORMS, assertPinned } from './lib/platforms.mjs';
 import { SMOKE_QUERY, smokeQueryCount } from './lib/smoke.mjs';
@@ -319,7 +321,8 @@ function main() {
         cpSync(values.archive, join(input, basename(values.archive)));
         cpSync(join(repository, 'examples/erden-demo'), join(input, 'demo'), { recursive: true });
         // The front answers the native check on linux-x64 (glibc) only; elsewhere it hands every check to Node.js.
-        const native = record.front?.target === 'x86_64-unknown-linux-gnu';
+        // Every release front runs the native check (scripts/lib/native-check-targets.mjs).
+        const native = NATIVE_CHECK_TARGETS.some(({ triple }) => triple === record.front?.target);
         if (native) {
             cpSync(join(repository, 'bench/latency/fixtures/pass'), join(input, 'native'), { recursive: true });
         }

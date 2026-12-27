@@ -225,7 +225,7 @@ export const ERROR_RECOVERY_CATALOG: Readonly<Record<string, ErrorRecoveryEntry>
     },
     CHECK_NATIVE_GATE_UNAVAILABLE: {
         family: 'check',
-        cause: 'erden check-native found no native gate for this machine: ERDEN_NATIVE_GATE is unset or names no file, there is no source build and no release native front, or the runtime is not linux x64 (glibc).',
+        cause: 'erden check-native found no native gate for this machine: ERDEN_NATIVE_GATE is unset or names no file, there is no source build and no release native front, or the runtime is not one its engine pins cover (linux x64 or arm64 with glibc or musl, or macOS arm64).',
         fix: [
             { description: 'Point ERDEN_NATIVE_GATE at the absolute path of an erden-gate build' },
             { description: 'Or run the full check instead', command: 'erden check' },

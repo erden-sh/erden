@@ -168,7 +168,7 @@ Fix:
      $ erden check
 Docs: https://erden.sh/docs/errors/check-native-gate-refused
 "#),
-    (r#"CHECK_NATIVE_GATE_UNAVAILABLE"#, r#"{"code":"CHECK_NATIVE_GATE_UNAVAILABLE","cause":"erden check-native found no native gate for this machine: ERDEN_NATIVE_GATE is unset or names no file, there is no source build and no release native front, or the runtime is not linux x64 (glibc).","fix":[{"description":"Point ERDEN_NATIVE_GATE at the absolute path of an erden-gate build"},{"description":"Or run the full check instead","command":"erden check"}],"docs":"https://erden.sh/docs/errors/check-native-gate-unavailable"}"#, r#"Cause: erden check-native found no native gate for this machine: ERDEN_NATIVE_GATE is unset or names no file, there is no source build and no release native front, or the runtime is not linux x64 (glibc).
+    (r#"CHECK_NATIVE_GATE_UNAVAILABLE"#, r#"{"code":"CHECK_NATIVE_GATE_UNAVAILABLE","cause":"erden check-native found no native gate for this machine: ERDEN_NATIVE_GATE is unset or names no file, there is no source build and no release native front, or the runtime is not one its engine pins cover (linux x64 or arm64 with glibc or musl, or macOS arm64).","fix":[{"description":"Point ERDEN_NATIVE_GATE at the absolute path of an erden-gate build"},{"description":"Or run the full check instead","command":"erden check"}],"docs":"https://erden.sh/docs/errors/check-native-gate-unavailable"}"#, r#"Cause: erden check-native found no native gate for this machine: ERDEN_NATIVE_GATE is unset or names no file, there is no source build and no release native front, or the runtime is not one its engine pins cover (linux x64 or arm64 with glibc or musl, or macOS arm64).
 Fix:
   1. Point ERDEN_NATIVE_GATE at the absolute path of an erden-gate build
   2. Or run the full check instead
@@ -2549,7 +2549,7 @@ Native gate:
   and newer), or for one run with ERDEN_FUTURE_FLAGS=nativeGate=false, which wins over the manifest. When the flag
   is set on explicitly (true in either place), a fallback writes one note on standard error. Use erden check-native
   to check with the native gate only; ERDEN_NATIVE_GATE names it, else a source checkout's release build is used,
-  else the one a linux x64 (glibc) release ships in its native front.
+  else the one a release ships in its native front (linux x64 and arm64, glibc and musl, and macOS arm64).
 
 Reasoner limits (check):
   ERDEN_REASONER_MAX_WALL_TIME_MS, ERDEN_REASONER_MAX_INPUT_AXIOMS, ERDEN_REASONER_MAX_INFERENCES, and

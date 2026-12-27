@@ -59,8 +59,9 @@ On a merge conflict in `src/generated/mod.rs`, take either side and run the gene
   gate too. Integral numbers as integer types (serde writes `1.0` for an `f64`, JavaScript `1`).
 - Paths as the CLI writes them: `paths::resolve` (`path.posix.resolve`), and `output::terminal_text` for any value in
   text output.
-- Linux-x64-gnu-only code (the native gate, src/engines.rs, src/inspect.rs) stays behind the `cfg` of `check`. Other
-  ports must build on every target; return `HandOff` where a platform is not ported.
+- The native check's code (the native gate, src/engines.rs, src/inspect.rs) stays behind `cfg(native_check)`, which
+  build.rs sets on the targets of scripts/lib/native-check-targets.mjs (linux x64 and arm64, glibc and musl, and macOS
+  arm64). Other ports must build on every target; return `HandOff` where a platform is not ported.
 
 ## Parity bar and the differential
 
@@ -99,7 +100,7 @@ serde (derive), serde_json, sha2, crc32fast (the `.erdenpkg` gzip CRC), libc. No
 - HTTP: **TODO:** not in Cargo.toml yet. The stack is decided (ureq 3 over rustls 0.23 with aws-lc-rs and
   `prefer-post-quantum`, X25519MLKEM768; see WORKER-RULES.md and tls-audit.md). It is added in one coordinated change,
   never by a port, and never ring. Until then a port that needs the network hands off. Tests use local stub servers.
-- The local query engine: native-query (`erden-query`, linux x64 glibc only, like the native gate) with oxigraph 0.5.9
+- The local query engine: native-query (`erden-query`, linux x64 glibc only; the native gate runs on every target with the native check) with oxigraph 0.5.9
   and spareval with one correctness fix (native-query/patches, `[patch.crates-io]`); unordered answers come in the
   native order (native-query/DIVERGENCES.md 1). It needs
   `--cfg getrandom_backend="custom"` in RUSTFLAGS and RUSTDOCFLAGS: no Cargo configuration may reach a front build

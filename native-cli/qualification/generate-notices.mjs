@@ -7,8 +7,8 @@
 //
 // Two inventories result, and every target must have one of them:
 // - `gate` (x86_64-unknown-linux-gnu): the front with the native gate, which links erden-reasoner and erden-shacl and
-//   their crates in process;
-// - `launcher` (every other target): the front that answers version and help and runs the Node.js CLI otherwise.
+//   their crates in process, and native-query (`erden query`);
+// - `check` (every other target): the front with the native gate and the engines, without native-query.
 // Each lists the crates linked into the executable, and then the build-time crates (build scripts, procedural macros
 // and what only they use), which are in the SBOM and the notices but not in the executable. Erden's own crates
 // (erden-front, erden-gate, erden-package-format, erden-query, erden-reasoner, erden-shacl, erden-store) are covered by
@@ -54,8 +54,13 @@ const OWN_CRATES = Object.freeze([
     'erden-store',
 ]);
 /** The inventory each target must have. */
-export const NOTICE_SETS = Object.freeze({ 'x86_64-unknown-linux-gnu': 'gate' });
-export const DEFAULT_NOTICE_SET = 'launcher';
+export const NOTICE_SETS = Object.freeze({
+    'x86_64-unknown-linux-gnu': 'gate',
+    'aarch64-unknown-linux-gnu': 'check',
+    'x86_64-unknown-linux-musl': 'check',
+    'aarch64-unknown-linux-musl': 'check',
+    'aarch64-apple-darwin': 'check',
+});
 const LICENSE_NAMES = /^(?:licen[cs]e|copying|copyright|notice|unlicense)(?:[._-].*)?$/iu;
 
 function hash(bytes) {
@@ -64,7 +69,11 @@ function hash(bytes) {
 
 /** The notice set of a front target. */
 export function noticeSetOf(target) {
-    return NOTICE_SETS[target] ?? DEFAULT_NOTICE_SET;
+    const set = NOTICE_SETS[target];
+    if (set === undefined) {
+        throw new Error(`${target} is not a front target with a notice set`);
+    }
+    return set;
 }
 
 /** The SHA-256 of each Cargo.toml (paths relative to the repository, sorted), as front-notices.json records them. */

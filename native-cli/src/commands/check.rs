@@ -1,16 +1,17 @@
 //! `erden check` with the `nativeGate` future flag on (its default; `ERDEN_FUTURE_FLAGS` or the manifest's
-//! `futureFlags` turn it off), and `erden check-native`, for the projects the native gate checks (linux x64, glibc):
+//! `futureFlags` turn it off), and `erden check-native`, for the projects the native gate checks (on the targets
+//! build.rs sets `native_check` on: linux x64 and arm64, glibc and musl, and macOS arm64):
 //! the native gate's report, in process (src/commands/check/gate.rs), once the CLI's decoder would accept it
 //! (src/commands/check/report.rs), as JSON with `--json` and as text without it (src/commands/check/text.rs). A usage
 //! error, every project the gate does not take and every report the decoder would reject are the Node.js CLI's.
 
 use super::{Invocation, Outcome};
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
+#[cfg(native_check)]
 mod gate;
-#[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
+#[cfg(native_check)]
 mod report;
-#[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
+#[cfg(native_check)]
 mod text;
 
 pub const NAMES: &[&str] = &["check", "check-native"];
@@ -19,10 +20,7 @@ pub const NAMES: &[&str] = &["check", "check-native"];
 const NATIVE_GATE_MANIFEST: &str = "erden.config.json";
 
 /// `erden check` or `erden check-native` with arguments the CLI accepts.
-#[cfg_attr(
-    not(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu")),
-    allow(dead_code)
-)]
+#[cfg_attr(not(native_check), allow(dead_code))]
 pub struct CheckArguments {
     pub command: &'static str,
     pub positional: Option<String>,
@@ -43,12 +41,12 @@ pub fn run(invocation: &Invocation) -> Outcome {
     native(&arguments).map_or(Outcome::HandOff, Outcome::Answered)
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
+#[cfg(native_check)]
 fn native(arguments: &CheckArguments) -> Option<super::Answer> {
     gate::run(arguments)
 }
 
-#[cfg(not(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu")))]
+#[cfg(not(native_check))]
 fn native(_arguments: &CheckArguments) -> Option<super::Answer> {
     None
 }

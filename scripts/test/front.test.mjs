@@ -141,24 +141,24 @@ test('the committed front notices are what the generator writes today, and a cha
     // A copy with a changed index, a changed notice, a missing SBOM and a license text nothing generates.
     const copy = mkdtempSync(join(tmpdir(), 'erden-front-notices-'));
     context.after(() => rmSync(copy, { recursive: true, force: true }));
-    for (const name of ['front-notices.json', 'gate', 'launcher']) {
+    for (const name of ['front-notices.json', 'check', 'gate']) {
         cpSync(join(qualification, name), join(copy, name), { recursive: true });
     }
     assert.deepEqual(staleNotices(files, copy), []);
     for (const path of ['front-notices.json', 'gate/THIRD-PARTY-NOTICES.md']) {
         writeFileSync(join(copy, path), `${readFileSync(join(copy, path), 'utf8')}\n`);
     }
-    rmSync(join(copy, 'launcher', 'sbom.json'));
-    writeFileSync(join(copy, 'launcher', 'licenses', 'extra.txt'), 'extra\n');
+    rmSync(join(copy, 'check', 'sbom.json'));
+    writeFileSync(join(copy, 'check', 'licenses', 'extra.txt'), 'extra\n');
     const changed = staleNotices(files, copy);
     assert.deepEqual(changed, [
+        'check/licenses/extra.txt',
+        'check/sbom.json',
         'front-notices.json',
         'gate/THIRD-PARTY-NOTICES.md',
-        'launcher/licenses/extra.txt',
-        'launcher/sbom.json',
     ]);
     const message = staleNoticesMessage(changed);
-    assert.match(message, /^ {2}native-cli\/qualification\/launcher\/sbom\.json$/mu);
+    assert.match(message, /^ {2}native-cli\/qualification\/check\/sbom\.json$/mu);
     assert.match(message, /Run `node native-cli\/qualification\/generate-notices\.mjs`/u);
 });
 
@@ -910,12 +910,13 @@ test('each front notice set carries every ported entry of the crates it links, a
     }
 
     // Every release archive with a front (bin/erden) carries its set's notices (release/build-cli-archive.mjs copies
-    // the set to THIRD-PARTY-NOTICES/erden-front/; the npm platform packages are the archives). Only linux-x64's front
-    // links the native gate (native-cli/Cargo.toml: linux, x86_64, glibc), so only it carries n3 and rdf-canonize.
+    // the set to THIRD-PARTY-NOTICES/erden-front/; the npm platform packages are the archives). Every front links the
+    // native gate (native-cli/Cargo.toml, scripts/lib/native-check-targets.mjs), so every one carries n3 and
+    // rdf-canonize.
     const shipsGate = Object.keys(RELEASE_PLATFORMS)
         .filter((platform) => shipsFront(platform))
         .filter((platform) => Object.hasOwn(index.linkedCrates[noticeSetOf(frontTargetOf(platform))], 'erden-gate'));
-    assert.deepEqual(shipsGate, ['linux-x64']);
+    assert.deepEqual(shipsGate, ['darwin-arm64', 'linux-arm64', 'linux-arm64-musl', 'linux-x64', 'linux-x64-musl']);
     // The gate set links erden-query (native query) beside erden-gate, so n3's entry reaches it through both crates'
     // ports.
     const gateSet = noticeSetOf(frontTargetOf('linux-x64'));
@@ -936,29 +937,21 @@ test('each front notice set carries every ported entry of the crates it links, a
     }
     assert.equal(index.ported.gate['n3@2.1.1'], 'MIT');
     assert.equal(index.ported.gate['rdf-canonize@5.0.0'], 'BSD-3-Clause');
-    // Both fronts link erden-store and erden-package-format, so both carry the code they port.
-    for (const set of ['gate', 'launcher']) {
-        for (const crate of ['erden-package-format', 'erden-store']) {
+    // Both fronts link erden-store, erden-package-format and erden-gate, so both carry the code they port.
+    for (const set of ['check', 'gate']) {
+        for (const crate of ['erden-gate', 'erden-package-format', 'erden-store']) {
             assert.ok(Object.hasOwn(index.linkedCrates[set], crate), `${set} ${crate}`);
         }
         assert.equal(index.ported[set]['semver@7.8.5'], 'ISC', set);
         assert.equal(index.ported[set]['@iarna/toml@2.2.5'], 'ISC', set);
         assert.equal(index.ported[set]['jsonc-parser@3.3.1'], 'MIT', set);
         assert.equal(index.ported[set]['yaml@2.9.1'], 'ISC', set);
+        assert.equal(index.ported[set]['n3@2.1.1'], 'MIT', set);
+        assert.equal(index.ported[set]['rdf-canonize@5.0.0'], 'BSD-3-Clause', set);
     }
-
-    // Were a front to link another crate with ported code (the launcher the native gate), its committed notices would
-    // lack those entries, and this test fails.
-    for (const [set, crate, missing] of [['launcher', 'erden-gate', ['n3@2.1.1', 'rdf-canonize@5.0.0']]]) {
-        const keys = portedEntriesFor([...Object.keys(index.linkedCrates[set]), crate], root).map(({ key }) => key);
-        assert.deepEqual(
-            portedNoticeProblems(join(qualification, set), keys, root).filter((problem) =>
-                problem.startsWith('THIRD-PARTY-NOTICES.md has no notice'),
-            ),
-            missing.map((key) => `THIRD-PARTY-NOTICES.md has no notice of ported ${key}`),
-            `${set} + ${crate}`,
-        );
-    }
+    // Only the gate set links native-query (`erden query`, linux x64 glibc).
+    assert.ok(Object.hasOwn(index.linkedCrates.gate, 'erden-query'));
+    assert.ok(!Object.hasOwn(index.linkedCrates.check, 'erden-query'));
 
     const copy = mkdtempSync(join(tmpdir(), 'erden-ported-notices-'));
     context.after(() => rmSync(copy, { recursive: true, force: true }));

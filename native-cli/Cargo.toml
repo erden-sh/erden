@@ -28,11 +28,13 @@ erden-store = { path = "../native-store" }
 erden-package-format = { path = "../native-package-format" }
 libc = "=0.2.191"
 
-# The native gate's engine pins cover linux x64 (glibc) only, and it builds on Unix only. Elsewhere `check` always hands
-# off to the Node.js CLI.
-[target.'cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))'.dependencies]
+# The native gate, on the targets whose front runs the native check (build.rs `native_check`, which names the same
+# targets; native-gate/src/pins.rs pins their engines). Elsewhere `check` always hands off to the Node.js CLI.
+[target.'cfg(any(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64"), any(target_env = "gnu", target_env = "musl")), all(target_os = "macos", target_arch = "aarch64")))'.dependencies]
 erden-gate = { path = "../native-gate" }
-# `erden query`, answered where the native gate is (src/commands/query/): the Node.js CLI's local query engine
+
+[target.'cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))'.dependencies]
+# `erden query`, answered on linux x64 (glibc) only (src/commands/query/): the Node.js CLI's local query engine
 # (oxigraph 0.5.9 with its entropy, clock and worker semantics) and dataset, from native-query/.
 erden-query = { path = "../native-query" }
 sha2 = { version = "=0.10.9", features = ["asm"] }

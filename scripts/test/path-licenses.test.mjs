@@ -18,7 +18,7 @@ import { PATH_LICENSES, effectivePolicy, licenseText, pathLicensesOf } from '../
 
 const ROOT = join(import.meta.dirname, '..', '..');
 // Each notice set and the crates it lists (linked or used to build: a notices file names both).
-const SETS = ['shacl/qualification', 'native-cli/qualification/gate', 'native-cli/qualification/launcher'];
+const SETS = ['shacl/qualification', 'native-cli/qualification/gate', 'native-cli/qualification/check'];
 
 /** The crates a notices file lists, each with its line and the texts of the license files the line references. */
 function listed(directory) {
@@ -66,13 +66,14 @@ test('every notice set that lists regex-syntax, libm or purrdf-shapes carries th
             }
         }
     }
-    // The binaries that link them: erden-shacl (every platform), the front's gate set (Linux x64) and its launcher set
-    // (every other front target), which links regex-syntax only.
+    // The binaries that link them: erden-shacl (every platform), the front's gate set (Linux x64 glibc) and its check
+    // set (every other front target), which links the engines without native-query.
     assert.deepEqual(Object.fromEntries(found), {
+        'native-cli/qualification/check purrdf-shapes': 'W3C-20150513',
+        'native-cli/qualification/check regex-syntax': 'Unicode-DFS-2016',
         'native-cli/qualification/gate libm': 'BSD-2-Clause, SunPro',
         'native-cli/qualification/gate purrdf-shapes': 'W3C-20150513',
         'native-cli/qualification/gate regex-syntax': 'Unicode-DFS-2016',
-        'native-cli/qualification/launcher regex-syntax': 'Unicode-DFS-2016',
         'shacl/qualification purrdf-shapes': 'W3C-20150513',
         'shacl/qualification regex-syntax': 'Unicode-DFS-2016',
     });
@@ -119,7 +120,7 @@ function noticeBlocks(file) {
 /** The notice sets, each with its license policy and the crate versions its reviewed list holds. */
 const REVIEWED = [
     { set: 'native-cli/qualification/gate', policy: 'native-cli/qualification/license-policy.json' },
-    { set: 'native-cli/qualification/launcher', policy: 'native-cli/qualification/license-policy.json' },
+    { set: 'native-cli/qualification/check', policy: 'native-cli/qualification/license-policy.json' },
     { set: 'shacl/qualification', policy: 'shacl/qualification/license-policy.json' },
 ];
 
@@ -233,17 +234,17 @@ function depInfo(targetDirectory, triple, names) {
 
 /** The targets of each binary these crates are compiled into, with the crates in scope each links. */
 const FRONT_LINUX_RUSTFLAGS = '--cfg getrandom_backend="custom"';
-/** The launcher set links regex-syntax only (regex with its default features, so its Unicode tables). */
-const LAUNCHER = ['regex-syntax@0.8.12'];
+/** The check set links the engines' crates in scope without native-query's (no libm). */
+const CHECK = ['purrdf-shapes@3.0.1', 'regex-syntax@0.8.12'];
 const SHACL = ['purrdf-shapes@3.0.1', 'regex-syntax@0.8.11'];
 const BUILDS = [
-    // The native front (release/build-front.mjs): the gate set on Linux x64 glibc, the launcher set elsewhere.
+    // The native front (release/build-front.mjs): the gate set on Linux x64 glibc, the check set elsewhere.
     ...[
         ['x86_64-unknown-linux-gnu', ['libm@0.2.16', 'purrdf-shapes@3.0.1', 'regex-syntax@0.8.12'], 'gate'],
-        ['aarch64-unknown-linux-gnu', LAUNCHER, 'launcher'],
-        ['x86_64-unknown-linux-musl', LAUNCHER, 'launcher'],
-        ['aarch64-unknown-linux-musl', LAUNCHER, 'launcher'],
-        ['aarch64-apple-darwin', LAUNCHER, 'launcher'],
+        ['aarch64-unknown-linux-gnu', CHECK, 'check'],
+        ['x86_64-unknown-linux-musl', CHECK, 'check'],
+        ['aarch64-unknown-linux-musl', CHECK, 'check'],
+        ['aarch64-apple-darwin', CHECK, 'check'],
     ].map(([triple, crates, set]) => ({
         workspace: 'native-cli',
         policy: 'native-cli/qualification/license-policy.json',
@@ -579,7 +580,7 @@ test("every notice set that lists purrdf-shapes carries W3C's copyright notice f
             );
         }
     }
-    assert.deepEqual(sets, ['shacl/qualification', 'native-cli/qualification/gate']);
+    assert.deepEqual(sets, ['shacl/qualification', 'native-cli/qualification/gate', 'native-cli/qualification/check']);
 });
 
 test('the kept W3C notice fails closed when the vocabularies it was derived for change', () => {

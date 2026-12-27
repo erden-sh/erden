@@ -53,16 +53,16 @@ fn engine_packages() -> Option<[PathBuf; 2]> {
 /// A release front, `<root>/bin/erden` with `<root>/lib/erden-node` beside it (installation.rs `release_root`), uses
 /// its release's `<root>/lib/node_modules/@erden/<package>` (release/lib/bundle.mjs) and never looks above its root,
 /// as src/node.rs does for the Node.js CLI. Any other front is a checkout's build: it uses the checkout's
-/// `reasoner/linux-x64-gnu` and `shacl/linux-x64-gnu` (the workspace packages the CLI's resolvers find through
-/// node_modules), found by walking up from the executable.
+/// `reasoner/<target>` and `shacl/<target>` for the target it is built for (`ERDEN_ENGINE_DIRECTORY`, build.rs: the
+/// workspace packages the CLI's resolvers find through node_modules), found by walking up from the executable.
 fn engine_packages_of(executable: &Path) -> Option<[PathBuf; 2]> {
     if let Some(root) = crate::installation::release_root(executable, false, false) {
         return release_packages(root);
     }
     let mut directory = executable.parent();
     while let Some(current) = directory {
-        let reasoner = current.join("reasoner/linux-x64-gnu");
-        let shacl = current.join("shacl/linux-x64-gnu");
+        let reasoner = current.join(concat!("reasoner/", env!("ERDEN_ENGINE_DIRECTORY")));
+        let shacl = current.join(concat!("shacl/", env!("ERDEN_ENGINE_DIRECTORY")));
         if reasoner.join("package.json").is_file() && shacl.join("package.json").is_file() {
             return Some([reasoner, shacl]);
         }
@@ -205,7 +205,15 @@ impl Records {
 }
 
 /// Now on the clock file timestamps come from (the coarse real-time clock, which a ctime is never earlier than once
-/// taken), as (seconds, nanoseconds).
+/// taken), as (seconds, nanoseconds). macOS has no such clock that its file timestamps are known to follow, so there
+/// it is None: every run hashes the binaries and records nothing.
+#[cfg(not(target_os = "linux"))]
+fn file_clock() -> Option<(i64, i64)> {
+    None
+}
+
+/// See the other [`file_clock`].
+#[cfg(target_os = "linux")]
 fn file_clock() -> Option<(i64, i64)> {
     let mut now = libc::timespec {
         tv_sec: 0,

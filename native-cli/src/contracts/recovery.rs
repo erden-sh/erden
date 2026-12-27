@@ -444,7 +444,7 @@ mod tests {
     }
 
     /// One `erden.error/v1` line: the front's (for the ports) is the gate's (for the check), on the gate's platform.
-    #[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
+    #[cfg(native_check)]
     #[test]
     fn the_check_failed_line_is_the_gates() {
         let report = serde_json::json!({
