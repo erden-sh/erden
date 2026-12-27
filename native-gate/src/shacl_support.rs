@@ -295,7 +295,10 @@ pub fn report(shapes: &[Triple], files: &[(&str, &str)]) -> Result<Option<Vec<Va
             located.push((index, triple, position));
         }
     }
-    let all: Vec<Triple> = located.iter().map(|(_, triple, _)| triple.clone()).collect();
+    let all: Vec<Triple> = located
+        .iter()
+        .map(|(_, triple, _)| triple.clone())
+        .collect();
     let mut items = Vec::new();
     for item in find(&all) {
         let key = crate::gate::quad_key(item.statement);
@@ -314,7 +317,8 @@ pub fn report(shapes: &[Triple], files: &[(&str, &str)]) -> Result<Option<Vec<Va
             "file": file,
         });
         if let Some(position) = position {
-            value["location"] = json!({"file": file, "line": position.line, "column": position.column});
+            value["location"] =
+                json!({"file": file, "line": position.line, "column": position.column});
         }
         items.push(value);
     }

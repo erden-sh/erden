@@ -223,6 +223,7 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use super::{OUTPUT_LIMIT, Resolved, resolved_from_release, resolved_from_script, run_bounded};
+    use crate::generated::engines::{REASONER_PACKAGE, SHACL_PACKAGE};
 
     /// An engine that writes without stopping, on either pipe, is killed once it passes the output limit, well before
     /// the deadline, and reaped; output up to the limit is kept.
@@ -344,8 +345,11 @@ mod tests {
         ] {
             package(&checkout.join(path));
         }
-        package(&checkout.join("reasoner/linux-x64-gnu"));
-        package(&checkout.join("shacl/linux-x64-gnu"));
+        // The compiled target's engine packages, where a checkout has them and under the names its resolvers import.
+        let reasoner = format!("reasoner/{}", env!("ERDEN_ENGINE_DIRECTORY"));
+        let shacl = format!("shacl/{}", env!("ERDEN_ENGINE_DIRECTORY"));
+        package(&checkout.join(&reasoner));
+        package(&checkout.join(&shacl));
         let link = |from: &str, name: &str, to: &str| {
             let at = checkout.join(from).join("node_modules").join(name);
             fs::create_dir_all(at.parent().unwrap()).unwrap();
@@ -363,23 +367,15 @@ mod tests {
             "@erden/shacl-distribution",
             "shacl/distribution",
         );
-        link(
-            "reasoner/distribution",
-            "@erden/reasoner-linux-x64-gnu",
-            "reasoner/linux-x64-gnu",
-        );
-        link(
-            "shacl/distribution",
-            "@erden/shacl-linux-x64-gnu",
-            "shacl/linux-x64-gnu",
-        );
+        link("reasoner/distribution", REASONER_PACKAGE.name, &reasoner);
+        link("shacl/distribution", SHACL_PACKAGE.name, &shacl);
         fs::create_dir_all(checkout.join("apps/cli/dist")).unwrap();
         let checkout = fs::canonicalize(&checkout).unwrap();
         let expected = Resolved {
             reasoner_distribution: checkout.join("reasoner/distribution"),
             shacl_distribution: checkout.join("shacl/distribution"),
-            reasoner_package: checkout.join("reasoner/linux-x64-gnu"),
-            shacl_package: checkout.join("shacl/linux-x64-gnu"),
+            reasoner_package: checkout.join(&reasoner),
+            shacl_package: checkout.join(&shacl),
         };
         assert_eq!(
             resolved_from_script(&checkout.join("apps/cli/dist/bin.js")),
@@ -392,11 +388,16 @@ mod tests {
 
         let root = base.join("release");
         let modules = root.join("lib/node_modules/@erden");
+        let unscoped = |name: &'static str| name.strip_prefix("@erden/").unwrap();
+        let (reasoner, shacl) = (
+            unscoped(REASONER_PACKAGE.name),
+            unscoped(SHACL_PACKAGE.name),
+        );
         for name in [
             "reasoner-distribution",
             "shacl-distribution",
-            "reasoner-linux-x64-gnu",
-            "shacl-linux-x64-gnu",
+            reasoner,
+            shacl,
         ] {
             package(&modules.join(name));
         }
@@ -406,8 +407,8 @@ mod tests {
             Some(Resolved {
                 reasoner_distribution: modules.join("reasoner-distribution"),
                 shacl_distribution: modules.join("shacl-distribution"),
-                reasoner_package: modules.join("reasoner-linux-x64-gnu"),
-                shacl_package: modules.join("shacl-linux-x64-gnu"),
+                reasoner_package: modules.join(reasoner),
+                shacl_package: modules.join(shacl),
             })
         );
         fs::remove_dir_all(&base).unwrap();

@@ -12,7 +12,7 @@
 // - the bundled CLI reads nothing from outside the tree: the workspace is not on any path it reports, and the front
 //   runs its own single executable even from inside this checkout;
 // - on Unix, bin/erden is the front (no single-executable fuse) and lib/erden-node the single executable;
-// - on linux x64 (glibc), the single executable runs the front as its native gate (native-cli/src/gate_launch.rs): a
+// - wherever the archive has a front, the single executable runs it as its native gate (native-cli/src/gate_launch.rs): a
 //   `check-native` the front hands off (a reasoner limit set, here to its default) answers from the gate, with the
 //   report the front gives itself.
 //
@@ -337,7 +337,7 @@ try {
         const entry = pathToFileURL(join(modules, name, manifest.main ?? 'index.js')).href;
         run(node, ['--input-type=module', '--eval', `await import(${JSON.stringify(entry)});`], { cwd: work });
     }
-    if (frontTarget === 'x86_64-unknown-linux-gnu') {
+    if (frontTarget !== undefined) {
         const project = join(work, 'native');
         cpSync(join(root, 'bench', 'latency', 'fixtures', 'pass'), project, { recursive: true });
         const front = run(erden, ['check-native', project, '--json'], { env, cwd: work });

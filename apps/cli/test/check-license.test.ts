@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
     locateNativeGate,
     makeNodeInstallProjectService,
-    NATIVE_GATE_RUNTIME,
+    nativeGateRunsOn,
     nativeGateRuntimeKey,
     nodeCheckProjectService,
     nodeDoctorService,
@@ -171,7 +171,7 @@ function blankLabels(text: string): string {
     });
 }
 
-describe.skipIf(nativeGateRuntimeKey() !== NATIVE_GATE_RUNTIME || !existsSync(BUILT_GATE))(
+describe.skipIf(!nativeGateRunsOn(nativeGateRuntimeKey()) || !existsSync(BUILT_GATE))(
     'a manifest with a license and the built native gate',
     () => {
         it('gets the legacy report from the gate, byte for byte', async () => {

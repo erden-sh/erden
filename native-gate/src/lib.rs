@@ -5,14 +5,15 @@ mod axiom;
 mod binstate;
 pub mod canonical;
 mod citations;
-mod closure;
 pub mod cli;
+mod closure;
 pub mod gate;
 pub mod heap;
+mod pins;
 mod prov;
 mod rdfxml;
-mod shacl_support;
 pub mod recovery;
+mod shacl_support;
 #[rustfmt::skip]
 mod recovery_catalog;
 mod slice;

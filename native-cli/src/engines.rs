@@ -53,16 +53,16 @@ fn engine_packages() -> Option<[PathBuf; 2]> {
 /// A release front, `<root>/bin/erden` with `<root>/lib/erden-node` beside it (installation.rs `release_root`), uses
 /// its release's `<root>/lib/node_modules/@erden/<package>` (release/lib/bundle.mjs) and never looks above its root,
 /// as src/node.rs does for the Node.js CLI. Any other front is a checkout's build: it uses the checkout's
-/// `reasoner/linux-x64-gnu` and `shacl/linux-x64-gnu` (the workspace packages the CLI's resolvers find through
-/// node_modules), found by walking up from the executable.
+/// `reasoner/<target>` and `shacl/<target>` for the target it is built for (`ERDEN_ENGINE_DIRECTORY`, build.rs: the
+/// workspace packages the CLI's resolvers find through node_modules), found by walking up from the executable.
 fn engine_packages_of(executable: &Path) -> Option<[PathBuf; 2]> {
     if let Some(root) = crate::installation::release_root(executable, false, false) {
         return release_packages(root);
     }
     let mut directory = executable.parent();
     while let Some(current) = directory {
-        let reasoner = current.join("reasoner/linux-x64-gnu");
-        let shacl = current.join("shacl/linux-x64-gnu");
+        let reasoner = current.join(concat!("reasoner/", env!("ERDEN_ENGINE_DIRECTORY")));
+        let shacl = current.join(concat!("shacl/", env!("ERDEN_ENGINE_DIRECTORY")));
         if reasoner.join("package.json").is_file() && shacl.join("package.json").is_file() {
             return Some([reasoner, shacl]);
         }
@@ -205,7 +205,15 @@ impl Records {
 }
 
 /// Now on the clock file timestamps come from (the coarse real-time clock, which a ctime is never earlier than once
-/// taken), as (seconds, nanoseconds).
+/// taken), as (seconds, nanoseconds). macOS has no such clock that its file timestamps are known to follow, so there
+/// it is None: every run hashes the binaries and records nothing.
+#[cfg(not(target_os = "linux"))]
+fn file_clock() -> Option<(i64, i64)> {
+    None
+}
+
+/// See the other [`file_clock`].
+#[cfg(target_os = "linux")]
 fn file_clock() -> Option<(i64, i64)> {
     let mut now = libc::timespec {
         tv_sec: 0,
@@ -372,18 +380,19 @@ mod tests {
         path
     }
 
-    /// Waits until a new file's ctime is past `path`'s, so a record of `path` can be written (see `verify_package`).
-    fn past_ctime(path: &Path, scratch: &Path) {
-        let ctime = |meta: &fs::Metadata| (meta.ctime(), meta.ctime_nsec());
-        let target = ctime(&fs::metadata(path).unwrap());
-        let probe = scratch.join("probe");
+    /// Waits until the clock a record's stamp comes from (`file_clock`) is past `path`'s ctime, so a record of `path`
+    /// can be written (see `verify_package`). A new file's ctime is not that clock: with multigrain timestamps
+    /// (Linux 6.13 and later) a ctime can be finer, and later, than the coarse clock. Off Linux there is no such clock
+    /// and nothing to wait for.
+    fn past_ctime(path: &Path) {
+        let meta = fs::metadata(path).unwrap();
+        let target = (meta.ctime(), meta.ctime_nsec());
         for _ in 0..1000 {
-            let _ = fs::remove_file(&probe);
-            if ctime(&File::create(&probe).unwrap().metadata().unwrap()) > target {
-                fs::remove_file(&probe).unwrap();
-                return;
+            match super::file_clock() {
+                None => return,
+                Some(now) if now > target => return,
+                Some(_) => std::thread::sleep(Duration::from_millis(1)),
             }
-            std::thread::sleep(Duration::from_millis(1));
         }
         panic!("the file clock did not advance");
     }
@@ -396,14 +405,16 @@ mod tests {
         files
     }
 
-    /// Cold, warm, touched, altered with its mtime set back, and a pin the record does not name.
+    /// Cold, warm, touched, altered with its mtime set back, and a pin the record does not name. Linux only: elsewhere
+    /// nothing is recorded (`file_clock`).
+    #[cfg(target_os = "linux")]
     #[test]
     fn a_recorded_verification_holds_while_the_identity_does() {
         let root = scratch("identity");
         let records = root.join("state/engines");
         let engine = package(&root.join("package"), b"engine bytes, version one");
         let binary = root.join("package/bin/engine");
-        past_ctime(&binary, &root);
+        past_ctime(&binary);
 
         assert_eq!(
             verify_package(&root.join("package"), &engine, Some(&records)),
@@ -434,7 +445,7 @@ mod tests {
             .unwrap()
             .set_modified(original - Duration::from_secs(60))
             .unwrap();
-        past_ctime(&binary, &root);
+        past_ctime(&binary);
         assert_eq!(
             verify_package(&root.join("package"), &engine, Some(&records)),
             Some(Verification::Hashed)
@@ -476,7 +487,7 @@ mod tests {
 
         // A record of another pin is not this pin's: an altered binary recorded under its own digest stays refused.
         let altered = package(&root.join("package"), b"engine bytes, version two");
-        past_ctime(&binary, &root);
+        past_ctime(&binary);
         assert_eq!(
             verify_package(&root.join("package"), &altered, Some(&records)),
             Some(Verification::Hashed)
@@ -493,13 +504,14 @@ mod tests {
         fs::remove_dir_all(&root).unwrap();
     }
 
-    /// A corrupt, empty or foreign record means a hash and a rewritten record.
+    /// A corrupt, empty or foreign record means a hash and a rewritten record. Linux only, as records are.
+    #[cfg(target_os = "linux")]
     #[test]
     fn a_corrupt_record_is_hashed_again_and_rewritten() {
         let root = scratch("corrupt");
         let records = root.join("state/engines");
         let engine = package(&root.join("package"), b"engine bytes");
-        past_ctime(&root.join("package/bin/engine"), &root);
+        past_ctime(&root.join("package/bin/engine"));
         assert_eq!(
             verify_package(&root.join("package"), &engine, Some(&records)),
             Some(Verification::Hashed)
@@ -549,7 +561,7 @@ mod tests {
     fn without_a_record_store_every_run_hashes() {
         let root = scratch("stateless");
         let engine = package(&root.join("package"), b"engine bytes");
-        past_ctime(&root.join("package/bin/engine"), &root);
+        past_ctime(&root.join("package/bin/engine"));
         for _ in 0..2 {
             assert_eq!(
                 verify_package(&root.join("package"), &engine, None),
@@ -565,6 +577,23 @@ mod tests {
                 Some(Verification::Hashed)
             );
         }
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// Off Linux there is no file clock to trust a record by: every run hashes, and no record is written.
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn off_linux_every_run_hashes_and_nothing_is_recorded() {
+        let root = scratch("unrecorded");
+        let records = root.join("state/engines");
+        let engine = package(&root.join("package"), b"engine bytes");
+        for _ in 0..3 {
+            assert_eq!(
+                verify_package(&root.join("package"), &engine, Some(&records)),
+                Some(Verification::Hashed)
+            );
+        }
+        assert!(record_files(&records).is_empty());
         fs::remove_dir_all(&root).unwrap();
     }
 
@@ -585,11 +614,15 @@ mod tests {
 
         let base = std::env::temp_dir().join(format!("erden-front-engines-{}", std::process::id()));
         let checkout = base.join("project");
-        for package in ["reasoner/linux-x64-gnu", "shacl/linux-x64-gnu"] {
+        let (reasoner, shacl) = (
+            format!("reasoner/{}", env!("ERDEN_ENGINE_DIRECTORY")),
+            format!("shacl/{}", env!("ERDEN_ENGINE_DIRECTORY")),
+        );
+        for package in [&reasoner, &shacl] {
             fs::create_dir_all(checkout.join(package)).unwrap();
             fs::write(checkout.join(package).join("package.json"), b"{}\n").unwrap();
         }
-        let root = checkout.join("node_modules/@erden-sh/cli-linux-x64");
+        let root = checkout.join("node_modules/@erden-sh/cli-platform");
         let modules = root.join("lib/node_modules");
         for name in [REASONER_PACKAGE.name, SHACL_PACKAGE.name] {
             fs::create_dir_all(modules.join(name)).unwrap();
@@ -613,10 +646,7 @@ mod tests {
         fs::remove_file(root.join("lib/erden-node")).unwrap();
         assert_eq!(
             engine_packages_of(&front),
-            Some([
-                checkout.join("reasoner/linux-x64-gnu"),
-                checkout.join("shacl/linux-x64-gnu")
-            ])
+            Some([checkout.join(&reasoner), checkout.join(&shacl)])
         );
         fs::remove_dir_all(&base).unwrap();
     }

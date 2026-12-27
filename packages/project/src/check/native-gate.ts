@@ -4,7 +4,7 @@
 // legacy check's report except for the fields that name the executing tool.
 //
 // Fallback rules (what `erden check` does with the flag on):
-// - the gate is not available here (no binary, or a runtime other than linux x64 glibc): the legacy check, with one
+// - the gate is not available here (no binary, or a runtime its engine pins do not cover): the legacy check, with one
 //   note on standard error when the flag was set on (by ERDEN_FUTURE_FLAGS or the manifest), silently under the
 //   default;
 // - the gate refuses the project as outside what it checks, or cannot finish it (`NATIVE_GATE_UNSUPPORTED`): the
@@ -54,8 +54,22 @@ export const FUTURE_FLAGS_ENVIRONMENT = 'ERDEN_FUTURE_FLAGS' as const;
 export const FUTURE_FLAGS = KNOWN_FUTURE_FLAGS;
 export type FutureFlag = KnownFutureFlag;
 
-/** The only runtime the gate's compiled-in engine pins cover. */
-export const NATIVE_GATE_RUNTIME = 'linux-x64-gnu' as const;
+/**
+ * The runtimes the gate's compiled-in engine pins cover (native-gate/src/pins.rs), the same as the targets whose native
+ * front runs the native check (scripts/lib/native-check-targets.mjs), as `qualifiedEngineRuntimeKey` names them.
+ */
+export const NATIVE_GATE_RUNTIMES: ReadonlyArray<string> = Object.freeze([
+    'linux-x64-gnu',
+    'linux-arm64-gnu',
+    'linux-x64-musl',
+    'linux-arm64-musl',
+    'darwin-arm64',
+]);
+
+/** Whether the gate runs on the runtime `runtimeKey` names. */
+export function nativeGateRunsOn(runtimeKey: string | undefined): boolean {
+    return runtimeKey !== undefined && NATIVE_GATE_RUNTIMES.includes(runtimeKey);
+}
 
 /** The manifest file name the gate reads; other formats and names run the legacy check. */
 export const NATIVE_GATE_MANIFEST = 'erden.config.json' as const;
@@ -222,8 +236,8 @@ function checkoutNativeGate(from: string | undefined): string | undefined {
 
 /**
  * The gate an installed CLI ships: its native front. A Unix release keeps the single executable that runs this CLI at
- * `<root>/lib/erden-node` and the front at `<root>/bin/erden` (apps/cli/src/installation.ts), and the linux x64
- * (glibc) front links the gate and answers as `erden-gate` when started with `FRONT_GATE_LAUNCH`. Anywhere else (a
+ * `<root>/lib/erden-node` and the front at `<root>/bin/erden` (apps/cli/src/installation.ts), and on each runtime of
+ * `NATIVE_GATE_RUNTIMES` the front links the gate and answers as `erden-gate` when started with `FRONT_GATE_LAUNCH`. Anywhere else (a
  * source checkout, an archive without a front) there is none.
  */
 export function bundledNativeGate(
@@ -237,7 +251,7 @@ export function bundledNativeGate(
     return exists(front) ? { path: front, launch: FRONT_GATE_LAUNCH } : undefined;
 }
 
-/** This runtime's engine key (`linux-x64-gnu`, ...); the gate runs only where it is `NATIVE_GATE_RUNTIME`. */
+/** This runtime's engine key (`linux-x64-gnu`, ...); the gate runs only on `NATIVE_GATE_RUNTIMES`. */
 export function nativeGateRuntimeKey(): string | undefined {
     return qualifiedEngineRuntimeKey();
 }
@@ -245,10 +259,10 @@ export function nativeGateRuntimeKey(): string | undefined {
 /** Where the native gate is: `ERDEN_NATIVE_GATE`, else a source checkout's release build, else the bundled one. */
 export function locateNativeGate(options: NativeGateLocateOptions): NativeGateLookup {
     const runtimeKey = Object.hasOwn(options, 'runtimeKey') ? options.runtimeKey : qualifiedEngineRuntimeKey();
-    if (runtimeKey !== NATIVE_GATE_RUNTIME) {
+    if (!nativeGateRunsOn(runtimeKey)) {
         return {
             kind: 'absent',
-            reason: `the native gate runs on linux x64 (glibc) only, not ${runtimeKey ?? 'this runtime'}`,
+            reason: `the native gate runs on ${NATIVE_GATE_RUNTIMES.join(', ')} only, not ${runtimeKey ?? 'this runtime'}`,
         };
     }
     const configured = options.environment[NATIVE_GATE_ENVIRONMENT];

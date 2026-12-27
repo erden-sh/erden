@@ -1,9 +1,9 @@
-// native-cli/src/generated/known_answers.rs: the known-answer tests of the two engines on linux-x64-gnu, as their
-// resolvers run them (`knownAnswer` in reasoner/distribution/src/index.js and shacl/distribution/src/index.js).
+// native-cli/src/generated/known_answers.rs: the known-answer tests of the two engines on each target with the native
+// check (scripts/lib/native-check-targets.mjs), as their resolvers run them (`knownAnswer` in reasoner/distribution/src/index.js and shacl/distribution/src/index.js).
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const RUNTIME_KEY = 'linux:x64:glibc';
+import { NATIVE_CHECK_TARGETS } from '../lib/native-check-targets.mjs';
 
 /** The one spawn timeout of a resolver's `knownAnswer`. */
 function spawnTimeout(source) {
@@ -18,8 +18,6 @@ export async function render({ repository, load, rustRaw, sha256, HEADER }) {
     const reasoner = await load('reasoner/distribution/src/index.js');
     const shacl = await load('shacl/distribution/src/index.js');
     const shaclArtifacts = await load('shacl/distribution/src/artifacts.js');
-    const reasonerExpected = reasoner.QUALIFIED_REASONER_ARTIFACTS[RUNTIME_KEY];
-    const shaclExpected = shacl.QUALIFIED_SHACL_ARTIFACTS[RUNTIME_KEY];
     const reasonerSource = readFileSync(join(repository, 'reasoner/distribution/src/index.js'), 'utf8');
     const shaclSource = readFileSync(join(repository, 'shacl/distribution/src/index.js'), 'utf8');
     // The reasoner's fixture pin is not exported: it is read from the resolver's source.
@@ -37,27 +35,33 @@ export async function render({ repository, load, rustRaw, sha256, HEADER }) {
     ) {
         throw new Error('a committed known-answer fixture does not match its pin');
     }
-    // The requests `knownAnswer` writes for the pinned binaries, from the pinned fixtures.
-    const reasonerRequest = `${JSON.stringify({
-        ...JSON.parse(reasonerFixture.toString('utf8')),
-        requiredTool: {
-            adapterDigest: reasoner.REASONER_TOOL.adapterDigest,
-            calculusDigest: reasoner.REASONER_TOOL.calculusDigest,
-            executableDigest: reasonerExpected.sha256,
-            name: 'erden-reasoner',
-            version: reasoner.TOOL_VERSION,
-        },
-    })}\n`;
-    const shaclRequestValue = JSON.parse(shaclFixture.toString('utf8'));
-    shaclRequestValue.requiredTool = {
-        name: shacl.TOOL_NAME,
-        version: shacl.TOOL_VERSION,
-        engineDigest: shacl.SHACL_ENGINE_DIGEST,
-        executableDigest: shaclExpected.sha256,
-    };
-    const shaclRequest = `${JSON.stringify(shaclRequestValue)}\n`;
-    function constant(name, fixturePin, request, expected, timeout) {
-        return `pub const ${name}: KnownAnswer = KnownAnswer {
+    // The requests `knownAnswer` writes for each target's pinned binaries, from the pinned fixtures.
+    function requests(reasonerExpected, shaclExpected) {
+        const reasonerRequest = `${JSON.stringify({
+            ...JSON.parse(reasonerFixture.toString('utf8')),
+            requiredTool: {
+                adapterDigest: reasoner.REASONER_TOOL.adapterDigest,
+                calculusDigest: reasoner.REASONER_TOOL.calculusDigest,
+                executableDigest: reasonerExpected.sha256,
+                name: 'erden-reasoner',
+                version: reasoner.TOOL_VERSION,
+            },
+        })}\n`;
+        const shaclRequestValue = JSON.parse(shaclFixture.toString('utf8'));
+        shaclRequestValue.requiredTool = {
+            name: shacl.TOOL_NAME,
+            version: shacl.TOOL_VERSION,
+            engineDigest: shacl.SHACL_ENGINE_DIGEST,
+            executableDigest: shaclExpected.sha256,
+        };
+        return { reasonerRequest, shaclRequest: `${JSON.stringify(shaclRequestValue)}\n` };
+    }
+    function constant(name, cfg, fixturePin, request, expected, timeout) {
+        if (expected === undefined) {
+            throw new Error(`an engine resolver pins no artifact for a target with the native check (${name})`);
+        }
+        return `#[cfg(${cfg})]
+pub const ${name}: KnownAnswer = KnownAnswer {
     fixture_sha256: ${rustRaw(fixturePin)},
     request: ${rustRaw(request)},
     response_bytes: ${String(expected.responseBytes)},
@@ -67,9 +71,9 @@ export async function render({ repository, load, rustRaw, sha256, HEADER }) {
     }
     return {
         'native-cli/src/generated/known_answers.rs': `${HEADER}
-//! The engines' known-answer tests on linux-x64-gnu.
+//! The engines' known-answer tests, for the target the front is built for.
 
-/// One engine's known-answer test, as its resolver runs it for the pinned linux-x64-gnu binary.
+/// One engine's known-answer test, as its resolver runs it for the target's pinned binary.
 pub struct KnownAnswer {
     /// \`sha256:<hex>\` the resolver's fixture (\`fixtures/known-answer.request.json\` of its package) must have.
     pub fixture_sha256: &'static str,
@@ -82,11 +86,16 @@ pub struct KnownAnswer {
     pub timeout_milliseconds: u64,
 }
 
-/// The reasoner's (reasoner/distribution).
-${constant('REASONER_KNOWN_ANSWER', reasonerFixturePin, reasonerRequest, reasonerExpected, spawnTimeout(reasonerSource))}
+${NATIVE_CHECK_TARGETS.map(({ directory, runtimeKey, cfg }) => {
+    const reasonerExpected = reasoner.QUALIFIED_REASONER_ARTIFACTS[runtimeKey];
+    const shaclExpected = shacl.QUALIFIED_SHACL_ARTIFACTS[runtimeKey];
+    const { reasonerRequest, shaclRequest } = requests(reasonerExpected ?? {}, shaclExpected ?? {});
+    return `/// The reasoner's on ${directory} (reasoner/distribution).
+${constant('REASONER_KNOWN_ANSWER', cfg, reasonerFixturePin, reasonerRequest, reasonerExpected, spawnTimeout(reasonerSource))}
 
-/// The SHACL engine's (shacl/distribution).
-${constant('SHACL_KNOWN_ANSWER', shaclArtifacts.KNOWN_ANSWER_FIXTURE_DIGEST, shaclRequest, shaclExpected, spawnTimeout(shaclSource))}
+/// The SHACL engine's on ${directory} (shacl/distribution).
+${constant('SHACL_KNOWN_ANSWER', cfg, shaclArtifacts.KNOWN_ANSWER_FIXTURE_DIGEST, shaclRequest, shaclExpected, spawnTimeout(shaclSource))}`;
+}).join('\n\n')}
 `,
     };
 }

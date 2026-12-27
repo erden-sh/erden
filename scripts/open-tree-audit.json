@@ -152,9 +152,9 @@
         },
         {
             "check": "email",
-            "path": "native-cli/qualification/launcher/licenses/8e603aa87c70d36e497004f0dec63111511cb61b7d65ace12e10ea791599286c.txt",
+            "path": "native-cli/qualification/check/licenses/8e603aa87c70d36e497004f0dec63111511cb61b7d65ace12e10ea791599286c.txt",
             "pattern": "c-tsai4@uiuc\\.edu|jeanphilippe\\.aumasson@gmail\\.com|jloup@gzip\\.org|madler@alumni\\.caltech\\.edu|info@bnoordhuis\\.nl",
-            "reason": "the launcher notice set's copy of that LICENSE of Node.js"
+            "reason": "the check notice set's copy of that LICENSE of Node.js"
         },
         {
             "check": "email",
@@ -164,9 +164,15 @@
         },
         {
             "check": "email",
-            "path": "native-cli/qualification/launcher/licenses/",
+            "path": "native-cli/qualification/check/licenses/",
             "pattern": "me@re-becca\\.org|eemeli@gmail\\.com",
-            "reason": "the launcher notice set's copies of those ported license texts"
+            "reason": "the check notice set's copies of those ported license texts"
+        },
+        {
+            "check": "email",
+            "path": "native-cli/qualification/check/licenses/",
+            "pattern": "site-policy@w3\\.org|paudley@blackcatinformatics\\.ca",
+            "reason": "third-party license texts of the engine crates the native front links off linux x64 glibc, copied byte for byte, as in native-cli/qualification/gate/licenses/"
         },
         {
             "check": "email",

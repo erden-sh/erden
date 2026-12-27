@@ -6,12 +6,13 @@
 //! - `--version`, `-V`, `version`: the CLI version;
 //! - `help`, `--help`, `-h`, or no arguments: the CLI help;
 //! - `check --json` with the `nativeGate` future flag on (its default), and `check-native --json`, for the projects the
-//!   native gate checks (linux x64, glibc): the native gate's report, in process.
+//!   native gate checks (linux x64 and arm64, glibc and musl, and macOS arm64: build.rs `native_check`): the native
+//!   gate's report, in process.
 //! - `query [project-dir] --file <path>` and `query [project-dir] --questions`, for the projects native-query reads
 //!   (linux x64, glibc): the answer, from the asserted dataset or the entailment cache, run by the front's own
 //!   executable as the query worker.
 //!
-//! On linux x64 (glibc) it is also the installed CLI's native gate: the Node.js CLI runs it as `erden-gate`
+//! Where it runs the native check it is also the installed CLI's native gate: the Node.js CLI runs it as `erden-gate`
 //! (src/gate_launch.rs).
 //!
 //! Around the commands it answers it runs the CLI's telemetry and update-notice session (src/session.rs), as the
@@ -24,21 +25,18 @@
 mod commands;
 mod contracts;
 mod dirs;
-#[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
+#[cfg(native_check)]
 mod engines;
-#[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
+#[cfg(native_check)]
 mod gate_launch;
 #[rustfmt::skip]
 mod generated;
-#[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
+#[cfg(native_check)]
 mod inspect;
 mod installation;
 mod node;
 mod output;
-#[cfg_attr(
-    not(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu")),
-    allow(dead_code)
-)]
+#[cfg_attr(not(native_check), allow(dead_code))]
 mod paths;
 mod session;
 
@@ -87,7 +85,7 @@ fn main() {
     }
     // The front started as the installed CLI's native gate (src/gate_launch.rs): it answers as `erden-gate` does, with
     // no session.
-    #[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
+    #[cfg(native_check)]
     if let Some(gate_arguments) = gate_launch::launched_as_gate(&arguments) {
         std::process::exit(gate_launch::serve(&gate_arguments));
     }

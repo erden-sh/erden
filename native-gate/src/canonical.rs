@@ -116,11 +116,9 @@ pub fn push_string(out: &mut String, text: &str) {
     out.push('"');
     // Most strings (IRIs, ids, digests) need no escape: check that with a branch-free scan the
     // compiler can vectorize, then copy the whole string.
-    if !text
-        .as_bytes()
-        .iter()
-        .fold(false, |any, &byte| any | (byte < 0x20) | (byte == b'"') | (byte == b'\\'))
-    {
+    if !text.as_bytes().iter().fold(false, |any, &byte| {
+        any | (byte < 0x20) | (byte == b'"') | (byte == b'\\')
+    }) {
         out.push_str(text);
         out.push('"');
         return;

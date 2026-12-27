@@ -103,10 +103,16 @@ pub fn failure(
     })
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
+#[cfg(native_check)]
 pub use native::*;
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
+// The check needs only `commit` (its engine verification records) off linux x64 (glibc), where the commands that use
+// the rest are not ported.
+#[cfg(native_check)]
+#[cfg_attr(
+    not(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu")),
+    allow(dead_code)
+)]
 mod native {
     use erden_store::contracts::lock::{LockToolRequirement, LockToolchain};
     use erden_store::store::{StoreEnvironment, current_store_environment, resolve_default_store_root};

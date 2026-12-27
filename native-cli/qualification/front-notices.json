@@ -3,9 +3,12 @@
     "cargoLockSha256": "sha256:08e73d31ccc3a7accffe4c9fe4f4b85c20606b5ea01f58ebb6dafd5444da549c",
     "portedSha256": "sha256:09f1eb8012c49dc98d84d96481f4f55a3e14ae9eaa08589024eabca2f92ef47d",
     "linkedCrates": {
-        "launcher": {
+        "check": {
             "erden-front": "0.1.0",
+            "erden-gate": "0.1.0",
             "erden-package-format": "0.1.0",
+            "erden-reasoner": "0.1.0",
+            "erden-shacl": "0.1.0",
             "erden-store": "0.1.0"
         },
         "gate": {
@@ -19,7 +22,7 @@
         }
     },
     "cargoManifests": {
-        "native-cli/Cargo.toml": "sha256:0e24eac377645a4674d0515d115f8f35aadcdf6f6b4529155f0f8586466ffb19",
+        "native-cli/Cargo.toml": "sha256:6ebc67008f951ac1d7ee47099c49d83a11316b6f291b7c8562c87c9aa1748df2",
         "native-gate/Cargo.toml": "sha256:5951b7140b857a8f54f2675b7b28e5b2f69ee693d2e9ea9c2d64810e5d23f894",
         "native-package-format/Cargo.toml": "sha256:edf85043e0c9cc937e31346caee06ba518c1f7360a13679f581f989b0297b427",
         "native-query/Cargo.toml": "sha256:445ae3a5044378e231cd622305d0b40c4f63d42796ea99758936d3aeea4bf8ea",
@@ -29,10 +32,12 @@
         "shacl/erden-shacl/Cargo.toml": "sha256:ce927ae62796d77d38dd0d8bd1f6066523dbafe69de032555911aa17c960a0b3"
     },
     "ported": {
-        "launcher": {
+        "check": {
             "@iarna/toml@2.2.5": "ISC",
             "jsonc-parser@3.3.1": "MIT",
+            "n3@2.1.1": "MIT",
             "nodejs@26.13.1": "MIT",
+            "rdf-canonize@5.0.0": "BSD-3-Clause",
             "semver@7.8.5": "ISC",
             "yaml@2.9.1": "ISC"
         },
@@ -47,10 +52,10 @@
         }
     },
     "targets": {
-        "aarch64-apple-darwin": "launcher",
-        "aarch64-unknown-linux-gnu": "launcher",
-        "aarch64-unknown-linux-musl": "launcher",
+        "aarch64-apple-darwin": "check",
+        "aarch64-unknown-linux-gnu": "check",
+        "aarch64-unknown-linux-musl": "check",
         "x86_64-unknown-linux-gnu": "gate",
-        "x86_64-unknown-linux-musl": "launcher"
+        "x86_64-unknown-linux-musl": "check"
     }
 }

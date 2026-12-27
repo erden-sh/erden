@@ -139,13 +139,24 @@ fn git_state(absolute: &str, commit: Option<&str>) -> &'static str {
         return "no-commit-cited";
     };
     let repository_path = Path::new(&repository);
-    if run(repository_path, &["cat-file", "-e", &format!("{commit}^{{commit}}")]).is_err() {
+    if run(
+        repository_path,
+        &["cat-file", "-e", &format!("{commit}^{{commit}}")],
+    )
+    .is_err()
+    {
         return "commit-not-in-repo";
     }
     let path = relative(&resolve("/", &repository), absolute);
     let Ok(changed) = run(
         repository_path,
-        &["diff", "--name-only", &format!("{commit}..HEAD"), "--", &path],
+        &[
+            "diff",
+            "--name-only",
+            &format!("{commit}..HEAD"),
+            "--",
+            &path,
+        ],
     ) else {
         return "git-unavailable";
     };
@@ -344,7 +355,10 @@ pub fn validate(
         });
         let blocking = matches!(
             status,
-            "unsafe-source-path" | "missing-source-path" | "commit-not-in-repo" | "ambiguous-metadata"
+            "unsafe-source-path"
+                | "missing-source-path"
+                | "commit-not-in-repo"
+                | "ambiguous-metadata"
         );
         let warning = matches!(status, "changed-since" | "uncommitted-edit");
         conforms &= !blocking;

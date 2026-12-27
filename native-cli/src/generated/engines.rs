@@ -3,7 +3,7 @@
 
 //! The engine packages the CLI resolves.
 
-/// A linux-x64-gnu engine package as reasoner/ and shacl/ commit it.
+/// An engine package as reasoner/ and shacl/ commit it, for the target the front is built for.
 pub struct EnginePackage {
     pub name: &'static str,
     /// The binary's path inside the package.
@@ -17,6 +17,7 @@ pub struct EnginePackage {
 }
 
 /// reasoner/linux-x64-gnu: the npm package the CLI resolves this engine from.
+#[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
 pub const REASONER_PACKAGE: EnginePackage = EnginePackage {
     name: r#"@erden/reasoner-linux-x64-gnu"#,
     binary: r#"bin/erden-reasoner"#,
@@ -27,6 +28,7 @@ pub const REASONER_PACKAGE: EnginePackage = EnginePackage {
 };
 
 /// shacl/linux-x64-gnu: the npm package the CLI resolves this engine from.
+#[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
 pub const SHACL_PACKAGE: EnginePackage = EnginePackage {
     name: r#"@erden/shacl-linux-x64-gnu"#,
     binary: r#"bin/erden-shacl"#,
@@ -34,4 +36,92 @@ pub const SHACL_PACKAGE: EnginePackage = EnginePackage {
     sha256: r#"sha256:844b8a8035c4ee280e41dd430a3a20c27f9cced6963a59831bef1ecbbe4db33b"#,
     package_json_sha256: r#"270d55ad048ce90cf03bf0a46f323499dfa287b5e2c65c08c30517b02f447d78"#,
     metadata_json_sha256: r#"8ed08d3b5a128a41002aa6496bd3495ec194442ea5a1da799a2cfcbc98cec834"#,
+};
+
+/// reasoner/linux-arm64-gnu: the npm package the CLI resolves this engine from.
+#[cfg(all(target_os = "linux", target_arch = "aarch64", target_env = "gnu"))]
+pub const REASONER_PACKAGE: EnginePackage = EnginePackage {
+    name: r#"@erden/reasoner-linux-arm64-gnu"#,
+    binary: r#"bin/erden-reasoner"#,
+    bytes: 1774272,
+    sha256: r#"sha256:c9a45de59a401f07413322eea36e0711e86dc3c29af6e19a54a3f4d788cbe2ab"#,
+    package_json_sha256: r#"69e7a04d5b180ff9f54c6cc5c4012872e58ca07d13bf98e9b5d13418603aaaff"#,
+    metadata_json_sha256: r#"e373f2ea5d41f0c92b507197040a102863eb0559069e498f3864e7e4d3b19d29"#,
+};
+
+/// shacl/linux-arm64-gnu: the npm package the CLI resolves this engine from.
+#[cfg(all(target_os = "linux", target_arch = "aarch64", target_env = "gnu"))]
+pub const SHACL_PACKAGE: EnginePackage = EnginePackage {
+    name: r#"@erden/shacl-linux-arm64-gnu"#,
+    binary: r#"bin/erden-shacl"#,
+    bytes: 9639384,
+    sha256: r#"sha256:2e39dedbf173f4cf45235fd0d93313a70c48421211d0e1284fd709ba98554ad0"#,
+    package_json_sha256: r#"87c37b0f706473c1d63b978cb1746b0e49cb23d110dddce52385735da14cfde2"#,
+    metadata_json_sha256: r#"a835b4422489f7b3b22c9ebd47f62113f38b9f8520de40ebedc6a8cd430b7868"#,
+};
+
+/// reasoner/linux-x64-musl: the npm package the CLI resolves this engine from.
+#[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "musl"))]
+pub const REASONER_PACKAGE: EnginePackage = EnginePackage {
+    name: r#"@erden/reasoner-linux-x64-musl"#,
+    binary: r#"bin/erden-reasoner"#,
+    bytes: 2175632,
+    sha256: r#"sha256:6f54babd996d43c3ca650952ae95ed43ba99f102e92106b48a7a44bcb2ca64d7"#,
+    package_json_sha256: r#"ffa8632a2850b85d6dacc06d41c6a7460d7c2a1f10b87a80539d0675064f2d30"#,
+    metadata_json_sha256: r#"d4899eeca5fe943e8dc874fe4332c7db6a1a440b0a595a47a432273da4f26e81"#,
+};
+
+/// shacl/linux-x64-musl: the npm package the CLI resolves this engine from.
+#[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "musl"))]
+pub const SHACL_PACKAGE: EnginePackage = EnginePackage {
+    name: r#"@erden/shacl-linux-x64-musl"#,
+    binary: r#"bin/erden-shacl"#,
+    bytes: 11855280,
+    sha256: r#"sha256:36ea6981e84ce2f83dd356723884988278ebf45e1cb9ec53dbd935663453a300"#,
+    package_json_sha256: r#"ad6a171e5b9b03027c30734bac354ebb279a08d9462b8636829fc0d9179b6ad5"#,
+    metadata_json_sha256: r#"c974e5c40d31b784abcd5045cb6d9a86ad4a3953b2aec2d504eb4567a5d939cb"#,
+};
+
+/// reasoner/linux-arm64-musl: the npm package the CLI resolves this engine from.
+#[cfg(all(target_os = "linux", target_arch = "aarch64", target_env = "musl"))]
+pub const REASONER_PACKAGE: EnginePackage = EnginePackage {
+    name: r#"@erden/reasoner-linux-arm64-musl"#,
+    binary: r#"bin/erden-reasoner"#,
+    bytes: 1839232,
+    sha256: r#"sha256:c7bb6c8f369fdf3f277f688a1ec4396d77aff34ea3877ff971eafa31a509e7a9"#,
+    package_json_sha256: r#"68a5beae923983cc8aac6e56fe6fc82f6cbf03f7881c384c6b62b0e5ca75a4c4"#,
+    metadata_json_sha256: r#"2496391d8009df08ffd57d76ba0ef2532c840c647013f3034e0a7e2a708cf788"#,
+};
+
+/// shacl/linux-arm64-musl: the npm package the CLI resolves this engine from.
+#[cfg(all(target_os = "linux", target_arch = "aarch64", target_env = "musl"))]
+pub const SHACL_PACKAGE: EnginePackage = EnginePackage {
+    name: r#"@erden/shacl-linux-arm64-musl"#,
+    binary: r#"bin/erden-shacl"#,
+    bytes: 9507736,
+    sha256: r#"sha256:592dc6a3d8c5b08000159d773a1fccfe7e4756b96250115f1d5e3c05df792d6e"#,
+    package_json_sha256: r#"2c3cc1351ea15b9bee358ec9d7bfa9e61beae3a6cdf59e3c2f184cfd43e746dc"#,
+    metadata_json_sha256: r#"183bdcbee250a8eaa1c4f67678fb599f49a9721870604a8bbb3a94274653cac5"#,
+};
+
+/// reasoner/darwin-arm64: the npm package the CLI resolves this engine from.
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+pub const REASONER_PACKAGE: EnginePackage = EnginePackage {
+    name: r#"@erden/reasoner-darwin-arm64"#,
+    binary: r#"bin/erden-reasoner"#,
+    bytes: 1645152,
+    sha256: r#"sha256:0297fc40671940387c8dcc0239605407f77b974bd3c5ed67fba6da252d830392"#,
+    package_json_sha256: r#"826797e3517fa1eab3c0dba0966dd2c3e81e03b3a00fe95ff7d64704b36a26fe"#,
+    metadata_json_sha256: r#"7b584d9c144581e0d6f834f228e3f6e4fd660c801aead88b18f5acb40eb94804"#,
+};
+
+/// shacl/darwin-arm64: the npm package the CLI resolves this engine from.
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+pub const SHACL_PACKAGE: EnginePackage = EnginePackage {
+    name: r#"@erden/shacl-darwin-arm64"#,
+    binary: r#"bin/erden-shacl"#,
+    bytes: 9616432,
+    sha256: r#"sha256:9fee0ac3954afe1732a515a1d047024c62924fc7951efb66c9b7c7239c5bfd27"#,
+    package_json_sha256: r#"e9f2166cb2a8ef67bf340dbc0d1847f560659aa644ed9375111a501d3bbd46cf"#,
+    metadata_json_sha256: r#"a814b26a051c3b3d023bc99907a5c03332e7836d1f32b496d648584aa882f705"#,
 };

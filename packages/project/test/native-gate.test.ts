@@ -5,13 +5,14 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { DEFAULT_REASONER_LIMITS } from '@erden/ontology';
 
+import { NATIVE_CHECK_TARGETS } from '../../../scripts/lib/native-check-targets.mjs';
 import { cleanupTestTempRoot, makeTestTempRoot } from '../../../scripts/lib/test-temp-root.mjs';
 import {
     bundledNativeGate,
     FRONT_GATE_LAUNCH,
     FutureFlagSettingError,
     locateNativeGate,
-    NATIVE_GATE_RUNTIME,
+    NATIVE_GATE_RUNTIMES,
     nativeGateMissingCache,
     nativeGateProject,
     nativeGateUnsupportedSettings,
@@ -185,7 +186,7 @@ describe('locateNativeGate', () => {
         writeFileSync(join(checkout, 'native-gate', 'Cargo.toml'), '');
         const built = executable(join(checkout, 'native-gate', 'target', 'release'));
         const from = join(checkout, 'apps', 'cli', 'dist');
-        const runtimeKey = NATIVE_GATE_RUNTIME;
+        const runtimeKey = 'linux-x64-gnu';
         expect(locateNativeGate({ environment: { ERDEN_NATIVE_GATE: named }, from, runtimeKey })).toEqual({
             kind: 'found',
             path: named,
@@ -211,7 +212,7 @@ describe('locateNativeGate', () => {
             locateNativeGate({
                 environment: {},
                 from: root,
-                runtimeKey: NATIVE_GATE_RUNTIME,
+                runtimeKey: 'linux-x64-gnu',
                 bundled: () => ({ path: bundled, launch: FRONT_GATE_LAUNCH }),
             }),
         ).toEqual({ kind: 'found', path: bundled, launch: FRONT_GATE_LAUNCH, source: 'package' });
@@ -220,20 +221,24 @@ describe('locateNativeGate', () => {
             locateNativeGate({
                 environment: {},
                 from: root,
-                runtimeKey: NATIVE_GATE_RUNTIME,
+                runtimeKey: 'linux-x64-gnu',
                 bundled: () => ({ path: join(root, 'absent'), launch: FRONT_GATE_LAUNCH }),
             }),
         ).toMatchObject({ kind: 'absent' });
-        expect(locateNativeGate({ environment: {}, from: root, runtimeKey: NATIVE_GATE_RUNTIME })).toMatchObject({
+        expect(locateNativeGate({ environment: {}, from: root, runtimeKey: 'linux-x64-gnu' })).toMatchObject({
             kind: 'absent',
         });
-        const other = locateNativeGate({
-            environment: { ERDEN_NATIVE_GATE: bundled },
-            from: root,
-            runtimeKey: 'darwin-arm64',
-        });
-        expect(other.kind).toBe('absent');
-        expect(other.kind === 'absent' ? other.reason : '').toContain('darwin-arm64');
+        // Every runtime the gate's pins cover finds it, and one they do not cover never does.
+        for (const runtimeKey of NATIVE_GATE_RUNTIMES) {
+            expect(
+                locateNativeGate({ environment: { ERDEN_NATIVE_GATE: bundled }, from: root, runtimeKey }),
+            ).toMatchObject({ kind: 'found', path: bundled });
+        }
+        for (const runtimeKey of ['win32-x64', 'darwin-x64', undefined]) {
+            const other = locateNativeGate({ environment: { ERDEN_NATIVE_GATE: bundled }, from: root, runtimeKey });
+            expect(other.kind).toBe('absent');
+            expect(other.kind === 'absent' ? other.reason : '').toContain(runtimeKey ?? 'this runtime');
+        }
     });
 });
 
@@ -375,26 +380,40 @@ async function distribution(
 
 describe('the native gate holds the same engine pins as the CLI', () => {
     const gate = readFileSync(new URL('../../../native-gate/src/gate.rs', import.meta.url), 'utf8');
+    const pins = readFileSync(new URL('../../../native-gate/src/pins.rs', import.meta.url), 'utf8');
 
-    function constant(name: string): string {
-        const match = new RegExp(`const ${name}: [^=]+=\\s*([^;]+);`, 'u').exec(gate);
+    function constant(source: string, name: string): string {
+        const match = new RegExp(`const ${name}: [^=]+=\\s*([^;]+);`, 'u').exec(source);
         expect(match, name).not.toBeNull();
         return (match?.[1] ?? '').trim().replaceAll('"', '').replaceAll('_', '');
     }
 
-    it('pins the linux-x64-gnu reasoner and erden-shacl the distribution packages pin', async () => {
+    /** The block of src/pins.rs a target's cfg selects. */
+    function block(cfg: string): string {
+        const start = pins.indexOf(`#[cfg(${cfg})]\nmod target {`);
+        expect(start, cfg).toBeGreaterThanOrEqual(0);
+        return pins.slice(start, pins.indexOf('\n}\n', start));
+    }
+
+    it('pins, for every target with the native check, the engines the distribution packages pin', async () => {
         const reasonerPackage = await distribution('reasoner');
         const shaclPackage = await distribution('shacl');
-        // The distribution packages key the runtime the gate's pins cover (linux-x64-gnu) as linux:x64:glibc.
-        const reasoner = reasonerPackage.pins['linux:x64:glibc'];
-        const shacl = shaclPackage.pins['linux:x64:glibc'];
-        expect(reasoner?.sha256).toMatch(/^sha256:[0-9a-f]{64}$/u);
-        expect(shacl?.sha256).toMatch(/^sha256:[0-9a-f]{64}$/u);
-        expect(constant('REASONER_PIN')).toBe(reasoner?.sha256);
-        expect(constant('SHACL_PIN')).toBe(shacl?.sha256);
-        expect(Number(constant('REASONER_BYTES'))).toBe(reasoner?.bytes);
-        expect(Number(constant('SHACL_BYTES'))).toBe(shacl?.bytes);
-        expect(constant('REASONER_VERSION')).toBe(reasonerPackage.version);
-        expect(constant('SHACL_VERSION')).toBe(shaclPackage.version);
+        // The same targets as the runtimes the CLI runs the gate on, and one pin block for each.
+        expect(NATIVE_CHECK_TARGETS.map(({ directory }) => directory)).toEqual([...NATIVE_GATE_RUNTIMES]);
+        expect(pins.match(/^mod target \{$/gmu)?.length).toBe(NATIVE_CHECK_TARGETS.length);
+        for (const { directory, runtimeKey, cfg } of NATIVE_CHECK_TARGETS) {
+            const reasoner = reasonerPackage.pins[runtimeKey];
+            const shacl = shaclPackage.pins[runtimeKey];
+            expect(reasoner?.sha256, runtimeKey).toMatch(/^sha256:[0-9a-f]{64}$/u);
+            expect(shacl?.sha256, runtimeKey).toMatch(/^sha256:[0-9a-f]{64}$/u);
+            const pinned = block(cfg);
+            expect(constant(pinned, 'ENGINE_DIRECTORY')).toBe(directory);
+            expect(constant(pinned, 'REASONER_PIN')).toBe(reasoner?.sha256);
+            expect(constant(pinned, 'SHACL_PIN')).toBe(shacl?.sha256);
+            expect(Number(constant(pinned, 'REASONER_BYTES'))).toBe(reasoner?.bytes);
+            expect(Number(constant(pinned, 'SHACL_BYTES'))).toBe(shacl?.bytes);
+        }
+        expect(constant(gate, 'REASONER_VERSION')).toBe(reasonerPackage.version);
+        expect(constant(gate, 'SHACL_VERSION')).toBe(shaclPackage.version);
     });
 });

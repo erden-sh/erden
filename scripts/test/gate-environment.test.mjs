@@ -44,6 +44,10 @@ const VITEST_SETUP = join(repository, 'scripts', 'lib', 'test-isolated-home.mjs'
  */
 const NOT_INHERITED = new Map([
     ['ERDEN_CLI_VERSION', 'set when the crate compiles, by native-cli/build.rs and native-gate/build.rs (env!)'],
+    [
+        'ERDEN_ENGINE_DIRECTORY',
+        "set when the crate compiles, by native-cli/build.rs, to the target's engine package directory (env!)",
+    ],
     ['ERDEN_GATE_DEBUG', "the native gate's diagnostics: a gate's verdict must not depend on the caller's"],
     ['ERDEN_GATE_TRACE', "the native gate's diagnostics: a gate's verdict must not depend on the caller's"],
     ['ERDEN_GATE_PHASES', "the native gate's diagnostics: a gate's verdict must not depend on the caller's"],

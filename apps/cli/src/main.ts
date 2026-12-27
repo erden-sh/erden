@@ -248,7 +248,7 @@ Native gate:
   and newer), or for one run with ERDEN_FUTURE_FLAGS=nativeGate=false, which wins over the manifest. When the flag
   is set on explicitly (true in either place), a fallback writes one note on standard error. Use erden check-native
   to check with the native gate only; ERDEN_NATIVE_GATE names it, else a source checkout's release build is used,
-  else the one a linux x64 (glibc) release ships in its native front.
+  else the one a release ships in its native front (linux x64 and arm64, glibc and musl, and macOS arm64).
 
 Reasoner limits (check):
   ERDEN_REASONER_MAX_WALL_TIME_MS, ERDEN_REASONER_MAX_INPUT_AXIOMS, ERDEN_REASONER_MAX_INFERENCES, and

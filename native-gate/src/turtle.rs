@@ -64,7 +64,8 @@ impl std::fmt::Display for ParseError {
 }
 
 /// Where a statement is written: 1-based line and column, columns in UTF-16 code units.
-#[allow(dead_code)] // Positions and source labels are what the undeclared-annotation report needs; the tests compare them with n3.
+#[allow(dead_code)]
+// Positions and source labels are what the undeclared-annotation report needs; the tests compare them with n3.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Position {
     pub line: u32,
@@ -173,20 +174,14 @@ fn utf16_len(text: &str) -> u32 {
 fn js_space(c: char) -> bool {
     matches!(
         c,
-        '\t' | '\n'
-            | '\u{0B}'
-            | '\u{0C}'
-            | '\r'
-            | ' '
-            | '\u{A0}'
-            | '\u{1680}'
-            | '\u{2000}'..='\u{200A}'
-            | '\u{2028}'
-            | '\u{2029}'
-            | '\u{202F}'
-            | '\u{205F}'
-            | '\u{3000}'
-            | '\u{FEFF}'
+        '\t' | '\n' | '\u{0B}' | '\u{0C}' | '\r' | ' ' | '\u{A0}' | '\u{1680}' | '\u{2000}'
+            ..='\u{200A}'
+                | '\u{2028}'
+                | '\u{2029}'
+                | '\u{202F}'
+                | '\u{205F}'
+                | '\u{3000}'
+                | '\u{FEFF}'
     )
 }
 
@@ -293,7 +288,11 @@ impl<'a> Lexer<'a> {
         Ok(Token { kind, mark })
     }
 
-    fn token(&mut self, rest: &'a str, previous: Option<&Kind>) -> Result<(Kind, usize), ParseError> {
+    fn token(
+        &mut self,
+        rest: &'a str,
+        previous: Option<&Kind>,
+    ) -> Result<(Kind, usize), ParseError> {
         let bytes = rest.as_bytes();
         let first = bytes[0];
         match first {
@@ -341,7 +340,10 @@ impl<'a> Lexer<'a> {
                         }
                     }
                 }
-                let word_end = 1 + rest[1..].bytes().take_while(u8::is_ascii_alphabetic).count();
+                let word_end = 1 + rest[1..]
+                    .bytes()
+                    .take_while(u8::is_ascii_alphabetic)
+                    .count();
                 if word_end > 1 && space_or(rest[word_end..].chars().next(), "#<:") {
                     match &rest[..word_end] {
                         "@prefix" => return Ok((Kind::AtPrefix, word_end)),
@@ -393,7 +395,10 @@ impl<'a> Lexer<'a> {
                         if rest.starts_with(word)
                             && space_or(rest[word.len()..].chars().next(), ".,;#()[]{}\"'<>")
                         {
-                            return Ok((Kind::Literal(word.to_owned(), Some(XSD_BOOLEAN)), word.len()));
+                            return Ok((
+                                Kind::Literal(word.to_owned(), Some(XSD_BOOLEAN)),
+                                word.len(),
+                            ));
                         }
                     }
                 }
@@ -568,7 +573,12 @@ fn lang_token(rest: &str) -> Option<(String, usize)> {
 /// n3's number pattern, as written: integer, decimal or double.
 fn number_token(rest: &str) -> Result<(Kind, usize), ParseError> {
     let bytes = rest.as_bytes();
-    let digits = |from: usize| bytes[from.min(bytes.len())..].iter().take_while(|b| b.is_ascii_digit()).count();
+    let digits = |from: usize| {
+        bytes[from.min(bytes.len())..]
+            .iter()
+            .take_while(|b| b.is_ascii_digit())
+            .count()
+    };
     let sign = usize::from(matches!(bytes.first(), Some(b'+' | b'-')));
     // A double: (\d+\.\d*|\.?\d+)[eE][-+]?\d+
     let whole = digits(sign);
@@ -714,7 +724,10 @@ fn prefixed_token(rest: &str) -> Result<(String, String, usize), ParseError> {
     }
     let after = &text[local_end..];
     let mut length = local_start + local_end;
-    let spaces = after.bytes().take_while(|b| *b == b' ' || *b == b'\t').count();
+    let spaces = after
+        .bytes()
+        .take_while(|b| *b == b' ' || *b == b'\t')
+        .count();
     if spaces > 0 {
         length += spaces;
     } else if !dot_then(after, ",;!^#()[]{}\"'<>") {
@@ -738,7 +751,10 @@ fn blank_token(rest: &str) -> Result<(String, usize), ParseError> {
     }
     let after = &text[end..];
     let mut length = 2 + end;
-    let spaces = after.bytes().take_while(|b| *b == b' ' || *b == b'\t').count();
+    let spaces = after
+        .bytes()
+        .take_while(|b| *b == b' ' || *b == b'\t')
+        .count();
     if spaces > 0 {
         length += spaces;
     } else if !dot_then(after, ",;:#()[]{}\"'<>") {
@@ -765,7 +781,10 @@ struct Base {
 fn scheme_length(iri: &str) -> Option<usize> {
     let end = iri.find(':')?;
     let scheme = &iri[..end];
-    (scheme.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
+    (scheme
+        .chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic())
         && scheme
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-')))
@@ -953,7 +972,9 @@ impl<'a> Parser<'a> {
             }
             Kind::Blank(name) => {
                 return match &self.labels {
-                    Labels::Counter(_) => fail("this gate does not read labeled blank nodes in shapes"),
+                    Labels::Counter(_) => {
+                        fail("this gate does not read labeled blank nodes in shapes")
+                    }
                     Labels::Source(prefix) | Labels::Located(prefix) => Ok(Term {
                         value: Object::Blank(format!("{prefix}{name}")),
                         mark: Some(token.mark),
@@ -1135,15 +1156,21 @@ impl<'a> Parser<'a> {
 
     /// A literal's term: numbers and booleans at their token, strings where n3 completes them
     /// (at the language or datatype token, else at the token after the string).
-    fn literal(&mut self, value: String, typed: Option<&'static str>, mark: Mark) -> Result<Term, ParseError> {
-        let literal = |lexical: String, datatype: &str, language: Option<String>, mark: Mark| Term {
-            value: Object::Literal {
-                lexical,
-                datatype: datatype.to_owned(),
-                language,
-            },
-            mark: Some(mark),
-        };
+    fn literal(
+        &mut self,
+        value: String,
+        typed: Option<&'static str>,
+        mark: Mark,
+    ) -> Result<Term, ParseError> {
+        let literal =
+            |lexical: String, datatype: &str, language: Option<String>, mark: Mark| Term {
+                value: Object::Literal {
+                    lexical,
+                    datatype: datatype.to_owned(),
+                    language,
+                },
+                mark: Some(mark),
+            };
         if let Some(datatype) = typed {
             return Ok(literal(value, datatype, None, mark));
         }
@@ -1500,10 +1527,9 @@ pub fn graph_hash(triples: &[Triple]) -> Result<String, ParseError> {
     let mut text = String::new();
     let mut ranges = Vec::with_capacity(triples.len());
     let mut labels = Vec::new();
-    if triples
-        .iter()
-        .any(|triple| matches!(triple.subject, Object::Blank(_)) || matches!(triple.object, Object::Blank(_)))
-    {
+    if triples.iter().any(|triple| {
+        matches!(triple.subject, Object::Blank(_)) || matches!(triple.object, Object::Blank(_))
+    }) {
         return blank_graph_hash(triples);
     }
     for triple in triples {
@@ -1567,7 +1593,8 @@ fn blank_graph_hash(triples: &[Triple]) -> Result<String, ParseError> {
             }
         }
     }
-    let mut mentions: std::collections::BTreeMap<&str, Vec<&Triple>> = std::collections::BTreeMap::new();
+    let mut mentions: std::collections::BTreeMap<&str, Vec<&Triple>> =
+        std::collections::BTreeMap::new();
     for triple in &unique {
         for term in [&triple.subject, &triple.object] {
             if let Object::Blank(label) = term {
@@ -1584,7 +1611,11 @@ fn blank_graph_hash(triples: &[Triple]) -> Result<String, ParseError> {
             .iter()
             .map(|triple| {
                 let mut line = quad_line(triple, &|other: &str| {
-                    if other == *label { "a".to_owned() } else { "z".to_owned() }
+                    if other == *label {
+                        "a".to_owned()
+                    } else {
+                        "z".to_owned()
+                    }
                 });
                 line.push('\n');
                 line
@@ -1600,8 +1631,9 @@ fn blank_graph_hash(triples: &[Triple]) -> Result<String, ParseError> {
     hashes.sort();
     if hashes.windows(2).any(|pair| pair[0].0 == pair[1].0) {
         return Err(ParseError {
-            message: "this gate hashes graphs whose blank nodes each have a unique first-degree hash"
-                .to_owned(),
+            message:
+                "this gate hashes graphs whose blank nodes each have a unique first-degree hash"
+                    .to_owned(),
         });
     }
     let canonical: std::collections::HashMap<&str, String> = hashes
@@ -1671,16 +1703,38 @@ mod tests {
                 language: Some("en-gb".into())
             }
         );
-        assert!(matches!(objects[1], Object::Literal { lexical, datatype, .. } if lexical == "it's" && datatype == "https://example.invalid/e#t"));
-        assert!(matches!(objects[2], Object::Literal { lexical, datatype, .. } if lexical == "-1.5e3" && datatype.ends_with("double")));
-        assert!(matches!(objects[3], Object::Literal { lexical, datatype, .. } if lexical == ".5" && datatype.ends_with("decimal")));
-        assert!(matches!(objects[4], Object::Literal { datatype, .. } if datatype.ends_with("integer")));
-        assert!(matches!(objects[5], Object::Literal { datatype, .. } if datatype.ends_with("boolean")));
-        assert_eq!(objects[6], &Object::Iri("https://example.invalid/dir/base#frag".into()));
-        assert_eq!(objects[7], &Object::Iri("https://example.invalid/dir/base".into()));
-        assert_eq!(objects[8], &Object::Iri("https://example.invalid/e#b.c".into()));
+        assert!(
+            matches!(objects[1], Object::Literal { lexical, datatype, .. } if lexical == "it's" && datatype == "https://example.invalid/e#t")
+        );
+        assert!(
+            matches!(objects[2], Object::Literal { lexical, datatype, .. } if lexical == "-1.5e3" && datatype.ends_with("double"))
+        );
+        assert!(
+            matches!(objects[3], Object::Literal { lexical, datatype, .. } if lexical == ".5" && datatype.ends_with("decimal"))
+        );
+        assert!(
+            matches!(objects[4], Object::Literal { datatype, .. } if datatype.ends_with("integer"))
+        );
+        assert!(
+            matches!(objects[5], Object::Literal { datatype, .. } if datatype.ends_with("boolean"))
+        );
+        assert_eq!(
+            objects[6],
+            &Object::Iri("https://example.invalid/dir/base#frag".into())
+        );
+        assert_eq!(
+            objects[7],
+            &Object::Iri("https://example.invalid/dir/base".into())
+        );
+        assert_eq!(
+            objects[8],
+            &Object::Iri("https://example.invalid/e#b.c".into())
+        );
         assert!(matches!(objects[9], Object::Literal { lexical, .. } if lexical == "café \"q\""));
-        assert_eq!(objects[10], &Object::Iri("https://example.invalid/up".into()));
+        assert_eq!(
+            objects[10],
+            &Object::Iri("https://example.invalid/up".into())
+        );
     }
 
     #[test]
@@ -1690,12 +1744,28 @@ mod tests {
         );
         let text: Vec<String> = triples
             .iter()
-            .map(|triple| format!("{:?} {} {:?}", triple.subject, triple.predicate, triple.object))
+            .map(|triple| {
+                format!(
+                    "{:?} {} {:?}",
+                    triple.subject, triple.predicate, triple.object
+                )
+            })
             .collect();
         assert_eq!(text.len(), 7, "{text:#?}");
-        assert!(text[0].contains("anonymous/1") && text[0].ends_with("Iri(\"https://example.invalid/e#b\")"));
-        assert!(text[1].contains("anonymous/1") && text[1].contains("rest") && text[1].contains("anonymous/2"));
-        assert!(text[2].contains("anonymous/2") && text[2].contains("first") && text[2].contains("anonymous/3"));
+        assert!(
+            text[0].contains("anonymous/1")
+                && text[0].ends_with("Iri(\"https://example.invalid/e#b\")")
+        );
+        assert!(
+            text[1].contains("anonymous/1")
+                && text[1].contains("rest")
+                && text[1].contains("anonymous/2")
+        );
+        assert!(
+            text[2].contains("anonymous/2")
+                && text[2].contains("first")
+                && text[2].contains("anonymous/3")
+        );
         assert!(text[3].contains("anonymous/3") && text[3].contains("#q"));
         assert!(text[4].contains("nil"));
         assert!(text[5].contains("#p") && text[5].contains("anonymous/1"));
@@ -1737,7 +1807,9 @@ mod tests {
                 lexical,
                 datatype,
                 language,
-            } => serde_json::json!({ "value": lexical, "datatype": datatype, "language": language.clone().unwrap_or_default() }),
+            } => {
+                serde_json::json!({ "value": lexical, "datatype": datatype, "language": language.clone().unwrap_or_default() })
+            }
         };
         for path in names {
             let text = std::fs::read_to_string(&path).expect("read");
@@ -1753,12 +1825,20 @@ mod tests {
                     let lines: Vec<_> = located
                         .iter()
                         .map(|(triple, position)| {
-                            serde_json::json!([term(&triple.subject), triple.predicate, term(&triple.object), position.line, position.column])
+                            serde_json::json!([
+                                term(&triple.subject),
+                                triple.predicate,
+                                term(&triple.object),
+                                position.line,
+                                position.column
+                            ])
                         })
                         .collect();
                     out.push_str(&serde_json::json!({ "file": name, "quads": lines }).to_string());
                 }
-                Err(error) => out.push_str(&serde_json::json!({ "file": name, "error": error.message }).to_string()),
+                Err(error) => out.push_str(
+                    &serde_json::json!({ "file": name, "error": error.message }).to_string(),
+                ),
             }
             out.push('\n');
         }

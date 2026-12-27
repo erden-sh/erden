@@ -17,7 +17,7 @@ import {
     nodeProjectPathService,
     nodeStoreMaintenanceService,
     nodeStorePathService,
-    NATIVE_GATE_RUNTIME,
+    nativeGateRunsOn,
     nativeGateRuntimeKey,
     runNativeGate,
     unavailableDependencyRegistry,
@@ -33,7 +33,7 @@ const FIXTURES = fileURLToPath(new URL('../../../bench/latency/fixtures/', impor
 const COVERAGE = fileURLToPath(new URL('../../../native-gate/fixtures/projects/', import.meta.url));
 const BUILT_GATE = fileURLToPath(new URL('../../../native-gate/target/release/erden-gate', import.meta.url));
 /** The gate's compiled-in pins cover this runtime only. */
-const GATE_RUNTIME = nativeGateRuntimeKey() === NATIVE_GATE_RUNTIME;
+const GATE_RUNTIME = nativeGateRunsOn(nativeGateRuntimeKey());
 const NOTE = /^erden: .+; running the full check\n$/u;
 
 const roots: string[] = [];
