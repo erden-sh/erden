@@ -11,6 +11,9 @@
 //!   (linux x64, glibc): the answer, from the asserted dataset or the entailment cache, run by the front's own
 //!   executable as the query worker.
 //!
+//! On linux x64 (glibc) it is also the installed CLI's native gate: the Node.js CLI runs it as `erden-gate`
+//! (src/gate_launch.rs).
+//!
 //! Around the commands it answers it runs the CLI's telemetry and update-notice session (src/session.rs), as the
 //! Node.js CLI does around every command.
 //!
@@ -23,6 +26,8 @@ mod contracts;
 mod dirs;
 #[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
 mod engines;
+#[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
+mod gate_launch;
 #[rustfmt::skip]
 mod generated;
 #[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
@@ -79,6 +84,12 @@ fn main() {
     #[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
     if erden_query::worker::launched_as_worker(&arguments) {
         std::process::exit(erden_query::worker::serve());
+    }
+    // The front started as the installed CLI's native gate (src/gate_launch.rs): it answers as `erden-gate` does, with
+    // no session.
+    #[cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
+    if let Some(gate_arguments) = gate_launch::launched_as_gate(&arguments) {
+        std::process::exit(gate_launch::serve(&gate_arguments));
     }
     let Outcome::Answered(answer) = commands::dispatch(&arguments) else {
         std::process::exit(node::run(&arguments));

@@ -144,9 +144,33 @@ export function readFutureFlag(flag: FutureFlag, options: Parameters<typeof read
     return readFutureFlagSetting(flag, options).on;
 }
 
+/**
+ * How to start a gate that is not an `erden-gate` executable of its own: the arguments before the gate's, and the
+ * variables added to its environment.
+ */
+export interface NativeGateLaunch {
+    readonly arguments: ReadonlyArray<string>;
+    readonly variables: Readonly<Record<string, string>>;
+}
+
+/** A gate to run: its executable and, for the native front (`bundledNativeGate`), how to start it as the gate. */
+export interface NativeGateCommand {
+    readonly path: string;
+    readonly launch?: NativeGateLaunch;
+}
+
 export type NativeGateLookup =
-    | { readonly kind: 'found'; readonly path: string; readonly source: 'environment' | 'checkout' | 'package' }
+    | ({ readonly kind: 'found'; readonly source: 'environment' | 'checkout' | 'package' } & NativeGateCommand)
     | { readonly kind: 'absent'; readonly reason: string };
+
+/**
+ * How the Node.js CLI starts the native front as its gate (native-cli/src/gate_launch.rs): this argument before the
+ * gate's own, and this variable set to `1`.
+ */
+export const FRONT_GATE_LAUNCH: NativeGateLaunch = Object.freeze({
+    arguments: Object.freeze(['--erden-internal-gate']),
+    variables: Object.freeze({ ERDEN_INTERNAL_GATE: '1' }),
+});
 
 export interface NativeGateLocateOptions {
     readonly environment: Readonly<Record<string, string | undefined>>;
@@ -155,7 +179,7 @@ export interface NativeGateLocateOptions {
     /** This runtime's engine key; `qualifiedEngineRuntimeKey()` by default. */
     readonly runtimeKey?: string | undefined;
     /** The gate an installed CLI ships, when it ships one; see `bundledNativeGate`. */
-    readonly bundled?: () => string | undefined;
+    readonly bundled?: () => NativeGateCommand | undefined;
 }
 
 function isFile(path: string): boolean {
@@ -197,11 +221,20 @@ function checkoutNativeGate(from: string | undefined): string | undefined {
 }
 
 /**
- * The gate an installed CLI ships. None does yet: shipping `erden-gate` in the release archives and platform packages
- * is a separate change, and it fills in this lookup.
+ * The gate an installed CLI ships: its native front. A Unix release keeps the single executable that runs this CLI at
+ * `<root>/lib/erden-node` and the front at `<root>/bin/erden` (apps/cli/src/installation.ts), and the linux x64
+ * (glibc) front links the gate and answers as `erden-gate` when started with `FRONT_GATE_LAUNCH`. Anywhere else (a
+ * source checkout, an archive without a front) there is none.
  */
-export function bundledNativeGate(): string | undefined {
-    return undefined;
+export function bundledNativeGate(
+    executable: string = process.execPath,
+    exists: (path: string) => boolean = isFile,
+): NativeGateCommand | undefined {
+    if (!isAbsolute(executable) || basename(executable) !== 'erden-node' || basename(dirname(executable)) !== 'lib') {
+        return undefined;
+    }
+    const front = join(dirname(dirname(executable)), 'bin', 'erden');
+    return exists(front) ? { path: front, launch: FRONT_GATE_LAUNCH } : undefined;
 }
 
 /** This runtime's engine key (`linux-x64-gnu`, ...); the gate runs only where it is `NATIVE_GATE_RUNTIME`. */
@@ -232,8 +265,8 @@ export function locateNativeGate(options: NativeGateLocateOptions): NativeGateLo
         return { kind: 'found', path: checkout, source: 'checkout' };
     }
     const bundled = (options.bundled ?? bundledNativeGate)();
-    if (bundled !== undefined && isFile(bundled)) {
-        return { kind: 'found', path: bundled, source: 'package' };
+    if (bundled !== undefined && isFile(bundled.path)) {
+        return { kind: 'found', ...bundled, source: 'package' };
     }
     return { kind: 'absent', reason: 'no erden-gate binary was found' };
 }
@@ -361,6 +394,8 @@ function firstLine(bytes: Buffer): string {
  */
 export async function runNativeGate(input: {
     readonly gate: string;
+    /** How to start the gate when it is the native front (`NativeGateCommand.launch`). */
+    readonly launch?: NativeGateLaunch;
     readonly root: string;
     readonly environment: Readonly<Record<string, string | undefined>>;
     readonly spawn?: NativeGateSpawn;
@@ -371,8 +406,18 @@ export async function runNativeGate(input: {
     try {
         run = await (input.spawn ?? nodeNativeGateSpawn)(
             input.gate,
-            ['check', input.root, '--offline', '--json', '--reasoner', engines.reasoner, '--shacl', engines.shacl],
-            input.environment,
+            [
+                ...(input.launch?.arguments ?? []),
+                'check',
+                input.root,
+                '--offline',
+                '--json',
+                '--reasoner',
+                engines.reasoner,
+                '--shacl',
+                engines.shacl,
+            ],
+            input.launch === undefined ? input.environment : { ...input.environment, ...input.launch.variables },
         );
     } catch (cause) {
         return {

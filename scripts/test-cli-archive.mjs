@@ -11,7 +11,10 @@
 //   front answers and for one the single executable answers, which proves that each counts the tree as a release;
 // - the bundled CLI reads nothing from outside the tree: the workspace is not on any path it reports, and the front
 //   runs its own single executable even from inside this checkout;
-// - on Unix, bin/erden is the front (no single-executable fuse) and lib/erden-node the single executable.
+// - on Unix, bin/erden is the front (no single-executable fuse) and lib/erden-node the single executable;
+// - on linux x64 (glibc), the single executable runs the front as its native gate (native-cli/src/gate_launch.rs): a
+//   `check-native` the front hands off (a reasoner limit set, here to its default) answers from the gate, with the
+//   report the front gives itself.
 //
 // The engines are the pinned ones this workspace holds (shacl/<platform>/bin or ERDEN_TEST_SHACL_BIN, and
 // reasoner/<platform>/bin, else ERDEN_REASONER_BIN), and Node.js is the one running this script, which must be the pinned version (CI's setup-node
@@ -24,6 +27,7 @@
 import './lib/isolate-first.mjs';
 import { spawn, spawnSync } from 'node:child_process';
 import {
+    cpSync,
     existsSync,
     mkdirSync,
     mkdtempSync,
@@ -332,6 +336,22 @@ try {
         const manifest = JSON.parse(readFileSync(join(modules, name, 'package.json'), 'utf8'));
         const entry = pathToFileURL(join(modules, name, manifest.main ?? 'index.js')).href;
         run(node, ['--input-type=module', '--eval', `await import(${JSON.stringify(entry)});`], { cwd: work });
+    }
+    if (frontTarget === 'x86_64-unknown-linux-gnu') {
+        const project = join(work, 'native');
+        cpSync(join(root, 'bench', 'latency', 'fixtures', 'pass'), project, { recursive: true });
+        const front = run(erden, ['check-native', project, '--json'], { env, cwd: work });
+        // Any reasoner limit sends the check to the single executable, which takes the default one as no setting.
+        const handed = spawnSync(erden, ['check-native', project, '--json'], {
+            encoding: 'utf8',
+            env: { ...env, ERDEN_REASONER_MAX_WALL_TIME_MS: '30000' },
+            cwd: work,
+        });
+        if (handed.status !== 0 || handed.stdout !== front.stdout) {
+            throw new Error(
+                `check-native handed to the single executable did not answer from the front's gate (exit ${String(handed.status)}): ${handed.stderr}`,
+            );
+        }
     }
     const layout = windows
         ? ['bin/erden.exe', 'bin/den.cmd']
