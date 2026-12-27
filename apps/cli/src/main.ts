@@ -1105,7 +1105,12 @@ async function nativeCheckReport(
         return { kind: 'unsupported', reason: project.reason };
     }
     try {
-        return await gate.run({ gate: located.path, launch: located.launch, root: project.root, environment });
+        return await gate.run({
+            gate: located.path,
+            ...(located.launch === undefined ? {} : { launch: located.launch }),
+            root: project.root,
+            environment,
+        });
     } catch (cause) {
         // The engines this CLI checks with are missing or altered. That is an integrity failure, so it surfaces.
         const code =

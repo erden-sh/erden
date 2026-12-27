@@ -19,6 +19,7 @@ import {
     readFutureFlag,
     readFutureFlagSetting,
     runNativeGate,
+    type NativeGateRun,
 } from '../src/index.js';
 
 const roots: string[] = [];
@@ -239,7 +240,9 @@ describe('locateNativeGate', () => {
 describe('bundledNativeGate', () => {
     it("is the front beside a release's single executable", () => {
         const fronts = new Set(['/opt/erden/0.5.0/bin/erden']);
-        const exists = (path: string): boolean => fronts.has(path);
+        function exists(path: string): boolean {
+            return fronts.has(path);
+        }
         expect(bundledNativeGate('/opt/erden/0.5.0/lib/erden-node', exists)).toEqual({
             path: '/opt/erden/0.5.0/bin/erden',
             launch: FRONT_GATE_LAUNCH,
@@ -255,16 +258,32 @@ describe('bundledNativeGate', () => {
     it('starts the front as the gate with its argument and variable', async () => {
         const calls: Array<{ command: string; arguments_: string[]; environment: Record<string, string | undefined> }> =
             [];
-        const spawn = async (
+        function spawn(
             command: string,
             arguments_: ReadonlyArray<string>,
             environment: Readonly<Record<string, string | undefined>>,
-        ) => {
+        ): Promise<NativeGateRun> {
             calls.push({ command, arguments_: [...arguments_], environment: { ...environment } });
-            return { status: 3, signal: null, stdout: Buffer.alloc(0), stderr: Buffer.from('outside [NATIVE_GATE_UNSUPPORTED]\n') };
-        };
-        const engines = () => ({ reasoner: '/e/reasoner', shacl: '/e/shacl' });
-        const gateArguments = ['check', '/p', '--offline', '--json', '--reasoner', '/e/reasoner', '--shacl', '/e/shacl'];
+            return Promise.resolve({
+                status: 3,
+                signal: null,
+                stdout: Buffer.alloc(0),
+                stderr: Buffer.from('outside [NATIVE_GATE_UNSUPPORTED]\n'),
+            });
+        }
+        function engines(): { reasoner: string; shacl: string } {
+            return { reasoner: '/e/reasoner', shacl: '/e/shacl' };
+        }
+        const gateArguments = [
+            'check',
+            '/p',
+            '--offline',
+            '--json',
+            '--reasoner',
+            '/e/reasoner',
+            '--shacl',
+            '/e/shacl',
+        ];
         await expect(
             runNativeGate({
                 gate: '/r/bin/erden',
