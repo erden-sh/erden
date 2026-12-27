@@ -73,7 +73,15 @@ mod target {
     pub const SHACL_BYTES: u64 = 9_616_432;
 }
 
-#[cfg(not(any(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"), all(target_os = "linux", target_arch = "aarch64", target_env = "gnu"), all(target_os = "linux", target_arch = "x86_64", target_env = "musl"), all(target_os = "linux", target_arch = "aarch64", target_env = "musl"), all(target_os = "macos", target_arch = "aarch64"))))]
-compile_error!("the native gate pins engines only for the targets with the native check (scripts/lib/native-check-targets.mjs)");
+#[cfg(not(any(
+    all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"),
+    all(target_os = "linux", target_arch = "aarch64", target_env = "gnu"),
+    all(target_os = "linux", target_arch = "x86_64", target_env = "musl"),
+    all(target_os = "linux", target_arch = "aarch64", target_env = "musl"),
+    all(target_os = "macos", target_arch = "aarch64")
+)))]
+compile_error!(
+    "the native gate pins engines only for the targets with the native check (scripts/lib/native-check-targets.mjs)"
+);
 
 pub use target::*;

@@ -118,7 +118,10 @@ pub fn restrictions(
     triples: &[Triple],
     kinds: &HashMap<String, String>,
 ) -> Result<HashMap<String, Restriction>, String> {
-    let refuse = || "this gate reads blank nodes only as someValuesFrom or allValuesFrom restrictions".to_owned();
+    let refuse = || {
+        "this gate reads blank nodes only as someValuesFrom or allValuesFrom restrictions"
+            .to_owned()
+    };
     let mut uses: HashMap<&str, usize> = HashMap::new();
     let mut statements: HashMap<&str, Vec<&Triple>> = HashMap::new();
     for triple in triples {
@@ -486,7 +489,9 @@ impl Axiom {
                 });
             }
             if reserved(&object) && object != OWL_THING {
-                return Err(format!("this gate does not read the reserved type {object}"));
+                return Err(format!(
+                    "this gate does not read the reserved type {object}"
+                ));
             }
             return Ok(Self::ClassAssertion {
                 class: object,
@@ -553,7 +558,10 @@ impl Axiom {
         }
         let builtin = predicate == RDFS_LABEL || predicate == RDFS_COMMENT;
         let property_kind = if builtin {
-            if kinds.get(predicate).is_some_and(|kind| kind != "AnnotationProperty") {
+            if kinds
+                .get(predicate)
+                .is_some_and(|kind| kind != "AnnotationProperty")
+            {
                 return Err(format!("{predicate} is declared as a logical property"));
             }
             "AnnotationProperty"
@@ -585,7 +593,7 @@ impl Axiom {
                 },
                 _ => {
                     return Err(
-                        "this gate reads annotation values that are IRIs or strings".to_owned(),
+                        "this gate reads annotation values that are IRIs or strings".to_owned()
                     );
                 }
             });
@@ -878,7 +886,8 @@ pub fn reported(triple: &Triple) -> Option<(&'static str, &'static str)> {
         "http://www.w3.org/2002/07/owl#deprecated" => "owl:deprecated",
         "http://www.w3.org/2000/01/rdf-schema#isDefinedBy" => "rdfs:isDefinedBy",
         "http://www.w3.org/2002/07/owl#imports" => {
-            return matches!(triple.object, Object::Iri(_)).then_some(("unreasoned", "owl:imports"));
+            return matches!(triple.object, Object::Iri(_))
+                .then_some(("unreasoned", "owl:imports"));
         }
         "http://www.w3.org/2002/07/owl#sameAs" => {
             return matches!(triple.object, Object::Iri(_)).then_some(("unreasoned", "owl:sameAs"));

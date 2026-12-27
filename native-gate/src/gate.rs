@@ -890,9 +890,10 @@ fn build_report(
             )));
         }
     }
-    if unsupported.is_none() && reported_shapes(&shapes)
-        .iter()
-        .any(|shape| target_class(&shapes, shape).is_none())
+    if unsupported.is_none()
+        && reported_shapes(&shapes)
+            .iter()
+            .any(|shape| target_class(&shapes, shape).is_none())
     {
         return Err(Refusal::closed("a reported shape has no class target"));
     }
@@ -1069,7 +1070,11 @@ fn build_report(
     }
     ph("br_core");
     let source_path = "https://erden.sh/o/erden/evidence#sourcePath";
-    if project.layer_files > 0 && ontology.iter().any(|triple| triple.predicate == source_path) {
+    if project.layer_files > 0
+        && ontology
+            .iter()
+            .any(|triple| triple.predicate == source_path)
+    {
         return Err(Refusal::closed(
             "this gate does not check citations in a project with local layers",
         ));
@@ -2026,10 +2031,9 @@ impl<'a> Changed<'a> {
     fn same_hierarchy(&self, kinds: &HashMap<String, String>) -> Option<()> {
         let mut balance: HashMap<&Triple, i64> = HashMap::new();
         let hierarchy = |triple: &Triple| {
-            crate::axiom::Axiom::of(triple, kinds)
-                .map(|axiom| {
-                    axiom.is_some_and(|axiom| matches!(axiom.kind(), "Declaration" | "SubClassOf"))
-                })
+            crate::axiom::Axiom::of(triple, kinds).map(|axiom| {
+                axiom.is_some_and(|axiom| matches!(axiom.kind(), "Declaration" | "SubClassOf"))
+            })
         };
         for item in &self.old {
             if hierarchy(&item.triple).ok()? {
@@ -2746,9 +2750,9 @@ fn load_ontology_files<'a>(
                 == Some(file.sha.as_str());
         // A file with blank nodes is parsed again: its stored labels come from an earlier parse.
         let stored = by_file.get(file.name.as_str()).filter(|stored| {
-            !stored.iter().any(|item| {
-                is_blank(&item.triple.subject) || is_blank(&item.triple.object)
-            })
+            !stored
+                .iter()
+                .any(|item| is_blank(&item.triple.subject) || is_blank(&item.triple.object))
         });
         if same_bytes && let Some(stored) = stored {
             for item in stored {
@@ -3120,7 +3124,12 @@ fn inconsistent_report(input: &Inconsistent<'_>) -> Result<Value, Refusal> {
         "warnings": warnings,
         "outcome": "failed",
     });
-    if let Some(section) = competency(project, input.prepared, input.ontology, input.ontology.len()) {
+    if let Some(section) = competency(
+        project,
+        input.prepared,
+        input.ontology,
+        input.ontology.len(),
+    ) {
         let mut value = section.value;
         if let Some(questions) = value["questions"].as_array_mut() {
             for (question, prepared) in questions.iter_mut().zip(input.prepared) {
@@ -3162,7 +3171,8 @@ fn located_diagnostics(input: &Inconsistent<'_>) -> Result<Vec<Value>, Refusal> 
         .zip(input.files)
     {
         if !id.is_empty() {
-            roots.entry(id.as_str())
+            roots
+                .entry(id.as_str())
                 .or_default()
                 .entry(quad_key(triple))
                 .or_default()
@@ -3313,8 +3323,16 @@ fn unsatisfiable_values(answer: &Value, source_id: &str, project: &Project) -> V
             .unwrap_or_default();
         premises.sort_by(|left, right| cmp_utf16(left, right));
         premises.dedup();
-        let sources: Vec<&str> = if premises.is_empty() { vec![] } else { vec![source_id] };
-        let owners = if premises.is_empty() { json!([]) } else { json!([owner_value(project)]) };
+        let sources: Vec<&str> = if premises.is_empty() {
+            vec![]
+        } else {
+            vec![source_id]
+        };
+        let owners = if premises.is_empty() {
+            json!([])
+        } else {
+            json!([owner_value(project)])
+        };
         let class = item["classIri"].as_str().unwrap_or("");
         let digest = item["justificationDigest"].as_str().unwrap_or("");
         let key = format!(
@@ -4084,7 +4102,8 @@ fn unreasoned_section(
     let ontologies: HashSet<&str> = triples
         .iter()
         .filter(|triple| {
-            triple.predicate == RDF_TYPE && matches!(&triple.object, Object::Iri(iri) if iri == OWL_ONTOLOGY)
+            triple.predicate == RDF_TYPE
+                && matches!(&triple.object, Object::Iri(iri) if iri == OWL_ONTOLOGY)
         })
         .filter_map(|triple| match &triple.subject {
             Object::Iri(iri) => Some(iri.as_str()),
@@ -4109,8 +4128,9 @@ fn unreasoned_section(
     }
     for (Utf16(key), (triple, group, construct, asserting)) in &findings {
         let subject = term_iri(&triple.subject).unwrap_or_default();
-        let object = explained_term(&triple.object)
-            .ok_or_else(|| Refusal::closed("this gate does not explain this unreasoned statement"))?;
+        let object = explained_term(&triple.object).ok_or_else(|| {
+            Refusal::closed("this gate does not explain this unreasoned statement")
+        })?;
         let (owl, description) = if *construct == "owl:imports" {
             ("Import", format!("Import({object})"))
         } else if *construct == "owl:sameAs" || *construct == "owl:differentFrom" {
@@ -4140,7 +4160,9 @@ fn unreasoned_section(
             )
         };
         if description.encode_utf16().count() > 600 {
-            return Err(Refusal::closed("this gate does not shorten long explanations"));
+            return Err(Refusal::closed(
+                "this gate does not shorten long explanations",
+            ));
         }
         let names = sorted_files(asserting);
         let mut example = json!({
@@ -4152,7 +4174,9 @@ fn unreasoned_section(
             "owlConstruct": owl,
             "description": description,
         });
-        let examples = groups.entry(format!("{group}\u{0}{construct}")).or_default();
+        let examples = groups
+            .entry(format!("{group}\u{0}{construct}"))
+            .or_default();
         if examples.len() < 20 {
             let chosen = asserting.iter().next().map_or("", |Utf16(file)| *file);
             if !located.contains_key(chosen) {
@@ -4160,7 +4184,9 @@ fn unreasoned_section(
                     .ontology_files
                     .iter()
                     .find(|file| file.name == chosen)
-                    .ok_or_else(|| Refusal::closed("an unreasoned statement's file is not loaded"))?;
+                    .ok_or_else(|| {
+                        Refusal::closed("an unreasoned statement's file is not loaded")
+                    })?;
                 if !file.name.ends_with(".ttl") {
                     return Err(Refusal::closed(
                         "this gate locates unreasoned statements in Turtle only",
@@ -4377,7 +4403,8 @@ fn finding_value(term: &Value) -> Result<Value, Refusal> {
             if !language.is_empty() {
                 escaped.push('@');
                 escaped.push_str(language);
-            } else if !datatype.is_empty() && datatype != "http://www.w3.org/2001/XMLSchema#string" {
+            } else if !datatype.is_empty() && datatype != "http://www.w3.org/2001/XMLSchema#string"
+            {
                 escaped.push_str("^^<");
                 escaped.push_str(datatype);
                 escaped.push('>');
@@ -5053,7 +5080,7 @@ mod tests {
         }
     }
 
-    use super::{Output, Refusal, check_in, repo_root};
+    use super::{Output, REASONER_PIN, Refusal, SHACL_PIN, check_in, repo_root};
     use crate::canonical::sha256_hex;
 
     /// The request document is written straight from the typed axioms. It must be the bytes
@@ -5170,7 +5197,7 @@ mod tests {
         assert_output_eq(
             &first,
             &Output {
-                stdout: fs::read(root.join("bench/latency/golden/pass.stdout.json")).unwrap(),
+                stdout: golden_stdout(&root, "pass"),
                 stderr: fs::read(root.join("bench/latency/golden/pass.stderr")).unwrap(),
                 code: 0,
             },
@@ -5228,7 +5255,7 @@ mod tests {
         assert_output_eq(
             &fail_cold,
             &Output {
-                stdout: fs::read(root.join("bench/latency/golden/fail.stdout.json")).unwrap(),
+                stdout: golden_stdout(&root, "fail"),
                 stderr: fs::read(root.join("bench/latency/golden/fail.stderr")).unwrap(),
                 code: 1,
             },
@@ -5982,7 +6009,13 @@ mod tests {
         let prov = scratch.join("prov");
         let fixture = root.join("native-gate/fixtures/projects/annotations");
         fs::create_dir_all(&project).unwrap();
-        for name in ["erden.config.json", "erden.lock", "ontology.ttl", "shapes.ttl", "question.rq"] {
+        for name in [
+            "erden.config.json",
+            "erden.lock",
+            "ontology.ttl",
+            "shapes.ttl",
+            "question.rq",
+        ] {
             fs::copy(fixture.join(name), project.join(name)).unwrap();
         }
         let ontology = fs::read_to_string(project.join("ontology.ttl")).unwrap();
@@ -5991,8 +6024,8 @@ mod tests {
         let mut step = |label: &str, code: i32| {
             let warm = check_in(&project, &prov).expect(label);
             cold_count += 1;
-            let cold = check_in(&project, &scratch.join(format!("cold-{cold_count}")))
-                .expect(label);
+            let cold =
+                check_in(&project, &scratch.join(format!("cold-{cold_count}"))).expect(label);
             assert_output_eq(&warm, &cold);
             assert_eq!(warm.code, code, "{label}");
         };
@@ -6047,28 +6080,44 @@ mod tests {
         let prov = scratch.join("prov");
         copy_fixture(&root.join("bench/latency/fixtures/pass"), &project);
         let lock = fs::read_to_string(project.join("erden.lock")).unwrap();
-        fs::write(project.join("erden.lock"), format!("{lock}localLayers:\n  - dir: layer\n")).unwrap();
+        fs::write(
+            project.join("erden.lock"),
+            format!("{lock}localLayers:\n  - dir: layer\n"),
+        )
+        .unwrap();
         let layer = project.join("layer");
         fs::create_dir_all(&layer).unwrap();
         let head = "@prefix gate: <https://example.invalid/erden/latency-gate/pass#> .\n";
-        fs::write(layer.join("a.ttl"), format!("{head}gate:Layered a gate:Function ; gate:functionName \"layered\" .\n")).unwrap();
+        fs::write(
+            layer.join("a.ttl"),
+            format!("{head}gate:Layered a gate:Function ; gate:functionName \"layered\" .\n"),
+        )
+        .unwrap();
         let mut cold_count = 0;
         let mut step = |label: &str, code: i32| {
             let warm = check_in(&project, &prov).expect(label);
             cold_count += 1;
-            let cold = check_in(&project, &scratch.join(format!("cold-{cold_count}")))
-                .expect(label);
+            let cold =
+                check_in(&project, &scratch.join(format!("cold-{cold_count}"))).expect(label);
             assert_output_eq(&warm, &cold);
             assert_eq!(warm.code, code, "{label}");
         };
         step("one layer file", 0);
         step("one layer file, checked again", 0);
-        fs::write(layer.join("b.ttl"), format!("{head}gate:bare a gate:Module .\n")).unwrap();
+        fs::write(
+            layer.join("b.ttl"),
+            format!("{head}gate:bare a gate:Module .\n"),
+        )
+        .unwrap();
         step("a layer file with a module missing its properties", 1);
         step("the same, checked again", 1);
         fs::remove_file(layer.join("b.ttl")).unwrap();
         step("the failing file removed", 0);
-        fs::write(layer.join("b.ttl"), format!("{head}gate:bare a gate:Module .\n")).unwrap();
+        fs::write(
+            layer.join("b.ttl"),
+            format!("{head}gate:bare a gate:Module .\n"),
+        )
+        .unwrap();
         step("the failing file back", 1);
         fs::rename(layer.join("b.ttl"), layer.join("b.txt")).unwrap();
         step("the failing file renamed out of the listing", 0);
@@ -6103,6 +6152,21 @@ mod tests {
     fn trace(dir: &Path, iri: &str) -> String {
         let path = dir.join(format!("{}.trace", sha256_hex(iri.as_bytes())));
         fs::read_to_string(path).unwrap_or_default()
+    }
+
+    /// A golden report (bench/latency/golden, recorded on linux x64 glibc) as this target gives it: the same report,
+    /// naming this target's pinned engines.
+    fn golden_stdout(root: &Path, name: &str) -> Vec<u8> {
+        const RECORDED_REASONER: &str =
+            "sha256:56f645ac0ae61e286bcd5f204c28ed75728b90e54ce25ad9bcc75318605677cb";
+        const RECORDED_SHACL: &str =
+            "sha256:844b8a8035c4ee280e41dd430a3a20c27f9cced6963a59831bef1ecbbe4db33b";
+        let path = root.join(format!("bench/latency/golden/{name}.stdout.json"));
+        let text = fs::read_to_string(path).unwrap();
+        assert!(text.contains(RECORDED_REASONER) && text.contains(RECORDED_SHACL));
+        text.replace(RECORDED_REASONER, REASONER_PIN)
+            .replace(RECORDED_SHACL, SHACL_PIN)
+            .into_bytes()
     }
 
     fn assert_output_eq(left: &Output, right: &Output) {
@@ -6251,16 +6315,68 @@ mod fuzz {
         }
 
         fn below(&mut self, bound: usize) -> usize {
-            if bound == 0 { 0 } else { (self.next() % bound as u64) as usize }
+            if bound == 0 {
+                0
+            } else {
+                (self.next() % bound as u64) as usize
+            }
         }
     }
 
     const PIECES: &[&str] = &[
-        "<", ">", "\"", "\"\"\"", "'", "'''", "\\", "\\u", "\\U0001F600", "#", "@", "^^", "_:",
-        ":", ".", ";", ",", "[", "]", "(", ")", "{", "}", "?x", "a", "é", "€", "𐍈", "\n", "\r",
-        "\t", " ", "\u{feff}", "\0", "@prefix", "PREFIX", "@base", "<http://", "true", "1.5e",
-        "# @expect rows == ", "# @ask ", "SELECT", "WHERE", "<rdf:", "<?xml", "</", "/>", "=\"",
-        "&amp;", "&#x", "localLayers:", "  - dir: ",
+        "<",
+        ">",
+        "\"",
+        "\"\"\"",
+        "'",
+        "'''",
+        "\\",
+        "\\u",
+        "\\U0001F600",
+        "#",
+        "@",
+        "^^",
+        "_:",
+        ":",
+        ".",
+        ";",
+        ",",
+        "[",
+        "]",
+        "(",
+        ")",
+        "{",
+        "}",
+        "?x",
+        "a",
+        "é",
+        "€",
+        "𐍈",
+        "\n",
+        "\r",
+        "\t",
+        " ",
+        "\u{feff}",
+        "\0",
+        "@prefix",
+        "PREFIX",
+        "@base",
+        "<http://",
+        "true",
+        "1.5e",
+        "# @expect rows == ",
+        "# @ask ",
+        "SELECT",
+        "WHERE",
+        "<rdf:",
+        "<?xml",
+        "</",
+        "/>",
+        "=\"",
+        "&amp;",
+        "&#x",
+        "localLayers:",
+        "  - dir: ",
     ];
 
     fn mutate(rng: &mut Rng, seed: &str) -> String {
@@ -6459,7 +6575,19 @@ mod fuzz {
             "http://h/a?b?c",
             "http://h/a#b?c",
         ];
-        let variables = ["?x", "$x", "?1", "?_", "?a_b", "?é", "?a-b", "?", "?x.", "?\u{10000}", "?\u{fffd}"];
+        let variables = [
+            "?x",
+            "$x",
+            "?1",
+            "?_",
+            "?a_b",
+            "?é",
+            "?a-b",
+            "?",
+            "?x.",
+            "?\u{10000}",
+            "?\u{fffd}",
+        ];
         let mut candidates: Vec<String> = Vec::new();
         for prefix in prefixes {
             for local in locals {
@@ -6472,7 +6600,9 @@ mod fuzz {
         }
         for iri in iris {
             for variable in variables {
-                candidates.push(format!("SELECT {variable} WHERE {{ {variable} a <{iri}> . }}"));
+                candidates.push(format!(
+                    "SELECT {variable} WHERE {{ {variable} a <{iri}> . }}"
+                ));
                 candidates.push(format!(
                     "PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>\n\
                      select distinct * {{ {variable} rdf:type <{iri}> }}"
@@ -6486,14 +6616,27 @@ mod fuzz {
             candidates.push(format!(
                 "SELECT{space}?x{space}WHERE{space}{{{space}?x{space}a{space}<urn:C>{space}.{space}}}"
             ));
-            candidates.push(format!("PREFIX{space}ex:{space}<urn:x:>{space}SELECT * {{ ?x a ex:C }}"));
+            candidates.push(format!(
+                "PREFIX{space}ex:{space}<urn:x:>{space}SELECT * {{ ?x a ex:C }}"
+            ));
         }
-        for text in ["\u{10000}", "\u{fffd}", "\u{ffff}", "\u{e000}", "\u{d7ff}", "\u{effff}"] {
-            candidates.push(format!("SELECT ?x WHERE {{ ?x a <https://example.invalid/{text}> }}"));
+        for text in [
+            "\u{10000}",
+            "\u{fffd}",
+            "\u{ffff}",
+            "\u{e000}",
+            "\u{d7ff}",
+            "\u{effff}",
+        ] {
+            candidates.push(format!(
+                "SELECT ?x WHERE {{ ?x a <https://example.invalid/{text}> }}"
+            ));
             candidates.push(format!(
                 "PREFIX ex: <https://example.invalid/> SELECT ?x WHERE {{ ?x a ex:{text} }}"
             ));
-            candidates.push(format!("PREFIX {text}: <urn:x:> SELECT ?x WHERE {{ ?x a {text}:C }}"));
+            candidates.push(format!(
+                "PREFIX {text}: <urn:x:> SELECT ?x WHERE {{ ?x a {text}:C }}"
+            ));
         }
         let seeds = seeds(&root, &["rq"]);
         let mut rng = Rng(0x51A7_C0DE);
@@ -6555,7 +6698,11 @@ mod fuzz {
                 Some(format!("{query:?}: gate {gate}, check {verdict:?}"))
             })
             .collect();
-        assert!(differ.is_empty(), "the parsers disagree:\n{}", differ.join("\n"));
+        assert!(
+            differ.is_empty(),
+            "the parsers disagree:\n{}",
+            differ.join("\n")
+        );
     }
 
     #[test]
@@ -6633,19 +6780,35 @@ mod deep {
         vec![
             (
                 "property lists as objects",
-                format!("<urn:s> <urn:p> {}<urn:o>{} .\n", "[ <urn:p> ".repeat(depth), " ]".repeat(depth)),
+                format!(
+                    "<urn:s> <urn:p> {}<urn:o>{} .\n",
+                    "[ <urn:p> ".repeat(depth),
+                    " ]".repeat(depth)
+                ),
             ),
             (
                 "collections",
-                format!("<urn:s> <urn:p> {}{} .\n", "( ".repeat(depth), ")".repeat(depth)),
+                format!(
+                    "<urn:s> <urn:p> {}{} .\n",
+                    "( ".repeat(depth),
+                    ")".repeat(depth)
+                ),
             ),
             (
                 "property lists as subjects",
-                format!("{}<urn:o>{} <urn:p> <urn:o> .\n", "[ <urn:p> ".repeat(depth), " ]".repeat(depth)),
+                format!(
+                    "{}<urn:o>{} <urn:p> <urn:o> .\n",
+                    "[ <urn:p> ".repeat(depth),
+                    " ]".repeat(depth)
+                ),
             ),
             (
                 "property lists in collections",
-                format!("<urn:s> <urn:p> {}<urn:o>{} .\n", "( [ <urn:p> ".repeat(depth), " ] )".repeat(depth)),
+                format!(
+                    "<urn:s> <urn:p> {}<urn:o>{} .\n",
+                    "( [ <urn:p> ".repeat(depth),
+                    " ] )".repeat(depth)
+                ),
             ),
         ]
     }
@@ -6664,9 +6827,8 @@ mod deep {
         // (A property list in a collection is two levels.)
         let depth = crate::turtle::MAX_NESTING as usize / 2;
         for (name, text) in turtle_cases(depth) {
-            let triples = crate::turtle::parse(&text, &mut 0).unwrap_or_else(|error| {
-                panic!("{name} at depth {depth}: {}", error.message)
-            });
+            let triples = crate::turtle::parse(&text, &mut 0)
+                .unwrap_or_else(|error| panic!("{name} at depth {depth}: {}", error.message));
             let _ = crate::turtle::graph_hash(&triples);
             let _ = crate::shacl_support::find(&triples);
         }
@@ -6709,12 +6871,24 @@ mod deep {
             "[ <urn:p> ".repeat(DEPTH),
             " ]".repeat(DEPTH)
         );
-        for (index, file) in ["ontology.ttl", "shapes.ttl", "question.rq"].iter().enumerate() {
+        for (index, file) in ["ontology.ttl", "shapes.ttl", "question.rq"]
+            .iter()
+            .enumerate()
+        {
             let project = scratch.join(format!("p{index}"));
             fs::create_dir_all(&project).unwrap();
-            for name in ["erden.config.json", "erden.lock", "ontology.ttl", "shapes.ttl", "question.rq"] {
-                fs::copy(root.join("bench/latency/fixtures/pass").join(name), project.join(name))
-                    .unwrap();
+            for name in [
+                "erden.config.json",
+                "erden.lock",
+                "ontology.ttl",
+                "shapes.ttl",
+                "question.rq",
+            ] {
+                fs::copy(
+                    root.join("bench/latency/fixtures/pass").join(name),
+                    project.join(name),
+                )
+                .unwrap();
             }
             let path = project.join(file);
             let mut text = fs::read_to_string(&path).unwrap();

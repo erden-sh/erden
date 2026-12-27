@@ -705,14 +705,18 @@ pub fn stable_ids(answer: &mut Value) -> Result<(), String> {
         .collect();
     let is_lemma = |item: &Value| item.get("conclusion").is_some();
     let premises_of = |item: &Value| -> Vec<String> {
-        if is_lemma(item) { &item["premiseIds"] } else { &item["provenance"]["premiseIds"] }
-            .as_array()
-            .map(|list| {
-                list.iter()
-                    .filter_map(|id| id.as_str().map(str::to_owned))
-                    .collect()
-            })
-            .unwrap_or_default()
+        if is_lemma(item) {
+            &item["premiseIds"]
+        } else {
+            &item["provenance"]["premiseIds"]
+        }
+        .as_array()
+        .map(|list| {
+            list.iter()
+                .filter_map(|id| id.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default()
     };
     let mut renamed: HashMap<String, String> = HashMap::new();
     let mut tails: HashMap<String, String> = HashMap::new();
@@ -726,7 +730,11 @@ pub fn stable_ids(answer: &mut Value) -> Result<(), String> {
         out
     };
     let mut open: HashSet<String> = HashSet::new();
-    for root in items.iter().chain(&lemmas).filter_map(|item| item["id"].as_str()) {
+    for root in items
+        .iter()
+        .chain(&lemmas)
+        .filter_map(|item| item["id"].as_str())
+    {
         let mut stack: Vec<(String, bool)> = vec![(root.to_owned(), false)];
         while let Some((id, expanded)) = stack.pop() {
             if renamed.contains_key(&id) {
@@ -759,7 +767,10 @@ pub fn stable_ids(answer: &mut Value) -> Result<(), String> {
                     item["provenance"]["rule"].as_str().unwrap_or(""),
                     &canonical(&item["subject"]),
                 );
-                renamed.insert(id.clone(), format!("inferred:{}", sha256_hex(tail.as_bytes())));
+                renamed.insert(
+                    id.clone(),
+                    format!("inferred:{}", sha256_hex(tail.as_bytes())),
+                );
                 tails.insert(id.clone(), tail);
                 open.remove(&id);
                 continue;
