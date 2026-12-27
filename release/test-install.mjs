@@ -3,7 +3,8 @@
 // `erden query` (the local SPARQL engine) and `erden pack`. Then it changes one byte of the installed reasoner and requires `erden check` to refuse with the
 // integrity error. Where the archive's native front runs the native check (every front), it also checks a project the
 // native check takes, twice with the nativeGate flag and once without it (the default), with the Node.js CLI out of
-// reach (so the front must answer itself, the second time from its recorded engine verification), and after the change requires that check to be refused too: the front hashes the
+// reach (so the front must answer itself; on Linux the second time from its recorded engine verification, on macOS by hashing
+// the engines again, as it records none), and after the change requires that check to be refused too: the front hashes the
 // changed reasoner again, finds it is not the pinned one and hands the check to the single executable, which refuses.
 // On Unix, the installed lib/erden-node must print the version bin/erden does. The install script is written for the
 // archive's own build record, so this runs before the pins are committed (in the mint) as well as after. `--archive` is any archive the record names: the .tar.gz or .zip, or

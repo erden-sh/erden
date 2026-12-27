@@ -404,7 +404,9 @@ mod tests {
         files
     }
 
-    /// Cold, warm, touched, altered with its mtime set back, and a pin the record does not name.
+    /// Cold, warm, touched, altered with its mtime set back, and a pin the record does not name. Linux only: elsewhere
+    /// nothing is recorded (`file_clock`).
+    #[cfg(target_os = "linux")]
     #[test]
     fn a_recorded_verification_holds_while_the_identity_does() {
         let root = scratch("identity");
@@ -501,7 +503,8 @@ mod tests {
         fs::remove_dir_all(&root).unwrap();
     }
 
-    /// A corrupt, empty or foreign record means a hash and a rewritten record.
+    /// A corrupt, empty or foreign record means a hash and a rewritten record. Linux only, as records are.
+    #[cfg(target_os = "linux")]
     #[test]
     fn a_corrupt_record_is_hashed_again_and_rewritten() {
         let root = scratch("corrupt");
@@ -576,6 +579,23 @@ mod tests {
         fs::remove_dir_all(&root).unwrap();
     }
 
+    /// Off Linux there is no file clock to trust a record by: every run hashes, and no record is written.
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn off_linux_every_run_hashes_and_nothing_is_recorded() {
+        let root = scratch("unrecorded");
+        let records = root.join("state/engines");
+        let engine = package(&root.join("package"), b"engine bytes");
+        for _ in 0..3 {
+            assert_eq!(
+                verify_package(&root.join("package"), &engine, Some(&records)),
+                Some(Verification::Hashed)
+            );
+        }
+        assert!(record_files(&records).is_empty());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
     /// The pins the front checks are the ones the gate's state is keyed by and its report names.
     #[test]
     fn generated_pins_are_the_gate_pins() {
@@ -593,11 +613,15 @@ mod tests {
 
         let base = std::env::temp_dir().join(format!("erden-front-engines-{}", std::process::id()));
         let checkout = base.join("project");
-        for package in ["reasoner/linux-x64-gnu", "shacl/linux-x64-gnu"] {
+        let (reasoner, shacl) = (
+            format!("reasoner/{}", env!("ERDEN_ENGINE_DIRECTORY")),
+            format!("shacl/{}", env!("ERDEN_ENGINE_DIRECTORY")),
+        );
+        for package in [&reasoner, &shacl] {
             fs::create_dir_all(checkout.join(package)).unwrap();
             fs::write(checkout.join(package).join("package.json"), b"{}\n").unwrap();
         }
-        let root = checkout.join("node_modules/@erden-sh/cli-linux-x64");
+        let root = checkout.join("node_modules/@erden-sh/cli-platform");
         let modules = root.join("lib/node_modules");
         for name in [REASONER_PACKAGE.name, SHACL_PACKAGE.name] {
             fs::create_dir_all(modules.join(name)).unwrap();
@@ -621,10 +645,7 @@ mod tests {
         fs::remove_file(root.join("lib/erden-node")).unwrap();
         assert_eq!(
             engine_packages_of(&front),
-            Some([
-                checkout.join("reasoner/linux-x64-gnu"),
-                checkout.join("shacl/linux-x64-gnu")
-            ])
+            Some([checkout.join(&reasoner), checkout.join(&shacl)])
         );
         fs::remove_dir_all(&base).unwrap();
     }
