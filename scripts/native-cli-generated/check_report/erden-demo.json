@@ -1,0 +1,235 @@
+{
+    "manifest": {
+        "alias": "@example/erden-demo",
+        "canonicalIri": "https://example.invalid/erden/demo",
+        "file": "erden.config.json",
+        "schemaVersion": 1,
+        "title": "Erden inference and validation demo"
+    },
+    "outcome": "passed",
+    "reasoning": {
+        "completeness": "Completeness checked at qualification, not on this run: each listed inference was proved and checked here; that none is missing rests on the reasoner release qualification.",
+        "consistency": "consistent",
+        "diagnostics": [],
+        "inferred": [
+            {
+                "contributingOwners": [
+                    {
+                        "canonicalIri": "https://example.invalid/erden/demo",
+                        "ownedIriPrefixes": ["https://example.invalid/erden/demo#"],
+                        "role": "root"
+                    }
+                ],
+                "contributingSourceIds": ["root:ontology:0000"],
+                "id": "inferred:69452b4dac3295f8e4e607e1b81b0aec902b3fb0ebc9758ef6b8fa6de62c57f1",
+                "justificationDigest": "sha256:45f47f5d338b313f8c041c075d27a35854fc5fd90f02a8eefae7d362434d3f1c",
+                "object": "https://example.invalid/erden/demo#Artifact",
+                "predicate": "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+                "premiseIds": [
+                    "axiom:01579f79d699999c3f8215d8137b5ef159bc81246e5a50a6357a1c5ee1cd9aa8",
+                    "axiom:db9ce882c90749d029dfb313c41aa392c8a04c3597670110abe4d5bf22c54138"
+                ],
+                "rule": "subclass-type",
+                "subject": "https://example.invalid/erden/demo#example"
+            }
+        ],
+        "inferredStatementCount": 1,
+        "inputAxiomCount": 11,
+        "inputDigest": "sha256:bffce281282c62cefeef5cb1b5d4e1f1d81c5c54f6763dbab4a0354abdf4fe89",
+        "limits": {
+            "maxInferences": 100000,
+            "maxInputAxioms": 100000,
+            "maxRequestBytes": 16777216,
+            "maxWallTimeMs": 30000
+        },
+        "materializedStatementCount": 1,
+        "negativeOutcome": null,
+        "outcome": "decided",
+        "profile": {
+            "digest": "sha256:ff36438e2500497ed8dc8b955cf7033c9bed781495c214793c0ba6859bbede5f",
+            "id": "erden-required-constructs-v2"
+        },
+        "protocolVersion": 1,
+        "requestId": "request:bffce281282c62cefeef5cb1b5d4e1f1d81c5c54f6763dbab4a0354abdf4fe89",
+        "tool": {
+            "adapterDigest": "sha256:b923a50baa9b12d132a5d3088d7cc5ee54b6a3b8ade1a2126027720ace476001",
+            "calculusDigest": "sha256:fc444990f8c8c180df359a6beca8811fa3f4f2382f590fcb2f2a56957c19529c",
+            "executableDigest": "sha256:56f645ac0ae61e286bcd5f204c28ed75728b90e54ce25ad9bcc75318605677cb",
+            "name": "erden-reasoner",
+            "version": "0.3.0+purrdf.0.12.0.dfb1df7"
+        },
+        "unsatisfiableClasses": []
+    },
+    "schema": "erden.check-report/v1",
+    "sources": {
+        "citationRoots": [{ "name": "default", "selector": "external/citation-root/0000" }],
+        "files": [
+            {
+                "contentDigest": "sha256:50901aa91cd96b4654e13ddc765951be3310dfce3fd3575c1c0abe8789302cf2",
+                "file": "artifact.rq",
+                "id": "root:competency-questions:0000",
+                "stage": "competency-questions"
+            },
+            {
+                "contentDigest": "sha256:f5463c85e1bea6d59ca88e86927be8ca6ebfc8dd1253e8c7baaadb708657f4c6",
+                "file": "ontology.ttl",
+                "graphHash": "sha256:497fa7b097d29dd70512fbf3c504f4f1d9c1ce48b582026d675837d297e9a6c9",
+                "id": "root:ontology:0000",
+                "mediaType": "text/turtle",
+                "parser": "n3@2.1.1",
+                "stage": "ontology"
+            },
+            {
+                "contentDigest": "sha256:c7e02eb339bb67ef1e4dc791317deed7d9f468e5e49fef8f6745b57c300a8d92",
+                "file": "shapes.ttl",
+                "id": "root:shapes:0000",
+                "stage": "shapes"
+            }
+        ],
+        "selectors": [
+            {
+                "id": "root:competency-questions-selector:0000",
+                "kind": "file",
+                "selector": "artifact.rq",
+                "stage": "competency-questions"
+            },
+            { "id": "root:ontology-selector:0000", "kind": "file", "selector": "ontology.ttl", "stage": "ontology" },
+            { "id": "root:shapes-selector:0000", "kind": "file", "selector": "shapes.ttl", "stage": "shapes" }
+        ]
+    },
+    "stages": {
+        "citations": {
+            "details": {
+                "citations": [
+                    {
+                        "affectedFacts": ["https://example.invalid/erden/demo#example"],
+                        "blocking": false,
+                        "commit": null,
+                        "files": [{ "exists": true, "gitState": "no-commit-cited", "path": "README.md" }],
+                        "label": null,
+                        "metadataDiagnostics": [],
+                        "observation": "https://example.invalid/erden/demo#readmeObservation",
+                        "repository": null,
+                        "root": "default",
+                        "status": "no-commit-cited",
+                        "warning": false
+                    }
+                ],
+                "conforms": true,
+                "warnings": 0
+            },
+            "failureCodes": [],
+            "status": "passed"
+        },
+        "competencyQuestions": {
+            "details": {
+                "conforms": true,
+                "dormant": 0,
+                "executed": 1,
+                "questions": [
+                    {
+                        "blocking": false,
+                        "closes": null,
+                        "execution": "executed",
+                        "expectedToFail": false,
+                        "file": "artifact.rq",
+                        "id": "root:competency-questions:0000",
+                        "metadataDiagnostics": [],
+                        "ok": true,
+                        "owner": {
+                            "canonicalIri": "https://example.invalid/erden/demo",
+                            "ownedIriPrefixes": ["https://example.invalid/erden/demo#"],
+                            "role": "root"
+                        },
+                        "reason": "1 rows, expected == 1",
+                        "rows": 1
+                    }
+                ]
+            },
+            "failureCodes": [],
+            "status": "passed"
+        },
+        "core": {
+            "borrowedTerms": {
+                "conforms": true,
+                "declared": [
+                    "http://www.w3.org/ns/prov#wasGeneratedBy",
+                    "https://erden.sh/o/erden/evidence#sourcePath",
+                    "https://erden.sh/o/erden/evidence#sourceRoot",
+                    "https://example.invalid/erden/demo",
+                    "https://example.invalid/erden/demo#Artifact",
+                    "https://example.invalid/erden/demo#PublishedArtifact"
+                ],
+                "missing": [],
+                "used": [
+                    "http://www.w3.org/ns/prov#wasGeneratedBy",
+                    "https://erden.sh/o/erden/evidence#sourcePath",
+                    "https://erden.sh/o/erden/evidence#sourceRoot"
+                ]
+            },
+            "failureCodes": [],
+            "propertyDomainRange": { "conforms": true, "findings": [], "properties": [] },
+            "status": "passed"
+        },
+        "reasoning": { "failureCodes": [], "status": "passed" },
+        "shacl": {
+            "details": {
+                "conforms": true,
+                "counts": { "info": 0, "violation": 0, "warning": 0 },
+                "engine": {
+                    "engineDigest": "sha256:026b0ef70f4bd68cbe0fff535b8287eb804825c057f46cc116ae1f2087b427cc",
+                    "executableDigest": "sha256:844b8a8035c4ee280e41dd430a3a20c27f9cced6963a59831bef1ecbbe4db33b",
+                    "name": "erden-shacl",
+                    "version": "0.1.0+purrdf.3.0.1"
+                },
+                "findings": [],
+                "selfTest": [
+                    {
+                        "fired": true,
+                        "reason": null,
+                        "shape": "https://example.invalid/erden/demo#PublishedArtifactShape"
+                    }
+                ],
+                "shapes": [
+                    {
+                        "owners": [
+                            {
+                                "canonicalIri": "https://example.invalid/erden/demo",
+                                "ownedIriPrefixes": ["https://example.invalid/erden/demo#"],
+                                "role": "root"
+                            }
+                        ],
+                        "resultCount": 0,
+                        "shape": "https://example.invalid/erden/demo#PublishedArtifactShape",
+                        "sourceIds": ["root:shapes:0000"],
+                        "targetCount": 1,
+                        "targetKind": "targetClass",
+                        "targetTerm": "https://example.invalid/erden/demo#PublishedArtifact"
+                    }
+                ],
+                "sourceDigests": [
+                    {
+                        "contentDigest": "sha256:c7e02eb339bb67ef1e4dc791317deed7d9f468e5e49fef8f6745b57c300a8d92",
+                        "sourceId": "root:shapes:0000"
+                    }
+                ]
+            },
+            "failureCodes": [],
+            "status": "passed"
+        },
+        "sources": {
+            "competencyQuestionFiles": 1,
+            "failureCodes": [],
+            "ontologyFiles": 1,
+            "shapeFiles": 1,
+            "status": "passed"
+        }
+    },
+    "warnings": [
+        {
+            "code": "no-commit-cited",
+            "message": "https://example.invalid/erden/demo#readmeObservation could not be fully checked: no-commit-cited",
+            "stage": "citations"
+        }
+    ]
+}

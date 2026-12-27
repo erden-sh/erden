@@ -220,8 +220,13 @@ export async function render({ repository, load, rustRaw, sha256, HEADER }) {
     function golden(name) {
         return JSON.parse(readFileSync(join(repository, 'bench/latency/golden', name), 'utf8'));
     }
+    function demo() {
+        return JSON.parse(
+            readFileSync(join(repository, 'scripts/native-cli-generated/check_report/erden-demo.json'), 'utf8'),
+        );
+    }
     const bases = BASES.map(([name, make]) => {
-        const report = make({ golden, contracts });
+        const report = make({ golden, demo, contracts });
         try {
             contracts.decodeCheckProjectReport(report);
         } catch (cause) {

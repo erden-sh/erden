@@ -6,8 +6,8 @@
 //! the environment, so neither does this port.
 //!
 //! The port covers what the native gate writes. A report with anything else (reasoning diagnostics or a failed
-//! reasoning stage, unsatisfiable classes, unreasoned findings, advisory competency questions, warnings, a refused
-//! SHACL step, a blocking citation), or a field of a type the CLI would not render as it does here, gets None, and the
+//! reasoning stage, unsatisfiable classes, unreasoned findings, advisory competency questions, a refused SHACL
+//! step), or a field of a type the CLI would not render as it does here, gets None, and the
 //! front runs the Node.js CLI before writing a byte.
 
 use serde_json::{Map, Value};
@@ -157,9 +157,7 @@ pub fn render_report(report: &Value) -> Option<String> {
     if root.contains_key("unreasoned") || root.contains_key("advisoryCompetencyQuestions") {
         return None;
     }
-    if !list(root.get("warnings")?)?.is_empty() {
-        return None;
-    }
+    let warnings = list(root.get("warnings")?)?;
     let manifest = &report["manifest"];
     let reasoning = object(root.get("reasoning")?)?;
     if !list(reasoning.get("diagnostics")?)?.is_empty()
@@ -277,10 +275,24 @@ pub fn render_report(report: &Value) -> Option<String> {
             ));
         }
     }
-    // A blocking citation is the Node.js CLI's: the native gate does not check citations.
     for citation in optional_list(object(citations)?.get("details"), "citations")? {
         if citation["blocking"].as_bool()? {
-            return None;
+            failures.push(format!(
+                "[citations] {}: {}",
+                terminal_text(text(&citation["observation"])?),
+                text(&citation["status"])?
+            ));
+            for diagnostic in list(object(citation)?.get("metadataDiagnostics")?)? {
+                let values = list(diagnostic.get("values")?)?
+                    .iter()
+                    .map(|value| text(value).map(terminal_text))
+                    .collect::<Option<Vec<_>>>()?;
+                failures.push(format!(
+                    "[citations] ambiguous {}: {}",
+                    terminal_text(text(&diagnostic["predicate"])?),
+                    values.join(", ")
+                ));
+            }
         }
     }
     if !failures.is_empty() {
@@ -288,6 +300,18 @@ pub fn render_report(report: &Value) -> Option<String> {
         lines.push("Failures:".to_owned());
         for failure in failures {
             lines.push(format!("- {failure}"));
+        }
+    }
+    if !warnings.is_empty() {
+        lines.push(String::new());
+        lines.push("Warnings:".to_owned());
+        for warning in warnings {
+            lines.push(format!(
+                "- [{}/{}] {}",
+                text(&warning["stage"])?,
+                terminal_text(text(&warning["code"])?),
+                terminal_text(text(&warning["message"])?)
+            ));
         }
     }
     let mut out = lines.join("\n");
